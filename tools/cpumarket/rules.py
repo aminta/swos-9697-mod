@@ -32,7 +32,8 @@ RETIRE_GK_SHIFT = 2
 YOUTH_PER_SEASON = (1, 3)    # per club, uniform
 YOUTH_AGE = (17, 19)
 YOUTH_Q_BELOW = 10.0
-YOUTH_FEEDBACK = 3.0         # + this x (the world's mean q now - season 1's): keeps the world's level steady          # mean youngster q = the club's starters' median - this
+# mean youngster q = the club's XI median - YOUTH_Q_BELOW - YOUTH_FEEDBACK x drift
+YOUTH_FEEDBACK = 3.0         # drift = the world's mean q now - season 1's: keeps the world's level steady
 YOUTH_Q_SD = 3.5
 
 # --- squads -----------------------------------------------------------------------------------------------

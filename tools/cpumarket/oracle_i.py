@@ -136,6 +136,7 @@ class World:
         self.players, self.clubs, self.countries = [], [], {}
         self.moves = []
         self.human, self.listed = None, set()     # human(w, wno, at, nbuy): the host's moves before buyer `at`
+        self.mv_listed, self.win_mv0 = set(), 0     # (moves of listed players; the window's first move)
         self.load(world)
         self.season = 1
         self.names = self._names()
@@ -459,6 +460,7 @@ class World:
     def window(self, kind, wno):
         rng = stream(self.seed, self.season, 'win', wno)
         mv0 = len(self.moves)
+        self.win_mv0 = mv0
         prof = self.prof
         cap_n = prof['arrivals'][kind]
         st = defaultdict(list)
@@ -504,9 +506,46 @@ class World:
         fills = self.fix_squads()
         return n_moves, fills, len(self.moves) - mv0
 
-    def note_move(self, p, to, price, wno):
+    CPU_KINDS = ('summer', 'winter', 'summer-free', 'winter-free', 'release')
+
+    def note_move(self, p, to, price, wno, from_seen=None):
         """the host's own move (the human's) inside window wno, between two buyers (the C module's sm_note_move):
-        the player counts as moved in the window; sold_starters and arrivals count as for a CPU move."""
+        the player counts as moved in the window; sold_starters and arrivals count as for a CPU move.
+        from_seen: the club the human saw him at. The human always wins: the window's CPU moves that took him from
+        there are undone first, newest first (he goes back to from_seen, last in its arrival order; the money, the
+        buyer's arrivals and, if he was not listed, the seller's sold_starters back) and become 'void' moves."""
+        if from_seen is not None and p.club != from_seen:
+            cur, chain = p.club, []
+            for i in range(len(self.moves) - 1, self.win_mv0 - 1, -1):
+                if cur == from_seen:
+                    break
+                m = self.moves[i]
+                if m[3] != p.id or m[1] not in self.CPU_KINDS:
+                    continue
+                assert m[5] == cur, ('chain', m, cur)
+                chain.append(i)
+                cur = m[4]
+            assert cur == from_seen, ('no chain back', p.id, from_seen)
+            for i in chain:
+                se, kind, why, pid, frm, to_, pr = self.moves[i]
+                if kind == 'release':
+                    self.add(self.clubs[frm], p.id)
+                    p.club = frm
+                else:
+                    y = self.clubs[to_]
+                    self.rem(y, p.id)
+                    y.cash += pr
+                    y.arrivals -= 1
+                    if frm >= 0:
+                        s = self.clubs[frm]
+                        self.add(s, p.id)
+                        s.cash -= pr
+                        if i in self.mv_listed:
+                            self.listed.add(p.id)
+                        else:
+                            s.sold_starters -= 1
+                    p.club = frm
+                self.moves[i] = (se, 'void', why, pid, frm, to_, pr)
         if p.club >= 0:
             s = self.clubs[p.club]
             if to >= 0 and p.id not in self.listed:
@@ -609,6 +648,8 @@ class World:
             s = self.clubs[p.club]
             if p.id not in listed:
                 s.sold_starters += 1
+            else:
+                self.mv_listed.add(len(self.moves))    # (the C module: SmMove.reason | SM_MV_LISTED)
             self.rem(s, p.id)
             self.add(c, p.id)
             s.cash += price
@@ -816,6 +857,62 @@ class TestHuman:
                 mv = (p, H.idx, 0)
             self.log.append((wno, at, mv[0].id, mv[1], mv[2]))
             w.note_move(mv[0], mv[1], mv[2], wno)
+
+
+class TestHuman2:
+    """The exe's week rule (MC 12/11): a window of W weeks; week k's human moves are noted at buyer
+    share(k + 1) = ceil((k + 1) x nbuy / W), with from_seen = where the human saw the player (the week's start: the
+    CPU moves of the week are not shown yet). "Contested": at each share, club H = wno x 37 mod clubs buys a player a
+    CPU club took in that week's block (preferring one whose seller has spent the money, so its cash goes negative,
+    then one the buyer released again), so the undo runs; odd shares add a plain buy from the week-start state.
+    log: (wno, at, pid, to, price, from_seen) for sm_run's SM_RUN_HUMAN."""
+    def __init__(self, weeks=(8, 4)):
+        self.weeks, self.log, self.negative, self.rereleased, self.contested = weeks, [], 0, 0, 0
+        self.blk = 0
+
+    def __call__(self, w, wno, at, nbuy):
+        W = self.weeks[wno % 2]
+        shares = sorted({-(-(k * nbuy) // W) for k in range(1, W + 1)})
+        if at == 0:
+            self.blk = len(w.moves)
+        if at not in shares or at == 0:
+            return
+        nc = len(w.clubs)
+        h = wno * 37 % nc
+        H = w.clubs[h]
+        block = range(self.blk, len(w.moves))
+        last = {}
+        for i in block:                                  # each player's first CPU move in the block: where he was
+            m = w.moves[i]
+            if m[1] in w.CPU_KINDS and m[3] not in last:
+                last[m[3]] = i
+        cands = []
+        for pid, i in last.items():
+            m = w.moves[i]
+            p = w.players[pid]
+            if m[1] == 'release' or m[4] == h or p.club == h or p.club == RETIRED:
+                continue
+            fs = m[4]
+            neg = fs >= 0 and w.clubs[fs].cash < m[6]
+            rel = p.club == FA
+            cands.append((not neg, not rel, pid, fs))
+        cands.sort()
+        if cands and len(H.players) < I.SQUAD_MAX:
+            neg, rel, pid, fs = cands[0]
+            p = w.players[pid]
+            self.negative += not neg
+            self.rereleased += not rel
+            self.contested += 1
+            self.log.append((wno, at, pid, h, w.val(p), fs))
+            w.note_move(p, h, w.val(p), wno, fs)
+        if shares.index(at) % 2 == 1 and len(H.players) < I.SQUAD_MAX:
+            S = w.clubs[(h + 1 + wno + at) % nc]
+            ps = [w.players[x] for x in S.players if w.players[x].moved_w != wno]
+            if S is not H and len(S.players) > I.SQUAD_MIN and ps:
+                p = min(ps, key=lambda p: (-p.q, p.id))
+                self.log.append((wno, at, p.id, h, w.val(p), S.idx))
+                w.note_move(p, h, w.val(p), wno, S.idx)
+        self.blk = len(w.moves)
 
 
 def run(seasons=20, seed=1, profile='realistic', world=WORLD, quiet=False, trace=None, tables_out=None, human=None):

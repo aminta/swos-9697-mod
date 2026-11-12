@@ -181,6 +181,11 @@ D 9 x 18 = 162 rows; the 36 stand-ins stay off-file, pool 253, as in 4.1) theref
     PCG32 state, the buyers' order, the level caps); World 2026-27: **4,964 B**;
   - **SmSeasonEnd**: `SM_SE_SAVE(nkeys) = 8 + 4*nkeys` B (phase, cursor, the squad-value medians); World 2026-27:
     **492 B**.
+  - **the week's block log** (only when a window is open mid-week): the CPU moves not shown yet, which
+    `sm_note_move` undoes when the human wins (MC 12/11). Its bound is **ceil(nc/W) x 2*A_max x 16 B**, with W the
+    window's weeks and A_max the profile's arrivals per window. World 2026-27: summer (W 8, A 8) **71 KB**, winter
+    (W 4, A 2) **36 KB** at most; ~22 KB in a real summer week. The loader rejects a longer log (the fallback, never a
+    crash);
 - **World 2026-27, measured** (oracle v3i realistic, seed 1; nc 2,226, nkeys 121):
   - season 1: np 60,680 -> ~1.25 MB;
   - season 19: np 65,094, 59,540 in squads -> 1,041,504 + 309,392 + 5,456 + ~1,100 = **~1.36 MB**;

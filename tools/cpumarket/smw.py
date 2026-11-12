@@ -76,19 +76,21 @@ def main():
     ap.add_argument('--seasons', type=int, default=20)
     ap.add_argument('--human', action='store_true', help="with oracle_i.TestHuman's moves: human-<tag>.tsv (sm_run "
                     "SM_RUN_HUMAN) and the goldens / tables as tables-h-, golden-h-")
+    ap.add_argument('--human2', action='store_true', help="oracle_i.TestHuman2 (weeks, contested buys): human2-<tag>.tsv, "
+                    "tables-h2-, golden-h2-")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     w0 = O.World(a.seed, a.profile, a.world)
     snap, cidx = snapshot(w0)
     open(os.path.join(a.out, 'world.smw'), 'wb').write(snap)
     tr, tabs = [], []
-    hum = O.TestHuman() if a.human else None
+    hum = O.TestHuman2() if a.human2 else O.TestHuman() if a.human else None
     res, w = O.run(a.seasons, a.seed, a.profile, a.world, quiet=True, trace=tr, tables_out=tabs, human=hum)
     tag = f'{a.profile}-s{a.seed}'
-    h = 'h-' if a.human else ''
+    h = 'h2-' if a.human2 else 'h-' if a.human else ''
     open(os.path.join(a.out, f'tables-{h}{tag}.smt'), 'wb').write(tables_bin(tabs, cidx))
     if hum:
-        with open(os.path.join(a.out, f'human-{tag}.tsv'), 'w') as f:
+        with open(os.path.join(a.out, f'human{"2" if a.human2 else ""}-{tag}.tsv'), 'w') as f:
             for x in hum.log:
                 f.write('\t'.join(map(str, x)) + '\n')
     with open(os.path.join(a.out, f'golden-{h}moves-{tag}.tsv'), 'w') as f:
@@ -97,6 +99,9 @@ def main():
     with open(os.path.join(a.out, f'golden-{h}trace-{tag}.tsv'), 'w') as f:
         for t in tr:
             f.write(f'{t[0]}\t{t[1]}\t{t[2]}\t{t[3]:08x}\t{t[4]:08x}\n')
+    if a.human2:
+        print(f'TestHuman2: {hum.contested} contested buys ({hum.negative} with the seller\'s cash going negative, '
+              f'{hum.rereleased} of players the buyer had released), {len(hum.log)} human moves')
     print(f'{a.out}: {len(w0.players)} players, {len(w0.clubs)} clubs, {res["moves_total"]} moves, '
           f'{len(snap)} B snapshot, state {res["state_hash"]}')
 

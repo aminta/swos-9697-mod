@@ -1,0 +1,222 @@
+"""Tests of tools/cpumarket/pidmap.py (the pid registry and PIDMAP.W5; mercato-pid.md §4).
+
+python3 tools/cpumarket/test_pidmap.py      exit 1 on any FAIL
+  CPUM_WORLD: the World 2026-27 data the oracle reads (default world5tm-403c19); PIDMAP_DATA: a build's DATA dir made
+  from that data (default c/PIDPROBE/SWOS/DATA, the pid probe's release-recipe build) - test_records SKIPs without it.
+"""
+import csv
+import glob
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import pidmap  # noqa: E402
+
+WORLD = os.environ.get('CPUM_WORLD', os.path.expanduser('~/swos-mod/internal/world2526/world5tm-403c19'))
+DATA = os.environ.get('PIDMAP_DATA', os.path.expanduser('~/swos-mod/c/PIDPROBE/SWOS/DATA'))
+
+
+def sample(tmp):
+    """mksample's CC0 world with a tm column (1000000 + its row; every 7th row none: kind 'c')."""
+    w = os.path.join(tmp, 'w')
+    subprocess.run([sys.executable, os.path.join(HERE, 'mksample.py'), w], check=True, capture_output=True)
+    n = 0
+    for f in sorted(glob.glob(os.path.join(w, '*', 'players.csv'))):
+        rows = list(csv.DictReader(open(f, encoding='utf-8')))
+        for r in rows:
+            r['tm'] = '' if n % 7 == 3 else str(1000000 + n)
+            n += 1
+        write_csv(f, rows)
+    return w
+
+
+def write_csv(f, rows):
+    with open(f, 'w', encoding='utf-8', newline='') as fh:
+        wr = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
+        wr.writeheader()
+        wr.writerows(rows)
+
+
+def fake_record(loc):
+    return bytes([loc & 255, loc >> 8 & 255, loc >> 16]) + bytes(range(35))
+
+
+def test_v1_oracle_order():
+    """registry v1 on the oracle's world: pid i = oracle_i.World's player i (club, name), every pid live, ver 1"""
+    import oracle_i
+    w = oracle_i.World(1, 'realistic', WORLD)
+    rows = pidmap.world_rows(WORLD)
+    reg, rep = pidmap.update(None, rows, 5, 0x1234ABCD)
+    if len(rows) != len(w.players):
+        return False, f'{len(rows)} rows, oracle {len(w.players)} players'
+    for p, x, r in zip(w.players, rows, reg['rows']):
+        c = w.clubs[p.club]
+        if x['name'] != p.name or x['club'].split(':', 1)[1] != c.key or r['pid'] != p.id:
+            return False, f'pid {p.id}: registry {x["club"]} {x["name"]}, oracle {c.key} {p.name}'
+    return rep['ver'] == 1 and rep['new'] == len(rows), f"{len(rows)} pids = the oracle's order, ver 1"
+
+
+def test_records():
+    """every loc of the World 2026-27 v1 PIDMAP reads its player's own record from a real build's DATA (TMW5 / XTW5 /
+    RS5); the pool clubs' players past 16 have none (mkseason writes no XTRA block for the pool)"""
+    if not os.path.isdir(DATA):
+        return None, f'SKIP: no {DATA}'
+    rows = pidmap.world_rows(WORLD)
+    reg, _ = pidmap.update(None, rows, 5, 1)
+    m = pidmap.read_pidmap(pidmap.pidmap_bytes(reg))
+    rd = pidmap.record_reader(DATA, 5)
+    ok, bad, none = 0, [], 0
+    for pid, x in enumerate(rows):
+        if m['loc'][pid] != x['loc']:
+            return False, f'pid {pid}: PIDMAP loc {m["loc"][pid]:06x} != {x["loc"]:06x}'
+        r = rd(x['loc'])
+        f, _, s = pidmap.unpack_loc(x['loc'])
+        if r is None:
+            if not (f & 128 and s >= 16):
+                bad.append((pid, 'no record'))
+            none += 1
+            continue
+        nm = r[3:25].split(b'\0')[0].decode('latin-1')
+        if nm == x['name']:
+            ok += 1
+        else:
+            bad.append((pid, x['name'], nm))
+    return not bad, f'{ok} records = their players, {none} pool players past slot 15 without one' + (
+        f'; wrong: {bad[:5]}' if bad else '')
+
+
+def test_idempotent():
+    """the same data again: the registry and ver unchanged, PIDMAP byte-identical (CLI, twice)"""
+    with tempfile.TemporaryDirectory() as t:
+        w = sample(t)
+        reg, a, b = (os.path.join(t, x) for x in ('reg.tsv', 'a.W5', 'b.W5'))
+        run = [sys.executable, os.path.join(HERE, 'pidmap.py')]
+        subprocess.run(run + [w, reg, a, '--lineage', '00c0ffee'], check=True, capture_output=True)
+        r1 = open(reg, 'rb').read()
+        subprocess.run(run + [w, reg, b], check=True, capture_output=True)
+        same = open(a, 'rb').read() == open(b, 'rb').read() and open(reg, 'rb').read() == r1
+        m = pidmap.read_pidmap(open(b, 'rb').read())
+        return same and m['ver'] == 1 and m['lineage'] == 0xC0FFEE, f"ver {m['ver']}, {len(m['loc'])} pids, identical"
+
+
+def test_update():
+    """a synthetic update: moves, a drop, adds, a reorder, an A/B duplicate, a 'c' player changing club -> the old pids
+    kept, the moved one followed, none reused, new ones appended, the retired with their last records; then the same
+    data again: unchanged"""
+    errs = []
+    with tempfile.TemporaryDirectory() as t:
+        w = sample(t)
+        r1 = pidmap.world_rows(w)
+        reg1, _ = pidmap.update(None, r1, 5, 7)
+        by = {(x['club'], x['name']): i for i, x in enumerate(r1)}
+        files = sorted(glob.glob(os.path.join(w, '*', 'players.csv')))
+        a = list(csv.DictReader(open(files[0], encoding='utf-8')))
+        b = list(csv.DictReader(open(files[1], encoding='utf-8')))
+        ca = os.path.basename(os.path.dirname(files[0]))
+        cb = os.path.basename(os.path.dirname(files[1]))
+        t_mv = next(r for r in a if r['tm'])                   # a 't' player: country A -> country B's first club
+        c_mv = next(r for r in a if not r['tm'])               # a 'c' player: the same move (a new pid)
+        drop = next(r for r in a[20:] if r['tm'] and r is not t_mv)
+        dup = next(r for r in a[30:] if r['tm'] and r is not drop)   # A/B: stays, and a copy at country B's 2nd club
+        pid_t, pid_c, pid_d, pid_dup = (by[(f'{ca}:{r["club"]}', r['name'])] for r in (t_mv, c_mv, drop, dup))
+        b_club1 = b[0]['club']
+        b_club2 = next(r['club'] for r in b if r['club'] != b_club1)
+        a2 = [r for r in a if r not in (t_mv, c_mv, drop)]
+        first = a2[0]['club']
+        blk = [r for r in a2 if r['club'] == first]            # reorder the first club's rows
+        a2 = blk[::-1] + [r for r in a2 if r['club'] != first]
+        b2 = [dict(t_mv, club=b_club1), dict(c_mv, club=b_club1)] + b + [dict(dup, club=b_club2)]
+        b2.append(dict(b[0], name='NEW PLAYER', tm='9999999'))
+        write_csv(files[0], a2)
+        write_csv(files[1], b2)
+        r2 = pidmap.world_rows(w)
+        reg2, rep = pidmap.update(reg1, r2, 5, None, fake_record)
+        rows = reg2['rows']
+        n1 = len(r1)
+        pid_of = {}
+        for x in r2:
+            pid_of.setdefault((x['club'], x['name']), []).append(x)
+        # the pids this version gives, by replaying the claim on the new registry
+        live = {(r['club'], r['name']): r['pid'] for r in rows if r['v_ret'] is None}
+        if live.get((f'{cb}:{b_club1}', t_mv['name'])) != pid_t:
+            errs.append(f'moved t player: pid {live.get((f"{cb}:{b_club1}", t_mv["name"]))}, wanted {pid_t}')
+        if rows[pid_c]['v_ret'] != 2 or live.get((f'{cb}:{b_club1}', c_mv['name'])) is None or \
+                live[(f'{cb}:{b_club1}', c_mv['name'])] < n1:
+            errs.append("moved c player: the old pid retired, a new one")
+        if rows[pid_d]['v_ret'] != 2 or bytes.fromhex(rows[pid_d]['rec']) != fake_record(reg1['rows'][pid_d]['loc']):
+            errs.append('dropped: retired with its last record')
+        if rows[pid_dup]['v_ret'] is not None or rows[pid_dup]['club'] != f'{ca}:{dup["club"]}' or \
+                not live.get((f'{cb}:{b_club2}', dup['name']), -1) >= n1:
+            errs.append('A/B duplicate: the old pid stays at its club, the copy gets a new pid')
+        for x in r2[:len(blk)]:                                 # the reordered club: same pids, new slots
+            p = live[(x['club'], x['name'])]
+            if p >= n1 or rows[p]['loc'] != x['loc']:
+                errs.append(f'reordered {x["name"]}: pid {p}, loc {rows[p]["loc"]:06x} vs {x["loc"]:06x}')
+                break
+        if rep['new'] != 3 or rep['retired'] != 2 or rep['moved'] != 1 or reg2['ver'] != 2 or reg2['lineage'] != 7:
+            errs.append(f'report {rep}')
+        if sorted(r['pid'] for r in rows) != list(range(len(rows))) or len(rows) != n1 + 3:
+            errs.append('pids not 0..n-1 / reused')
+        m = pidmap.read_pidmap(pidmap.pidmap_bytes(reg2))
+        if m['loc'][pid_d] != pidmap.NONE or set(m['retired']) != {pid_c, pid_d} or \
+                m['retired'][pid_d] != fake_record(reg1['rows'][pid_d]['loc']):
+            errs.append('PIDMAP: retired loc / section')
+        reg3, rep3 = pidmap.update(reg2, pidmap.world_rows(w), 5, None, None)
+        if rep3['changed'] or pidmap.pidmap_bytes(reg3) != pidmap.pidmap_bytes(reg2):
+            errs.append('same data again changed it')
+        # a later drop of the moved player: retired, never reused by the next new one
+        b3 = [r for r in b2 if not (r['club'] == b_club1 and r['name'] == t_mv['name'])]
+        b3.append(dict(b[0], name='NEWER PLAYER', tm='8888888'))
+        write_csv(files[1], b3)
+        reg4, rep4 = pidmap.update(reg3, pidmap.world_rows(w), 5, None, fake_record)
+        if reg4['rows'][pid_t]['v_ret'] != 3 or len(reg4['rows']) != n1 + 4 or reg4['rows'][-1]['name'] != 'NEWER PLAYER':
+            errs.append(f'v3: {rep4}')
+    return not errs, '; '.join(errs) or ('v2: 1 moved (same pid), a c-move = retire + new, 1 dropped (record kept), '
+                                         'A/B copy = new pid, reorder = same pids; v3 retire + append, none reused')
+
+
+def test_loc():
+    """loc pack / unpack round trip and its limits; the retired-record section's layout"""
+    for f, o, s in ((0, 0, 0), (117, 2047, 29), (128 + 5, 300, 17)):
+        if pidmap.unpack_loc(pidmap.pack_loc(f, o, s)) != (f, o, s):
+            return False, f'{(f, o, s)}'
+    for bad in ((0, 2048, 0), (0, 0, 30), (256, 0, 0)):
+        try:
+            pidmap.pack_loc(*bad)
+            return False, f'{bad} accepted'
+        except AssertionError:
+            pass
+    return pidmap.file_code(253 - 152, pool=True) == 128, 'round trip, ordinal < 2048, slot < 30'
+
+
+def test_registry_roundtrip():
+    """write_registry / read_registry keep every field (a retired row with its record too)"""
+    with tempfile.TemporaryDirectory() as t:
+        w = sample(t)
+        reg, _ = pidmap.update(None, pidmap.world_rows(w), 5, 0xDEADBEEF)
+        reg['rows'][3].update(v_ret=1, rec=fake_record(1).hex())
+        p = os.path.join(t, 'r.tsv')
+        pidmap.write_registry(p, reg)
+        back = pidmap.read_registry(p)
+        return back == reg, f"{len(reg['rows'])} rows"
+
+
+def main():
+    fails = 0
+    for name, fn in [(k, v) for k, v in sorted(globals().items()) if k.startswith('test_')]:
+        t0 = time.time()
+        ok, msg = fn()
+        tag = 'SKIP' if ok is None else 'PASS' if ok else 'FAIL'
+        fails += ok is False
+        print(f'{tag} {name} ({time.time() - t0:.0f}s) {msg}')
+    return 1 if fails else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

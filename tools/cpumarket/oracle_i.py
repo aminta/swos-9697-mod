@@ -1051,6 +1051,8 @@ class TestHumanB(TestHuman2):
         if at not in shares or at == 0:
             return
         h, b = w.hclub, w.hclub2
+        if b is None:                                   # (after a job change: no B team)
+            return
         H, B = w.clubs[h], w.clubs[b]
         free = lambda c: [w.players[x] for x in c.players if w.players[x].moved_w != wno]      # noqa: E731
         if shares.index(at) % 2 == 0:
@@ -1076,7 +1078,7 @@ class TestHumanB(TestHuman2):
 
 
 def run(seasons=20, seed=1, profile='realistic', world=WORLD, quiet=False, trace=None, tables_out=None, human=None,
-        league='float', host=(), hclub=None, frozen=False, hclub2=None):
+        league='float', host=(), hclub=None, frozen=False, hclub2=None, hjob=None):
     """v3's run() with the same metrics (report.py reads both); trace: a list of (step, season, n moves, hash
     players, hash clubs); tables_out: a list of every season's final tables (the C runner's input)."""
     t0 = time.time()
@@ -1090,6 +1092,8 @@ def run(seasons=20, seed=1, profile='realistic', world=WORLD, quiet=False, trace
     s1, xi1, rows = {}, {}, []
     titles = defaultdict(Counter)
     for s in range(1, seasons + 1):
+        if hjob and s == hjob[0]:                    # a job change: the human takes club hjob[1], no B team (the
+            w.hclub, w.hclub2 = hjob[1], None          # old clubs become CPU; C: sm_run's 'job S C')
         sea = Season(w) if league == 'float' else SeasonI(w, host)
         fsea = Season(w) if league != 'float' and host else None     # the host's own leagues (its stand-in)
         nm0 = len(w.moves)

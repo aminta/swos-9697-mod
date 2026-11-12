@@ -39067,6 +39067,7 @@ def world_s7cross_winners_same():
     check(l1 == l2, f'the last-season page differs: S7 path {l1[:1]} vs CF path {l2[:1]}', errs)
     info.append(f'last-season page {l1[:1]}')
     return not errs, '; '.join(errs + info)[:900]
+__import__('pidprobe').register(sys.modules[__name__])   # 4.3 pid: slot-write probe (tools/pidprobe.py)
 
 
 if __name__ == '__main__':

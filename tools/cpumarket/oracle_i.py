@@ -142,6 +142,8 @@ class World:
         #   market skips it as an actor - no buyer, no seller, no listing, no fix_squads, and at the season end no
         #   contract end of its players, no youngsters, no money; its squad changes only through note_move and (with
         #   ageing on) its players' ageing and retirements (Davide 12/11). The levels' statistics count its squad.
+        self.hclub2 = None                          # its B team (C: SmWorld.human2, MC 12/11): the same skips; call-ups
+        #   move players between the two by note_move (price 0), bteam's replacements come in by note_new
         self.frozen = False                         # the career option "Invecchiamento NO" (C: SmWorld.frozen; Davide
         #   12/11, one switch for every club): no ageing, no retirement, no contract end, no youngsters; unsigned free
         #   agents still leave the pool (no draws). The windows trade as always.
@@ -273,6 +275,21 @@ class World:
         x = self.xi(c)
         return sum(x) / len(x) / I.Q16
 
+    def is_h(self, i):                              # a human club (C: is_human)
+        return i is not None and (i == self.hclub or i == self.hclub2)
+
+    def note_new(self, club, nat, born, role, q):
+        """a player the game made in a human club (C: sm_note_new): a trialist signed, bteam's replacement in the B
+        record; the next id, last in the club's arrival order, no draw, no move"""
+        assert self.is_h(club) and role in ROLES and 0 <= q <= I.Q_MAX16
+        c = self.clubs[club]
+        assert len(c.players) < I.SQUAD_MAX + 2       # (C: SM_SQUAD_CAP)
+        p = P(id=len(self.players), name=None, nat=nat, role=role, born=born, q=q, club=club, orig=None, gen=True,
+              filler=False, fa_since=0, moved_w=-1)
+        self.players.append(p)
+        self.add(c, p.id)
+        return p
+
     def add(self, c, pid):
         c.players.append(pid)
         c.rc[self.players[pid].role] += 1
@@ -364,7 +381,7 @@ class World:
             p.q = max(0, min(I.Q_MAX16, p.q + curve(I.AGE_CURVE16, ae) + pr.ih(I.AGE_K)))
             ar = a - (I.RETIRE_GK_SHIFT if p.role == 'G' else 0)
             ret = pr.chance(curve(I.RETIRE16, ar))
-            if ret and p.club == self.hclub:          # nothing fills the human's squad: never below its minima
+            if ret and self.is_h(p.club):          # nothing fills the human's squad: never below its minima
                 H = self.clubs[p.club]
                 ret = len(H.players) > I.SQUAD_MIN and H.rc[p.role] > I.ROLE_MIN[p.role]
             if ret or (p.club == FA and (a >= I.FA_RETIRE_AGE or self.season - p.fa_since >= 1)):
@@ -373,7 +390,7 @@ class World:
                 retired += 1
         freed = 0
         for c in self.clubs:
-            if c.idx == self.hclub or self.frozen:
+            if self.is_h(c.idx) or self.frozen:
                 continue
             xi = set(self.xi_ids(c))
             for pid in list(c.players):
@@ -394,7 +411,7 @@ class World:
             svs[c.level].append(self.squad_value(c))
         smed = {k: sorted(v)[len(v) // 2] or 1 for k, v in svs.items()}
         for c in self.clubs:
-            if c.idx == self.hclub:
+            if self.is_h(c.idx):
                 continue
             ny = 0 if self.frozen else I.YOUTH_MIN + stream(self.seed, self.season, 'ycnt', c.idx).below(I.YOUTH_N)
             for _ in range(ny):
@@ -497,7 +514,7 @@ class World:
         listed = set()
         for c in self.clubs:
             c.arrivals, c.sold_starters = 0, 0
-            if c.idx == self.hclub:
+            if self.is_h(c.idx):
                 continue
             by = defaultdict(list)
             for pid in c.players:
@@ -509,7 +526,7 @@ class World:
         byrole = {r: sorted((p for p in self.players if p.club != RETIRED and p.role == r),
                             key=lambda p: (-p.q, p.id)) for r in ROLES}
         negq = {r: [-p.q for p in byrole[r]] for r in ROLES}
-        buyers = [c for c in self.clubs if c.idx != self.hclub and rng.chance(prof['active16'][kind])]
+        buyers = [c for c in self.clubs if not self.is_h(c.idx) and rng.chance(prof['active16'][kind])]
         key = {c.idx: c.income * (I.BUYER_F0 + rng.below(I.BUYER_FN)) for c in buyers}
         buyers.sort(key=lambda c: (-key[c.idx], c.idx))
         n_moves = 0
@@ -635,7 +652,7 @@ class World:
             for k in idx:
                 p = lst[k]
                 if p.club == RETIRED or p.club == c.idx or p.moved_w == wno or \
-                        p.club == self.hclub:
+                        self.is_h(p.club):
                     continue
                 if p.club == FA:
                     price = self.val(p) * I.PRICE_FREE256 >> 8
@@ -701,7 +718,7 @@ class World:
     def fix_squads(self):
         fills = 0
         for c in self.clubs:
-            if c.idx == self.hclub:
+            if self.is_h(c.idx):
                 continue
             while len(c.players) > I.SQUAD_MAX:
                 self.release(c)
@@ -1016,14 +1033,57 @@ class TestHuman2:
         self.blk = len(w.moves)
 
 
+
+class TestHumanB(TestHuman2):
+    """TestHuman2 plus the human's B team B = w.hclub2 (bteam, MC 12/11): at each of the week shares after
+    TestHuman2's moves, an even share calls up B's best player to H for the season (note_move, price 0, from_seen B)
+    and bteam's replacement goes into B (note_new: B's nationality, 18 years old, his role, half his q); an odd share
+    sends H's worst back to B (note_move, price 0). log lines: TestHuman2's, and ('new', wno, at, club, nat, born,
+    role, q, pid) for sm_run's sm_note_new (pid: the id it must return)."""
+    def __init__(self, weeks=(8, 4)):
+        super().__init__(weeks)
+        self.callups = self.returns = self.news = 0
+
+    def __call__(self, w, wno, at, nbuy):
+        super().__call__(w, wno, at, nbuy)
+        W = self.weeks[wno % 2]
+        shares = sorted({-(-(k * nbuy) // W) for k in range(1, W + 1)})
+        if at not in shares or at == 0:
+            return
+        h, b = w.hclub, w.hclub2
+        H, B = w.clubs[h], w.clubs[b]
+        free = lambda c: [w.players[x] for x in c.players if w.players[x].moved_w != wno]      # noqa: E731
+        if shares.index(at) % 2 == 0:
+            ps = free(B)
+            if not ps or len(H.players) >= I.SQUAD_MAX:
+                return
+            p = min(ps, key=lambda p: (-p.q, p.id))
+            self.log.append((wno, at, p.id, h, 0, b))
+            w.note_move(p, h, 0, wno, b)
+            self.callups += 1
+            born = START_YEAR + w.season - 1 - 18
+            n = w.note_new(b, B.nat, born, p.role, p.q // 2)
+            self.log.append(('new', wno, at, b, B.nat, born, ROLES.index(p.role), p.q // 2, n.id))
+            self.news += 1
+        else:
+            ps = free(H)
+            if not ps or len(B.players) >= I.SQUAD_MAX:
+                return
+            p = min(ps, key=lambda p: (p.q, p.id))
+            self.log.append((wno, at, p.id, b, 0, h))
+            w.note_move(p, b, 0, wno, h)
+            self.returns += 1
+
+
 def run(seasons=20, seed=1, profile='realistic', world=WORLD, quiet=False, trace=None, tables_out=None, human=None,
-        league='float', host=(), hclub=None, frozen=False):
+        league='float', host=(), hclub=None, frozen=False, hclub2=None):
     """v3's run() with the same metrics (report.py reads both); trace: a list of (step, season, n moves, hash
     players, hash clubs); tables_out: a list of every season's final tables (the C runner's input)."""
     t0 = time.time()
     w = World(seed, profile, world)
     w.human = human
     w.hclub = hclub
+    w.hclub2 = hclub2
     w.frozen = frozen
     tr = trace if trace is not None else []
     tr.append(('init', 1, 0) + w.hashes())

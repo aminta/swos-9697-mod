@@ -82,6 +82,9 @@ def main():
                     "SM_RUN_HUMAN) and the goldens / tables as tables-h-, golden-h-")
     ap.add_argument('--human2', action='store_true', help="oracle_i.TestHuman2 (weeks, contested buys): human2-<tag>.tsv, "
                     "tables-h2-, golden-h2-")
+    ap.add_argument('--humanb', action='store_true', help="oracle_i.TestHumanB (TestHuman2 + the human's B team "
+                    "= (hclub + 1) mod clubs: call-ups, returns, sm_note_new replacements): humanb-<tag>.tsv, "
+                    "tables-hb-, golden-hb-")
     ap.add_argument('--hclub', type=int, help="the human's club (SM_CF_HUMAN; default with --human / --human2: "
                     "(7 x seed + 3) mod clubs); written as human-*.tsv's first line 'human IDX'")
     ap.add_argument('--frozen', action='store_true', help="the career option ageing NO (SmWorld.frozen): files as "
@@ -94,14 +97,15 @@ def main():
     snap, cidx = snapshot(w0)
     open(os.path.join(a.out, 'world.smw'), 'wb').write(snap)
     tr, tabs = [], []
-    hum = O.TestHuman2() if a.human2 else O.TestHuman() if a.human else None
+    hum = O.TestHumanB() if a.humanb else O.TestHuman2() if a.human2 else O.TestHuman() if a.human else None
     if a.hclub is None and hum:
         a.hclub = (7 * a.seed + 3) % len(w0.clubs)
     host = () if not a.league or a.league == 'none' else tuple(a.league.split(','))
     res, w = O.run(a.seasons, a.seed, a.profile, a.world, quiet=True, trace=tr, tables_out=tabs, human=hum,
-                   league='int' if a.league else 'float', host=host, hclub=a.hclub, frozen=a.frozen)
+                   league='int' if a.league else 'float', host=host, hclub=a.hclub, frozen=a.frozen,
+                   hclub2=(a.hclub + 1) % len(w0.clubs) if a.humanb else None)
     tag = f'{a.profile}-s{a.seed}'
-    h = 'h2-' if a.human2 else 'h-' if a.human else 'l-' if a.league else ''
+    h = 'hb-' if a.humanb else 'h2-' if a.human2 else 'h-' if a.human else 'l-' if a.league else ''
     if a.frozen:
         h = 'f' + (h or '-')
     open(os.path.join(a.out, f'tables-{h}{tag}.smt'), 'wb').write(tables_bin(tabs, cidx, bool(a.league)))
@@ -109,9 +113,11 @@ def main():
         with open(os.path.join(a.out, f'league-{tag}.txt'), 'w') as f:
             f.write((' '.join(str(cidx[c]) for c in host) or 'none') + '\n')
     if hum:
-        with open(os.path.join(a.out, f'human{"f" if a.frozen else ""}{"2" if a.human2 else ""}-{tag}.tsv'), 'w') as f:
+        with open(os.path.join(a.out, f'human{"f" if a.frozen else ""}{"2" if a.human2 else "b" if a.humanb else ""}-{tag}.tsv'), 'w') as f:
             if a.hclub is not None:
                 f.write(f'human {a.hclub}\n')
+            if a.humanb:
+                f.write(f'human2 {(a.hclub + 1) % len(w0.clubs)}\n')
             for x in hum.log:
                 f.write('\t'.join(map(str, x)) + '\n')
     with open(os.path.join(a.out, f'golden-{h}moves-{tag}.tsv'), 'w') as f:
@@ -120,6 +126,9 @@ def main():
     with open(os.path.join(a.out, f'golden-{h}trace-{tag}.tsv'), 'w') as f:
         for t in tr:
             f.write(f'{t[0]}\t{t[1]}\t{t[2]}\t{t[3]:08x}\t{t[4]:08x}\n')
+    if a.humanb:
+        print(f'TestHumanB: {hum.callups} call-ups, {hum.returns} returns, {hum.news} new players, '
+              f'{hum.contested} contested buys')
     if a.human2:
         print(f'TestHuman2: {hum.contested} contested buys ({hum.negative} with the seller\'s cash going negative, '
               f'{hum.rereleased} of players the buyer had released), {len(hum.log)} human moves')

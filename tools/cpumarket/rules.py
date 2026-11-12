@@ -1,0 +1,75 @@
+"""CPU market (4.3): the rules table. Every number the oracle uses lives here, so the C port copies one table.
+
+Units:
+- q: a player's level, the game's own price byte = the sum of the 7 skills (0..49); a goalkeeper's quality (0..49).
+- money: 'value' units, value(q, age) below; a club's income and cash are in the same units.
+
+Two activity profiles (Davide chooses on the numbers): REALISTIC (summer 2026 TM-like activity) and CALM.
+"""
+
+RULES_VERSION = 2
+
+# --- seasons -------------------------------------------------------------------------------------------------
+GOALS_HOME = 1.40            # expected goals of two equal teams, home / away
+GOALS_AWAY = 1.10
+STRENGTH_K = 0.065           # log goal ratio per point of XI strength difference (calibrated on the strength check)
+XI = {'G': 1, 'D': 4, 'M': 4, 'A': 2}   # the best XI by role (other outfield players fill a short role)
+
+# --- ageing (a pure function of seed, player id and season: never stored) ------------------------------------
+# mean q change a season by age at the season's start; goalkeepers use age - GK_AGE_SHIFT
+AGE_CURVE = [(17, 2.6), (19, 2.1), (21, 1.6), (23, 0.8), (25, 0.2), (27, -0.3), (29, -0.8), (31, -1.6),
+             (33, -2.4), (35, -3.2), (99, -3.5)]
+AGE_NOISE = 1.3              # sd of the yearly change
+GK_AGE_SHIFT = 2
+Q_MAX = 49
+BORN_MISSING = 1999          # 1,535 players without a birth year
+
+# retirement: probability at the season end by age (pure function too)
+RETIRE = [(32, 0.0), (33, 0.10), (34, 0.25), (35, 0.40), (36, 0.60), (37, 0.80), (99, 1.0)]
+RETIRE_GK_SHIFT = 2
+
+# --- youngsters -------------------------------------------------------------------------------------------
+YOUTH_PER_SEASON = (1, 3)    # per club, uniform
+YOUTH_AGE = (17, 19)
+YOUTH_Q_BELOW = 10.0
+YOUTH_FEEDBACK = 3.0         # + this x (the world's mean q now - season 1's): keeps the world's level steady          # mean youngster q = the club's starters' median - this
+YOUTH_Q_SD = 3.5
+
+# --- squads -----------------------------------------------------------------------------------------------
+SQUAD_MIN, SQUAD_MAX = 16, 30          # 16 + up to 14 extras (pack 'extra': 14)
+ROLE_MIN = {'G': 2, 'D': 5, 'M': 5, 'A': 2}
+ROLE_TARGET = {'G': 3, 'D': 9, 'M': 10, 'A': 5}   # scaled to the club's target size
+TARGET_SIZE = 27
+
+# --- money --------------------------------------------------------------------------------------------------
+def value(q, age):
+    a = 1.3 if age <= 23 else 1.0 if age <= 28 else 0.8 if age <= 30 else 0.55 if age <= 32 else 0.3
+    return 2.718281828 ** (0.16 * (q - 25)) * a * 100.0
+
+
+INCOME_SHARE = 0.25          # season-1 level income = this x the level's median squad value
+PLACE_FACTOR = (1.5, 0.7)    # income factor for the champion .. the last club (linear)
+BRAND_DECAY = 0.02           # a club's 'brand' (log of its squad value vs its level, season 1) fades this a season
+BRAND_WEIGHT = 0.6
+BRAND_SUCCESS = 0.05         # brand change a season: champion +this .. last -this
+TRANSFER_SHARE = 0.50        # share of the season's income free for transfers (the rest = running costs)
+CASH_CAP = 1.5               # unspent transfer money carried over, at most this x the season's income
+PRICE_LISTED = 1.0           # price = value x this (a listed player) / x UNLISTED (a starter the club keeps)
+PRICE_UNLISTED = 1.5
+PRICE_FOREIGN = 1.15         # a move abroad costs more; HOME_BIAS = how much a club prefers its own country
+HOME_BIAS = 0.6              # probability that a buyer looks at home first
+
+# --- the market -----------------------------------------------------------------------------------------------
+PROFILES = {
+    'realistic': {'arrivals': {'summer': 8, 'winter': 2}, 'active': {'summer': 0.95, 'winter': 0.55},
+                  'upgrade_min': 1.0, 'sell_starters': 2, 'contract_end': 0.12},
+    'calm':      {'arrivals': {'summer': 3, 'winter': 1}, 'active': {'summer': 0.80, 'winter': 0.30},
+                  'upgrade_min': 3.0, 'sell_starters': 1, 'contract_end': 0.05},
+}
+LEVEL_CAP_PCT = 0.95         # a buyer never takes a player above its level's starters' 95th percentile + LEVEL_CAP_MARGIN
+LEVEL_CAP_MARGIN = 3.0
+CANDIDATES = 160             # players looked at per need (the best first)
+PICK_AMONG = 4               # the buyer picks at random among the first acceptable ones
+SURPLUS_AGE = 31             # surplus = over the role target; ageing players are listed first
+# profile 'contract_end': at the season end a player outside his club's best XI leaves on a free with this probability
+PRICE_FREE = 0.20            # signing a free agent: this x his value (signing-on fee)

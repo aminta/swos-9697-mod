@@ -167,3 +167,17 @@ D 9 x 18 = 162 rows; the 36 stand-ins stay off-file, pool 253, as in 4.1) theref
   192..347 are those of the 4.1 slots (102, 100..255), so the import must move them with the clubs (OPEN, import
   piece: not covered by S7-G).
 - Dormant build (no league over two files): exe + DATA md5-identical to 42-s1rank 78fbf73.
+
+## Not save room: the CPU market's sidecar NAME.MKT (4.3, Mercato CPU, 2026-11-12)
+
+- **NAME.MKT** (the career's sidecar next to its .CAR, plan item 5): the market's world records (players, clubs:
+  ~120 KB for World 2026-27), plus two fixed records for a window or season end left open between two game days.
+  **0 B of the .CAR (EN items) and 0 B of the career cache.**
+- **SmWin** (engine market/swosmarket.h): `SM_WIN_SAVE(nc, nkeys) = 28 + 2*nc + 4*nkeys` B. World 2026-27 (2,226
+  clubs, 121 level keys): **4,964 B**. Holds phase, kind, buyers, cursor, wno, the window's PCG32 state, the buyers'
+  order and the level caps. The players' LISTED / MOVED flags and the clubs' arrivals / sold_starters are in the world
+  records already, saved as they are.
+- **SmSeasonEnd**: `SM_SE_SAVE(nkeys) = 8 + 4*nkeys` B. World 2026-27: **492 B** (phase, cursor, the squad-value
+  medians).
+- Not saved: the engine's kept role lists. A loaded world sets `lst_np = 0` and the next step rebuilds them, with the
+  same result.

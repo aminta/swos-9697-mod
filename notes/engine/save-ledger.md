@@ -170,14 +170,30 @@ D 9 x 18 = 162 rows; the 36 stand-ins stay off-file, pool 253, as in 4.1) theref
 
 ## Not save room: the CPU market's sidecar NAME.MKT (4.3, Mercato CPU, 2026-11-12)
 
-- **NAME.MKT** (the career's sidecar next to its .CAR, plan item 5): the market's world records (players, clubs:
-  ~120 KB for World 2026-27), plus two fixed records for a window or season end left open between two game days.
-  **0 B of the .CAR (EN items) and 0 B of the career cache.**
-- **SmWin** (engine market/swosmarket.h): `SM_WIN_SAVE(nc, nkeys) = 28 + 2*nc + 4*nkeys` B. World 2026-27 (2,226
-  clubs, 121 level keys): **4,964 B**. Holds phase, kind, buyers, cursor, wno, the window's PCG32 state, the buyers'
-  order and the level caps. The players' LISTED / MOVED flags and the clubs' arrivals / sold_starters are in the world
-  records already, saved as they are.
-- **SmSeasonEnd**: `SM_SE_SAVE(nkeys) = 8 + 4*nkeys` B. World 2026-27: **492 B** (phase, cursor, the squad-value
-  medians).
+- **NAME.MKT** (the career's sidecar next to its .CAR, plan item 5): **0 B of the .CAR (EN items) and 0 B of the
+  career cache.** Format v1 = the engine's records as they are, little-endian:
+  - header + scalars (~128 B): 'SMK1', format and rules versions, **the .CAR's FNV-1a** (the pairing, below), seed,
+    season, profile, q0, drift, base_min, next_pid, np, nc, open;
+  - `level_base` + `level_youth`: 8·nkeys B (sm_init's season-1 values; World 2026-27: 968 B);
+  - players: **16·np B** (SmPlayer, retired ones dropped by sm_compact);
+  - clubs: **Σ (32 + 4·n_c) B** (SmClub's 32-B head + its players' ids in arrival order);
+  - **SmWin**: `SM_WIN_SAVE(nc, nkeys) = 28 + 2*nc + 4*nkeys` B (window state: phase, kind, buyers, cursor, wno, the
+    PCG32 state, the buyers' order, the level caps); World 2026-27: **4,964 B**;
+  - **SmSeasonEnd**: `SM_SE_SAVE(nkeys) = 8 + 4*nkeys` B (phase, cursor, the squad-value medians); World 2026-27:
+    **492 B**.
+- **World 2026-27, measured** (oracle v3i realistic, seed 1; nc 2,226, nkeys 121):
+  - season 1: np 60,680 -> ~1.25 MB;
+  - season 19: np 65,094, 59,540 in squads -> 1,041,504 + 309,392 + 5,456 + ~1,100 = **~1.36 MB**;
+  - maximum over 20 seasons: np 69,498 -> **~1.43 MB**.
+  The earlier "~120 KB" counted only a player-to-club map and was wrong.
+- The players' LISTED / MOVED flags and the clubs' arrivals / sold_starters are in those records, saved as they are
+  mid-window.
 - Not saved: the engine's kept role lists. A loaded world sets `lst_np = 0` and the next step rebuilds them, with the
   same result.
+- Packing (later, if MC wants a smaller file): an original player (pid < 60,680) needs only club + q + flags +
+  fa_since (6 B, the rest is in the world's team files). That gives about 0.9-1.0 MB at season 19.
+- **Pairing with the .CAR** (0 B in the .CAR):
+  - The .MKT stores the FNV-1a of the .CAR bytes written at the same save.
+  - At load the hook hashes the .CAR it just read. A missing .MKT, or a hash that differs, never mixes the two: the
+    career loads with the market off for the season, a warning is shown, and the market restarts from the shipped
+    world at the next season end (details in internal/handoff/mercato-integration.md).

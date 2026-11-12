@@ -64,7 +64,7 @@ def test_v1_oracle_order():
 
 def test_records():
     """every loc of the World 2026-27 v1 PIDMAP reads its player's own record from a real build's DATA (TMW5 / XTW5 /
-    RS5); the pool clubs' players past 16 have none (mkseason writes no XTRA block for the pool)"""
+    RS5), and every pid has one (MC 13/11): FAILs on builds before the pool's XTRA block (backlog-43 (c))"""
     if not os.path.isdir(DATA):
         return None, f'SKIP: no {DATA}'
     rows = pidmap.world_rows(WORLD)
@@ -77,18 +77,17 @@ def test_records():
             return False, f'pid {pid}: PIDMAP loc {m["loc"][pid]:06x} != {x["loc"]:06x}'
         r = rd(x['loc'])
         f, _, s = pidmap.unpack_loc(x['loc'])
-        if r is None:
-            if not (f & 128 and s >= 16):
-                bad.append((pid, 'no record'))
-            none += 1
+        if r is None:                            # (MC 13/11: 0 after the pool's XTRA block, backlog-43 (c);
+            none += 1                            #  the host's generated record is only a fallback)
+            if len(bad) < 5:
+                bad.append((pid, x['club'], 'no record' + (' (pool, slot %d)' % s if f & 128 else '')))
             continue
         nm = r[3:25].split(b'\0')[0].decode('latin-1')
         if nm == x['name']:
             ok += 1
         else:
             bad.append((pid, x['name'], nm))
-    return not bad, f'{ok} records = their players, {none} pool players past slot 15 without one' + (
-        f'; wrong: {bad[:5]}' if bad else '')
+    return not bad, f'{ok} records = their players, {none} without a record' + (f'; first: {bad[:5]}' if bad else '')
 
 
 def test_idempotent():

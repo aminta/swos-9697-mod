@@ -5,7 +5,8 @@ pid: the engine's player id (SmPlayer.pid). Registry v1 gives pids 0..N-1 in the
 players.csv rows: oracle_i.World), so v1 pids are the engine tests' pids. An update keeps every live pid, appends new
 players at the end (same order) and retires the ones that left; a pid is never reused.
 
-Match key per players.csv row (the world build with TM_ID_COL=1: its last column 'tm'):
+Match key per players.csv row (the world build with TM_ID_COL=1: its last column 'tm'). Format rule (MC 13/11):
+exactly two kinds; the generated reserves are 't' (their synthetic id is in the tm column), there is no kind 'r'.
   kind 't': the tm column (a Transfermarkt player id, or a generated reserve's synthetic id tm_club*100-k);
   kind 'c': no tm id: country:club:name (a 'c' player who changes club gets a new pid: no source id).
 Per data version, rows in the canonical order: (1) (kind, key, club) of a live registry row -> that pid; (2) else

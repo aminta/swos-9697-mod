@@ -135,6 +135,7 @@ class World:
         self.profile = profile
         self.players, self.clubs, self.countries = [], [], {}
         self.moves = []
+        self.human, self.listed = None, set()     # human(w, wno, at, nbuy): the host's moves before buyer `at`
         self.load(world)
         self.season = 1
         self.names = self._names()
@@ -484,7 +485,10 @@ class World:
         key = {c.idx: c.income * (I.BUYER_F0 + rng.below(I.BUYER_FN)) for c in buyers}
         buyers.sort(key=lambda c: (-key[c.idx], c.idx))
         n_moves = 0
-        for c in buyers:
+        self.listed = listed
+        for i, c in enumerate(buyers):
+            if self.human:
+                self.human(self, wno, i, len(buyers))
             hi, lo25 = cap[c.level]
             for role, lo, why in self.needs(c, lo25):
                 if c.arrivals >= cap_n:
@@ -494,8 +498,30 @@ class World:
                     continue
                 self.transfer(p, c, price, kind, why, wno, listed)
                 n_moves += 1
+        if self.human:
+            self.human(self, wno, len(buyers), len(buyers))
+        self.listed = set()
         fills = self.fix_squads()
         return n_moves, fills, len(self.moves) - mv0
+
+    def note_move(self, p, to, price, wno):
+        """the host's own move (the human's) inside window wno, between two buyers (the C module's sm_note_move):
+        the player counts as moved in the window; sold_starters and arrivals count as for a CPU move."""
+        if p.club >= 0:
+            s = self.clubs[p.club]
+            if to >= 0 and p.id not in self.listed:
+                s.sold_starters += 1
+            self.rem(s, p.id)
+            s.cash += price
+        if to >= 0:
+            c = self.clubs[to]
+            self.add(c, p.id)
+            c.cash -= price
+            c.arrivals += 1
+        else:
+            p.fa_since = self.season
+        p.club, p.moved_w = to, wno
+        self.listed.discard(p.id)
 
     def needs(self, c, lo25):
         out = []
@@ -744,11 +770,60 @@ def gini(v):
     return sum((2 * (i + 1) - n - 1) * x for i, x in enumerate(v)) / (n * s)
 
 
-def run(seasons=20, seed=1, profile='realistic', world=WORLD, quiet=False, trace=None, tables_out=None):
+class TestHuman:
+    """The engine's injection test (smw.py --human): 1-3 human moves a window - before the first buyer or after the
+    last (even / odd windows), then at a third and two thirds of the buyers - by fixed rules on the world as it is
+    then: the club H = wno x 37 mod clubs buys the best player of another club, sells its worst to another club, or
+    releases its worst / signs the best free agent. log: (wno, at, pid, to, price) for sm_run's SM_RUN_HUMAN."""
+    def __init__(self):
+        self.log = []
+
+    def __call__(self, w, wno, at, nbuy):
+        nc = len(w.clubs)
+        h = wno * 37 % nc
+        pos = [0 if wno % 2 == 0 else nbuy, nbuy // 3, 2 * nbuy // 3][:1 + wno % 3]
+        for j, a in enumerate(pos):
+            if a != at:
+                continue
+            H = w.clubs[h]
+            t = (wno + j) % 3
+            free = lambda p: p.moved_w != wno                     # noqa: E731
+            if t == 0:                                  # H buys the best of S
+                S = w.clubs[(h + 1 + 101 * j + wno) % nc]
+                ps = [w.players[x] for x in S.players if free(w.players[x])]
+                if S is H or len(S.players) <= I.SQUAD_MIN or len(H.players) >= I.SQUAD_MAX or not ps:
+                    continue
+                p = min(ps, key=lambda p: (-p.q, p.id))
+                mv = (p, H.idx, w.val(p))
+            elif t == 1:                                # H sells its worst to S
+                S = w.clubs[(h + 3 + 7 * j + wno) % nc]
+                ps = [w.players[x] for x in H.players if free(w.players[x])]
+                if S is H or len(S.players) >= I.SQUAD_MAX or not ps:
+                    continue
+                p = min(ps, key=lambda p: (p.q, p.id))
+                mv = (p, S.idx, w.val(p) // 2)
+            elif wno // 3 % 2 == 0:                     # H releases its worst
+                ps = [w.players[x] for x in H.players if free(w.players[x])]
+                if not ps:
+                    continue
+                p = min(ps, key=lambda p: (p.q, p.id))
+                mv = (p, FA, 0)
+            else:                                       # H signs the best free agent
+                ps = [p for p in w.players if p.club == FA and free(p)]
+                if not ps or len(H.players) >= I.SQUAD_MAX:
+                    continue
+                p = min(ps, key=lambda p: (-p.q, p.id))
+                mv = (p, H.idx, 0)
+            self.log.append((wno, at, mv[0].id, mv[1], mv[2]))
+            w.note_move(mv[0], mv[1], mv[2], wno)
+
+
+def run(seasons=20, seed=1, profile='realistic', world=WORLD, quiet=False, trace=None, tables_out=None, human=None):
     """v3's run() with the same metrics (report.py reads both); trace: a list of (step, season, n moves, hash
     players, hash clubs); tables_out: a list of every season's final tables (the C runner's input)."""
     t0 = time.time()
     w = World(seed, profile, world)
+    w.human = human
     tr = trace if trace is not None else []
     tr.append(('init', 1, 0) + w.hashes())
     s1, xi1, rows = {}, {}, []

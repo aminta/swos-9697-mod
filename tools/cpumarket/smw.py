@@ -1,7 +1,8 @@
 """The C market module's test inputs and goldens from oracle v3i (engine repo tests/market/):
 - world.smw: the world as loaded, before sm_init (little-endian, layout below);
 - tables-<profile>-s<seed>.smt: every season's final tables (the league the driver played; sm_season_end's input);
-- golden-moves.tsv / golden-trace.tsv: v3i's moves and hashes after every step (what sm_run must print).
+- golden-moves.tsv / golden-trace.tsv: v3i's moves and hashes after every step (what sm_run must print);
+- --human: the same with oracle_i.TestHuman's moves between the buyers (human-<tag>.tsv, tables-h-, golden-h-).
 
 python3 tools/cpumarket/smw.py WORLD_DIR OUT_DIR [--seed 1] [--profile calm] [--seasons 20]
 
@@ -73,19 +74,27 @@ def main():
     ap.add_argument('--seed', type=int, default=1)
     ap.add_argument('--profile', default='calm')
     ap.add_argument('--seasons', type=int, default=20)
+    ap.add_argument('--human', action='store_true', help="with oracle_i.TestHuman's moves: human-<tag>.tsv (sm_run "
+                    "SM_RUN_HUMAN) and the goldens / tables as tables-h-, golden-h-")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     w0 = O.World(a.seed, a.profile, a.world)
     snap, cidx = snapshot(w0)
     open(os.path.join(a.out, 'world.smw'), 'wb').write(snap)
     tr, tabs = [], []
-    res, w = O.run(a.seasons, a.seed, a.profile, a.world, quiet=True, trace=tr, tables_out=tabs)
+    hum = O.TestHuman() if a.human else None
+    res, w = O.run(a.seasons, a.seed, a.profile, a.world, quiet=True, trace=tr, tables_out=tabs, human=hum)
     tag = f'{a.profile}-s{a.seed}'
-    open(os.path.join(a.out, f'tables-{tag}.smt'), 'wb').write(tables_bin(tabs, cidx))
-    with open(os.path.join(a.out, f'golden-moves-{tag}.tsv'), 'w') as f:
+    h = 'h-' if a.human else ''
+    open(os.path.join(a.out, f'tables-{h}{tag}.smt'), 'wb').write(tables_bin(tabs, cidx))
+    if hum:
+        with open(os.path.join(a.out, f'human-{tag}.tsv'), 'w') as f:
+            for x in hum.log:
+                f.write('\t'.join(map(str, x)) + '\n')
+    with open(os.path.join(a.out, f'golden-{h}moves-{tag}.tsv'), 'w') as f:
         for m in w.moves:
             f.write('\t'.join(map(str, m)) + '\n')
-    with open(os.path.join(a.out, f'golden-trace-{tag}.tsv'), 'w') as f:
+    with open(os.path.join(a.out, f'golden-{h}trace-{tag}.tsv'), 'w') as f:
         for t in tr:
             f.write(f'{t[0]}\t{t[1]}\t{t[2]}\t{t[3]:08x}\t{t[4]:08x}\n')
     print(f'{a.out}: {len(w0.players)} players, {len(w0.clubs)} clubs, {res["moves_total"]} moves, '

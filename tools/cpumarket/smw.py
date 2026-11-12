@@ -1,0 +1,96 @@
+"""The C market module's test inputs and goldens from oracle v3i (engine repo tests/market/):
+- world.smw: the world as loaded, before sm_init (little-endian, layout below);
+- tables-<profile>-s<seed>.smt: every season's final tables (the league the driver played; sm_season_end's input);
+- golden-moves.tsv / golden-trace.tsv: v3i's moves and hashes after every step (what sm_run must print).
+
+python3 tools/cpumarket/smw.py WORLD_DIR OUT_DIR [--seed 1] [--profile calm] [--seasons 20]
+
+world.smw (all little-endian):
+  'SMW1' u32 1, u32 players, u32 clubs, u16 countries, u16 divisions, u16 levels (keys), u16 homes, u16 start year
+  per country (the league countries, pack order): u16 first division, u16 divisions, u16 levels,
+      per level: u16 first local division, u16 local divisions, u16 level key
+  per division (global, country order): u16 country, u16 local index, u8 promoted, u8 relegated, u16 size
+  per club: u16 home (the clubs.csv country, interned), u16 league country (0xFFFF none), i16 local division (-1),
+      u16 level key, u16 players, then u32 player ids (arrival order)
+  per player: u8 role (0 G, 1 D, 2 M, 3 A), u16 nat, u16 born, u16 q16, i16 club
+tables-*.smt: 'SMT1' u16 seasons; per season: u16 tables; per table: u16 country, u16 local division, u16 rows,
+  rows of (u16 club, u16 points, u16 games) in the final order.
+"""
+import argparse
+import os
+import struct
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import oracle_i as O  # noqa: E402
+
+
+def snapshot(w):
+    cns = list(w.countries)
+    cidx = {cn: k for k, cn in enumerate(cns)}
+    homes = {}
+    for c in w.clubs:
+        homes.setdefault(c.country, len(homes))
+    b = bytearray(b'SMW1' + struct.pack('<IIIHHHHH', 1, len(w.players), len(w.clubs), len(cns),
+                                        sum(len(w.countries[cn]['divs']) for cn in cns), len(w.level_keys),
+                                        len(homes), O.START_YEAR))
+    divs, d0 = [], 0
+    for cn in cns:
+        co = w.countries[cn]
+        b += struct.pack('<HHH', d0, len(co['divs']), len(co['levels']))
+        for L, ds in enumerate(co['levels']):
+            assert ds == list(range(ds[0], ds[0] + len(ds))), (cn, L, ds)     # (a level = consecutive divisions)
+            b += struct.pack('<HHH', ds[0], len(ds), w.level_keys.index((cn, L)))
+        for i, dv in enumerate(co['divs']):
+            divs.append((cidx[cn], i, dv.get('promoted', 0) or 0, dv.get('relegated', 0) or 0, co['size'][i]))
+        d0 += len(co['divs'])
+    for x in divs:
+        b += struct.pack('<HHBBH', *x)
+    for c in w.clubs:
+        lc = cidx.get(c.country, 0xFFFF) if c.div is not None else 0xFFFF
+        b += struct.pack('<HHhHH', homes[c.country], lc, -1 if c.div is None else c.div, c.level, len(c.players))
+        b += struct.pack(f'<{len(c.players)}I', *c.players)
+    for p in w.players:
+        b += struct.pack('<BHHHh', O.ROLES.index(p.role), p.nat, p.born, p.q, p.club)
+    return bytes(b), cidx
+
+
+def tables_bin(seasons, cidx):
+    b = bytearray(b'SMT1' + struct.pack('<H', len(seasons)))
+    for final in seasons:
+        b += struct.pack('<H', len(final))
+        for (cn, dv), rows in final.items():
+            b += struct.pack('<HHH', cidx[cn], dv, len(rows))
+            for i, pts, gm in rows:
+                b += struct.pack('<HHH', i, pts, gm)
+    return bytes(b)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('world')
+    ap.add_argument('out')
+    ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--profile', default='calm')
+    ap.add_argument('--seasons', type=int, default=20)
+    a = ap.parse_args()
+    os.makedirs(a.out, exist_ok=True)
+    w0 = O.World(a.seed, a.profile, a.world)
+    snap, cidx = snapshot(w0)
+    open(os.path.join(a.out, 'world.smw'), 'wb').write(snap)
+    tr, tabs = [], []
+    res, w = O.run(a.seasons, a.seed, a.profile, a.world, quiet=True, trace=tr, tables_out=tabs)
+    tag = f'{a.profile}-s{a.seed}'
+    open(os.path.join(a.out, f'tables-{tag}.smt'), 'wb').write(tables_bin(tabs, cidx))
+    with open(os.path.join(a.out, f'golden-moves-{tag}.tsv'), 'w') as f:
+        for m in w.moves:
+            f.write('\t'.join(map(str, m)) + '\n')
+    with open(os.path.join(a.out, f'golden-trace-{tag}.tsv'), 'w') as f:
+        for t in tr:
+            f.write(f'{t[0]}\t{t[1]}\t{t[2]}\t{t[3]:08x}\t{t[4]:08x}\n')
+    print(f'{a.out}: {len(w0.players)} players, {len(w0.clubs)} clubs, {res["moves_total"]} moves, '
+          f'{len(snap)} B snapshot, state {res["state_hash"]}')
+
+
+if __name__ == '__main__':
+    main()

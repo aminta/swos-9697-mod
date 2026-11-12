@@ -168,6 +168,9 @@ class World:
         keys = {}                                   # level keys -> small ints, by first appearance (clubs' order)
         for c in self.clubs:
             c.level = keys.setdefault(self.level_key(c), len(keys))
+        for cn, co in self.countries.items():       # every league level too (a promotion never makes a new key)
+            for L in range(len(co['levels'])):
+                keys.setdefault((cn, L), len(keys))
         self.level_keys = list(keys)
 
     def _levels(self, league, byk):
@@ -216,10 +219,7 @@ class World:
         return (c.country, 0)
 
     def relevel(self, c):
-        k = self.level_key(c)
-        if k not in self.level_keys:                # (a key no club had in season 1: a new small int)
-            self.level_keys.append(k)
-        c.level = self.level_keys.index(k)
+        c.level = self.level_keys.index(self.level_key(c))
 
     def age(self, p):
         return START_YEAR + self.season - 1 - p.born
@@ -424,7 +424,7 @@ class World:
             self.rem(self.clubs[p.club], p.id)
         p.club = RETIRED
 
-    def make_player(self, c, youth=False, role=None):
+    def make_player(self, c, youth=False, role=None, why='youth'):
         """A youngster or a filler: a pure function of (seed, season, its id = slot); the host rebuilds its record
         and name from (seed, season, slot, club, role, q16, born)."""
         if role is None:
@@ -447,7 +447,7 @@ class World:
               moved_w=-1)
         self.players.append(p)
         self.add(c, p.id)
-        self.moves.append((self.season, 'youth' if youth else 'filler', role, p.id, -3, c.idx, p.q * 10000 + p.born))
+        self.moves.append((self.season, 'youth' if youth else 'filler', why, p.id, -3, c.idx, p.q * 10000 + p.born))
         return p
 
     # ---------------------------------------------------------------- market
@@ -629,7 +629,7 @@ class World:
             self.add(c, best.id)
             self.moves.append((self.season, 'free', why, best.id, FA, c.idx, 0))
         else:
-            self.make_player(c, role=role)
+            self.make_player(c, role=role, why=why)
 
     # ---------------------------------------------------------------- checks / hashes
     def check(self):

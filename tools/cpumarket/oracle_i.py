@@ -1,0 +1,844 @@
+"""CPU market (4.3) oracle v3i: oracle v3 (oracle.py) in integer arithmetic with the engine's PRNG, the bit-exact
+reference of the C module (swos-competition-engine market/, internal/handoff/cpumarket-c-api.md).
+
+The same rules (rules.py, as integers in rules_i.py) and the same order of decisions as v3; what differs:
+- q16 (q x 16) and integer money; every float of v3 is an integer table or a fixed-point product (floor);
+- the PRNG is the engine's PCG32 (format/swc_format.c: swc_rng_seed / next / below / stream) bit for bit;
+  every draw comes from a substream swc_rng_stream(seed, season, fnv1a(purpose bytes + id u32 LE));
+- gauss -> Irwin-Hall of 4 below(K) draws, centred; random() < p -> below(65536) < p16; sample(k of n) -> Floyd's
+  set, ascending; choice -> below(len);
+- every sort has a total key (the key, then the id), never the list's order;
+- the league season (Poisson results) is the driver's, not the market's: it has its own float RNG and gives the
+  market the final tables (order, points, games), as the game will.
+
+What the C module must reproduce: the moves (moves TSV) and the two hashes (players / clubs) after every step
+(init, each window, each season end) - trace TSV.
+
+Usage: python3 tools/cpumarket/oracle_i.py [--seasons 20] [--seed 1] [--profile realistic|calm] [--out DIR]
+"""
+import argparse
+import csv
+import glob
+import json
+import math
+import os
+import random
+import struct
+import sys
+import time
+from collections import Counter, defaultdict
+from fractions import Fraction
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import rules_i as I  # noqa: E402
+
+WORLD = os.environ.get('CPUM_WORLD', os.path.expanduser('~/swos-mod/internal/world2526/world5tm-403c19'))
+SKILLS = ('pa', 've', 'he', 'ta', 'co', 'sp', 'fi')
+ROLES = I.ROLES
+START_YEAR = 2026
+TOP = ('ENG', 'ESP', 'ITA', 'GER', 'FRA', 'POR', 'NED', 'BRA', 'ARG', 'TUR', 'SCO', 'BEL')
+M64 = (1 << 64) - 1
+M32 = 0xFFFFFFFF
+FA, RETIRED = -1, -2                          # a player's club: >= 0, a free agent, retired
+
+
+# ---------------------------------------------------------------- the engine's primitives (format/swc_format.c)
+def fnv1a(b, h=2166136261):
+    for x in b:
+        h = ((h ^ x) * 16777619) & M32
+    return h
+
+
+class Rng:
+    """PCG32, swc_rng_* bit for bit."""
+    __slots__ = ('state', 'inc')
+
+    def __init__(self, initstate, initseq):
+        self.state = 0
+        self.inc = ((initseq << 1) | 1) & M64
+        self.next()
+        self.state = (self.state + initstate) & M64
+        self.next()
+
+    def next(self):
+        old = self.state
+        self.state = (old * 6364136223846793005 + self.inc) & M64
+        xs = (((old >> 18) ^ old) >> 27) & M32
+        rot = old >> 59
+        return ((xs >> rot) | (xs << ((32 - rot) & 31))) & M32
+
+    def below(self, n):
+        if n <= 1:
+            return 0
+        mask = n - 1
+        mask |= mask >> 1
+        mask |= mask >> 2
+        mask |= mask >> 4
+        mask |= mask >> 8
+        mask |= mask >> 16
+        while True:
+            x = self.next() & mask
+            if x < n:
+                return x
+
+    def ih(self, k):
+        """Irwin-Hall of 4 below(k), centred (v3's gauss)."""
+        return self.below(k) + self.below(k) + self.below(k) + self.below(k) - 2 * (k - 1)
+
+    def chance(self, p16):
+        return self.below(65536) < p16
+
+
+def stream(seed, season, purpose, ident):
+    """swc_rng_stream(seed, season, fnv1a(purpose bytes + ident u32 LE))."""
+    pur = fnv1a(purpose.encode() + struct.pack('<I', ident & M32))
+    h = fnv1a(struct.pack('<II', season & M32, pur))
+    return Rng(seed & M64, ((h << 32) | pur) & M64)
+
+
+def asr(x, n):
+    """x >> n, floor (the C module: an explicit floor shift for negatives)."""
+    return x >> n
+
+
+def curve(tab, x):
+    for lim, v in tab:
+        if x <= lim:
+            return v
+    return tab[-1][1]
+
+
+class P:
+    __slots__ = ('id', 'name', 'nat', 'role', 'born', 'q', 'club', 'orig', 'gen', 'filler', 'fa_since', 'moved_w')
+
+    def __init__(self, **kw):
+        for k in self.__slots__:
+            setattr(self, k, kw.get(k))
+
+
+class C:
+    __slots__ = ('idx', 'key', 'name', 'country', 'kind', 'div', 'players', 'income', 'cash', 'brand', 'place',
+                 'nplace', 'arrivals', 'sold_starters', 'level', 'rc', 'nat', 'streak')
+
+    def __init__(self, **kw):
+        for k in self.__slots__:
+            setattr(self, k, kw.get(k))
+        self.players = []                           # the club's players in arrival order (the C module keeps it)
+        self.streak = 0
+        self.rc = Counter()
+
+
+class World:
+    def __init__(self, seed, profile, world=WORLD):
+        self.seed = seed
+        self.prof = I.PROFILES[profile]
+        self.profile = profile
+        self.players, self.clubs, self.countries = [], [], {}
+        self.moves = []
+        self.load(world)
+        self.season = 1
+        self.names = self._names()
+        self.init_money()
+        act = [self.players[x].q for c in self.clubs for x in c.players]
+        self.q0, self.drift = sum(act) // len(act), 0          # season 1's mean q16
+
+    # ---------------------------------------------------------------- data (as v3)
+    def load(self, world):
+        for d in sorted(glob.glob(os.path.join(world, '*', 'clubs.csv'))):
+            d = os.path.dirname(d)
+            pack = json.load(open(os.path.join(d, 'pack.json')))
+            league = next((c for c in pack.get('competitions', []) if c['type'] == 'league'), None)
+            byk = {}
+            for r in csv.DictReader(open(os.path.join(d, 'clubs.csv'), encoding='utf-8')):
+                c = C(idx=len(self.clubs), key=r['key'], name=r['name'], country=r['country'], kind=r['file'],
+                      div=int(r['division']) if r['file'] == 'league' and r['division'].isdigit() else None)
+                self.clubs.append(c)
+                byk[r['key']] = c
+            if league:
+                self.countries.setdefault(os.path.basename(d).upper(), self._levels(league, byk))
+            for r in csv.DictReader(open(os.path.join(d, 'players.csv'), encoding='utf-8')):
+                c = byk[r['club']]
+                p = P(id=len(self.players), name=r['name'], nat=int(r['nat']), role=r['role'],
+                      born=int(r['born']) if r['born'].isdigit() else I.BORN_MISSING,
+                      q=min(I.Q_MAX16, int(r['price']) * I.Q16), club=c.idx, orig=c.idx, gen=False, filler=False,
+                      fa_since=0, moved_w=-1)
+                self.players.append(p)
+                self.add(c, p.id)
+        self.n_orig = len(self.players)
+        keys = {}                                   # level keys -> small ints, by first appearance (clubs' order)
+        for c in self.clubs:
+            c.level = keys.setdefault(self.level_key(c), len(keys))
+        self.level_keys = list(keys)
+
+    def _levels(self, league, byk):
+        divs = league.get('divisions') or [{'teams': None, 'promoted': 0, 'relegated': 0}]
+        par = league.get('parallel') or []
+        if isinstance(par, dict):
+            par = [par]
+        block = {}
+        for b in par:
+            for i in range(b['first'], b['first'] + b['count']):
+                block[i] = b['first']
+        levels, seen = [], {}
+        for i in range(len(divs)):
+            g = block.get(i, i)
+            if g not in seen:
+                seen[g] = len(levels)
+                levels.append([])
+            levels[seen[g]].append(i)
+        clubs = defaultdict(list)
+        for c in byk.values():
+            if c.div is not None:
+                clubs[c.div].append(c.idx)
+        return {'divs': divs, 'levels': levels, 'clubs': dict(clubs),
+                'size': {i: len(clubs.get(i, [])) for i in range(len(divs))}}
+
+    def _names(self):
+        first, last = defaultdict(list), defaultdict(list)
+        for p in self.players:
+            t = p.name.split()
+            if len(t) >= 2:
+                first[p.nat].append(t[0])
+                last[p.nat].append(' '.join(t[1:]))
+            elif t:
+                last[p.nat].append(t[0])
+        return first, last
+
+    def level_key(self, c):
+        if c.div is None:
+            return (c.kind, 0)
+        lv = self.countries[c.country]['levels'] if c.country in self.countries else None
+        if lv is None:
+            return (c.country, 0)
+        for L, ds in enumerate(lv):
+            if c.div in ds:
+                return (c.country, L)
+        return (c.country, 0)
+
+    def relevel(self, c):
+        k = self.level_key(c)
+        if k not in self.level_keys:                # (a key no club had in season 1: a new small int)
+            self.level_keys.append(k)
+        c.level = self.level_keys.index(k)
+
+    def age(self, p):
+        return START_YEAR + self.season - 1 - p.born
+
+    def val(self, p):
+        return I.value(p.q, self.age(p))
+
+    # ---------------------------------------------------------------- strength
+    def xi(self, c):
+        by = defaultdict(list)
+        for pid in c.players:
+            by[self.players[pid].role].append(self.players[pid].q)
+        for v in by.values():
+            v.sort(reverse=True)
+        xi, rest = [], []
+        for r in ROLES:
+            n = I.XI[r]
+            xi += by[r][:n]
+            if r != 'G':
+                rest += by[r][n:]
+                xi += [None] * max(0, n - len(by[r]))
+        if not by['G']:
+            xi[0:0] = [0]
+        rest.sort(reverse=True)
+        out = []
+        for x in xi:
+            out.append((rest.pop(0) if rest else 0) if x is None else x)
+        return out
+
+    def xi_ids(self, c):
+        by = defaultdict(list)
+        for pid in c.players:
+            by[self.players[pid].role].append((self.players[pid].q, pid))
+        out = []
+        for r in ROLES:
+            out += [pid for _, pid in sorted(by[r], reverse=True)[:I.XI[r]]]
+        return out
+
+    def strength(self, c):                          # (the driver's season and the metrics only: a float)
+        x = self.xi(c)
+        return sum(x) / len(x) / I.Q16
+
+    def add(self, c, pid):
+        c.players.append(pid)
+        c.rc[self.players[pid].role] += 1
+
+    def rem(self, c, pid):
+        c.players.remove(pid)
+        c.rc[self.players[pid].role] -= 1
+
+    # ---------------------------------------------------------------- money
+    def squad_value(self, c):
+        return sum(self.val(self.players[pid]) for pid in c.players)
+
+    def init_money(self):
+        sv = [self.squad_value(c) for c in self.clubs]
+        by = defaultdict(list)
+        for c in self.clubs:
+            by[c.level].append(sv[c.idx])
+        self.level_base = {k: sorted(v)[len(v) // 2] * I.INCOME_SHARE256 >> 8 for k, v in by.items()}
+        self.base_min = min(self.level_base.values())
+        xs = defaultdict(list)
+        for c in self.clubs:
+            xs[c.level] += self.xi(c)
+            nats = Counter(self.players[pid].nat for pid in c.players)
+            c.nat = min(nats, key=lambda n: (-nats[n], n)) if nats else 0     # most common, ties: the lowest
+        self.level_youth = {k: sorted(v)[len(v) // 2] for k, v in xs.items()}   # season 1, fixed
+        med = {k: sorted(v)[len(v) // 2] for k, v in by.items()}
+        for c in self.clubs:
+            c.brand = self.brand0(sv[c.idx], med[c.level])
+            c.place, c.nplace = 0, 0
+            c.income = self.income(c)
+            c.cash = c.income * I.TRANSFER_SHARE256 >> 8
+            c.arrivals = 0
+            c.sold_starters = 0
+
+    @staticmethod
+    def brand0(sv, m):
+        """round(256 x ln(sv / m)) clamped to +-1.5, as a search: the largest b with m x e^(b/256) <= sv."""
+        sv, m = max(sv, 1), max(m, 1)
+        lo, hi = -I.BRAND_MAX, I.BRAND_MAX
+        if m * I.EB65536[0] > sv * 65536:
+            return lo
+        while lo < hi:                              # (binary search over EB65536, ascending)
+            mid = (lo + hi + 1) // 2
+            if m * I.EB65536[mid + I.BRAND_MAX] <= sv * 65536:
+                lo = mid
+            else:
+                hi = mid - 1
+        return lo
+
+    def income(self, c):
+        base = self.level_base.get(c.level, self.base_min)
+        f = 256
+        if c.nplace > 1:
+            d = c.nplace - 1
+            f = (I.PLACE_HI256 * d - (I.PLACE_HI256 - I.PLACE_LO256) * c.place) // d
+        b = max(-I.EXPB_MAX, min(I.EXPB_MAX, c.brand))
+        return base * f * I.EXPB4096[b + I.EXPB_MAX] >> 20
+
+    # ---------------------------------------------------------------- the season end (the market's half)
+    def season_end(self, tables):
+        """tables: {(country, div): [(club, points, games)] in final order} (the game's, here the driver's)."""
+        mv0 = len(self.moves)
+        year = START_YEAR + self.season
+        final = {k: [i for i, _, _ in v] for k, v in tables.items()}
+        row = {i: (pts, gm) for v in tables.values() for i, pts, gm in v}
+        for order in final.values():
+            n = len(order)
+            d = max(1, n - 1)
+            for k, i in enumerate(order):
+                c = self.clubs[i]
+                c.place, c.nplace = k, n
+                c.streak = c.streak + 1 if k == 0 else 0
+                c.brand = asr(c.brand * I.BRAND_KEEP256, 8) + (2 * I.BRAND_SUCC * (d - k)) // d - I.BRAND_SUCC
+        self.promote(final, row)
+        retired = 0
+        for p in self.players:
+            if p.club == RETIRED:
+                continue
+            a = year - p.born
+            ae = a - (I.GK_AGE_SHIFT if p.role == 'G' else 0)
+            pr = stream(self.seed, self.season, 'age', p.id)
+            p.q = max(0, min(I.Q_MAX16, p.q + curve(I.AGE_CURVE16, ae) + pr.ih(I.AGE_K)))
+            ar = a - (I.RETIRE_GK_SHIFT if p.role == 'G' else 0)
+            if pr.chance(curve(I.RETIRE16, ar)) or \
+                    (p.club == FA and (a >= I.FA_RETIRE_AGE or self.season - p.fa_since >= 1)):
+                self.moves.append((self.season, 'retire', 'age', p.id, p.club, RETIRED, 0))
+                self.retire(p)
+                retired += 1
+        freed = 0
+        for c in self.clubs:
+            xi = set(self.xi_ids(c))
+            for pid in list(c.players):
+                p = self.players[pid]
+                if pid not in xi and len(c.players) > I.SQUAD_MIN and c.rc[p.role] > I.ROLE_MIN[p.role] and \
+                        stream(self.seed, self.season, 'cend', pid).chance(self.prof['contract16']):
+                    self.rem(c, pid)
+                    p.club, p.fa_since = FA, self.season + 1
+                    self.moves.append((self.season, 'contract-end', 'contract', pid, c.idx, FA, 0))
+                    freed += 1
+        self.freed = freed
+        self.season += 1
+        act = [self.players[x].q for c in self.clubs for x in c.players]
+        self.drift = sum(act) // len(act) - self.q0
+        youth = 0
+        svs = defaultdict(list)                     # v3 wage drag: squad value vs the level's median, now
+        for c in self.clubs:
+            svs[c.level].append(self.squad_value(c))
+        smed = {k: sorted(v)[len(v) // 2] or 1 for k, v in svs.items()}
+        for c in self.clubs:
+            for _ in range(I.YOUTH_MIN + stream(self.seed, self.season, 'ycnt', c.idx).below(I.YOUTH_N)):
+                if len(c.players) < I.SQUAD_MAX:
+                    self.make_player(c, youth=True)
+                    youth += 1
+            c.income = self.income(c)
+            c.cash = min(c.cash + (self.transfer_share(c, smed) * c.income >> 8), c.income * I.CASH_CAP256 >> 8)
+        return retired, youth, len(self.moves) - mv0
+
+    def promote(self, final, row):
+        """v3's promote; points a game compared exactly (fractions), ties by the club's index."""
+        ppg = lambda i: (Fraction(row[i][0], max(1, row[i][1])), i)
+        for cn, co in self.countries.items():
+            divs, lv = co['divs'], co['levels']
+            moved = set()
+            plan = []
+            for L in range(len(lv) - 1):
+                up, lo = lv[L], lv[L + 1]
+                rel = sum(divs[d].get('relegated', 0) or 0 for d in up)
+                pro = sum(divs[d].get('promoted', 0) or 0 for d in lo)
+                k = max(rel, pro)
+                if not k or not all((cn, d) in final for d in up + lo):
+                    continue
+                down, upc = [], []
+                for d in up:
+                    n = divs[d].get('relegated', 0) or 0
+                    down += [i for i in final[(cn, d)][len(final[(cn, d)]) - n:] if i not in moved] if n else []
+                rest = sorted((i for d in up for i in final[(cn, d)] if i not in down and i not in moved), key=ppg)
+                down += rest[:max(0, k - len(down))]
+                for d in lo:
+                    upc += final[(cn, d)][:divs[d].get('promoted', 0) or 0]
+                rest = sorted((i for d in lo for i in final[(cn, d)] if i not in upc),
+                              key=lambda i: (-ppg(i)[0], i))
+                upc += rest[:max(0, k - len(upc))]
+                down, upc = down[:k], upc[:k]
+                moved.update(down + upc)
+                plan.append((up, lo, down, upc))
+            for up, lo, down, upc in plan:
+                for i in down + upc:
+                    co['clubs'][self.clubs[i].div].remove(i)
+            for up, lo, down, upc in plan:
+                for grp, movers in ((up, upc), (lo, down)):
+                    for i in movers:
+                        d = max(grp, key=lambda d: (co['size'][d] - len(co['clubs'][d]), -d))
+                        co['clubs'][d].append(i)
+                        self.clubs[i].div = d
+                for i in down + upc:
+                    self.relevel(self.clubs[i])
+
+    def retire(self, p):
+        if p.club >= 0:
+            self.rem(self.clubs[p.club], p.id)
+        p.club = RETIRED
+
+    def make_player(self, c, youth=False, role=None):
+        """A youngster or a filler: a pure function of (seed, season, its id = slot); the host rebuilds its record
+        and name from (seed, season, slot, club, role, q16, born)."""
+        if role is None:
+            role = max(ROLES, key=lambda r: (I.ROLE_TARGET[r] - c.rc[r], I.ROLE_RANK[r]))
+        slot = len(self.players)
+        pr = stream(self.seed, self.season, 'mkpl', slot)
+        xs = sorted(self.xi(c))
+        med = xs[len(xs) // 2] if xs else self.level_youth.get(c.level, I.YOUTH_MED_NONE16)
+        if youth:
+            ly = self.level_youth.get(c.level, med)
+            ym = ((256 - I.YOUTH_MIX256) * med + I.YOUTH_MIX256 * ly >> 8) - I.YOUTH_BELOW16 \
+                - I.YOUTH_FEEDBACK * self.drift
+            q = ym + pr.ih(I.YOUTH_K)
+            age = I.YOUTH_AGE0 + pr.below(I.YOUTH_AGEN)
+        else:
+            q = med - I.FILLER_BELOW16 + pr.ih(I.FILLER_K)
+            age = I.FILLER_AGE0 + pr.below(I.FILLER_AGEN)
+        p = P(id=slot, name=None, nat=c.nat, role=role, born=START_YEAR + self.season - 1 - age,
+              q=max(0, min(I.Q_MAX16, q)), club=c.idx, orig=None, gen=True, filler=not youth, fa_since=0,
+              moved_w=-1)
+        self.players.append(p)
+        self.add(c, p.id)
+        self.moves.append((self.season, 'youth' if youth else 'filler', role, p.id, -3, c.idx, p.q * 10000 + p.born))
+        return p
+
+    # ---------------------------------------------------------------- market
+    def transfer_share(self, c, smed):
+        r = self.squad_value(c) * 256 // smed[c.level]
+        return I.TRANSFER_SHARE256 * 256 // (256 + I.WAGE_K * max(0, r - I.WAGE_FREE256))
+
+    def window(self, kind, wno):
+        rng = stream(self.seed, self.season, 'win', wno)
+        mv0 = len(self.moves)
+        prof = self.prof
+        cap_n = prof['arrivals'][kind]
+        st = defaultdict(list)
+        for c in self.clubs:
+            st[c.level] += self.xi(c)
+        cap = {}
+        for k, v in st.items():
+            v.sort()
+            cap[k] = (v[min(len(v) - 1, I.LEVEL_CAP_PCT100 * len(v) // 100)] + I.LEVEL_CAP_MARGIN16, v[len(v) // 4])
+        listed = set()
+        for c in self.clubs:
+            c.arrivals, c.sold_starters = 0, 0
+            by = defaultdict(list)
+            for pid in c.players:
+                by[self.players[pid].role].append(self.players[pid])
+            for r, ps in by.items():
+                ps.sort(key=lambda p: (self.age(p) < I.SURPLUS_AGE, p.q, p.id))
+                for p in ps[:max(0, len(ps) - I.TARGETS[r])]:
+                    listed.add(p.id)
+        byrole = {r: sorted((p for p in self.players if p.club != RETIRED and p.role == r),
+                            key=lambda p: (-p.q, p.id)) for r in ROLES}
+        negq = {r: [-p.q for p in byrole[r]] for r in ROLES}
+        buyers = [c for c in self.clubs if rng.chance(prof['active16'][kind])]
+        key = {c.idx: c.income * (I.BUYER_F0 + rng.below(I.BUYER_FN)) for c in buyers}
+        buyers.sort(key=lambda c: (-key[c.idx], c.idx))
+        n_moves = 0
+        for c in buyers:
+            hi, lo25 = cap[c.level]
+            for role, lo, why in self.needs(c, lo25):
+                if c.arrivals >= cap_n:
+                    break
+                p, price = self.find(rng, c, role, lo, hi, byrole[role], negq[role], listed, wno)
+                if p is None:
+                    continue
+                self.transfer(p, c, price, kind, why, wno, listed)
+                n_moves += 1
+        fills = self.fix_squads()
+        return n_moves, fills, len(self.moves) - mv0
+
+    def needs(self, c, lo25):
+        out = []
+        for r in ROLES:
+            for _ in range(max(0, I.TARGETS[r] - c.rc[r])):
+                out.append((r, lo25 - I.NEED_BELOW16, 'need'))
+        by = defaultdict(list)
+        for pid in c.players:
+            by[self.players[pid].role].append(self.players[pid].q)
+        ups = []
+        for r in ROLES:
+            ups += [(q, I.ROLE_RANK[r], r) for q in sorted(by[r], reverse=True)[:I.XI[r]]]
+        ups.sort()
+        um = self.prof['upgrade16'] + I.SATIATION16 * min(c.streak, I.SATIATION_MAX)
+        out += [(r, q + um, 'upgrade') for q, _, r in ups]
+        return out
+
+    @staticmethod
+    def bisect(negq, x, right):
+        """bisect_left / bisect_right over the ascending -q list."""
+        lo, hi = 0, len(negq)
+        while lo < hi:
+            mid = (lo + hi) // 2
+            if negq[mid] < x or (right and negq[mid] == x):
+                lo = mid + 1
+            else:
+                hi = mid
+        return lo
+
+    def find(self, rng, c, role, lo, hi, lst, negq, listed, wno):
+        i0, i1 = self.bisect(negq, -hi, False), self.bisect(negq, -lo, True)
+        if i1 <= i0:
+            return None, 0
+        n = i1 - i0
+        if n <= I.CANDIDATES:
+            idx = range(i0, i1)
+        else:                                       # Floyd: CANDIDATES distinct of n, then ascending
+            s = set()
+            for j in range(n - I.CANDIDATES, n):
+                t = rng.below(j + 1)
+                s.add(j if t in s else t)
+            idx = [i0 + t for t in sorted(s)]
+        home_first = rng.chance(I.HOME_BIAS16)
+        for home in ((True, False) if home_first else (False,)):
+            best, bq = [], -1
+            for k in idx:
+                p = lst[k]
+                if p.club == RETIRED or p.club == c.idx or p.moved_w == wno:
+                    continue
+                if p.club == FA:
+                    price = self.val(p) * I.PRICE_FREE256 >> 8
+                else:
+                    s = self.clubs[p.club]
+                    if home and s.country != c.country:
+                        continue
+                    if len(s.players) <= I.SQUAD_MIN or s.rc[role] <= I.ROLE_MIN[role]:
+                        continue
+                    if p.id in listed:
+                        price = self.val(p) * I.PRICE_LISTED256 >> 8
+                    elif s.sold_starters < self.prof['sell_starters'] and \
+                            (s.income < c.income or s.streak >= I.EXODUS_STREAK):
+                        price = self.val(p) * I.PRICE_UNLISTED256 >> 8
+                    else:
+                        continue
+                    if s.country != c.country:
+                        price = price * I.PRICE_FOREIGN256 >> 8
+                if price > c.cash:
+                    continue
+                if p.q > bq:
+                    best, bq = [(p, price)], p.q
+                elif p.q == bq:
+                    best.append((p, price))
+            if best:
+                return best[rng.below(len(best))]
+        return None, 0
+
+    def transfer(self, p, c, price, kind, why, wno, listed):
+        if p.club == FA:
+            self.add(c, p.id)
+            c.cash -= price
+            c.arrivals += 1
+            p.club, p.moved_w = c.idx, wno
+            self.moves.append((self.season, kind + '-free', why, p.id, FA, c.idx, price))
+        else:
+            s = self.clubs[p.club]
+            if p.id not in listed:
+                s.sold_starters += 1
+            self.rem(s, p.id)
+            self.add(c, p.id)
+            s.cash += price
+            c.cash -= price
+            c.arrivals += 1
+            p.club, p.moved_w = c.idx, wno
+            listed.discard(p.id)
+            self.moves.append((self.season, kind, why, p.id, s.idx, c.idx, price))
+        if len(c.players) > I.SQUAD_MAX:
+            self.release(c)
+
+    def release(self, c):
+        ps = sorted((self.players[pid] for pid in c.players), key=lambda p: (p.q, -self.age(p), p.id))
+        cnt = Counter(p.role for p in ps)
+        for p in ps:
+            if cnt[p.role] > I.ROLE_MIN[p.role]:
+                self.rem(c, p.id)
+                p.club, p.fa_since = FA, self.season
+                self.moves.append((self.season, 'release', 'squad-max', p.id, c.idx, FA, 0))
+                return
+
+    def fix_squads(self):
+        fills = 0
+        for c in self.clubs:
+            while len(c.players) > I.SQUAD_MAX:
+                self.release(c)
+            for r in ROLES:
+                while c.rc[r] < I.ROLE_MIN[r]:
+                    self.sign_fa_or_fill(c, r, 'role-min')
+                    fills += 1
+            while len(c.players) < I.SQUAD_MIN:
+                r = min(ROLES, key=lambda r: (c.rc[r] - I.ROLE_TARGET[r], ROLES.index(r)))
+                self.sign_fa_or_fill(c, r, 'squad-min')
+                fills += 1
+        return fills
+
+    def sign_fa_or_fill(self, c, role, why):
+        best = None
+        for p in self.players:                      # (the best free agent of the role, ties: the lowest id)
+            if p.club == FA and p.role == role and (best is None or p.q > best.q):
+                best = p
+        if best is not None:
+            best.club = c.idx
+            self.add(c, best.id)
+            self.moves.append((self.season, 'free', why, best.id, FA, c.idx, 0))
+        else:
+            self.make_player(c, role=role)
+
+    # ---------------------------------------------------------------- checks / hashes
+    def check(self):
+        seen = {}
+        for c in self.clubs:
+            for pid in c.players:
+                assert pid not in seen, ('duplicate', pid, c.idx, seen[pid])
+                seen[pid] = c.idx
+                assert self.players[pid].club == c.idx, ('club link', pid)
+            assert +c.rc == Counter(self.players[x].role for x in c.players), ('role count', c.idx)
+        for p in self.players:
+            assert p.club in (FA, RETIRED) or p.id in seen, ('lost', p.id)
+        return len(seen)
+
+    def hashes(self):
+        """sm_hash: FNV-1a over the players (id u32, club i16, q16 u16, born u16, flags u8) and the clubs (cash i32,
+        income i32, brand i16, streak u8, division u8 (255: none), level u16), little-endian (MC 12/11 note b)."""
+        hp = 2166136261
+        for p in self.players:
+            hp = fnv1a(struct.pack('<IhHHB', p.id, p.club, p.q, p.born, int(bool(p.gen)) | int(bool(p.filler)) << 1),
+                       hp)
+        hc = 2166136261
+        for c in self.clubs:
+            hc = fnv1a(struct.pack('<iihBBH', c.cash, c.income, c.brand, min(255, c.streak),
+                                   255 if c.div is None else c.div, c.level), hc)
+        return hp, hc
+
+    def sidecar(self):
+        moved = sum(1 for p in self.players[:self.n_orig] if p.club >= 0 and p.club != p.orig)
+        gen = sum(1 for p in self.players[self.n_orig:] if p.club >= 0)
+        bitmap = (self.n_orig + 7) // 8
+        return {'moved_orig': moved, 'generated_active': gen,
+                'bytes_ids': 32 + bitmap + 4 * moved + 6 * gen,
+                'bytes_records': 32 + bitmap + 4 * moved + 42 * gen}
+
+
+# ---------------------------------------------------------------- the driver: the league season (not the market's)
+class Season:
+    """v3's double round robin with Poisson goals, on its own float RNG: the game's stand-in. It hands the market
+    the final tables (order, points, games), exactly what sm_season_end takes."""
+    def __init__(self, w):
+        self.w = w
+        self.rng = random.Random((w.seed << 16) ^ w.season)
+        self.tables = {}
+        for cn, co in w.countries.items():
+            for dv, ids in co['clubs'].items():
+                if len(ids) >= 2:
+                    self.tables[(cn, dv)] = {'ids': list(ids), 'row': {i: [0, 0, 0, 0] for i in ids}}
+
+    def poisson(self, lam):
+        L, k, p = math.exp(-lam), 0, 1.0
+        while True:
+            p *= self.rng.random()
+            if p <= L:
+                return k
+            k += 1
+
+    def half(self, leg):
+        import rules as R
+        s = {c.idx: self.w.strength(c) for c in self.w.clubs}
+        for t in self.tables.values():
+            ids = t['ids']
+            for i in range(len(ids)):
+                for j in range(i + 1, len(ids)):
+                    h, a = (ids[i], ids[j]) if leg == 0 else (ids[j], ids[i])
+                    d = s[h] - s[a]
+                    gh = self.poisson(R.GOALS_HOME * math.exp(R.STRENGTH_K * d))
+                    ga = self.poisson(R.GOALS_AWAY * math.exp(-R.STRENGTH_K * d))
+                    for x, gf, gaa in ((h, gh, ga), (a, ga, gh)):
+                        r = t['row'][x]
+                        r[0] += 1
+                        r[1] += 3 if gf > gaa else 1 if gf == gaa else 0
+                        r[2] += gf - gaa
+                        r[3] += gf
+
+    def final(self):
+        out = {}
+        for k, t in self.tables.items():
+            key = {i: (r[1], r[2], r[3], self.rng.random()) for i, r in t['row'].items()}
+            out[k] = [(i, t['row'][i][1], t['row'][i][0]) for i in sorted(t['ids'], key=lambda i: key[i], reverse=True)]
+        return out
+
+
+def spearman(a, b):
+    def ranks(v):
+        o = sorted(range(len(v)), key=lambda i: v[i])
+        r = [0.0] * len(v)
+        i = 0
+        while i < len(o):
+            j = i
+            while j + 1 < len(o) and v[o[j + 1]] == v[o[i]]:
+                j += 1
+            for k in range(i, j + 1):
+                r[o[k]] = (i + j) / 2
+            i = j + 1
+        return r
+    if len(a) < 3:
+        return float('nan')
+    ra, rb = ranks(a), ranks(b)
+    ma, mb = sum(ra) / len(ra), sum(rb) / len(rb)
+    num = sum((x - ma) * (y - mb) for x, y in zip(ra, rb))
+    den = math.sqrt(sum((x - ma) ** 2 for x in ra) * sum((y - mb) ** 2 for y in rb))
+    return num / den if den else float('nan')
+
+
+def gini(v):
+    v = sorted(v)
+    n = len(v)
+    s = sum(v)
+    if not n or not s:
+        return 0.0
+    return sum((2 * (i + 1) - n - 1) * x for i, x in enumerate(v)) / (n * s)
+
+
+def run(seasons=20, seed=1, profile='realistic', world=WORLD, quiet=False, trace=None, tables_out=None):
+    """v3's run() with the same metrics (report.py reads both); trace: a list of (step, season, n moves, hash
+    players, hash clubs); tables_out: a list of every season's final tables (the C runner's input)."""
+    t0 = time.time()
+    w = World(seed, profile, world)
+    tr = trace if trace is not None else []
+    tr.append(('init', 1, 0) + w.hashes())
+    s1, xi1, rows = {}, {}, []
+    titles = defaultdict(Counter)
+    for s in range(1, seasons + 1):
+        sea = Season(w)
+        nm0 = len(w.moves)
+        ms = fs = 0
+        if s > 1:
+            ms, fs, k = w.window('summer', 2 * s)
+            tr.append(('summer', s, k) + w.hashes())
+        sea.half(0)
+        mw, fw, k = w.window('winter', 2 * s + 1)
+        tr.append(('winter', s, k) + w.hashes())
+        sea.half(1)
+        final = sea.final()
+        if tables_out is not None:
+            tables_out.append(final)
+        row = {'season': s, 'year': f'{START_YEAR + s - 1}-{(START_YEAR + s) % 100:02d}',
+               'moves_summer': ms, 'moves_winter': mw, 'fills': fs + fw}
+        pl, ch, gap, gi, rho_pts = {}, {}, {}, {}, {}
+        for cn in TOP:
+            if (cn, 0) not in final:
+                continue
+            order = [i for i, _, _ in final[(cn, 0)]]
+            st = [w.strength(w.clubs[i]) for i in order]
+            pts = [x[1] for x in final[(cn, 0)]]
+            rho_pts[cn] = spearman(pts, st)
+            ch[cn] = w.clubs[order[0]].name
+            titles[cn][w.clubs[order[0]].name] += 1
+            srt = sorted(st, reverse=True)
+            gap[cn] = (sum(srt[:4]) - sum(srt[-4:])) / 4
+            gi[cn] = gini(st)
+            if s == 1:
+                s1[cn] = {i: w.strength(w.clubs[i]) for i in order}
+                xi1.update({i: set(w.xi_ids(w.clubs[i])) for i in order})
+            common = [i for i in order if i in s1[cn]]
+            pl[cn] = spearman([s1[cn][i] for i in common], [w.strength(w.clubs[i]) for i in common])
+        act = [p for c in w.clubs for p in (w.players[x] for x in c.players)]
+        tops = {i for cn in TOP if (cn, 0) in final for i, _, _ in final[(cn, 0)]}
+        mv = Counter(m[5] for m in w.moves[nm0:] if m[1] in ('summer', 'winter', 'summer-free', 'winter-free'))
+        row.update({
+            'rho_points_strength': rho_pts, 'champion': ch, 'top4_bottom4_gap': gap, 'gini': gi,
+            'rho_vs_season1': pl, 'players': len(act), 'mean_q': sum(p.q for p in act) / len(act) / I.Q16,
+            'mean_age': sum(w.age(p) for p in act) / len(act),
+            'orig_share': sum(1 for p in act if not p.gen) / w.n_orig,
+            'gk_min': min(c.rc['G'] for c in w.clubs),
+            'squad_min': min(len(c.players) for c in w.clubs), 'squad_max': max(len(c.players) for c in w.clubs),
+            'squad_mean': sum(len(c.players) for c in w.clubs) / len(w.clubs),
+            'free_agents': sum(1 for p in w.players if p.club == FA), 'checked': w.check(), 'sidecar': w.sidecar(),
+            'free_signings': sum(1 for m in w.moves[nm0:] if m[1].endswith('-free')),
+            'top_moves_per_club': sum(mv[i] for i in tops) / max(1, len(tops)),
+            'all_moves_per_club': sum(mv.values()) / len(w.clubs),
+            'xi_kept': sum(len(xi1[i] & set(w.xi_ids(w.clubs[i]))) for i in xi1) / max(1, 11 * len(xi1)),
+        })
+        ret, yo, k = w.season_end(final)
+        tr.append(('season-end', s, k) + w.hashes())
+        row['retired'], row['youth'], row['contracts_ended'] = ret, yo, w.freed
+        rows.append(row)
+        if not quiet:
+            print(f"s{s:2d} {row['year']} moves {ms:5d}+{mw:4d} fills {row['fills']:4d} q {row['mean_q']:.2f} "
+                  f"age {row['mean_age']:.1f} orig {row['orig_share']:.2f} gkmin {row['gk_min']} "
+                  f"rho1 ENG {pl.get('ENG', 0):.2f} ITA {pl.get('ITA', 0):.2f} "
+                  f"champ ENG {ch.get('ENG')} / ITA {ch.get('ITA')} ({time.time() - t0:.0f}s)", flush=True)
+    hp, hc = w.hashes()
+    return {'seed': seed, 'profile': profile, 'seasons': seasons, 'rules_version': f'{I.RULES_VERSION}i',
+            'world': os.path.basename(world), 'rows': rows, 'titles': {k: dict(v) for k, v in titles.items()},
+            'state_hash': f'{hp:08x}{hc:08x}', 'moves_total': len(w.moves), 'seconds': round(time.time() - t0, 1)}, w
+
+
+def write(out, res, w, trace):
+    os.makedirs(out, exist_ok=True)
+    fn = os.path.join(out, f"run-{res['profile']}-s{res['seed']}-n{res['seasons']}.json")
+    json.dump(res, open(fn, 'w'), indent=1)
+    with open(fn.replace('.json', '-moves.tsv'), 'w') as f:
+        for m in w.moves:
+            f.write('\t'.join(map(str, m)) + '\n')
+    with open(fn.replace('.json', '-trace.tsv'), 'w') as f:
+        for t in trace:
+            f.write(f'{t[0]}\t{t[1]}\t{t[2]}\t{t[3]:08x}\t{t[4]:08x}\n')
+    return fn
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--seasons', type=int, default=20)
+    ap.add_argument('--seed', type=int, default=1)
+    ap.add_argument('--profile', default='realistic', choices=sorted(I.PROFILES))
+    ap.add_argument('--out', default=os.path.expanduser('~/swos-mod/internal/cpumarket/v3i'))
+    a = ap.parse_args()
+    tr = []
+    res, w = run(a.seasons, a.seed, a.profile, trace=tr)
+    print('->', write(a.out, res, w, tr), res['state_hash'])

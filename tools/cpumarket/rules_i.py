@@ -121,8 +121,18 @@ SATIATION16 = r16(R.SATIATION)
 SATIATION_MAX = R.SATIATION_MAX
 EXODUS_STREAK = R.EXODUS_STREAK
 
+# --- the league driver (the leagues the host does not play): Poisson goals from integer tables --------------------
+LG_STEP = 11 * Q16 // 4                                      # 44: a quarter point of XI mean = 44 in a sum of 11 q16
+LG_BMAX = 128                                                # +-32 points (World 2026-27's widest division: ~25)
+LG_KMAX = 24                                                 # goals cap a side
+LG_LAMH16 = [int(math.floor(65536 * R.GOALS_HOME * math.exp(R.STRENGTH_K * b / 4))) for b in range(-LG_BMAX, LG_BMAX + 1)]
+LG_LAMA16 = [int(math.floor(65536 * R.GOALS_AWAY * math.exp(-R.STRENGTH_K * b / 4))) for b in range(-LG_BMAX, LG_BMAX + 1)]
+LG_P0H = [int(math.floor(4294967296 * math.exp(-x / 65536))) for x in LG_LAMH16]   # e^-lambda as u32 (P(0 goals))
+LG_P0A = [int(math.floor(4294967296 * math.exp(-x / 65536))) for x in LG_LAMA16]
+assert all(0 < x < 1 << 32 for x in LG_P0H + LG_P0A)
+
 # --- the substreams' purposes (one FNV-1a over purpose bytes + id u32 LE; MC 12/11 note a) -----------------------
-PURPOSES = ('age', 'cend', 'ycnt', 'mkpl', 'win')
+PURPOSES = ('age', 'cend', 'ycnt', 'mkpl', 'win', 'lg', 'lgt')
 
 
 def sds():
@@ -149,6 +159,10 @@ def emit_c():
     out.append(arr('sm_retire16', 'uint32_t', [v for _, v in RETIRE16]))
     out.append(arr('sm_expb4096', 'uint32_t', EXPB4096))
     out.append(arr('sm_eb65536', 'uint32_t', EB65536))
+    out.append(arr('sm_lg_lamh16', 'uint32_t', LG_LAMH16))
+    out.append(arr('sm_lg_lama16', 'uint32_t', LG_LAMA16))
+    out.append(arr('sm_lg_p0h', 'uint32_t', LG_P0H))
+    out.append(arr('sm_lg_p0a', 'uint32_t', LG_P0A))
     out.append('const SmProfile sm_profiles[2] = {\n' + ',\n'.join(
         f'    {{ {{{p["arrivals"]["summer"]}, {p["arrivals"]["winter"]}}}, {{{p["active16"]["summer"]}, '
         f'{p["active16"]["winter"]}}}, {p["upgrade16"]}, {p["sell_starters"]}, {p["contract16"]} }}'
@@ -172,7 +186,7 @@ CONSTS = {  # the scalar rules: swosmarket.h's #defines (checked against it by t
     'SM_LEVEL_CAP_PCT100': LEVEL_CAP_PCT100, 'SM_LEVEL_CAP_MARGIN16': LEVEL_CAP_MARGIN16,
     'SM_NEED_BELOW16': NEED_BELOW16, 'SM_CANDIDATES': CANDIDATES, 'SM_SURPLUS_AGE': SURPLUS_AGE,
     'SM_SATIATION16': SATIATION16, 'SM_SATIATION_MAX': SATIATION_MAX, 'SM_EXODUS_STREAK': EXODUS_STREAK,
-    'SM_RULES_VERSION': RULES_VERSION,
+    'SM_RULES_VERSION': RULES_VERSION, 'SM_LG_STEP': LG_STEP, 'SM_LG_BMAX': LG_BMAX, 'SM_LG_KMAX': LG_KMAX,
 }
 
 
@@ -201,6 +215,8 @@ def emit_h():
             'extern const uint32_t sm_retire16[SM_RETIRE_N];',
             f'extern const uint32_t sm_expb4096[{len(EXPB4096)}];',
             f'extern const uint32_t sm_eb65536[{len(EB65536)}];',
+            'extern const uint32_t sm_lg_lamh16[2 * SM_LG_BMAX + 1], sm_lg_lama16[2 * SM_LG_BMAX + 1];',
+            'extern const uint32_t sm_lg_p0h[2 * SM_LG_BMAX + 1], sm_lg_p0a[2 * SM_LG_BMAX + 1];   /* index b + SM_LG_BMAX */',
             'extern const SmProfile sm_profiles[2];   /* [0] realistic, [1] calm */',
             '', '#endif', '']
     return '\n'.join(out)

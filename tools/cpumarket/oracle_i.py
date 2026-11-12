@@ -8,8 +8,10 @@ The same rules (rules.py, as integers in rules_i.py) and the same order of decis
 - gauss -> Irwin-Hall of 4 below(K) draws, centred; random() < p -> below(65536) < p16; sample(k of n) -> Floyd's
   set, ascending; choice -> below(len);
 - every sort has a total key (the key, then the id), never the list's order;
-- the league season (Poisson results) is the driver's, not the market's: it has its own float RNG and gives the
-  market the final tables (order, points, games), as the game will.
+- the league season (Poisson results) is the driver's, not the market's: it gives the market the final tables (order,
+  points, games), as the game will. run(league='float') (the default, the market goldens): v3's driver on its own
+  float RNG. run(league='int', host=countries): SeasonI, the C module's league driver (sm_league_*) in integers on
+  substreams 'lg' / 'lgt', for every league but the host's countries (v3's float driver stands in for the game there).
 
 What the C module must reproduce: the moves (moves TSV) and the two hashes (players / clubs) after every step
 (init, each window, each season end) - trace TSV.
@@ -136,6 +138,10 @@ class World:
         self.players, self.clubs, self.countries = [], [], {}
         self.moves = []
         self.human, self.listed = None, set()     # human(w, wno, at, nbuy): the host's moves before buyer `at`
+        self.hclub = None                           # the human's club (C: SmWorld.human = idx + 1, SM_CF_HUMAN): the
+        #   market skips it as an actor - no buyer, no seller, no listing, no fix_squads, and at the season end no
+        #   ageing / retirement / contract end of its players, no youngsters, no money; its squad changes only through
+        #   note_move (Davide 12/11). The levels' statistics (caps, medians, drift) still count its squad as it is.
         self.mv_listed, self.win_mv0 = set(), 0     # (moves of listed players; the window's first move)
         self.load(world)
         self.season = 1
@@ -340,7 +346,7 @@ class World:
         self.promote(final, row)
         retired = 0
         for p in self.players:
-            if p.club == RETIRED:
+            if p.club == RETIRED or p.club == self.hclub:
                 continue
             a = year - p.born
             ae = a - (I.GK_AGE_SHIFT if p.role == 'G' else 0)
@@ -354,6 +360,8 @@ class World:
                 retired += 1
         freed = 0
         for c in self.clubs:
+            if c.idx == self.hclub:
+                continue
             xi = set(self.xi_ids(c))
             for pid in list(c.players):
                 p = self.players[pid]
@@ -373,6 +381,8 @@ class World:
             svs[c.level].append(self.squad_value(c))
         smed = {k: sorted(v)[len(v) // 2] or 1 for k, v in svs.items()}
         for c in self.clubs:
+            if c.idx == self.hclub:
+                continue
             for _ in range(I.YOUTH_MIN + stream(self.seed, self.season, 'ycnt', c.idx).below(I.YOUTH_N)):
                 if len(c.players) < I.SQUAD_MAX:
                     self.make_player(c, youth=True)
@@ -473,6 +483,8 @@ class World:
         listed = set()
         for c in self.clubs:
             c.arrivals, c.sold_starters = 0, 0
+            if c.idx == self.hclub:
+                continue
             by = defaultdict(list)
             for pid in c.players:
                 by[self.players[pid].role].append(self.players[pid])
@@ -483,7 +495,7 @@ class World:
         byrole = {r: sorted((p for p in self.players if p.club != RETIRED and p.role == r),
                             key=lambda p: (-p.q, p.id)) for r in ROLES}
         negq = {r: [-p.q for p in byrole[r]] for r in ROLES}
-        buyers = [c for c in self.clubs if rng.chance(prof['active16'][kind])]
+        buyers = [c for c in self.clubs if c.idx != self.hclub and rng.chance(prof['active16'][kind])]
         key = {c.idx: c.income * (I.BUYER_F0 + rng.below(I.BUYER_FN)) for c in buyers}
         buyers.sort(key=lambda c: (-key[c.idx], c.idx))
         n_moves = 0
@@ -608,7 +620,8 @@ class World:
             best, bq = [], -1
             for k in idx:
                 p = lst[k]
-                if p.club == RETIRED or p.club == c.idx or p.moved_w == wno:
+                if p.club == RETIRED or p.club == c.idx or p.moved_w == wno or \
+                        p.club == self.hclub:
                     continue
                 if p.club == FA:
                     price = self.val(p) * I.PRICE_FREE256 >> 8
@@ -674,6 +687,8 @@ class World:
     def fix_squads(self):
         fills = 0
         for c in self.clubs:
+            if c.idx == self.hclub:
+                continue
             while len(c.players) > I.SQUAD_MAX:
                 self.release(c)
             for r in ROLES:
@@ -780,6 +795,63 @@ class Season:
         return out
 
 
+class SeasonI:
+    """The league driver in integers (the C module's sm_league_*): the leagues the host does not play. Per division
+    (its clubs in index order) and leg one substream 'lg' (id: leg << 16 | the division's first club): every pair
+    i < j once, home = the first in leg 0, the second in leg 1; the goals are Poisson draws by inverse CDF on one
+    u32 each, lambda from the XI sums' difference in quarter points (rules_i LG_*). The final order: points, goal
+    difference, goals for, then one u32 a club from 'lgt' (id: the first club), then the index.
+    host: the countries the host plays (their divisions are not driven; final() takes their rows from the host)."""
+    def __init__(self, w, host=()):
+        self.w = w
+        self.host = set(host)
+        self.tables = {}
+        for cn, co in w.countries.items():
+            for dv, ids in co['clubs'].items():
+                if len(ids) >= 2 and cn not in self.host:
+                    ids = sorted(ids)
+                    self.tables[(cn, dv)] = {'ids': ids, 'row': {i: [0, 0, 0, 0] for i in ids}}
+
+    @staticmethod
+    def goals(rng, lam16, p0):
+        u, k, p = rng.next(), 0, p0
+        cdf = p
+        while u >= cdf and k < I.LG_KMAX:
+            k += 1
+            p = (p // k) * lam16 >> 16
+            cdf += p
+        assert cdf < 1 << 32
+        return k
+
+    def half(self, leg):
+        w = self.w
+        for t in self.tables.values():
+            ids = t['ids']
+            s = {i: sum(w.xi(w.clubs[i])) for i in ids}
+            rng = stream(w.seed, w.season, 'lg', leg << 16 | ids[0])
+            for i in range(len(ids)):
+                for j in range(i + 1, len(ids)):
+                    h, a = (ids[i], ids[j]) if leg == 0 else (ids[j], ids[i])
+                    b = max(-I.LG_BMAX, min(I.LG_BMAX, (s[h] - s[a] + I.LG_STEP // 2) // I.LG_STEP)) + I.LG_BMAX
+                    gh = self.goals(rng, I.LG_LAMH16[b], I.LG_P0H[b])
+                    ga = self.goals(rng, I.LG_LAMA16[b], I.LG_P0A[b])
+                    for x, gf, gaa in ((h, gh, ga), (a, ga, gh)):
+                        r = t['row'][x]
+                        r[0] += 1
+                        r[1] += 3 if gf > gaa else 1 if gf == gaa else 0
+                        r[2] += gf - gaa
+                        r[3] += gf
+
+    def final(self, host_rows=None):
+        out = {k: v for k, v in (host_rows or {}).items() if k[0] in self.host}
+        for k, t in self.tables.items():
+            rng = stream(self.w.seed, self.w.season, 'lgt', t['ids'][0])
+            tie = {i: rng.next() for i in t['ids']}
+            key = {i: (r[1], r[2], r[3], tie[i], -i) for i, r in t['row'].items()}
+            out[k] = [(i, t['row'][i][1], t['row'][i][0]) for i in sorted(t['ids'], key=lambda i: key[i], reverse=True)]
+        return out
+
+
 def spearman(a, b):
     def ranks(v):
         o = sorted(range(len(v)), key=lambda i: v[i])
@@ -814,14 +886,15 @@ def gini(v):
 class TestHuman:
     """The engine's injection test (smw.py --human): 1-3 human moves a window - before the first buyer or after the
     last (even / odd windows), then at a third and two thirds of the buyers - by fixed rules on the world as it is
-    then: the club H = wno x 37 mod clubs buys the best player of another club, sells its worst to another club, or
-    releases its worst / signs the best free agent. log: (wno, at, pid, to, price) for sm_run's SM_RUN_HUMAN."""
+    then: the human's club H (w.hclub; without one wno x 37 mod clubs) buys the best player of another club, sells its
+    worst to another club, or releases its worst / signs the best free agent (sells and releases while H has more than
+    SQUAD_MIN: nothing fills it). log: (wno, at, pid, to, price) for sm_run's SM_RUN_HUMAN."""
     def __init__(self):
         self.log = []
 
     def __call__(self, w, wno, at, nbuy):
         nc = len(w.clubs)
-        h = wno * 37 % nc
+        h = w.hclub if w.hclub is not None else wno * 37 % nc
         pos = [0 if wno % 2 == 0 else nbuy, nbuy // 3, 2 * nbuy // 3][:1 + wno % 3]
         for j, a in enumerate(pos):
             if a != at:
@@ -839,13 +912,13 @@ class TestHuman:
             elif t == 1:                                # H sells its worst to S
                 S = w.clubs[(h + 3 + 7 * j + wno) % nc]
                 ps = [w.players[x] for x in H.players if free(w.players[x])]
-                if S is H or len(S.players) >= I.SQUAD_MAX or not ps:
+                if S is H or len(S.players) >= I.SQUAD_MAX or len(H.players) <= I.SQUAD_MIN or not ps:
                     continue
                 p = min(ps, key=lambda p: (p.q, p.id))
                 mv = (p, S.idx, w.val(p) // 2)
             elif wno // 3 % 2 == 0:                     # H releases its worst
                 ps = [w.players[x] for x in H.players if free(w.players[x])]
-                if not ps:
+                if not ps or len(H.players) <= I.SQUAD_MIN:
                     continue
                 p = min(ps, key=lambda p: (p.q, p.id))
                 mv = (p, FA, 0)
@@ -864,7 +937,8 @@ class TestHuman2:
     share(k + 1) = ceil((k + 1) x nbuy / W), with from_seen = where the human saw the player (the week's start: the
     CPU moves of the week are not shown yet). "Contested": at each share, club H = wno x 37 mod clubs buys a player a
     CPU club took in that week's block (preferring one whose seller has spent the money, so its cash goes negative,
-    then one the buyer released again), so the undo runs; odd shares add a plain buy from the week-start state.
+    then one the buyer released again), so the undo runs; odd shares add a plain buy from the week-start state. H is
+    w.hclub (without one wno x 37 mod clubs); a full H releases its worst first (nothing else trims it).
     log: (wno, at, pid, to, price, from_seen) for sm_run's SM_RUN_HUMAN."""
     def __init__(self, weeks=(8, 4)):
         self.weeks, self.log, self.negative, self.rereleased, self.contested = weeks, [], 0, 0, 0
@@ -878,8 +952,17 @@ class TestHuman2:
         if at not in shares or at == 0:
             return
         nc = len(w.clubs)
-        h = wno * 37 % nc
+        h = w.hclub if w.hclub is not None else wno * 37 % nc
         H = w.clubs[h]
+
+        def room():                                      # a full H releases its worst (the human's own release)
+            if len(H.players) < I.SQUAD_MAX:
+                return
+            ps = [w.players[x] for x in H.players if w.players[x].moved_w != wno]
+            if ps:
+                p = min(ps, key=lambda p: (p.q, p.id))
+                self.log.append((wno, at, p.id, FA, 0, h))
+                w.note_move(p, FA, 0, wno, h)
         block = range(self.blk, len(w.moves))
         last = {}
         for i in block:                                  # each player's first CPU move in the block: where he was
@@ -897,6 +980,8 @@ class TestHuman2:
             rel = p.club == FA
             cands.append((not neg, not rel, pid, fs))
         cands.sort()
+        if cands:
+            room()
         if cands and len(H.players) < I.SQUAD_MAX:
             neg, rel, pid, fs = cands[0]
             p = w.players[pid]
@@ -905,6 +990,8 @@ class TestHuman2:
             self.contested += 1
             self.log.append((wno, at, pid, h, w.val(p), fs))
             w.note_move(p, h, w.val(p), wno, fs)
+        if shares.index(at) % 2 == 1:
+            room()
         if shares.index(at) % 2 == 1 and len(H.players) < I.SQUAD_MAX:
             S = w.clubs[(h + 1 + wno + at) % nc]
             ps = [w.players[x] for x in S.players if w.players[x].moved_w != wno]
@@ -915,28 +1002,33 @@ class TestHuman2:
         self.blk = len(w.moves)
 
 
-def run(seasons=20, seed=1, profile='realistic', world=WORLD, quiet=False, trace=None, tables_out=None, human=None):
+def run(seasons=20, seed=1, profile='realistic', world=WORLD, quiet=False, trace=None, tables_out=None, human=None,
+        league='float', host=(), hclub=None):
     """v3's run() with the same metrics (report.py reads both); trace: a list of (step, season, n moves, hash
     players, hash clubs); tables_out: a list of every season's final tables (the C runner's input)."""
     t0 = time.time()
     w = World(seed, profile, world)
     w.human = human
+    w.hclub = hclub
     tr = trace if trace is not None else []
     tr.append(('init', 1, 0) + w.hashes())
     s1, xi1, rows = {}, {}, []
     titles = defaultdict(Counter)
     for s in range(1, seasons + 1):
-        sea = Season(w)
+        sea = Season(w) if league == 'float' else SeasonI(w, host)
+        fsea = Season(w) if league != 'float' and host else None     # the host's own leagues (its stand-in)
         nm0 = len(w.moves)
         ms = fs = 0
         if s > 1:
             ms, fs, k = w.window('summer', 2 * s)
             tr.append(('summer', s, k) + w.hashes())
-        sea.half(0)
+        for x in (sea, fsea):
+            x and x.half(0)
         mw, fw, k = w.window('winter', 2 * s + 1)
         tr.append(('winter', s, k) + w.hashes())
-        sea.half(1)
-        final = sea.final()
+        for x in (sea, fsea):
+            x and x.half(1)
+        final = sea.final() if fsea is None else sea.final(fsea.final())
         if tables_out is not None:
             tables_out.append(final)
         row = {'season': s, 'year': f'{START_YEAR + s - 1}-{(START_YEAR + s) % 100:02d}',

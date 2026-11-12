@@ -66,6 +66,34 @@ def test_substreams_pure():
     assert O.stream(1, 3, 'age', 500).next() != O.stream(1, 3, 'cend', 500).next()
 
 
+def test_league_driver():
+    """SeasonI: every club 2(n-1) games, v3's goal rate (1.40 + 1.10 for equal teams: ~2.5 a match), a home edge, the
+    goals' inverse CDF equal to Poisson's mean in the table's centre, and host countries left to the host."""
+    rng = O.Rng(7, 9)
+    b = I.LG_BMAX
+    n = 20000
+    m = sum(O.SeasonI.goals(rng, I.LG_LAMH16[b], I.LG_P0H[b]) for _ in range(n)) / n
+    assert abs(m - 1.40) < 0.05, m
+    w = O.World(1, 'realistic', O.WORLD)
+    sea = O.SeasonI(w, host=('ITA',))
+    sea.half(0)
+    sea.half(1)
+    assert not any(k[0] == 'ITA' for k in sea.tables)
+    gl = gm = 0
+    for t in sea.tables.values():
+        for r in t['row'].values():
+            assert r[0] == 2 * (len(t['ids']) - 1)
+            gl += r[3]
+            gm += r[0]
+    assert 2.4 < 2 * gl / gm < 2.75, 2 * gl / gm
+    fin = sea.final({('ITA', 0): [(0, 0, 0)], ('ENG', 0): 'not the host'})
+    assert fin[('ITA', 0)] == [(0, 0, 0)] and fin[('ENG', 0)] != 'not the host'
+    for k, rows in fin.items():
+        if k[0] != 'ITA':
+            pts = [p for _, p, _ in rows]
+            assert pts == sorted(pts, reverse=True)
+
+
 if __name__ == '__main__':
     if not os.path.isdir(O.WORLD):
         sys.exit(f'SKIP: no World 2026-27 packs at {O.WORLD}')

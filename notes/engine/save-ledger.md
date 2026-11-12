@@ -181,6 +181,10 @@ D 9 x 18 = 162 rows; the 36 stand-ins stay off-file, pool 253, as in 4.1) theref
     PCG32 state, the buyers' order, the level caps); World 2026-27: **4,964 B**;
   - **SmSeasonEnd**: `SM_SE_SAVE(nkeys) = 8 + 4*nkeys` B (phase, cursor, the squad-value medians); World 2026-27:
     **492 B**.
+  - **SmLeague** (the league driver, engine `market` milestone 8): `SM_LG_SAVE(nc) = 8 + 10*nc` B (phase, leg, legs
+    played, cursor; per club the season's games / points / goal difference / goals for, 4 x i16, and the leg begin's
+    XI sum, u16); World 2026-27: **22,268 B**. Lives from the first leg's begin to the season's tables; the host's
+    `played` mask (which divisions the game plays itself) is not saved, it is set again on load;
   - **the week's block log** (only when a window is open mid-week): the CPU moves not shown yet, which
     `sm_note_move` undoes when the human wins (MC 12/11). Its bound is **ceil(nc/W) x 2*A_max x 16 B**, with W the
     window's weeks and A_max the profile's arrivals per window. World 2026-27: summer (W 8, A 8) **71 KB**, winter
@@ -188,8 +192,8 @@ D 9 x 18 = 162 rows; the 36 stand-ins stay off-file, pool 253, as in 4.1) theref
     crash);
 - **World 2026-27, measured** (oracle v3i realistic, seed 1; nc 2,226, nkeys 121):
   - season 1: np 60,680 -> ~1.25 MB;
-  - season 19: np 65,094, 59,540 in squads -> 1,041,504 + 309,392 + 5,456 + ~1,100 = **~1.36 MB**;
-  - maximum over 20 seasons: np 69,498 -> **~1.43 MB**.
+  - season 19: np 65,094, 59,540 in squads -> 1,041,504 + 309,392 + 5,456 + 22,268 + ~1,100 = **~1.38 MB**;
+  - maximum over 20 seasons: np 69,498 -> **~1.45 MB** (with SmLeague).
   The earlier "~120 KB" counted only a player-to-club map and was wrong.
 - The players' LISTED / MOVED flags and the clubs' arrivals / sold_starters are in those records, saved as they are
   mid-window.

@@ -3,6 +3,9 @@
 - tables-<profile>-s<seed>.smt: every season's final tables (the league the driver played; sm_season_end's input);
 - golden-moves.tsv / golden-trace.tsv: v3i's moves and hashes after every step (what sm_run must print);
 - --human: the same with oracle_i.TestHuman's moves between the buyers (human-<tag>.tsv, tables-h-, golden-h-).
+- --league C,..: oracle_i.SeasonI drives every league but those countries' (the host's: v3's float driver stands in for
+  the game): tables-l-<tag>.smt (all the final tables, global division order: what sm_run's driver + the host's must
+  give), league-<tag>.txt (the host countries' indices, or "none"), golden-l-.
 
 python3 tools/cpumarket/smw.py WORLD_DIR OUT_DIR [--seed 1] [--profile calm] [--seasons 20]
 
@@ -56,11 +59,12 @@ def snapshot(w):
     return bytes(b), cidx
 
 
-def tables_bin(seasons, cidx):
+def tables_bin(seasons, cidx, ordered=False):
     b = bytearray(b'SMT1' + struct.pack('<H', len(seasons)))
     for final in seasons:
         b += struct.pack('<H', len(final))
-        for (cn, dv), rows in final.items():
+        its = sorted(final.items(), key=lambda kv: (cidx[kv[0][0]], kv[0][1])) if ordered else final.items()
+        for (cn, dv), rows in its:
             b += struct.pack('<HHH', cidx[cn], dv, len(rows))
             for i, pts, gm in rows:
                 b += struct.pack('<HHH', i, pts, gm)
@@ -78,6 +82,10 @@ def main():
                     "SM_RUN_HUMAN) and the goldens / tables as tables-h-, golden-h-")
     ap.add_argument('--human2', action='store_true', help="oracle_i.TestHuman2 (weeks, contested buys): human2-<tag>.tsv, "
                     "tables-h2-, golden-h2-")
+    ap.add_argument('--hclub', type=int, help="the human's club (SM_CF_HUMAN; default with --human / --human2: "
+                    "(7 x seed + 3) mod clubs); written as human-*.tsv's first line 'human IDX'")
+    ap.add_argument('--league', help="the integer league driver (oracle_i.SeasonI); the host plays these countries "
+                    "(comma-separated codes, or 'none')")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     w0 = O.World(a.seed, a.profile, a.world)
@@ -85,12 +93,21 @@ def main():
     open(os.path.join(a.out, 'world.smw'), 'wb').write(snap)
     tr, tabs = [], []
     hum = O.TestHuman2() if a.human2 else O.TestHuman() if a.human else None
-    res, w = O.run(a.seasons, a.seed, a.profile, a.world, quiet=True, trace=tr, tables_out=tabs, human=hum)
+    if a.hclub is None and hum:
+        a.hclub = (7 * a.seed + 3) % len(w0.clubs)
+    host = () if not a.league or a.league == 'none' else tuple(a.league.split(','))
+    res, w = O.run(a.seasons, a.seed, a.profile, a.world, quiet=True, trace=tr, tables_out=tabs, human=hum,
+                   league='int' if a.league else 'float', host=host, hclub=a.hclub)
     tag = f'{a.profile}-s{a.seed}'
-    h = 'h2-' if a.human2 else 'h-' if a.human else ''
-    open(os.path.join(a.out, f'tables-{h}{tag}.smt'), 'wb').write(tables_bin(tabs, cidx))
+    h = 'h2-' if a.human2 else 'h-' if a.human else 'l-' if a.league else ''
+    open(os.path.join(a.out, f'tables-{h}{tag}.smt'), 'wb').write(tables_bin(tabs, cidx, bool(a.league)))
+    if a.league:
+        with open(os.path.join(a.out, f'league-{tag}.txt'), 'w') as f:
+            f.write((' '.join(str(cidx[c]) for c in host) or 'none') + '\n')
     if hum:
         with open(os.path.join(a.out, f'human{"2" if a.human2 else ""}-{tag}.tsv'), 'w') as f:
+            if a.hclub is not None:
+                f.write(f'human {a.hclub}\n')
             for x in hum.log:
                 f.write('\t'.join(map(str, x)) + '\n')
     with open(os.path.join(a.out, f'golden-{h}moves-{tag}.tsv'), 'w') as f:

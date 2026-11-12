@@ -84,6 +84,8 @@ def main():
                     "tables-h2-, golden-h2-")
     ap.add_argument('--hclub', type=int, help="the human's club (SM_CF_HUMAN; default with --human / --human2: "
                     "(7 x seed + 3) mod clubs); written as human-*.tsv's first line 'human IDX'")
+    ap.add_argument('--frozen', action='store_true', help="the career option ageing NO (SmWorld.frozen): files as "
+                    "tables-f-, golden-f- (with --human2: humanf2-, tables-fh2-, golden-fh2-)")
     ap.add_argument('--league', help="the integer league driver (oracle_i.SeasonI); the host plays these countries "
                     "(comma-separated codes, or 'none')")
     a = ap.parse_args()
@@ -97,15 +99,17 @@ def main():
         a.hclub = (7 * a.seed + 3) % len(w0.clubs)
     host = () if not a.league or a.league == 'none' else tuple(a.league.split(','))
     res, w = O.run(a.seasons, a.seed, a.profile, a.world, quiet=True, trace=tr, tables_out=tabs, human=hum,
-                   league='int' if a.league else 'float', host=host, hclub=a.hclub)
+                   league='int' if a.league else 'float', host=host, hclub=a.hclub, frozen=a.frozen)
     tag = f'{a.profile}-s{a.seed}'
     h = 'h2-' if a.human2 else 'h-' if a.human else 'l-' if a.league else ''
+    if a.frozen:
+        h = 'f' + (h or '-')
     open(os.path.join(a.out, f'tables-{h}{tag}.smt'), 'wb').write(tables_bin(tabs, cidx, bool(a.league)))
     if a.league:
         with open(os.path.join(a.out, f'league-{tag}.txt'), 'w') as f:
             f.write((' '.join(str(cidx[c]) for c in host) or 'none') + '\n')
     if hum:
-        with open(os.path.join(a.out, f'human{"2" if a.human2 else ""}-{tag}.tsv'), 'w') as f:
+        with open(os.path.join(a.out, f'human{"f" if a.frozen else ""}{"2" if a.human2 else ""}-{tag}.tsv'), 'w') as f:
             if a.hclub is not None:
                 f.write(f'human {a.hclub}\n')
             for x in hum.log:

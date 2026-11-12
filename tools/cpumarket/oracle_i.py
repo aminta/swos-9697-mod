@@ -140,8 +140,11 @@ class World:
         self.human, self.listed = None, set()     # human(w, wno, at, nbuy): the host's moves before buyer `at`
         self.hclub = None                           # the human's club (C: SmWorld.human = idx + 1, SM_CF_HUMAN): the
         #   market skips it as an actor - no buyer, no seller, no listing, no fix_squads, and at the season end no
-        #   ageing / retirement / contract end of its players, no youngsters, no money; its squad changes only through
-        #   note_move (Davide 12/11). The levels' statistics (caps, medians, drift) still count its squad as it is.
+        #   contract end of its players, no youngsters, no money; its squad changes only through note_move and (with
+        #   ageing on) its players' ageing and retirements (Davide 12/11). The levels' statistics count its squad.
+        self.frozen = False                         # the career option "Invecchiamento NO" (C: SmWorld.frozen; Davide
+        #   12/11, one switch for every club): no ageing, no retirement, no contract end, no youngsters; unsigned free
+        #   agents still leave the pool (no draws). The windows trade as always.
         self.mv_listed, self.win_mv0 = set(), 0     # (moves of listed players; the window's first move)
         self.load(world)
         self.season = 1
@@ -346,21 +349,31 @@ class World:
         self.promote(final, row)
         retired = 0
         for p in self.players:
-            if p.club == RETIRED or p.club == self.hclub:
+            if p.club == RETIRED:
+                continue
+            if self.frozen:                         # ageing off: only the unsigned free agents leave
+                a = year - p.born
+                if p.club == FA and (a >= I.FA_RETIRE_AGE or self.season - p.fa_since >= 1):
+                    self.moves.append((self.season, 'retire', 'age', p.id, p.club, RETIRED, 0))
+                    self.retire(p)
+                    retired += 1
                 continue
             a = year - p.born
             ae = a - (I.GK_AGE_SHIFT if p.role == 'G' else 0)
             pr = stream(self.seed, self.season, 'age', p.id)
             p.q = max(0, min(I.Q_MAX16, p.q + curve(I.AGE_CURVE16, ae) + pr.ih(I.AGE_K)))
             ar = a - (I.RETIRE_GK_SHIFT if p.role == 'G' else 0)
-            if pr.chance(curve(I.RETIRE16, ar)) or \
-                    (p.club == FA and (a >= I.FA_RETIRE_AGE or self.season - p.fa_since >= 1)):
+            ret = pr.chance(curve(I.RETIRE16, ar))
+            if ret and p.club == self.hclub:          # nothing fills the human's squad: never below its minima
+                H = self.clubs[p.club]
+                ret = len(H.players) > I.SQUAD_MIN and H.rc[p.role] > I.ROLE_MIN[p.role]
+            if ret or (p.club == FA and (a >= I.FA_RETIRE_AGE or self.season - p.fa_since >= 1)):
                 self.moves.append((self.season, 'retire', 'age', p.id, p.club, RETIRED, 0))
                 self.retire(p)
                 retired += 1
         freed = 0
         for c in self.clubs:
-            if c.idx == self.hclub:
+            if c.idx == self.hclub or self.frozen:
                 continue
             xi = set(self.xi_ids(c))
             for pid in list(c.players):
@@ -383,7 +396,8 @@ class World:
         for c in self.clubs:
             if c.idx == self.hclub:
                 continue
-            for _ in range(I.YOUTH_MIN + stream(self.seed, self.season, 'ycnt', c.idx).below(I.YOUTH_N)):
+            ny = 0 if self.frozen else I.YOUTH_MIN + stream(self.seed, self.season, 'ycnt', c.idx).below(I.YOUTH_N)
+            for _ in range(ny):
                 if len(c.players) < I.SQUAD_MAX:
                     self.make_player(c, youth=True)
                     youth += 1
@@ -1003,13 +1017,14 @@ class TestHuman2:
 
 
 def run(seasons=20, seed=1, profile='realistic', world=WORLD, quiet=False, trace=None, tables_out=None, human=None,
-        league='float', host=(), hclub=None):
+        league='float', host=(), hclub=None, frozen=False):
     """v3's run() with the same metrics (report.py reads both); trace: a list of (step, season, n moves, hash
     players, hash clubs); tables_out: a list of every season's final tables (the C runner's input)."""
     t0 = time.time()
     w = World(seed, profile, world)
     w.human = human
     w.hclub = hclub
+    w.frozen = frozen
     tr = trace if trace is not None else []
     tr.append(('init', 1, 0) + w.hashes())
     s1, xi1, rows = {}, {}, []

@@ -7,7 +7,7 @@ Units:
 Two activity profiles (Davide chooses on the numbers): REALISTIC (summer 2026 TM-like activity) and CALM.
 """
 
-RULES_VERSION = 2
+RULES_VERSION = 3
 
 # --- seasons -------------------------------------------------------------------------------------------------
 GOALS_HOME = 1.40            # expected goals of two equal teams, home / away
@@ -74,3 +74,17 @@ PICK_AMONG = 4               # the buyer picks at random among the first accepta
 SURPLUS_AGE = 31             # surplus = over the role target; ageing players are listed first
 # profile 'contract_end': at the season end a player outside his club's best XI leaves on a free with this probability
 PRICE_FREE = 0.20            # signing a free agent: this x his value (signing-on fee)
+
+# --- v3: dominance damper (more turnover at the top, the order of the levels kept) --------------------------------
+# wage drag: a club whose squad value is over WAGE_FREE x its level's median gets a smaller transfer share:
+# share = TRANSFER_SHARE / (1 + WAGE_K x (ratio - WAGE_FREE))
+WAGE_FREE = 2.0
+WAGE_K = 1.0
+# satiation: a champion asks more of an upgrade, + SATIATION a consecutive title, up to SATIATION_MAX titles
+SATIATION = 1.5
+SATIATION_MAX = 3
+# youngsters: their mean mixes the club's XI median with its level's (season 1) by this share, so a rich academy
+# is better than the level's but does not copy the club's own stars
+YOUTH_LEVEL_MIX = 0.3
+# exodus: after this many consecutive titles a club also sells starters to poorer buyers (the stars want to move)
+EXODUS_STREAK = 2

@@ -52,12 +52,13 @@ class P:
 
 class C:
     __slots__ = ('idx', 'key', 'name', 'country', 'kind', 'div', 'players', 'income', 'cash', 'brand', 'place',
-                 'nplace', 'arrivals', 'sold_starters', '_s', 'level_key', 'rc', 'nat')
+                 'nplace', 'arrivals', 'sold_starters', '_s', 'level_key', 'rc', 'nat', 'streak')
 
     def __init__(self, **kw):
         for k in self.__slots__:
             setattr(self, k, kw.get(k))
         self.players = []
+        self.streak = 0                           # consecutive titles (v3 damper)
         self._s = None
         self.rc = Counter()                       # players per role
 
@@ -378,6 +379,7 @@ class World:
             for k, i in enumerate(order):
                 c = self.clubs[i]
                 c.place, c.nplace = k, len(order)
+                c.streak = c.streak + 1 if k == 0 else 0
                 c.brand = c.brand * (1 - R.BRAND_DECAY) + R.BRAND_SUCCESS * (1 - 2 * k / max(1, len(order) - 1))
         self.promote(tables, final)
         retired = 0
@@ -408,13 +410,17 @@ class World:
         act = [self.players[x].q for c in self.clubs for x in c.players]
         self.drift = sum(act) / len(act) - self.q0
         youth = 0
+        svs = defaultdict(list)                     # v3 wage drag: squad value vs the level's median, now
+        for c in self.clubs:
+            svs[c.level_key].append(self.squad_value(c))
+        smed = {k: sorted(v)[len(v) // 2] or 1.0 for k, v in svs.items()}
         for c in self.clubs:
             for _ in range(pure_rng(self.seed, c.idx, self.season, 9).randint(*R.YOUTH_PER_SEASON)):
                 if len(c.players) < R.SQUAD_MAX:
                     self.make_player(c, youth=True)
                     youth += 1
             c.income = self.income(c)
-            c.cash = min(c.cash + R.TRANSFER_SHARE * c.income, R.CASH_CAP * c.income)
+            c.cash = min(c.cash + self.transfer_share(c, smed) * c.income, R.CASH_CAP * c.income)
             self.dirty(c)
         return retired, youth
 
@@ -436,7 +442,8 @@ class World:
         xs = sorted(self.xi(c))                     # the club's own level now (the sidecar keeps q: 1 B)
         med = xs[len(xs) // 2] if xs else self.level_youth.get(c.level_key, 5.0)
         if youth:
-            q = pr.gauss(med - R.YOUTH_Q_BELOW - R.YOUTH_FEEDBACK * self.drift, R.YOUTH_Q_SD)
+            ym = (1 - R.YOUTH_LEVEL_MIX) * med + R.YOUTH_LEVEL_MIX * self.level_youth.get(c.level_key, med)
+            q = pr.gauss(ym - R.YOUTH_Q_BELOW - R.YOUTH_FEEDBACK * self.drift, R.YOUTH_Q_SD)
             age = pr.randint(*R.YOUTH_AGE)
         else:                                       # a filler: the level's bench
             q = med - 4 + pr.gauss(0, 2)
@@ -455,6 +462,11 @@ class World:
         return p
 
     # ---------------------------------------------------------------- market
+    def transfer_share(self, c, smed):
+        """v3: wages eat the transfer money of a squad far above its level (ratio = value / level median)."""
+        ratio = self.squad_value(c) / smed[c.level_key]
+        return R.TRANSFER_SHARE / (1.0 + R.WAGE_K * max(0.0, ratio - R.WAGE_FREE))
+
     def window(self, kind, wno):
         prof = self.prof
         cap_n = prof['arrivals'][kind]
@@ -516,7 +528,8 @@ class World:
         for r in ROLES:
             ups += [(q, r) for q in sorted(by[r], reverse=True)[:R.XI[r]]]
         ups.sort()
-        out += [(r, q + self.prof['upgrade_min']) for q, r in ups]
+        um = self.prof['upgrade_min'] + R.SATIATION * min(c.streak, R.SATIATION_MAX)   # v3: champions sit back
+        out += [(r, q + um) for q, r in ups]
         return out
 
     def find(self, c, role, lo, hi, lst, negq, listed, wno):
@@ -547,7 +560,8 @@ class World:
                     continue
                 if p.id in listed:
                     price = self.val(p) * R.PRICE_LISTED
-                elif s.sold_starters < self.prof['sell_starters'] and s.income < c.income:
+                elif s.sold_starters < self.prof['sell_starters'] and \
+                        (s.income < c.income or s.streak >= R.EXODUS_STREAK):   # v3: a serial champion's stars go
                     price = self.val(p) * R.PRICE_UNLISTED
                 else:
                     continue

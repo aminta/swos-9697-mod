@@ -33,5 +33,9 @@ const SmAbi *sm_abi_p;
 #define sm_smw_begin        (sm_abi_p->smw_begin)
 #define sm_smw_feed         (sm_abi_p->smw_feed)
 #define sm_smw_end          (sm_abi_p->smw_end)
+#define sm_mkt_save         (sm_abi_p->mkt_save)
+#define sm_mkt_begin        (sm_abi_p->mkt_begin)
+#define sm_mkt_feed         (sm_abi_p->mkt_feed)
+#define sm_mkt_end          (sm_abi_p->mkt_end)
 
 #include "sm_run.c"

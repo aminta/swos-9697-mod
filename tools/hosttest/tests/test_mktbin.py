@@ -11,6 +11,7 @@ Host: a read-only DOS for int 21h).
 Needs the engine checkout (SCE_DIR, default ~/sce-wt/market): SKIP without it."""
 import gzip
 import os
+import re
 import struct
 import subprocess
 import sys
@@ -24,6 +25,10 @@ import sm_run_blob as B  # noqa: E402
 import oracle_i as O  # noqa: E402
 
 E = {v: k for k, v in B.MKT_ERR.items()}
+_H = open(os.path.join(TOOLS, 'swce_market', 'swosmarket.h')).read()
+ABI = int(re.search(r'#define SM_ABI_VERSION (\d+)u', _H).group(1))           # (the vendored header's = the loader's)
+NSZ = re.search(r'#define SM_ABI_SIZES \{(.*?)\}', _H, re.S).group(1).count('sizeof')
+ABI_HASH = 8 + 2 * NSZ + 4 * 14                 # SmAbi.hash: abi, size, sz[NSZ], then init .. compact (14 pointers)
 
 
 def _have():
@@ -53,7 +58,7 @@ def test_mktbin_build_deterministic():
     a, ia = mkmarketbin.build(mkmarketbin.link(objs))
     b, ib = mkmarketbin.build(mkmarketbin.link(list(objs)))
     assert a == b and ia == ib, 'two builds of the same objects differ'
-    assert a[:4] == b'SMKT' and ia['abi'] == 3 and ia['image'] + ia['bss'] <= mkmarketbin.BLOB_MAX
+    assert a[:4] == b'SMKT' and ia['abi'] == ABI and ia['image'] + ia['bss'] <= mkmarketbin.BLOB_MAX
     assert list(ia['symbols'])[0] == 'sm_abi' or ia['symbols']['sm_abi'] == 0
     return True, f'{len(a)} B, image {ia["image"]} + .bss {ia["bss"]}, {ia["relocations"]} relocations, FNV {ia["fnv"]}'
 
@@ -129,8 +134,8 @@ def test_mktbin_loader_refusals():
     case('a byte too many', good + b'\0', 'MKT_E_LONG')
     case('another tag', b'SMKX' + good[4:], 'MKT_E_HEAD')
     case('another format', good[:4] + struct.pack('<H', 2) + good[6:], 'MKT_E_HEAD')
-    case('an older ABI version (2)', good[:6] + struct.pack('<H', 2) + good[8:], 'MKT_E_ABI')
-    case('a newer ABI version (4)', good[:6] + struct.pack('<H', 4) + good[8:], 'MKT_E_ABI')
+    case(f'an older ABI version ({ABI - 1})', good[:6] + struct.pack('<H', ABI - 1) + good[8:], 'MKT_E_ABI')
+    case(f'a newer ABI version ({ABI + 1})', good[:6] + struct.pack('<H', ABI + 1) + good[8:], 'MKT_E_ABI')
     case('an image over SM_BLOB_MAX', good[:8] + struct.pack('<I', 49 * 1024) + good[12:], 'MKT_E_HEAD')
     for at in (32 + 0x100, 32 + img - 1, relat + 4 * (nrel // 2)):
         b = bytearray(good)
@@ -144,7 +149,7 @@ def test_mktbin_loader_refusals():
     struct.pack_into('<I', b, relat + 4 * (nrel - 1), img - 2)
     case('a relocation past the image (valid FNV)', _fix_fnv(b), 'MKT_E_REL')
     b = bytearray(good)
-    struct.pack_into('<I', b, 32, 4)
+    struct.pack_into('<I', b, 32, ABI + 1)
     case('the table\'s own version (valid FNV)', _fix_fnv(b), 'MKT_E_TABLE')
     b = bytearray(good)
     struct.pack_into('<H', b, 32 + 8, struct.unpack_from('<H', b, 32 + 8)[0] + 4)
@@ -215,7 +220,7 @@ def _have_w5():
 def _hash(h, x):
     abi = h.u32(x)
     out = h.put_str(bytes(8))
-    h.call(h.u32(abi + 0x58), x + 4, out, out + 4)          # (SmAbi.hash; MktCtx.w at +4)
+    h.call(h.u32(abi + ABI_HASH), x + 4, out, out + 4)      # (SmAbi.hash; MktCtx.w at +4)
     return h.u32(out), h.u32(out + 4)
 
 
@@ -590,3 +595,66 @@ def test_mktbin_h2_site():
         assert len(calls) == 3 and s['acpp'] in calls, (lang, [hex(c) for c in calls])
         out.append(f'{lang[:2]} {s["acpp"]:#x}')
     return True, 'site (1 of 3 callers): ' + ', '.join(out)
+
+
+# ---- NAME.MKT v1 (MC 13/11 Q1: the engine's sm_mkt.c is the format; tools/cpumarket/mkt.py its Python reader) -----
+def _host_sm_run():
+    """the engine's sm_run built for this machine (cc, the engine's sources): the host-side bytes"""
+    out = os.path.join(B.CACHE, 'sm_run_host')
+    src = [os.path.join(B.SCE, p) for p in ('tests/market/sm_run.c', 'market/sm_market.c', 'market/sm_rules.c',
+                                            'market/sm_pidmap.c', 'market/sm_smw.c', 'market/sm_skills.c',
+                                            'market/sm_mkt.c', 'format/swc_format.c')]
+    hdr = [os.path.join(B.SCE, p) for p in ('market/swosmarket.h', 'market/sm_rules.h', 'format/swc_format.h')]
+    if not B._newer(out, src + hdr):
+        tmp = out + f'.{os.getpid()}'
+        subprocess.run(['cc', '-std=c99', '-O1', '-w', '-I' + os.path.join(B.SCE, 'market'),
+                        '-I' + os.path.join(B.SCE, 'format'), '-o', tmp, *src], check=True)
+        os.replace(tmp, out)
+    return out
+
+
+def test_mktbin_mkt_format():
+    """NAME.MKT through both builds and the Python reader: a plain run (calm-s1 and realistic-s2, 5 seasons; plain
+    keeps the retired records, so the file's sm_hash is the oracle's golden trace's) saved at its end by the host
+    build and by MARKET.BIN in Unicorn: the same bytes; mkt.py: encode(parse(file)) == file, its hashes = the golden
+    trace's season-end 5 line; refused by mkt.py too: another world (nc / nkeys / start year), a byte flipped, a
+    truncated file"""
+    if not _have():
+        return True, 'SKIP: no engine checkout (SCE_DIR)'
+    import mkt
+    s = os.path.join(B.SCE, 'tests/market/sample')
+    run = _host_sm_run()
+    out = []
+    with tempfile.TemporaryDirectory() as t:
+        for tag in ('calm-s1', 'realistic-s2'):
+            prof, seed = tag.split('-s')
+            files = {}
+            for side, cmd in (('host', [run]), ('blob', [os.path.join(TOOLS, 'cpumarket', 'sm_run_blob.sh')])):
+                f = os.path.join(t, f'{side}-{tag}.MKT')
+                r = subprocess.run(cmd + [os.path.join(s, 'world.smw'), os.path.join(s, f'tables-{tag}.smt'), prof, seed,
+                                          '/dev/null', '/dev/null', '5'], capture_output=True, text=True,
+                                   env=dict(os.environ, SCE_DIR=B.SCE, SM_RUN_PLAIN='1', SM_RUN_MKT_OUT=f))
+                assert r.returncode == 0, (side, tag, r.stderr[-300:])
+                files[side] = open(f, 'rb').read()
+            b = files['host']
+            assert files['blob'] == b, (tag, 'MARKET.BIN wrote other bytes than the host build')
+            d = mkt.parse(b, nc=64)
+            assert mkt.encode(d) == b, (tag, 'encode(parse)')
+            hp, hc = mkt.hashes(d)
+            row = [r.split('\t') for r in open(os.path.join(s, f'golden-trace-{tag}.tsv')).read().split('\n')
+                   if r.startswith('season-end\t5\t')][0]
+            assert (row[3], row[4]) == (f'{hp:08x}', f'{hc:08x}'), (tag, row, hex(hp), hex(hc))
+            bad = 0
+            for kw in ({'nc': 65}, {'nkeys': d['head']['nkeys'] + 1}, {'start_year': d['head']['start_year'] + 1}):
+                try:
+                    mkt.parse(b, **kw)
+                except mkt.Bad:
+                    bad += 1
+            for x in (b[:len(b) // 2] + bytes([b[len(b) // 2] ^ 1]) + b[len(b) // 2 + 1:], b[:-1]):
+                try:
+                    mkt.parse(x)
+                except mkt.Bad:
+                    bad += 1
+            assert bad == 5, (tag, bad)
+            out.append(f'{tag} {len(b)} B')
+    return True, ', '.join(out) + ': host = blob bytes, mkt.py round trip, hashes = the golden; 5 refusals each'

@@ -49,7 +49,7 @@ static int mkt_read(int h, void *buf, uint32_t n)       /* exactly n bytes: 0, e
 
 static int mkt_load_h(int h, uint8_t *mem, uint32_t cap, const SmAbi **abi, uint32_t *used)
 {
-    static const uint16_t sz[12] = SM_ABI_SIZES;
+    static const uint16_t sz[] = SM_ABI_SIZES;
     uint32_t hd[8], img, bss, need, nrel, i, prev, fnv;
     uint8_t extra;
     const SmAbi *t;
@@ -83,7 +83,7 @@ static int mkt_load_h(int h, uint8_t *mem, uint32_t cap, const SmAbi **abi, uint
     t = (const SmAbi *)mem;
     if (t->abi != SM_ABI_VERSION || t->size != sizeof(SmAbi))
         return MKT_E_TABLE;
-    for (i = 0; i < 12; i++)
+    for (i = 0; i < sizeof sz / sizeof sz[0]; i++)
         if (t->sz[i] != sz[i])
             return MKT_E_TABLE;
     *abi = t;

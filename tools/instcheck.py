@@ -121,6 +121,7 @@ def files(w):
     xw = 'XTW%d.' % w if stem != 'TEAM' else None
     out += sorted(k for k in mkseason.xtra_files() if xw and k.startswith(xw))
     out += sorted(k for k in mkseason.rs_files() if k.startswith('RS%d' % w))
+    out += sorted(k for k in mkseason.pool_xtra_files() if k.startswith('XP%d' % w))
     return out
 
 

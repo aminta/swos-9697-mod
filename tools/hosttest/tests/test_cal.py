@@ -87,3 +87,47 @@ def test_cal_window_at_and_data():
     finally:
         cal.season_start = cal_s
     return not bad, '; '.join(bad) or f'{len(cases)} lookups, data override, 2 refusals, defaults'
+
+
+MISSING_TW = {'fro'}                      # Faroe Islands: no FIFA calendar, no federation dates found (sources CSV)
+PARTIAL_TW = {'kos': ('winter',)}         # Kosovo: only the winter window (FIFA has none; 2025-26 pattern)
+
+
+def test_cal_real_transfer_windows():
+    """4.3 data (43-tw): with notes/data/transfer-windows-2627.json put into every country's pack in memory, no window is
+    refused, every country has its real windows from the data except the documented missing ones (MISSING_TW) and the
+    documented partial one (PARTIAL_TW), and every window the data gives is used (source 'data')"""
+    s = _skip()
+    if s:
+        return s
+    import cal
+    data = json.load(open(os.path.join(MAIN, 'notes', 'data', 'transfer-windows-2627.json')))
+    bad, ids = [], set()
+    for cc in sorted(os.listdir(H2)):
+        f = os.path.join(H2, cc, 'pack.json')
+        if not os.path.isfile(f):
+            continue
+        ids.add(cc)
+        pk = json.load(open(f))
+        pk['dir'] = os.path.join(H2, cc)
+        if cc in data:
+            pk['transfer_windows'] = data[cc]
+        else:
+            pk.pop('transfer_windows', None)
+        try:
+            m = cal.country(pk, EXE)
+        except AssertionError as e:
+            bad.append(f'{cc}: refused {e}')
+            continue
+        src = {k: sr for k, _, _, sr in m['transfer']}
+        want = {k: ('data' if k in data.get(cc, {}) else 'default') for k in ('summer', 'winter')}
+        if src != want:
+            bad.append(f'{cc}: sources {src} != {want}')
+        if cc not in MISSING_TW and cc not in PARTIAL_TW and set(src.values()) != {'data'}:
+            bad.append(f'{cc}: not all real windows {src}')
+    for cc in sorted(ids - set(data) - MISSING_TW):
+        bad.append(f'{cc}: no data and not documented as missing')
+    for cc in sorted(set(data) - ids):
+        bad.append(f'{cc}: in the data file but not in the world')
+    return not bad, '; '.join(bad[:5]) or f'{len(ids)} countries, 0 refused, {len(ids) - len(MISSING_TW) - len(PARTIAL_TW)} full, ' \
+                                           f'partial {sorted(PARTIAL_TW)}, missing {sorted(MISSING_TW)}'

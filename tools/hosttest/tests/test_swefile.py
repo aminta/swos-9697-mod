@@ -44,21 +44,31 @@ class Rec:
 
 
 _CODE = None
+_CODES = {}
 
 
-def _code():
+def _code(key=None, text=None, roots=ROOTS):
+    """the layer linked as swe.c links it; key / text: another build of it (text = the C source), cached by key"""
     global _CODE
+    if key is not None:
+        if key not in _CODES:
+            saved, _CODE = _CODE, None
+            try:
+                _CODES[key] = _code(None, text, roots)
+            finally:
+                _CODE = saved
+        return _CODES[key]
     if _CODE is None:
         with tempfile.TemporaryDirectory() as t:
             src = os.path.join(t, 'swf.c')
-            open(src, 'w').write(SRC % TOOLS)
+            open(src, 'w').write(text or SRC % TOOLS)
             os.environ['COBJ_CACHE'] = t
             try:
                 obj = cobj.compile_c(src, sections=True)
             finally:
                 del os.environ['COBJ_CACHE']
         p = Rec()
-        syms, end, bss = cobj.link(p, obj, 0, (1, 0x8000), externs={}, roots=ROOTS)
+        syms, end, bss = cobj.link(p, obj, 0, (1, 0x8000), externs={}, roots=roots)
         assert not p.rels, p.rels
         img = bytearray(max(end, 0x8000) + 0x1000)
         for (o, off), b in p.mem.items():
@@ -165,11 +175,11 @@ class Dos:
         raise AssertionError(f'int 21h ah {ah:#x}')
 
 
-def _run(dos, fn, *args):
+def _run(dos, fn, *args, code=None):
     """fn(args) on a fresh machine: strings and bytes args are put in DATA; returns eax (signed) or None (cut)"""
     from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_INTR
     from unicorn.x86_const import UC_X86_REG_ESP, UC_X86_REG_EAX
-    img, syms, _ = _code()
+    img, syms, _ = code or _code()
     uc = Uc(UC_ARCH_X86, UC_MODE_32)
     uc.mem_map(B1, len(img) + 0xFFF & ~0xFFF)
     uc.mem_write(B1, img)
@@ -319,3 +329,125 @@ def test_swefile_faults():
             seen[f'cut:{st}'] += 1
     return not bad, '; '.join(bad[:6]) or f'{n} DOS calls per save, every one failed / cut (+ torn writes, short ' \
                                          f'writes), old file and first save: outcomes {seen}'
+
+
+# ---- 4.3 swe_save_atomic_cb (the CPU market's NAME.MKT, written in pieces; MC 13/11: Mercato CPU changes, MC reviews) -
+CB_SRC = SRC + r"""
+struct swef_tf { const unsigned char *buf; unsigned int len, piece; int fail_at; };
+
+static int swef_test_fill(int h, void *ctx)             /* buf in pieces of `piece` bytes; -77 before piece fail_at */
+{
+    struct swef_tf *t = ctx;
+    unsigned int at = 0, n;
+    int k = 0, r;
+    while (at < t->len) {
+        if (k++ == t->fail_at)
+            return -77;
+        n = t->len - at < t->piece ? t->len - at : t->piece;
+        if ((r = swe_fwrite(h, t->buf + at, n)) < 0)
+            return r;
+        at += n;
+    }
+    return 0;
+}
+
+int swef_test_save(const char *name, const unsigned char *buf, unsigned int len, unsigned int piece, int fail_at)
+{
+    struct swef_tf t = { buf, len, piece, fail_at };
+    return swe_save_atomic_cb(name, swef_test_fill, &t);
+}
+"""
+CB_ROOTS = ROOTS + ['swe_save_atomic_cb', 'swef_test_save']
+SAVE_LOG = [0x3C, 0x40, 0x3E, 0x41, 0x56, 0x41, 0x56]   # create MK$, write, close, (remove MK!) rename MK$ -> MK!,
+                                                        # remove NAME, rename MK! -> NAME
+
+
+def _cases(new):
+    """every fault of test_swefile_faults on one save: (name, Dos kwargs) for an old NAME and for a first save"""
+    clean = Dos({})
+    assert _run(clean, 'swe_save_atomic', 'S.MKT', new, len(new)) == 0
+    n, writes = len(clean.log), [k for k, ah in enumerate(clean.log) if ah == 0x40]
+    out = []
+    for base in ({'S.MKT': _pat(12, 5000)}, {}, {'S.MKT': b'', 'S.MK$': b'xx', 'S.MK!': _pat(13, 99)}):
+        out += [(base, dict(fail={k: e})) for k in range(n) for e in (2, 5)]
+        out += [(base, dict(short={k: 100})) for k in writes]
+        out += [(base, dict(cut=k)) for k in range(n + 1)] + [(base, dict(tear=k)) for k in writes]
+    return out
+
+
+def test_swefile_atomic_same():
+    """swe_save_atomic, now a wrapper of swe_save_atomic_cb, behaves byte for byte as the 4.2 one (swefile.h at
+    43-mktbin 7184d83, built from git): on every fault case (an error at each DOS call, short / torn writes, a cut
+    before each call; an old NAME, none, stale MK$ / MK!) the same return code, the same DOS calls in the same order
+    and the same files after"""
+    import subprocess
+    old_h = subprocess.run(['git', '-C', TOOLS, 'show', '7184d83:tools/swefile.h'], capture_output=True, check=True).stdout
+    with tempfile.TemporaryDirectory() as t:
+        open(os.path.join(t, 'swefile.h'), 'wb').write(old_h)
+        old = _code('old42', SRC % t)
+    new = _pat(11, 70000)
+    bad = []
+    cases = _cases(new)
+    for base, kw in cases:
+        r = []
+        for code in (old, None):
+            d = Dos(base, **kw)
+            r.append((_run(d, 'swe_save_atomic', 'S.MKT', new, len(new), code=code), d.log, d.files, sorted(d.h)))
+        if r[0] != r[1]:
+            bad.append(f'{sorted(base)} {kw}: 4.2 rc {r[0][0]} log {r[0][1]} / now rc {r[1][0]} log {r[1][1]}')
+    d = Dos({})
+    _run(d, 'swe_save_atomic', 'S.MKT', new, len(new))
+    if d.log != SAVE_LOG:
+        bad.append(f'DOS calls {d.log}')
+    return not bad, '; '.join(bad[:4]) or f'{len(cases)} fault cases: rc, DOS calls and files = the 4.2 code\'s'
+
+
+def test_swefile_atomic_cb():
+    """swe_save_atomic_cb with a fill writing 4 KB pieces (70,000 B: 18 writes):
+    - ok: NAME = the bytes, nothing else left, no handle; the same DOS sequence as one write (create, writes, close,
+      the renames);
+    - a fill error after k pieces (k = 0, 1, 9, 17): its code back, the old NAME intact (or none on a first save), no
+      MK$ / MK!, no handle;
+    - a stop between the MK! rename and the last rename (the remove of NAME: the cut MC named): the old NAME intact and
+      whole, the complete new file only as MK! - swe_recover then makes it NAME; a stop before every other call: NAME
+      the old file or the new one, never a partial file under NAME, before and after swe_recover;
+    - a disk-full write in any piece: SWEF_ESHORT, the old NAME, no temporary file"""
+    code = _code('cb', CB_SRC % TOOLS, CB_ROOTS)
+    new = _pat(21, 70000)
+    oldf = _pat(22, 3000)
+    bad = []
+    d = Dos({'S.MKT': oldf})
+    r = _run(d, 'swef_test_save', 'S.MKT', new, len(new), 4096, -1, code=code)
+    want_log = [0x3C] + [0x40] * 18 + [0x3E, 0x41, 0x56, 0x41, 0x56]
+    if r != 0 or d.files != {'S.MKT': new} or d.h or d.log != want_log:
+        bad.append(f'ok: rc {r} files {sorted(d.files)} handles {d.h} log {d.log}')
+    n = len(want_log)
+    for base in ({'S.MKT': oldf}, {}):
+        tag = 'old' if base else 'first'
+        for k in (0, 1, 9, 17):
+            d = Dos(base)
+            r = _run(d, 'swef_test_save', 'S.MKT', new, len(new), 4096, k, code=code)
+            if r != -77 or d.files != base or d.h:
+                bad.append(f'{tag} fill error @{k}: rc {r} files {sorted(d.files)} handles {d.h}')
+        for k in range(1, 19):
+            d = Dos(base, short={k: 10})
+            r = _run(d, 'swef_test_save', 'S.MKT', new, len(new), 4096, -1, code=code)
+            if r != ESHORT or d.files != base or d.h:
+                bad.append(f'{tag} short @{k}: rc {r} files {sorted(d.files)}')
+        for k in range(n + 1):
+            d = Dos(base, cut=k)
+            _run(d, 'swef_test_save', 'S.MKT', new, len(new), 4096, -1, code=code)
+            before = d.files.get('S.MKT')
+            if before not in (base.get('S.MKT'), new) and not (before is None and d.files.get('S.MK!') == new):
+                bad.append(f'{tag} cut @{k}: NAME {len(before)} B partial')
+            if k == n - 2 and base and (before != oldf or d.files.get('S.MK!') != new):   # (stopped at the remove of NAME)
+                bad.append(f'cut between MK! and the rename: NAME {"old" if before == oldf else before and len(before)}, '
+                           f'MK! {"new" if d.files.get("S.MK!") == new else "?"}')
+            d2 = Dos(d.files)
+            rr = _run(d2, 'swe_recover', 'S.MKT', code=code)
+            after = d2.files.get('S.MKT')
+            if rr < 0 or after not in (base.get('S.MKT'), new) or set(d2.files) - {'S.MKT'}:
+                bad.append(f'{tag} cut @{k}: recover {rr}, files {sorted(d2.files)}')
+            if k >= n - 2 and after != new:               # (MK! complete once the MK$ -> MK! rename is done: the new file wins)
+                bad.append(f'{tag} cut @{k}: recover kept the old file')
+    return not bad, '; '.join(bad[:5]) or f'ok in {n} DOS calls; 4 fill errors, 18 short writes, {n + 1} cuts x (old NAME, first save): NAME old / new, never partial'

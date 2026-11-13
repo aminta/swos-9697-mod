@@ -147,6 +147,11 @@ static int mkt_dpmi(uint32_t ax, uint32_t *bx, uint32_t *cx, uint32_t *si, uint3
     return cf ? -1 : 0;
 }
 
+/* the job change in progress (h1 sets both before cseg_942F2's `call cseg_5A6A1`, h3 clears them after the new club's
+   load): the old club's SmWorld index + 1 (0 = not a market club / no job change) and its game team number */
+__attribute__((section(".data"))) uint32_t mkt_job = 0;
+__attribute__((section(".data"))) uint32_t mkt_job_team = 0;
+
 void mkt_stop(void)
 {
     uint32_t bx = 0, cx = 0, si = mkt_handle >> 16, di = mkt_handle & 0xFFFF;
@@ -154,6 +159,7 @@ void mkt_stop(void)
         mkt_dpmi(0x0502, &bx, &cx, &si, &di);
     mkt_handle = 0;
     mkt_ctx = 0;
+    mkt_job = mkt_job_team = 0;
 }
 
 #define MKT_TAKE(p, n) (p = (void *)(m + at), at += ((n) + 15) & ~15u, at <= SM_MEM_BUDGET)
@@ -398,3 +404,24 @@ int mkt_records(uint32_t c, uint32_t *where, uint32_t *pid, uint8_t *rec, uint32
     }
     return (int)n;
 }
+
+/* ---- h2 (MC 13/11): the job change's change-list appends off for a market club --------------------------------
+   cseg_5A6A1 (the job change's write-back: the old club's 16 back into its record) calls AddCareerPoolPlayer for
+   slots 15..0 (D0 = the team number, D1 = the slot, A0 = the slot - 0x4C): each call appends the player to
+   careerForeignMarketPlayers, the game's per-(team, slot) override store that cseg_5353F / cseg_243BD reapply at
+   every load of that team. With the market on, a market club's squad comes from SmWorld at its load (h3), so for
+   the old club of the job change h1 recorded (mkt_job, D0 = mkt_job_team) the 16 appends are skipped; everything
+   else (the market off, a non-market club, any other team number) runs the previous target unchanged. Only this
+   call site: AddCareerPoolPlayer's other callers (cseg_56129, cseg_56615) are not hooked. */
+#ifdef MKT_SITES
+extern uint32_t MKT_D0;                 /* the game's pseudo register D0 (its low word: the team number) */
+void MKT_ACPP(void);                    /* the site's previous target: AddCareerPoolPlayer (or a hook before this) */
+
+int mkt_h2_skip(void)
+{
+    return mkt_ctx && mkt_job && (MKT_D0 & 0xFFFF) == mkt_job_team;
+}
+
+__asm__(".globl mkt_h2\nmkt_h2:\n\tpushal\n\tcall mkt_h2_skip\n\ttestl %eax, %eax\n\tpopal\n\tjnz 1f\n"
+        "\tjmp MKT_ACPP\n1:\tret\n");
+#endif

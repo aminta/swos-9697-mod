@@ -112,8 +112,9 @@ class _Rec:
 ROOTS = ['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err', 'mkt_handle', 'mkt_line']
 
 
-def loader_image(defines=(), roots=ROOTS):
-    """mkthook.c (+ the file layer) linked at LOADER_AT as the exe links them: (bytes, {symbol: address})"""
+def loader_image(defines=(), roots=ROOTS, externs=None):
+    """mkthook.c (+ the file layer) linked at LOADER_AT as the exe links them: (bytes, {symbol: address}); externs =
+    {name: image offset} (the game's symbols the hooks use, placed in the image's unused tail by the test)"""
     import cobj
     src = os.path.join(CACHE, f'mkthook_host.{os.getpid()}.c')
     os.makedirs(CACHE, exist_ok=True)
@@ -123,7 +124,8 @@ def loader_image(defines=(), roots=ROOTS):
     finally:
         os.remove(src)
     p = _Rec()
-    syms, end, bss = cobj.link(p, obj, 0, (1, 0x10000), externs={}, roots=roots)
+    syms, end, bss = cobj.link(p, obj, 0, (1, 0x10000), externs={k: (1, v) for k, v in (externs or {}).items()},
+                               roots=roots)
     assert not p.rels and end <= 0x10000, (p.rels, hex(end))
     img = bytearray(0x10000 + bss + 16)
     for off, b in p.mem.items():

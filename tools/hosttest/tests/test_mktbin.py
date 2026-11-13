@@ -538,3 +538,55 @@ def test_mktbin_skills_exact():
     nold = len(olds) // 6
     return True, f'{len(got)} B = oracle_i\'s: 785 q x 8 positions, {nold} real players x 50 prices ' \
                  f'(all 136 position x level pairs; {nfill} filled with a real player\'s skills at that value), 6912 gen_pos'
+
+
+# ---- h2 (MC 13/11): cseg_5A6A1's AddCareerPoolPlayer appends off for the job change's old market club -----------
+H2_ACPP, H2_D0, H2_MARK = 0xF000, 0xF800, 0xF810       # (the image's unused tail: the game's AddCareerPoolPlayer
+                                                        # stand-in, its pseudo register D0, the stand-in's call count)
+
+
+def test_mktbin_h2():
+    """mkt_h2 as the exe links it (-DMKT_SITES): the previous target (AddCareerPoolPlayer) runs unless the market is
+    on AND a job change is recorded (mkt_job) AND D0's low word = the old club's team number (mkt_job_team); every
+    register comes back as it went in (pushal / popal), on both paths"""
+    img, syms, end = B.loader_image(('-DMKT_SITES',), B.ROOTS + ['mkt_h2', 'mkt_job', 'mkt_job_team'],
+                                    {'MKT_ACPP': H2_ACPP, 'MKT_D0': H2_D0})
+    assert end <= H2_ACPP, hex(end)
+    img = bytearray(img)
+    img[H2_ACPP:H2_ACPP + 7] = b'\xff\x05' + struct.pack('<I', B.LOADER_AT + H2_MARK) + b'\xc3'   # inc [mark]; ret
+    h = B.Host(B.market_bin(), (bytes(img), syms, end))
+    w = lambda a, v: h.uc.mem_write(a, struct.pack('<I', v))
+    regs = ('ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp')
+    cases = [  # (mkt_ctx, mkt_job, mkt_job_team, D0, previous target runs)
+        (0, 0, 0, 0x1234, True), (0, 3, 0x1234, 0x1234, True),           # market off
+        (0x500000, 0, 0x1234, 0x1234, True),                             # no job change recorded
+        (0x500000, 3, 0x1234, 0x1235, True),                             # another team
+        (0x500000, 3, 0x1234, 0x1234, False), (0x500000, 3, 0x1234, 0xABCD1234, False)]   # (D0's high word ignored)
+    for i, (ctx, job, team, d0, runs) in enumerate(cases):
+        w(syms['mkt_ctx'], ctx), w(syms['mkt_job'], job), w(syms['mkt_job_team'], team)
+        w(B.LOADER_AT + H2_D0, d0), w(B.LOADER_AT + H2_MARK, 0)
+        for k, r in enumerate(regs):
+            h.reg(r, 0x11110000 * (k + 1) + i)
+        h.call(syms['mkt_h2'])
+        assert h.u32(B.LOADER_AT + H2_MARK) == int(runs), (i, cases[i])
+        assert all(h.reg(r) == (0x11110000 * (k + 1) + i) & 0xFFFFFFFF for k, r in enumerate(regs)), (i, 'registers')
+    w(syms['mkt_ctx'], 0x500000)
+    h.call(syms['mkt_stop'])                       # (no DPMI handle: only the state cleared)
+    assert (h.u32(syms['mkt_ctx']), h.u32(syms['mkt_job']), h.u32(syms['mkt_job_team'])) == (0, 0, 0)
+    return True, f'{len(cases)} cases: previous target only when not (market on, job recorded, same team); regs kept; mkt_stop clears'
+
+
+def test_mktbin_h2_site():
+    """h2's site on each original exe (IT EN FR DE): one `call AddCareerPoolPlayer` inside cseg_5A6A1, its target the
+    game's AddCareerPoolPlayer, and not the other two callers' sites (cseg_56129, cseg_56615)"""
+    import mkthook
+    from lepatch import LEPatch
+    out = []
+    for lang in ('ITALIAN', 'ENGLISH', 'FRENCH', 'GERMAN'):
+        p = LEPatch(os.path.join(ORIG, lang + '.EXE'))
+        s = mkthook.h2_site(p)
+        d1 = bytes(p.le.obj_bytes(1))
+        calls = [i for i in range(len(d1) - 5) if d1[i] == 0xE8 and i + 5 + struct.unpack_from('<i', d1, i + 1)[0] == s['target']]
+        assert len(calls) == 3 and s['acpp'] in calls, (lang, [hex(c) for c in calls])
+        out.append(f'{lang[:2]} {s["acpp"]:#x}')
+    return True, 'site (1 of 3 callers): ' + ', '.join(out)

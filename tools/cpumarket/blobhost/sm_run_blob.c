@@ -1,0 +1,32 @@
+/* sm_run (the engine's tests/market/sm_run.c, unchanged) built for the i486 against MARKET.BIN: every market call goes
+   through the entry table the exe's loader returned (sm_abi_p, set by the host before main), never a direct call.
+   tools/cpumarket/sm_run_blob.py runs it in Unicorn. */
+#include "swosmarket.h"
+
+const SmAbi *sm_abi_p;
+
+#define sm_init             (sm_abi_p->init)
+#define sm_room             (sm_abi_p->room)
+#define sm_window           (sm_abi_p->window)
+#define sm_window_begin     (sm_abi_p->window_begin)
+#define sm_window_step      (sm_abi_p->window_step)
+#define sm_note_move        (sm_abi_p->note_move)
+#define sm_note_new         (sm_abi_p->note_new)
+#define sm_season_end       (sm_abi_p->season_end)
+#define sm_season_end_begin (sm_abi_p->season_end_begin)
+#define sm_season_end_step  (sm_abi_p->season_end_step)
+#define sm_league_begin     (sm_abi_p->league_begin)
+#define sm_league_step      (sm_abi_p->league_step)
+#define sm_league_tables    (sm_abi_p->league_tables)
+#define sm_compact          (sm_abi_p->compact)
+#define sm_hash             (sm_abi_p->hash)
+#define sm_pidmap_open      (sm_abi_p->pidmap_open)
+#define sm_pidmap_loc       (sm_abi_p->pidmap_loc)
+#define sm_pidmap_retired   (sm_abi_p->pidmap_retired)
+#define swc_init            (sm_abi_p->arena_init)
+#define swc_fnv1a           (sm_abi_p->fnv1a)
+#define swc_fnv1a_more      (sm_abi_p->fnv1a_more)
+#define sm_kind_names       (sm_abi_p->kind_names)
+#define sm_reason_names     (sm_abi_p->reason_names)
+
+#include "sm_run.c"

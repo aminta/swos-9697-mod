@@ -1,0 +1,325 @@
+/* swosmarket: the CPU clubs' transfer market (C99, freestanding, no libc, no floats, no malloc, no asserts).
+
+   CPU clubs trade among themselves season after season; players age, retire and are replaced by youngsters; club
+   money follows the league table. The rules are oracle v3i's (SWOS 96/97 Mod, tools/cpumarket/oracle_i.py,
+   rules_i.py -> sm_rules.c / sm_rules.h generated), and this module reproduces it move for move: the same world,
+   seed and league tables give the same moves and the same state hashes (tests/market, docs/market.md).
+
+   The host owns every buffer: it fills SmWorld's arrays (its own data -> these records), gives an arena for the
+   scratch, plays its own leagues and hands the final tables to sm_season_end. The leagues it does not play (the
+   rest of the world) the league driver plays (sm_league_*): Poisson results from the XI strengths, no match engine. */
+#ifndef SWOSMARKET_H
+#define SWOSMARKET_H
+
+#include <stdint.h>
+#include "swc_format.h"
+#include "sm_rules.h"
+
+enum { SM_G = 0, SM_D = 1, SM_M = 2, SM_A = 3, SM_ROLES = 4 };
+
+#define SM_FA         (-1)            /* a player's club: a free agent */
+#define SM_RETIRED    (-2)            /* retired (kept: ids never move) */
+#define SM_GEN        (-3)            /* a move's "from" of a generated player */
+#define SM_SQUAD_CAP  32              /* a club's player slots (SM_SQUAD_MAX + a transfer before the release) */
+#define SM_NONE16     0xFFFFu
+
+#define SM_F_GEN      1u              /* SmPlayer.flags: generated (youth or filler) */
+#define SM_F_FILLER   2u
+#define SM_F_LISTED   4u              /* (a window's scratch: on its club's transfer list) */
+#define SM_F_MOVED    8u              /* (a window's scratch: moved in this window = v3i's moved_w == wno) */
+#define SM_F_NEW     16u              /* (a window's scratch: made by sm_note_new in it: not in its role lists, as
+                                         v3i's byrole is the window start's; the next window has him) */
+
+typedef struct {
+    uint32_t pid;                     /* the player's id, never reused: moves, hashes and draws name it. pl[] is in
+                                         ascending pid order (the rules' ties are by id = by index) */
+    uint16_t nat, born, q;            /* q = q16: the level x 16 (0..SM_Q_MAX16) */
+    int16_t  club;                    /* >= 0, SM_FA, SM_RETIRED */
+    uint16_t fa_since;                /* the season it became a free agent */
+    uint8_t  role, flags;
+} SmPlayer;
+
+typedef struct {
+    int32_t  cash, income;            /* money units (rules v3i: v3's value x 4) */
+    int16_t  brand;                   /* q8.8 log ratio */
+    int16_t  div;                     /* the local division in its league country, -1: none */
+    uint16_t home;                    /* the club's country (an interned id: home-market tests) */
+    uint16_t lcountry;                /* its league country, SM_NONE16: none */
+    uint16_t level;                   /* its level key */
+    uint16_t place, nplace;           /* last season's place (0 = first) of nplace */
+    uint16_t nat;                     /* its youngsters' nationality */
+    uint8_t  streak, arrivals, sold_starters, n;
+    uint8_t  rc[SM_ROLES];            /* players per role */
+    uint32_t players[SM_SQUAD_CAP];   /* in arrival order (the rules depend on it) */
+} SmClub;
+
+typedef struct { uint16_t d0, nd, key; } SmLevel;                  /* a level: local divisions d0..d0+nd-1 */
+typedef struct { uint16_t d0, nd, l0, nl; } SmCountry;             /* global divisions d0.., levels l0.. */
+typedef struct { uint16_t country, local; uint8_t promoted, relegated; uint16_t size, count; } SmDiv;
+
+typedef struct {                       /* one final table (the league the host played): rows in the final order */
+    uint16_t country, local, n;
+    const uint16_t *rows;              /* n x (club, points, games) */
+} SmTable;
+
+typedef struct {
+    /* the host fills these (sm_init reads them) */
+    SmPlayer  *pl;  uint32_t np, cap;  /* players (np used, cap: room for the generated ones); retired ones may stay
+                                          or go (sm_compact): the results are the same */
+    uint32_t   next_pid;               /* the id the next generated player takes (a new world: np) */
+    uint32_t  *lst;                    /* optional, cap entries: the window's role lists kept between calls (rebuilt
+                                          at the season end, patched by the windows); NULL: rebuilt in the arena */
+    uint32_t   nl[SM_ROLES], lst_np;   /* (their lengths; valid while lst_np == np: the host sets lst_np = 0 when
+                                          it changes a player's level or role, or adds or removes records itself) */
+    SmClub    *cl;  uint16_t nc;
+    SmCountry *co;  uint16_t nco;
+    SmLevel   *lv;  uint16_t nlv;      /* every country's levels, in country order */
+    SmDiv     *dv;  uint16_t ndv;      /* every country's divisions, in country order */
+    uint16_t   nkeys;                  /* level keys */
+    uint16_t   start_year;
+    /* sm_init sets these */
+    uint64_t   seed;
+    uint32_t   season;
+    uint8_t    profile;                /* 0 realistic, 1 calm */
+    int32_t    q0, drift;              /* season 1's mean q16, the mean's drift since */
+    int32_t   *level_base;             /* per level key (season 1), -1: none */
+    int32_t   *level_youth;            /* per level key, -1: none */
+    int32_t    base_min;
+    uint32_t   freed;                  /* (the last season end's contract ends) */
+    uint8_t    open;                   /* 0, or what is open between two slices: 1 a window, 2 a season end (the
+                                          begins set it, the last step clears it; a host loading a save mid-way
+                                          sets it again from SmWin / SmSeasonEnd's phase) */
+    uint16_t   human;                  /* the host fills it: the human's club + 1 (SM_CF_HUMAN), 0: none. The market
+                                          skips that club as an actor: no buyer, no seller, no transfer list, no
+                                          squad fixes, and at the season end no contract end of its players, no
+                                          youngsters, no money; its squad changes only through sm_note_move and
+                                          (with ageing on) its players' ageing and retirements (Davide 12/11). The
+                                          levels' statistics count it. */
+    uint8_t    ageing;                 /* the host fills it once, at the career start: the career option
+                                          "Invecchiamento SI / NO" (Davide 12/11, every club alike, fixed for the
+                                          career). 0 = NO, the default (a zeroed SmWorld): no ageing, no
+                                          retirement, no contract end, no youngsters at the season end (unsigned
+                                          free agents still leave the pool, no draws). 1 = SI. Read by
+                                          sm_season_end_step only. */
+    uint8_t    lg_open;                /* 1: a league leg is open (sm_league_begin .. its last step; on load, from
+                                          SmLeague's phase): the season end's begin returns SM_E_OPEN */
+    uint16_t   human2;                 /* the host fills it: the human's B team + 1 (bteam, clubs.csv second_of), 0:
+                                          none. The same skips as `human` (MC 12/11): the call-ups move players
+                                          between the two through sm_note_move (price 0), the replacements bteam
+                                          writes into the B record come in through sm_note_new. */
+} SmWorld;
+
+enum { SM_K_SUMMER, SM_K_WINTER, SM_K_SUMMER_FREE, SM_K_WINTER_FREE, SM_K_FREE, SM_K_YOUTH, SM_K_FILLER,
+       SM_K_RETIRE, SM_K_RELEASE, SM_K_CONTRACT_END, SM_K_VOID, SM_K_N };   /* VOID: a CPU move sm_note_move undid */
+enum { SM_R_NEED, SM_R_UPGRADE, SM_R_ROLE_MIN, SM_R_SQUAD_MIN, SM_R_YOUTH, SM_R_AGE, SM_R_SQUAD_MAX, SM_R_CONTRACT,
+       SM_R_N };
+
+typedef struct {
+    uint16_t season;
+    uint8_t  kind, reason;
+    uint32_t pid;
+    int16_t  from, to;                 /* clubs, SM_FA, SM_RETIRED, SM_GEN */
+    int32_t  price;                    /* money; a generated player: q16 x 10000 + born (its descriptor) */
+} SmMove;
+
+#define SM_MV_LISTED  0x80u           /* SmMove.reason: (a CPU transfer) the player was on the seller's list; reason & 0x7F
+                                         is the SM_R_* */
+
+typedef struct { SmMove *m; uint32_t n, max; } SmMoves;
+
+/* a window in slices (sm_window_begin / sm_window_step): its whole state between two slices. The host owns it and
+   its two arrays and saves it with the world (a fixed record: SM_WIN_SAVE(nc, nkeys) bytes), with the players' flags
+   and the clubs' arrivals / sold_starters as they are (they are the window's too). */
+typedef struct {
+    uint8_t  phase;                    /* 0: no window open, 1: open (the buyers from next on, then the fills) */
+    uint8_t  kind;                     /* 0 summer, 1 winter */
+    uint16_t nbuy, next;               /* the active buyers, the next one */
+    uint16_t pad;
+    uint32_t wno;
+    SwcRng   rng;                      /* the window's draws, where the last slice left them */
+    uint16_t *order;                   /* host: nc entries - the buyers' clubs in their order */
+    int16_t  *cap;                     /* host: 2 x nkeys - per level key, the starters' lower quartile and 95th
+                                          percentile at the window's start */
+} SmWin;
+
+/* a season end in slices (sm_season_end_begin / _step): its state between two slices, host-owned, saved with the
+   world (SM_SE_SAVE(nkeys) bytes). While one is open sm_compact, sm_note_move and every begin return SM_E_OPEN (the
+   player cursor is an index). */
+typedef struct {
+    uint8_t  phase;                    /* 0: none open; 1 ageing, 2 contract ends, 3 money medians, 4 money, 5 lists */
+    uint8_t  pad[3];
+    uint32_t next;                     /* the next player (1) or club (2, 4) */
+    int32_t  *smed;                    /* host: nkeys entries - the squad-value medians (from phase 3 on) */
+} SmSeasonEnd;
+
+#define SM_SE_SAVE(nkeys)       (8u + 4u * (nkeys))
+#define SM_SE_W_CLUB            48     /* season-end units: a player's ageing 1, a club's contracts or money this */
+#define SM_SE_W_MEDIANS         24     /* (x clubs) */
+#define SM_SE_W_LISTS           1      /* (x players) */
+#define SM_SE_BUDGET            16384  /* units a slice (docs/market.md section 5: <= ~1 s at 13400 cycles) */
+/* the league driver's season (sm_league_begin / _step / _tables): the leagues the host does not play, host-owned and
+   saved with the world (SM_LG_SAVE(nc) bytes) - it lives from the first leg's begin to the season's tables. */
+typedef struct {
+    uint8_t  phase;                    /* 0: no leg open, 1: a leg open (divisions from next on) */
+    uint8_t  leg;                      /* the open (or last) leg: 0 after the summer window, 1 after the winter one */
+    uint8_t  done;                     /* bit per leg played */
+    uint8_t  pad;
+    uint16_t next;                     /* the next global division */
+    uint16_t pad2;
+    const uint8_t *played;             /* host (not saved: set again on load): ndv entries, 1 = the host plays that
+                                          division itself (not driven, not in sm_league_tables) */
+    int16_t  *row;                     /* host: 4 x nc - per club games, points, goal difference, goals for */
+    uint16_t *str;                     /* host: nc - the XI sums (q16) at the leg's begin: its matches' strengths */
+} SmLeague;
+
+#define SM_LG_SAVE(nc)          (8u + 10u * (nc))
+#define SM_LG_BUDGET            4096   /* matches a slice (docs/market.md section 5) */
+#define SM_WIN_SAVE(nc, nkeys)  (28u + 2u * (nc) + 4u * (nkeys))
+#define SM_WIN_BUDGET           64     /* buyers a slice (docs/market.md section 5: <= ~3 s on a 486DX2-66) */
+
+enum { SM_MORE = 1, SM_OK = 0, SM_E_ARG = -1, SM_E_NOMEM = -2, SM_E_FULL = -3, SM_E_MOVES = -4, SM_E_STATE = -5, SM_E_OPEN = -6 };
+
+/* season-1 money, brands and youngsters' nationalities; season = 1 */
+int  sm_init(SmWorld *w, uint64_t seed, uint8_t profile, SwcArena *a);
+/* the free records (cap - np) the next call may need at most: a window, its fills (the squads' shortfalls at its
+   start: trades never open one); the season end, its youngsters (3 a club). With fewer the call returns SM_E_FULL
+   before any change: the world, the moves and the arena are as they were (the host grows pl and calls again).
+   what: 0 / 1 a window, 2 the season end; SM_ROOM_NOTE_NEW: the records sm_note_new may take between two window
+   begins (SM_NOTE_NEW_MAX: bteam's 3 season call-ups a window, each with its replacement in the B record, + 5
+   trialists signed; MC 12/11). The host keeps cap >= np + sm_room(w, kind) + sm_room(w, SM_ROOM_NOTE_NEW) at each
+   begin, so sm_note_new never runs out between two begins; past that it may return SM_E_FULL (state kept). */
+#define SM_ROOM_NOTE_NEW  3
+#define SM_NOTE_NEW_MAX   8u
+uint32_t sm_room(const SmWorld *w, int what);
+/* a transfer window: kind 0 summer / 1 winter, wno its number (v3i: 2 x season, 2 x season + 1) */
+int  sm_window(SmWorld *w, int kind, uint32_t wno, SmMoves *out, SwcArena *a);
+/* the same window in slices: begin (no buyer yet; SM_E_FULL as sm_window), then step until it returns SM_OK, each
+   step running the next `budget` units - a buyer, or at the end the fills (0: all) - SM_MORE: call again. Any
+   budgets give the moves and hashes of sm_window. A step that ends the window checks sm_room first (SM_E_FULL: the
+   state as it was, call again with more room). */
+int  sm_window_begin(SmWorld *w, SmWin *s, int kind, uint32_t wno, SwcArena *a);
+int  sm_window_step(SmWorld *w, SmWin *s, uint32_t budget, SmMoves *out, SwcArena *a);
+/* the host's own move (the human's), between two steps or outside a window: player pid to club `to` (or SM_FA) for
+   `price` (paid by `to`, to its club; 0 for a release or a free agent). The rule: he counts as moved in the window
+   (no CPU club buys him again in it), the seller's sold_starters and the buyer's arrivals count as for a CPU move,
+   and every buyer still to come sees the squads as they are at its turn. No SmMove (the host has its own).
+   from_seen: the club the game showed him at (SM_FA: a free agent). The human always wins: if CPU moves the host
+   has not shown yet (`block`: their log, the moves of the steps since it last published) took him from there, they
+   are undone first, newest first - he goes back to from_seen (last in its arrival order), the money back, the
+   buyer's arrivals and (if he was not listed) the seller's sold_starters back - and their entries become SM_K_VOID
+   (not to be shown). Not there and no such moves: SM_E_STATE, nothing changed. SM_E_OPEN in a season end. */
+int  sm_note_move(SmWorld *w, uint32_t pid, int32_t to, int32_t price, int32_t from_seen, SmMoves *block);
+/* a player the game made itself in a human club (`human` or `human2`): a trialist signed, bteam's replacement in the
+   B record (MC 12/11). He takes pid next_pid (*pid out), joins the club last in its arrival order, flags SM_F_GEN;
+   no draw, no SmMove (the host logs it), noted in the week order with sm_note_move. SM_E_ARG: not a human club or a
+   bad role / q; SM_E_FULL: no room in pl (cap); SM_E_STATE: the club is full; SM_E_OPEN in a season end. */
+int  sm_note_new(SmWorld *w, uint32_t club, uint16_t nat, uint16_t born, uint8_t role, uint16_t q, uint32_t *pid);
+/* the season end: places, brands, promotions, ageing, retirements, contract ends, youngsters, money; season + 1 */
+int  sm_season_end(SmWorld *w, const SmTable *t, uint32_t nt, SmMoves *out, SwcArena *a);
+/* the same season end in slices: begin (everything that reads the tables: places, brands, promotions; SM_E_FULL as
+   sm_season_end), then step until SM_OK, each step about `budget` units (SM_SE_W_*; one item at least; 0: all).
+   Any budgets give the moves and hashes of sm_season_end; the tables are not needed after the begin. */
+int  sm_season_end_begin(SmWorld *w, SmSeasonEnd *s, const SmTable *t, uint32_t nt, SwcArena *a);
+int  sm_season_end_step(SmWorld *w, SmSeasonEnd *s, uint32_t budget, SmMoves *out, SwcArena *a);
+/* the league driver: the divisions the host does not play (L->played[g] == 0, 2 clubs or more), a double round
+   robin in two legs - leg 0 after the summer window, leg 1 after the winter one (the strengths are the leg begin's
+   squads: the human's moves during a leg change the next leg). begin (SM_E_OPEN in a window or a season end; leg 0
+   clears the season's rows, leg 1 needs leg 0 played and not itself: SM_E_STATE), then step until SM_OK, `budget`
+   matches a step (whole divisions, one at least; 0: all). Any budgets give the same rows. sm_league_tables (both legs
+   played): the
+   driven divisions' final tables, in global division order - t: ndv entries, rows: 3 x nc u16 - *nt of them; the
+   host adds its own and calls sm_season_end. */
+int  sm_league_begin(SmWorld *w, SmLeague *L, int leg);
+int  sm_league_step(SmWorld *w, SmLeague *L, uint32_t budget, SwcArena *a);
+int  sm_league_tables(const SmWorld *w, const SmLeague *L, SmTable *t, uint16_t *rows, uint32_t *nt, SwcArena *a);
+/* drops the retired records from pl (the host keeps them: sm_season_end's retire moves), keeping the pid order;
+   remaps the clubs' player lists and the role lists; *dropped = the records dropped. SM_E_OPEN (nothing done) while a
+   window or a season end is open. */
+int  sm_compact(SmWorld *w, uint32_t *dropped);                  /* SM_E_OPEN while w->open */
+/* FNV-1a: players (id u32, club i16, q16 u16, born u16, flags u8) and clubs (cash i32, income i32, brand i16,
+   streak u8, division u8 (255: none), level u16), little-endian bytes */
+void sm_hash(const SmWorld *w, uint32_t *players, uint32_t *clubs);
+
+extern const char *const sm_kind_names[SM_K_N];
+extern const char *const sm_reason_names[SM_R_N];
+
+/* record sizes (MC 12/11 note c): the arena / room plan in docs/market.md counts on them */
+typedef char sm_assert_player[sizeof(SmPlayer) == 16 ? 1 : -1];
+typedef char sm_assert_club[sizeof(SmClub) == 32 + 4 * SM_SQUAD_CAP ? 1 : -1];
+typedef char sm_assert_move[sizeof(SmMove) == 16 ? 1 : -1];
+
+/* ---- PIDMAP.W<world> (sm_pidmap.c): the player identity map the Mod's tools/cpumarket/pidmap.py writes (design:
+   mercato-pid.md). pid -> loc = file u8 (0..117: team file 101..218, 128 + (f - 101): the pool RS<world><f>.DAT) |
+   ordinal u11 | slot u5 (0..15 the TEAM record, 16..29 the XTRA block); SM_PID_NONE: no record in this data (a
+   retired pid: sm_pidmap_retired has his last record). Pids >= the career's gen0 are generated (no loc). */
+#define SM_PIDMAP_HEADER 32u
+#define SM_PIDMAP_FMT    1u
+#define SM_PID_NONE      0xFFFFFFu
+typedef struct {
+    const uint8_t *loc, *ret;          /* (into the caller's buffer, which must outlive it) */
+    uint32_t npid, nret, lineage;
+    uint16_t ver;
+    uint8_t  world;
+} SmPidMap;
+/* checks the tag, the format, the sizes and the body's FNV-1a: SM_E_ARG on any mismatch (the market off: fallback) */
+int  sm_pidmap_open(SmPidMap *m, const uint8_t *buf, uint32_t n);
+uint32_t sm_pidmap_loc(const SmPidMap *m, uint32_t pid);                  /* SM_PID_NONE past npid or retired */
+const uint8_t *sm_pidmap_retired(const SmPidMap *m, uint32_t pid);        /* his last 38-B record, or 0 */
+
+/* ---- MARKET.BIN (MC 13/11, option B): the market as a blob the exe loads at career load into its market alloc.
+   The Mod's tools/cpumarket/mkmarketbin.py links `make market-blob`'s objects (sm_abi first) into one image at 0
+   and writes it with its R_386_32 sites; the exe's loader (the Mod's mkthook.c) checks it and adds the base. The
+   exe calls the market ONLY through this table (sm_abi, the image's first bytes), and the blob calls nothing in the
+   exe: its data comes in as pointer arguments. SM_ABI_VERSION goes up with any change to the table or to a record
+   the host shares (the sz_* fields let the loader check its own header against the blob's). */
+#define SM_ABI_VERSION 1u
+typedef struct {
+    uint32_t abi, size;                /* SM_ABI_VERSION, sizeof(SmAbi) */
+    uint16_t sz[12];                   /* SM_ABI_SIZES: SmWorld, SmPlayer, SmClub, SmMove, SmMoves, SmWin, SmSeasonEnd,
+                                          SmLeague, SmTable, SmPidMap, SwcArena, 0 */
+    int  (*init)(SmWorld *w, uint64_t seed, uint8_t profile, SwcArena *a);
+    uint32_t (*room)(const SmWorld *w, int what);
+    int  (*window)(SmWorld *w, int kind, uint32_t wno, SmMoves *out, SwcArena *a);
+    int  (*window_begin)(SmWorld *w, SmWin *s, int kind, uint32_t wno, SwcArena *a);
+    int  (*window_step)(SmWorld *w, SmWin *s, uint32_t budget, SmMoves *out, SwcArena *a);
+    int  (*note_move)(SmWorld *w, uint32_t pid, int32_t to, int32_t price, int32_t from_seen, SmMoves *block);
+    int  (*note_new)(SmWorld *w, uint32_t club, uint16_t nat, uint16_t born, uint8_t role, uint16_t q, uint32_t *pid);
+    int  (*season_end)(SmWorld *w, const SmTable *t, uint32_t nt, SmMoves *out, SwcArena *a);
+    int  (*season_end_begin)(SmWorld *w, SmSeasonEnd *s, const SmTable *t, uint32_t nt, SwcArena *a);
+    int  (*season_end_step)(SmWorld *w, SmSeasonEnd *s, uint32_t budget, SmMoves *out, SwcArena *a);
+    int  (*league_begin)(SmWorld *w, SmLeague *L, int leg);
+    int  (*league_step)(SmWorld *w, SmLeague *L, uint32_t budget, SwcArena *a);
+    int  (*league_tables)(const SmWorld *w, const SmLeague *L, SmTable *t, uint16_t *rows, uint32_t *nt, SwcArena *a);
+    int  (*compact)(SmWorld *w, uint32_t *dropped);
+    void (*hash)(const SmWorld *w, uint32_t *players, uint32_t *clubs);
+    int  (*pidmap_open)(SmPidMap *m, const uint8_t *buf, uint32_t n);
+    uint32_t (*pidmap_loc)(const SmPidMap *m, uint32_t pid);
+    const uint8_t *(*pidmap_retired)(const SmPidMap *m, uint32_t pid);
+    SwcStatus (*arena_init)(SwcArena *a, void *mem, uint32_t size);
+    uint32_t (*fnv1a)(const void *p, uint32_t n);
+    uint32_t (*fnv1a_more)(uint32_t h, const void *p, uint32_t n);
+    const char *const *kind_names;     /* SM_K_N */
+    const char *const *reason_names;   /* SM_R_N */
+} SmAbi;
+#define SM_ABI_SIZES { sizeof(SmWorld), sizeof(SmPlayer), sizeof(SmClub), sizeof(SmMove), sizeof(SmMoves), \
+                       sizeof(SmWin), sizeof(SmSeasonEnd), sizeof(SmLeague), sizeof(SmTable), sizeof(SmPidMap), \
+                       sizeof(SwcArena), 0 }
+extern const SmAbi sm_abi;             /* (sm_abi.c, i486 blob builds only) */
+
+/* The market alloc's budget (mercato-integration.md section 1, MC 13/11): one block the exe allocates at career
+   load, World 2026-27 only - the blob + its .bss, the host's records at their world caps, the arena, the moves
+   buffer, the window / season-end arrays. The caps below are World 2026-27's measured maxima with their room
+   (60,680 players shipped, np max 69,498 over 20 seasons + the youth room; 2,226 clubs); sm_init refuses a world
+   past them with SM_E_NOMEM (the exe's "market off" path), so no career ever runs past the budget. */
+#define SM_MEM_BUDGET   2516582u            /* 2.4 MiB */
+#define SM_BLOB_MAX     (48u * 1024u)       /* image + .bss (mkmarketbin.py refuses more; 41 KB measured 13/11) */
+#define SM_CAP_MAX      76800u              /* player records, generated ones included (16 B + 4 B kept lists) */
+#define SM_NP_INIT_MAX  (SM_CAP_MAX - 8192u) /* sm_init: shipped records at most (the rest: youth / fillers) */
+#define SM_NC_MAX       2304u               /* clubs (160 B) */
+#define SM_ARENA_MAX    (320u * 1024u)      /* the arena (peak 287 KB measured) */
+#define SM_MOVES_MAX    13440u              /* the moves buffer, entries (the largest step: ~13k moves) */
+#define SM_SIDE_MAX     (6u * 1024u)        /* SmWin / SmSeasonEnd / SmLeague arrays */
+typedef char sm_assert_budget[SM_BLOB_MAX + 20u * SM_CAP_MAX + 160u * SM_NC_MAX + SM_ARENA_MAX
+                              + 16u * SM_MOVES_MAX + SM_SIDE_MAX <= SM_MEM_BUDGET ? 1 : -1];
+
+#endif

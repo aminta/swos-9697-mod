@@ -380,6 +380,10 @@ def patch_exe(src, dst, remap, lang='it'):
     import s7swap
     if s7swap.on():                                    # 4.2 S7: s7_load reads the two league files (the file layer)
         swe.SWEFILE = True
+    import mkthook                                     # 4.3 the CPU market's hooks (MC 13/11): page 20, needs the file layer
+    mkthook.prepare()
+    if mkthook.on():
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, mkthook.page_end() // 0x1000)
     import swefile
     if swefile.on():                                   # 4.2 file layer (MC 12/11): page 18, only when linked
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, swefile.page_end() // 0x1000)
@@ -1050,6 +1054,8 @@ def patch_exe(src, dst, remap, lang='it'):
     s7swap.late(p)                               # 4.2 S7: WSITES + their resolved bytes (engine items bound now)
     import uefaname
     print(f'exe: UEFA cup name fixed in {uefaname.patch(p)} strings (the original exes: EUFA)')   # 4.1.2 (Marco)
+    import mkthook
+    mkthook.check_pages(p)                       # (4.3: market linked => no empty obj4 page in a release)
     delta, shift = p.save(dst)
     dd = os.path.join(os.path.dirname(os.path.abspath(dst)), 'DATA')
     if os.path.isdir(dd):                        # (the neutral finals' strings: exact in this exe / its DATA)

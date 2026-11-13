@@ -57,6 +57,7 @@ CODE_AT = 0x40
 ARENA = 0x8000                 # (swe.c SWE_ARENA)
 SWC1_BASE = SWC1_SIZE = 32     # engine P: the career state item (swe.c SWC1: header 20 B + sections; grows by version)
 SWEFILE = False                # 4.2: the engine's file layer linked (swefile.py, obj4+swreg.SWEFILE_AT): a consumer sets it
+MARKET = False                 # 4.3: the CPU market linked (mkthook.py, obj4+swreg.MKTHOOK_AT): World 2026-27 release builds
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'swe.c')
 LABELS = {}
 
@@ -335,6 +336,9 @@ def patch(p):
     import swefile
     if swefile.on():                                # 4.2: the file layer's own range (page 18; dormant: nothing)
         swefile.patch(p, syms)
+    import mkthook
+    if mkthook.on():                                # 4.3: the CPU market's hooks (page 20), on the file layer
+        mkthook.patch(p)
     import engine                                   # engine P: SWC1 and its hooks (trailer.late binds them)
     engine.ITEM_AT['SWC1'] = syms['SWC1']
     engine.CALL_AT['swe_st_save'] = syms['swe_st_save']

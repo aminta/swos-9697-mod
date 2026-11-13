@@ -43,7 +43,7 @@ DRIVER_FLAGS = ['-target', 'i686-unknown-none-elf', '-march=i486', '-ffreestandi
 
 MKT_ERR = {0: 'ok', -1: 'MKT_E_OPEN', -2: 'MKT_E_SHORT', -3: 'MKT_E_HEAD', -4: 'MKT_E_ABI', -5: 'MKT_E_ROOM',
            -6: 'MKT_E_LONG', -7: 'MKT_E_FNV', -8: 'MKT_E_REL', -9: 'MKT_E_TABLE', -16: 'MKT_E_ALLOC', -17: 'MKT_E_SMW',
-           -18: 'MKT_E_SRC', -19: 'MKT_E_INIT'}
+           -18: 'MKT_E_SRC', -19: 'MKT_E_INIT', -20: 'MKT_E_PID'}
 
 
 def _newer(out, srcs):
@@ -109,7 +109,7 @@ class _Rec:
         self.rels.append((objn, off, tobj, toff))
 
 
-ROOTS = ['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_ctx', 'mkt_err', 'mkt_handle', 'mkt_line']
+ROOTS = ['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err', 'mkt_handle', 'mkt_line']
 
 
 def loader_image(defines=(), roots=ROOTS):

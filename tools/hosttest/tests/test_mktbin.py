@@ -196,7 +196,15 @@ def _w5():
             assert smw5 == smw5b, 'SMW5.DAT: two builds of the same data differ'
             _W5 = {'MARKET.BIN': open(B.market_bin(), 'rb').read(), 'SMW5.DAT': smw5,
                    'PIDMAP.W5': open(os.path.join(t, 'PIDMAP.W5'), 'rb').read()}
-    return dict(_W5)
+            _W5['src'] = {os.path.basename(f).upper(): open(f, 'rb').read() for f in glob.glob(os.path.join(t, '*'))
+                          if os.path.basename(f).upper().startswith(('TMW5.', 'XTW5.', 'RS5'))}
+    return {k: v for k, v in _W5.items() if k != 'src'}
+
+
+def _w5_all():
+    """_w5() + the team / XTRA / pool files the record fetch reads"""
+    _w5()
+    return dict(_w5(), **_W5['src'])
 
 
 def _have_w5():
@@ -245,6 +253,97 @@ def test_mktbin_start_chunks():
         got.append(_hash(h, x))
     assert len(set(got)) == 1, got
     return True, f'DOS reads of 4096 (the window), 8192, 7 and 1 bytes: the same init hashes {got[0][0]:08x} {got[0][1]:08x}'
+
+
+def _records(h, c):
+    """the exe's mkt_records(c): (n or MKT_E_*, where, [pid], [rec], got)"""
+    where, pids, recs, got = (h.put_str(bytes(k)) for k in (4, 4 * 32, 38 * 32, 4))
+    n = h.call(h.lsyms['mkt_records'], c, where, pids, recs, got)
+    n = n - (1 << 32) if n >= 1 << 31 else n
+    if n < 0:
+        return n, 0, [], [], 0
+    return (n, h.u32(where), [h.u32(pids + 4 * j) for j in range(n)],
+            [h.rd(recs + 38 * j, 38) for j in range(n)], h.u32(got))
+
+
+def test_mktbin_records():
+    """h3's record fetch: a club's players' 38-B records by pid from the shipped team / XTRA / pool files (PIDMAP
+    locs) = pidmap.record_reader's, for pool clubs, clubs with XTRA players and a spread of the rest; the club map
+    entry = SMW5's"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    import mksmw5
+    import pidmap
+    files = _w5_all()
+    h = _host()
+    r, x = h.start(files)
+    assert r == 0, B.MKT_ERR.get(r, r)
+    smw5, pm = files['SMW5.DAT'], files['PIDMAP.W5']
+    nc, npid = struct.unpack_from('<I', smw5, 16)[0], struct.unpack_from('<I', pm, 16)[0]
+    cm = 32 + mksmw5.FILE_ENTRY * mksmw5.SLOTS
+    with tempfile.TemporaryDirectory() as t:
+        for k, v in _W5['src'].items():
+            open(os.path.join(t, k), 'wb').write(v)
+        ref = pidmap.record_reader(t, 5)
+        pool = [c for c in range(nc) if smw5[cm + 4 * c] >= 128][:4]
+        clubs = pool + list(range(0, nc, 97)) + [nc - 1]
+        seen = {'records': 0, 'XTRA': 0, 'pool': 0, 'none': 0}
+        for c in clubs:
+            n, where, pids, recs, got = _records(h, c)
+            assert n >= 0, (c, B.MKT_ERR.get(n, n), h.u32(h.lsyms['mkt_line']))
+            code, o = struct.unpack_from('<BxH', smw5, cm + 4 * c)
+            assert where == code << 16 | o, (c, hex(where))
+            for j, pid in enumerate(pids):
+                loc = int.from_bytes(pm[32 + 3 * pid:35 + 3 * pid], 'little') if pid < npid else 0xFFFFFF
+                want = ref(loc) if loc != 0xFFFFFF else None
+                assert bool(got >> j & 1) == (want is not None), (c, j, pid, hex(loc))
+                if want is not None:
+                    assert recs[j] == want, (c, j, pid)
+                    seen['records'] += 1
+                    seen['XTRA'] += (loc & 31) >= 16
+                    seen['pool'] += (loc >> 16) >= 128
+                else:
+                    seen['none'] += 1
+    assert seen['XTRA'] and seen['pool'], seen
+    return True, (f"{len(clubs)} clubs: {seen['records']} records = record_reader's ({seen['XTRA']} from XTRA blocks, "
+                  f"{seen['pool']} from pools), {seen['none']} without one")
+
+
+def test_mktbin_records_refusals():
+    """the record fetch after a half-applied update or a missing file: MKT_E_SRC (the market off), never a wrong
+    record; a club past nc: MKT_E_PID"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    import mksmw5
+    files = _w5_all()
+    smw5 = files['SMW5.DAT']
+    cm = 32 + mksmw5.FILE_ENTRY * mksmw5.SLOTS
+    code = smw5[cm]                                             # (club 0's own team file)
+    tm = f'TMW5.{101 + (code & 127):03d}' if code < 128 else f'RS5{101 + (code & 127):03d}.DAT'
+    cases = []
+
+    def case(name, want, edit=None, drop=None, c=0):
+        h = _host()
+        r, _ = h.start(files)
+        assert r == 0
+        if drop:
+            del h.dos_files['DATA\\' + drop]
+        if edit:
+            k, at = edit
+            b = bytearray(h.dos_files['DATA\\' + k])
+            b[at] ^= 0x01
+            h.dos_files['DATA\\' + k] = bytes(b)
+        n = _records(h, c)[0]
+        assert n == E[want], f'{name}: {B.MKT_ERR.get(n, n)}, {want} wanted'
+        cases.append(name)
+
+    case('SMW5 club map changed after the start', 'MKT_E_SRC', edit=('SMW5.DAT', cm + 1))
+    case('SMW5 a file slot changed after the start', 'MKT_E_SRC', edit=('SMW5.DAT', 40))
+    case('PIDMAP.W5 changed', 'MKT_E_SRC', edit=('PIDMAP.W5', 100))
+    case(f'{tm} changed', 'MKT_E_SRC', edit=(tm, 5))
+    case(f'{tm} missing', 'MKT_E_SRC', drop=tm)
+    case('a club past nc', 'MKT_E_PID', c=1 << 20)
+    return True, f'{len(cases)} cases: ' + ', '.join(cases)
 
 
 def test_mktbin_start_refusals():

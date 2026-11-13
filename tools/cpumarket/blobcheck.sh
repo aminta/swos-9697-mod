@@ -12,6 +12,7 @@ cd "$sce"
 s=tests/market/sample
 SM_RUN_FULLTEST=1 sh tests/market/check.sh "$run" $s "$out/market" | tail -1 | sed 's/^market:/blob market:/'
 SM_RUN_PIDMAP=$s/PIDMAP.W5:$s/PIDMAP-v2.W5 "$run" $s/world.smw $s/tables-calm-s1.smt calm 1 /dev/null /dev/null 1 2>&1 | grep '^sm_run: pidmap' | sed 's/^sm_run: /blob market /'
+SM_RUN_SMW_TEST=1 "$run" $s/world.smw $s/tables-calm-s1.smt calm 1 /dev/null /dev/null 1 2>&1 | grep '^market smw stream' | sed 's/^market /blob market /'
 SM_RUN_UNDO_TEST=1 "$run" $s/world.smw $s/tables-calm-s1.smt calm 1 /dev/null /dev/null 1 2>&1 | grep '^sm_run: undo test' | sed 's/^sm_run: /blob market /'
 SM_RUN_PLAIN=1 sh tests/market/check.sh "$run" $s "$out/market-plain" | tail -1 | sed 's/^market:/blob market (plain):/'
 SM_RUN_FULLTEST=1 SM_RUN_BUDGET=1 sh tests/market/check.sh "$run" $s "$out/market-b1" | tail -1 | sed 's/^market:/blob market (slices of 1):/'

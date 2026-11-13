@@ -1,4 +1,4 @@
-/* mkthook.c - the CPU market's exe hooks (4.3, Mercato CPU), obj4 swreg.MKTHOOK_AT..MKTHOOK_END (0x13800..0x15000,
+/* mkthook.c - the CPU market's exe hooks (4.3, Mercato CPU), obj4 swreg.MKTHOOK_AT..MKTHOOK_END (0x14000..0x15800,
    MC 13/11). Part 1: MARKET.BIN's loader (MC 13/11 option B, internal/handoff/mercato-integration.md section 1b).
 
    mkt_load(name, mem, cap, &abi, &used) reads MARKET.BIN (tools/cpumarket/mkmarketbin.py) through the engine's file
@@ -32,7 +32,7 @@
 
 enum { MKT_OK = 0, MKT_E_OPEN = -1, MKT_E_SHORT = -2, MKT_E_HEAD = -3, MKT_E_ABI = -4, MKT_E_ROOM = -5,
        MKT_E_LONG = -6, MKT_E_FNV = -7, MKT_E_REL = -8, MKT_E_TABLE = -9,
-       MKT_E_ALLOC = -16, MKT_E_SMW = -17, MKT_E_SRC = -18, MKT_E_INIT = -19 };
+       MKT_E_ALLOC = -16, MKT_E_SMW = -17, MKT_E_SRC = -18, MKT_E_INIT = -19, MKT_E_PID = -20 };
 
 static uint32_t mkt_fnv(const uint8_t *p, uint32_t n, uint32_t h)
 {
@@ -105,7 +105,10 @@ int mkt_load(const char *name, uint8_t *mem, uint32_t cap, const SmAbi **abi, ui
 #define MKT_SMW5_HEADER 32u
 #define MKT_FILE_ENTRY  20u
 #define MKT_WIN         4096u
-#define MKT_NF_MAX      1024u               /* SMW5's source files (198 for World 2026-27) */
+#define MKT_NCODE       118u                /* team files 101..218: pidmap.py's file codes (pools 128 + code) */
+#define MKT_SLOTS       (1u + 3u * MKT_NCODE)   /* SMW5 format 2's file table: PIDMAP, team, XTRA, pool slots */
+#define MKT_TEAM        684u
+#define MKT_PL          38u
 #define MKT_NCO_MAX     128u                /* SMW1's countries / divisions (91 / 134 for World 2026-27) */
 #define MKT_NDV_MAX     256u
 #define MKT_FNV0        0x811C9DC5u
@@ -117,9 +120,11 @@ typedef struct {
     SmMoves mv;
     SmSmw smw;                          /* (the snapshot's stream state; the start only) */
     uint8_t *win;                       /* the read window (MKT_WIN), the block's own: the start and h3 */
-    uint32_t nf, nc, pre, pre_fnv;      /* SMW5's file table + club map: [32, pre) of the file, read again by h3 and
+    uint32_t nc, pre, pre_fnv;          /* SMW5's file table + club map: [32, pre) of the file, read again by h3 and
                                            checked against pre_fnv (the FNV-1a of those bytes at the start) */
     uint32_t used;
+    uint32_t loc[SM_SQUAD_CAP], slot[SM_SQUAD_CAP];     /* (mkt_records' scratch: PIDMAP locs, SMW5 slots) */
+    uint8_t ent[1 + SM_SQUAD_CAP][MKT_FILE_ENTRY];     /* (the slots' entries: PIDMAP's, then by first player) */
 } MktCtx;
 
 /* the host's part of SM_MEM_BUDGET (SM_MEM_HOST, MC 13/11): the context, the window, the snapshot's country /
@@ -151,28 +156,82 @@ void mkt_stop(void)
     mkt_ctx = 0;
 }
 
-static int mkt_file_ok(const uint8_t *e, uint8_t *buf)     /* a source file's size + FNV as SMW5 lists them */
-{
-    char name[18];
-    uint32_t i, size = 0, fnv = MKT_FNV0;
-    int h, n;
-    name[0] = 'D', name[1] = 'A', name[2] = 'T', name[3] = 'A', name[4] = '\\';
-    for (i = 0; i < 12 && e[i]; i++)
-        name[5 + i] = (char)e[i];
-    name[5 + i] = 0;
-    if ((h = swe_fopen_r(name)) < 0)
-        return MKT_E_SRC;
-    while ((n = swe_fread(h, buf, MKT_WIN)) > 0)
-        size += (uint32_t)n, fnv = mkt_fnv(buf, (uint32_t)n, fnv);
-    swe_fclose(h);
-    return size == *(const uint32_t *)(e + 12) && fnv == *(const uint32_t *)(e + 16) ? 0 : MKT_E_SRC;
-}
-
 #define MKT_TAKE(p, n) (p = (void *)(m + at), at += ((n) + 15) & ~15u, at <= SM_MEM_BUDGET)
 
 static uint32_t mkt_u32(const uint8_t *p)
 {
     return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+/* ---- part 3: a club's player records by pid (h3's team-load rewrite; mercato-pid.md section 2) ------------------
+   mkt_records(c, &where, pid, rec, &got) gives club c's players j < n (SmWorld's arrival order; returns n): pid[j],
+   rec[38 j..] from the shipped files by the pid's PIDMAP loc, got bit j = found (a generated pid or one past PIDMAP:
+   not found - the caller's generator makes his record). *where = the club's own file code << 16 | its ordinal (SMW5's
+   club map). No seek, no resident table: SMW5's head is read again (its FNV against the start's), PIDMAP.W5 whole,
+   then every file the squad needs whole, each one's size + FNV against its SMW5 slot: any mismatch = MKT_E_SRC (a
+   half-applied patcher update: the market off, MC 13/11). */
+typedef struct { uint32_t off, n; uint8_t *dst; } MktCut;
+
+static void mkt_name(char *d, const uint8_t *e)        /* "DATA\" + a slot's 8.3 name */
+{
+    uint32_t i;
+    d[0] = 'D', d[1] = 'A', d[2] = 'T', d[3] = 'A', d[4] = '\\';
+    for (i = 0; i < 12 && e[i]; i++)
+        d[5 + i] = (char)e[i];
+    d[5 + i] = 0;
+}
+
+/* DATA\<name> from its start, through win, until hhi bytes are in (0xFFFFFFFF: all of it): the cuts copied, the
+   FNV-1a of [hlo, hhi) in *fnv. The bytes read, or -1 */
+static int32_t mkt_pass(const char *name, uint8_t *win, MktCut *c, uint32_t nc, uint32_t hlo, uint32_t hhi,
+                        uint32_t *fnv)
+{
+    uint32_t pos = 0, i, a, b, f = MKT_FNV0;
+    int h = swe_fopen_r(name), n = 0;
+    if (h < 0)
+        return -1;
+    while (pos < hhi && (n = swe_fread(h, win, MKT_WIN)) > 0) {
+        for (i = 0; i < nc; i++) {
+            a = c[i].off > pos ? c[i].off : pos;
+            b = c[i].off + c[i].n < pos + n ? c[i].off + c[i].n : pos + n;
+            for (; a < b; a++)
+                c[i].dst[a - c[i].off] = win[a - pos];
+        }
+        a = hlo > pos ? hlo : pos;
+        b = hhi < pos + n ? hhi : pos + n;
+        if (a < b)
+            f = mkt_fnv(win + a - pos, b - a, f);
+        pos += n;
+    }
+    swe_fclose(h);
+    *fnv = f;
+    return n < 0 ? -1 : (int32_t)pos;
+}
+
+static int mkt_file_ok(const uint8_t *e, uint8_t *win, MktCut *c, uint32_t nc)    /* whole, size + FNV as e */
+{
+    char name[18];
+    uint32_t f;
+    if (!e[0])
+        return MKT_E_SRC;               /* (an empty slot: the build had no such file) */
+    mkt_name(name, e);
+    return mkt_pass(name, win, c, nc, 0, 0xFFFFFFFFu, &f) == (int32_t)mkt_u32(e + 12) && f == mkt_u32(e + 16)
+           ? 0 : MKT_E_SRC;
+}
+
+static uint32_t mkt_slot(uint32_t loc)  /* a loc's file slot in SMW5's table (format 2), or 0: no file */
+{
+    uint32_t f = loc >> 16, s = loc & 31;
+    if ((f & 127) >= MKT_NCODE || (s >= 16 && (f & 128)) || s >= 30)
+        return 0;
+    return 1 + (f & 127) + (s >= 16 ? MKT_NCODE : f & 128 ? 2 * MKT_NCODE : 0);
+}
+
+static int mkt_head(MktCtx *x, MktCut *c, uint32_t nc)  /* SMW5's [0, pre) again: the cuts, its FNV as at the start */
+{
+    uint32_t f;
+    return mkt_pass("DATA\\SMW5.DAT", x->win, c, nc, MKT_SMW5_HEADER, x->pre, &f) >= (int32_t)x->pre
+           && f == x->pre_fnv ? 0 : MKT_E_SRC;
 }
 
 /* SMW5.DAT read once, in MKT_WIN chunks: [0, 32) the header; [32, pre) the file table + club map (only their FNV
@@ -204,12 +263,12 @@ static int mkt_start_in(uint8_t *m, uint32_t human, uint32_t seed, uint8_t profi
             pos += n;
             continue;
         }
-        if (pos < MKT_SMW5_HEADER) {    /* (the header complete: 'SMW5', format 1, world 5, the body's FNV, nf, nc) */
-            if (mkt_u32(hb) != 0x35574D53u || mkt_u32(hb + 4) != 0x00050001u || !(x->nf = mkt_u32(hb + 12))
-                || x->nf > MKT_NF_MAX || (x->nc = mkt_u32(hb + 16)) > SM_NC_MAX)
+        if (pos < MKT_SMW5_HEADER) {    /* (the header complete: 'SMW5', format 2, world 5, the body's FNV, nf, nc) */
+            if (mkt_u32(hb) != 0x35574D53u || mkt_u32(hb + 4) != 0x00050002u || mkt_u32(hb + 12) != MKT_SLOTS
+                || (x->nc = mkt_u32(hb + 16)) > SM_NC_MAX)
                 FAIL;
             body = mkt_u32(hb + 8);
-            x->pre = MKT_SMW5_HEADER + MKT_FILE_ENTRY * x->nf + 4u * x->nc;
+            x->pre = MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS + 4u * x->nc;
             x->pre_fnv = MKT_FNV0;
             if (abi->smw_begin(&x->smw, &x->w, m + at, SM_MEM_BUDGET - at, SM_CAP_MAX))
                 FAIL;
@@ -234,7 +293,7 @@ static int mkt_start_in(uint8_t *m, uint32_t human, uint32_t seed, uint8_t profi
     if (x->w.nc != x->nc || x->w.np > SM_NP_INIT_MAX || !x->w.nco || x->w.nco > MKT_NCO_MAX || !x->w.ndv
         || x->w.ndv > MKT_NDV_MAX || !x->w.nkeys)
         FAIL;
-    if ((e = mkt_file_ok(pm, win)))     /* PIDMAP.W5 as SMW5 was built from */
+    if ((e = mkt_file_ok(pm, win, 0, 0)))   /* PIDMAP.W5 as SMW5 was built from */
         FAIL;
     e = MKT_E_ROOM;
     if (!MKT_TAKE(x->w.lst, 4 * SM_CAP_MAX) || !MKT_TAKE(x->mv.m, 16 * SM_MOVES_MAX)
@@ -269,4 +328,73 @@ int mkt_start(uint32_t human, uint32_t seed, uint8_t profile)
     if (mkt_err)
         mkt_stop();
     return mkt_err;
+}
+
+int mkt_records(uint32_t c, uint32_t *where, uint32_t *pid, uint8_t *rec, uint32_t *got)
+{
+    MktCtx *x = mkt_ctx;
+    const SmClub *cl;
+    MktCut cut[SM_SQUAD_CAP + 2];
+    uint8_t cm[4], hd[3];
+    uint32_t n, j, k, m, s, o, sl, xe, npid = 0;
+    int e;
+    if (!x || c >= x->w.nc)
+        return MKT_E_PID;
+    cl = &x->w.cl[c];
+    n = cl->n;
+    *got = 0;
+    cut[0] = (MktCut){ MKT_SMW5_HEADER, MKT_FILE_ENTRY, x->ent[0] };        /* 1. PIDMAP's slot, the club's map entry */
+    cut[1] = (MktCut){ MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS + 4 * c, 4, cm };
+    if ((e = mkt_head(x, cut, 2)))
+        return e;
+    *where = (uint32_t)cm[0] << 16 | cm[2] | (uint32_t)cm[3] << 8;
+    cut[0] = (MktCut){ 16, 4, (uint8_t *)&npid };                         /* 2. PIDMAP: the locs */
+    for (j = 0; j < n; j++) {
+        pid[j] = x->w.pl[cl->players[j]].pid;
+        x->loc[j] = 0xFFFFFFu;
+        cut[1 + j] = (MktCut){ 32 + 3 * pid[j], 3, (uint8_t *)&x->loc[j] };
+    }
+    if ((e = mkt_file_ok(x->ent[0], x->win, cut, 1 + n)))
+        return e;
+    for (j = m = 0; j < n; j++) {                                         /* 3. SMW5's head: the files' slots */
+        x->slot[j] = pid[j] < npid ? mkt_slot(x->loc[j]) : 0;
+        for (k = 0; k < j && x->slot[k] != x->slot[j]; k++)
+            ;
+        if (x->slot[j] && k == j)
+            cut[m++] = (MktCut){ MKT_SMW5_HEADER + MKT_FILE_ENTRY * x->slot[j], MKT_FILE_ENTRY, x->ent[1 + j] };
+    }
+    if (m && (e = mkt_head(x, cut, m)))
+        return e;
+    for (j = 0; j < n; j++) {                                             /* 4. each file once, whole */
+        for (k = 0; k < j && x->slot[k] != x->slot[j]; k++)
+            ;
+        if (!(s = x->slot[j]) || k < j)
+            continue;
+        xe = 0;
+        if (s > MKT_NCODE && s <= 2 * MKT_NCODE) {                        /* (an XTRA block: its header first) */
+            char name[18];
+            uint32_t f;
+            mkt_name(name, x->ent[1 + j]);
+            cut[0] = (MktCut){ 0, 3, hd };
+            if (mkt_pass(name, x->win, cut, 1, 0, 3, &f) < 3)
+                return MKT_E_SRC;
+            xe = hd[2];
+        }
+        cut[0] = (MktCut){ 0, 3, hd };
+        for (k = j, m = 1; k < n; k++)
+            if (x->slot[k] == s) {
+                o = x->loc[k] >> 5 & 0x7FF, sl = x->loc[k] & 31;
+                cut[m++] = (MktCut){ sl < 16 ? 2 + o * MKT_TEAM + 76 + MKT_PL * sl : 3 + (o * xe + sl - 16) * MKT_PL,
+                                     MKT_PL, rec + MKT_PL * k };
+            }
+        if ((e = mkt_file_ok(x->ent[1 + j], x->win, cut, m)))
+            return e;
+        for (k = j; k < n; k++)                                           /* (inside the file, a real record) */
+            if (x->slot[k] == s) {
+                o = x->loc[k] >> 5 & 0x7FF, sl = x->loc[k] & 31;
+                if (o < ((uint32_t)hd[0] << 8 | hd[1]) && (sl < 16 || (sl - 16 < xe && rec[MKT_PL * k + 3])))
+                    *got |= 1u << k;
+            }
+    }
+    return (int)n;
 }

@@ -71,8 +71,10 @@ def file_code(n, pool=False):
 
 
 # ---------------------------------------------------------------------------------------------------- the world
-def world_rows(world):
-    """Every player of a world build in the canonical order, as dicts: country, club, kind, key, loc, born, name."""
+def world_rows(world, clubs_out=None):
+    """Every player of a world build in the canonical order, as dicts: country, club, kind, key, loc, born, name.
+    clubs_out (a list): gets every club in the canonical order (oracle_i's club index), as (country:key, file code,
+    ordinal) - SMW5.DAT's club map (mksmw5.py)."""
     out = []
     dirs = sorted(os.path.dirname(p) for p in glob.glob(os.path.join(world, '*', 'clubs.csv')))
     for ci, d in enumerate(dirs):
@@ -100,6 +102,8 @@ def world_rows(world):
             code = file_code(pool_of, pool=True) if fk == 'pool' and not synthetic else file_code(files[fk])
             where[c['key']] = (code, n.get(code, 0))          # (the ordinal counts per team file)
             n[code] = n.get(code, 0) + 1
+            if clubs_out is not None:
+                clubs_out.append((f'{country}:{c["key"]}',) + where[c['key']])
         slot = {}
         for r in csv.DictReader(open(os.path.join(d, 'players.csv'), encoding='utf-8')):
             k = r['club']

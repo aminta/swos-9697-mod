@@ -166,3 +166,126 @@ def test_mktbin_sm_run_exact():
         assert open(mv, 'rb').read() == gzip.open(os.path.join(s, 'golden-moves-calm-s1.tsv.gz')).read(), 'moves'
         n = sum(1 for _ in open(mv))
     return True, f'calm-s1 through MARKET.BIN: {n} moves + the trace = the golden ({r.stderr.strip().splitlines()[-1][8:70]}...)'
+
+
+# ---- the career start (mkt_start: DPMI block, MARKET.BIN, SMW5.DAT, PIDMAP.W5, sm_init through the table) ---------
+WORLD = os.environ.get('CPUM_WORLD', os.path.expanduser('~/swos-mod/internal/world2526/world5tm-403c19'))
+W5DATA = os.environ.get('PIDMAP_DATA', os.path.expanduser('~/swos-mod/c/PIDPROBE/SWOS/DATA'))
+GOLDEN_INIT = os.path.join(B.SCE, 'build/market-world/data/golden-trace-calm-s1.tsv')
+_W5 = None
+
+
+def _w5():
+    """{name: bytes} of the DATA files a market career start reads: MARKET.BIN, SMW5.DAT (mksmw5 over WORLD and a
+    copy of W5DATA's team files with a v1 PIDMAP.W5), PIDMAP.W5"""
+    global _W5
+    if _W5 is None:
+        import glob
+        import shutil
+        import mksmw5
+        import pidmap
+        with tempfile.TemporaryDirectory() as t:
+            for f in glob.glob(os.path.join(W5DATA, '*')):
+                if os.path.basename(f).upper().startswith(('TMW5.', 'XTW5.', 'RS5')):
+                    shutil.copy(f, t)
+            reg, _ = pidmap.update(None, pidmap.world_rows(WORLD), 5)
+            open(os.path.join(t, 'PIDMAP.W5'), 'wb').write(pidmap.pidmap_bytes(reg))
+            smw5, _ = mksmw5.build(WORLD, t)
+            smw5b, _ = mksmw5.build(WORLD, t)
+            assert smw5 == smw5b, 'SMW5.DAT: two builds of the same data differ'
+            _W5 = {'MARKET.BIN': open(B.market_bin(), 'rb').read(), 'SMW5.DAT': smw5,
+                   'PIDMAP.W5': open(os.path.join(t, 'PIDMAP.W5'), 'rb').read()}
+    return dict(_W5)
+
+
+def _have_w5():
+    return _have() and os.path.isdir(WORLD) and os.path.isdir(W5DATA)
+
+
+def _hash(h, x):
+    abi = h.u32(x)
+    out = h.put_str(bytes(8))
+    h.call(h.u32(abi + 0x58), x + 4, out, out + 4)          # (SmAbi.hash; MktCtx.w at +4)
+    return h.u32(out), h.u32(out + 4)
+
+
+def test_mktbin_start_exact():
+    """the exe's career start on World 2026-27 (SMW5.DAT built twice: the same bytes) gives sm_run's init hashes"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    h = _host()
+    r, x = h.start(_w5(), human=0, seed=1, profile=1)
+    assert r == 0 and x, (B.MKT_ERR.get(r, r), h.u32(h.lsyms['mkt_line']))
+    hp, hc = _hash(h, x)
+    msg = f'init hashes {hp:08x} {hc:08x}'
+    if os.path.exists(GOLDEN_INIT):
+        g = open(GOLDEN_INIT).readline().split('\t')
+        assert g[0] == 'init' and (int(g[3], 16), int(g[4], 16)) == (hp, hc), (g, msg)
+        msg += ' = the engine\'s World 2026-27 golden (calm, seed 1)'
+    else:
+        msg += ' (no engine golden to compare: build/market-world)'
+    assert h.dpmi_allocs == 1 and h.dpmi_block is not None
+    return True, msg
+
+
+def test_mktbin_start_refusals():
+    """every bad input = an MKT_E_* code, the DPMI block given back, mkt_ctx 0"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    good = _w5()
+    cases = []
+
+    def case(name, want, edit=None, drop=None, fail_alloc=False):
+        files = dict(good)
+        if drop:
+            del files[drop]
+        if edit:
+            k, at = edit
+            b = bytearray(files[k])
+            b[at] ^= 0x01
+            files[k] = bytes(b)
+        h = _host()
+        h.dpmi_fail = fail_alloc
+        r, x = h.start(files)
+        assert r == E[want] and x == 0, f'{name}: {B.MKT_ERR.get(r, r)} (line {h.u32(h.lsyms["mkt_line"])}), {want} wanted'
+        assert h.dpmi_block is None and h.dpmi_frees == h.dpmi_allocs, f'{name}: the block was not given back'
+        cases.append(name)
+
+    case('no DPMI memory', 'MKT_E_ALLOC', fail_alloc=True)
+    case('no MARKET.BIN', 'MKT_E_OPEN', drop='MARKET.BIN')
+    case('no SMW5.DAT', 'MKT_E_SMW', drop='SMW5.DAT')
+    case('no PIDMAP.W5', 'MKT_E_SRC', drop='PIDMAP.W5')
+    n = len(good['SMW5.DAT'])
+    case('SMW5 another tag', 'MKT_E_SMW', edit=('SMW5.DAT', 0))
+    case('SMW5 a source table byte', 'MKT_E_SMW', edit=('SMW5.DAT', 40))
+    case('SMW5 a player byte', 'MKT_E_SMW', edit=('SMW5.DAT', n - 5))
+    case('PIDMAP.W5 not the one SMW5 was built from', 'MKT_E_SRC', edit=('PIDMAP.W5', 100))
+    b = good['SMW5.DAT']
+    good2 = dict(good, **{'SMW5.DAT': b[:-1]})
+    h = _host()
+    r, _ = h.start(good2)
+    assert r == E['MKT_E_SMW'] and h.dpmi_block is None
+    cases.append('SMW5 cut by a byte')
+    h = _host()
+    r, _ = h.start(dict(good, **{'SMW5.DAT': b + b'\0'}))
+    assert r == E['MKT_E_SMW'] and h.dpmi_block is None
+    cases.append('SMW5 a byte too many')
+    return True, f'{len(cases)} cases: ' + ', '.join(cases)
+
+
+def test_mktbin_start_no_leak():
+    """3 career starts in a row (a new career, a load, another load) and an exit: one block at a time, all freed
+    (the DOS here refuses a 2nd 0501h before the 0502h: a leak would fail the next start)"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    h = _host()
+    files = _w5()
+    hashes = []
+    for k in range(3):
+        r, x = h.start(files, seed=1)
+        assert r == 0, (k, B.MKT_ERR.get(r, r))
+        hashes.append(_hash(h, x))
+    h.call(h.lsyms['mkt_stop'])
+    assert h.dpmi_allocs == 3 and h.dpmi_frees == 3 and h.dpmi_block is None, (h.dpmi_allocs, h.dpmi_frees)
+    assert h.u32(h.lsyms['mkt_ctx']) == 0 and len(set(hashes)) == 1
+    return True, '3 starts + mkt_stop: 3 x 0501h, 3 x 0502h, the same init hashes each time'

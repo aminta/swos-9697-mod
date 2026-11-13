@@ -42,7 +42,8 @@ DRIVER_FLAGS = ['-target', 'i686-unknown-none-elf', '-march=i486', '-ffreestandi
                 '-nostdlibinc', f'-DBH_HEAP={HEAP_AT:#x}u', f'-DBH_HEAP_END={HEAP_END:#x}u']
 
 MKT_ERR = {0: 'ok', -1: 'MKT_E_OPEN', -2: 'MKT_E_SHORT', -3: 'MKT_E_HEAD', -4: 'MKT_E_ABI', -5: 'MKT_E_ROOM',
-           -6: 'MKT_E_LONG', -7: 'MKT_E_FNV', -8: 'MKT_E_REL', -9: 'MKT_E_TABLE'}
+           -6: 'MKT_E_LONG', -7: 'MKT_E_FNV', -8: 'MKT_E_REL', -9: 'MKT_E_TABLE', -16: 'MKT_E_ALLOC', -17: 'MKT_E_SMW',
+           -18: 'MKT_E_SRC', -19: 'MKT_E_INIT'}
 
 
 def _newer(out, srcs):
@@ -108,7 +109,10 @@ class _Rec:
         self.rels.append((objn, off, tobj, toff))
 
 
-def loader_image(defines=()):
+ROOTS = ['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_ctx', 'mkt_err', 'mkt_handle', 'mkt_line']
+
+
+def loader_image(defines=(), roots=ROOTS):
     """mkthook.c (+ the file layer) linked at LOADER_AT as the exe links them: (bytes, {symbol: address})"""
     import cobj
     src = os.path.join(CACHE, f'mkthook_host.{os.getpid()}.c')
@@ -119,7 +123,7 @@ def loader_image(defines=()):
     finally:
         os.remove(src)
     p = _Rec()
-    syms, end, bss = cobj.link(p, obj, 0, (1, 0x10000), externs={}, roots=['mkt_load'])
+    syms, end, bss = cobj.link(p, obj, 0, (1, 0x10000), externs={}, roots=roots)
     assert not p.rels and end <= 0x10000, (p.rels, hex(end))
     img = bytearray(0x10000 + bss + 16)
     for off, b in p.mem.items():
@@ -175,6 +179,7 @@ class Host:
         self.str_at = STR_AT
         self.code = None
         self.blob_path = blob_path
+        self.dpmi_block, self.dpmi_allocs, self.dpmi_frees, self.dpmi_fail = None, 0, 0, False
 
     # --- registers / memory ---------------------------------------------------------------------------------------
     def reg(self, r, v=None):
@@ -233,10 +238,19 @@ class Host:
         r = self.call(self.lsyms['mkt_load'], nm, ALLOC_AT, cap, out, out + 4)
         return r, self.u32(out), self.u32(out + 4)
 
+    def start(self, files, human=0, seed=1, profile=1):
+        """the exe's mkt_start with DATA\\{name: bytes} served: (code, MktCtx address or 0)"""
+        for k, v in files.items():
+            self.dos_files['DATA\\' + k.upper()] = bytes(v)
+        r = self.call(self.lsyms['mkt_start'], human, seed, profile)
+        return r, self.u32(self.lsyms['mkt_ctx'])
+
     # --- interrupts -----------------------------------------------------------------------------------------------
     def _intr(self, uc, intno, _):
         if intno == 0x21:
             return self._dos()
+        if intno == 0x31:
+            return self._dpmi()
         if intno == 0x80:
             return self._hc()
         raise AssertionError(f'int {intno:#x} at {self.reg("eip"):#x}')
@@ -245,6 +259,28 @@ class Host:
         self.reg('eax', v)
         fl = self.reg('eflags')
         self.reg('eflags', fl | 1 if err else fl & ~1)
+
+    def _dpmi(self):
+        """DOS/4GW's 0501h / 0502h: one block at ALLOC_AT (a second 0501h before its 0502h: refused, a leak)"""
+        ax = self.reg('eax') & 0xFFFF
+        if ax == 0x0501:
+            size = (self.reg('ebx') & 0xFFFF) << 16 | self.reg('ecx') & 0xFFFF
+            if self.dpmi_block is not None or size > ALLOC_CAP or self.dpmi_fail:
+                return self._ret(0x8013, True)
+            self.dpmi_block = size
+            self.dpmi_allocs += 1
+            self.uc.mem_write(ALLOC_AT, b'\xEE' * size)        # (the game's old bytes: nothing may rely on zeroes)
+            self.reg('ebx', ALLOC_AT >> 16)
+            self.reg('ecx', ALLOC_AT & 0xFFFF)
+            self.reg('esi', 0x1234)
+            self.reg('edi', 0x5678)
+            return self._ret(self.reg('eax'))
+        if ax == 0x0502:
+            ok = self.dpmi_block is not None and (self.reg('esi') & 0xFFFF, self.reg('edi') & 0xFFFF) == (0x1234, 0x5678)
+            self.dpmi_block = None if ok else self.dpmi_block
+            self.dpmi_frees += ok
+            return self._ret(self.reg('eax'), not ok)
+        raise AssertionError(f'int 31h ax {ax:#x}')
 
     def _dos(self):
         ax, bx, cx, dx = (self.reg(r) for r in ('eax', 'ebx', 'ecx', 'edx'))

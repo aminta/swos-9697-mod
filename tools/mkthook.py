@@ -1,11 +1,11 @@
-"""4.3 the CPU market's exe side (mkthook.c) at obj4 swreg.MKTHOOK_AT..MKTHOOK_END (pages 21-22, MC 13/11 final layout): MARKET.BIN's
+"""4.3 the CPU market's exe side (mkthook.c) at obj4 swreg.MKTHOOK_AT..MKTHOOK_END (pages 22-23, MC 13/11 final layout, moved +0x1000 by MC 13/11): MARKET.BIN's
 loader, the career start (DPMI block, SMW5.DAT, PIDMAP.W5, sm_init through the table), then the hooks h1-h4.
 
 Dormant until the market is on (swe.MARKET: World 2026-27 release builds from 4.3; MKT_TEST=1 test builds): no page,
 no byte. On, it needs the engine's file layer (swefile, page 18: it sets swe.SWEFILE) and calls it through swefile's
 symbols - no int 21h of its own. Pages are contiguous and a release carries no empty page (MC 13/11): check_pages()
-asserts, before the exe is saved, that obj4's pages 18-22 are in use when the market is linked (S7SWAP fills
-0x11800..0x14000; if a release ever lacks it, the hooks move down, never an empty page). MKT_TEST builds may carry an empty page
+asserts, before the exe is saved, that obj4's pages 18-23 are in use when the market is linked (S7SWAP fills
+0x11800..0x15000; if a release ever lacks it, the hooks move down, never an empty page). MKT_TEST builds may carry an empty page
 (test builds only) and link the test switch MKT_H4 (h4's check: cached record vs SmWorld; never in a release -
 the build.log grep for 'MKT_H4' on the release exe is the gate)."""
 import os
@@ -59,9 +59,9 @@ def patch(p):
 
 
 def check_pages(p):
-    """before the save: market linked => obj4 pages 18-22 in use (no empty page in a release)"""
+    """before the save: market linked => obj4 pages 18-23 in use (no empty page in a release)"""
     import modver
     if not on() or modver.is_test():
         return
-    for page in range(17, 22):                  # (0-based: pages 18-22, 0x11000..0x16000; S7 fills 0x11800..0x14000)
+    for page in range(17, 23):                  # (0-based: pages 18-23, 0x11000..0x17000; S7 fills 0x11800..0x15000)
         assert any(p.get(4, page * 0x1000, 0x1000)), f'mkthook: obj4 page {page + 1} empty in a release (MC 13/11)'

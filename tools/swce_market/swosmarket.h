@@ -284,13 +284,30 @@ int sm_smw_begin(SmSmw *s, SmWorld *w, void *mem, uint32_t size, uint32_t cap);
 int sm_smw_feed(SmSmw *s, const uint8_t *p, uint32_t n);
 int sm_smw_end(SmSmw *s, uint32_t *used);
 
+/* ---- skills (sm_skills.c, MC 13/11 the h3 ruling): the game's own rule, cseg_56B30 of SWOS 96/97, on the exe's
+   tables passed in as tmpl (SM_TMPL_SIZE B, contiguous in the exe: dseg_17A184's 8 position masks, then dseg_17A1A4's
+   16 levels x 8 positions, each a LE dword). pos = the game's position 0..7 (G RB LB D RW LW M A; record +26 bits 5-7). out = the 38-B
+   record's skills +28..+31 and value +32.
+   old == 0 (a made player): level L = min(15, (q >> 4) / 3), D = tmpl[L][pos]; skills = BE(D | mask[pos]), value =
+   the sum of D's 7 nibbles; G: skills 0, value = D's low byte.
+   old = his skills[4] + value (a real player): L0 from his value, L1 from q; each of his 7 skills (3 bits; the flag
+   bit 3 and the top nibble kept) gets tmpl[L1] - tmpl[L0] of that nibble, clamped 0..7; value = q >> 4; G: the
+   skills unchanged. SM_E_ARG: pos > 7, q > SM_Q_MAX16, no tmpl / out.
+   sm_gen_pos: a made player's position: G -> 0; D (1-3), M (4-6), A (7): the role's position the club has fewest
+   of in cnt[8], ties by the FNV-1a of the pid's 4 LE bytes (the k-th tied, k = hash % ties). SM_E_ARG: a bad role. */
+#define SM_POSITIONS   8u
+#define SM_TMPL_MASKS  32u
+#define SM_TMPL_SIZE   544u
+int sm_q_skills(uint16_t q, uint8_t pos, const uint8_t *tmpl, const uint8_t *old, uint8_t *out);
+int sm_gen_pos(uint8_t role, uint32_t pid, const uint8_t *cnt);
+
 /* ---- MARKET.BIN (MC 13/11, option B): the market as a blob the exe loads at career load into its market alloc.
    The Mod's tools/cpumarket/mkmarketbin.py links `make market-blob`'s objects (sm_abi first) into one image at 0
    and writes it with its R_386_32 sites; the exe's loader (the Mod's mkthook.c) checks it and adds the base. The
    exe calls the market ONLY through this table (sm_abi, the image's first bytes), and the blob calls nothing in the
    exe: its data comes in as pointer arguments. SM_ABI_VERSION goes up with any change to the table or to a record
    the host shares (the sz_* fields let the loader check its own header against the blob's). */
-#define SM_ABI_VERSION 2u                 /* (2: the SMW1 stream, MC 13/11 option b) */
+#define SM_ABI_VERSION 3u                 /* (2: the SMW1 stream, MC 13/11 option b; 3: q_skills, gen_pos) */
 typedef struct {
     uint32_t abi, size;                /* SM_ABI_VERSION, sizeof(SmAbi) */
     uint16_t sz[12];                   /* SM_ABI_SIZES: SmWorld, SmPlayer, SmClub, SmMove, SmMoves, SmWin, SmSeasonEnd,
@@ -321,6 +338,8 @@ typedef struct {
     int  (*smw_begin)(SmSmw *s, SmWorld *w, void *mem, uint32_t size, uint32_t cap);
     int  (*smw_feed)(SmSmw *s, const uint8_t *p, uint32_t n);
     int  (*smw_end)(SmSmw *s, uint32_t *used);
+    int  (*q_skills)(uint16_t q, uint8_t pos, const uint8_t *tmpl, const uint8_t *old, uint8_t *out);
+    int  (*gen_pos)(uint8_t role, uint32_t pid, const uint8_t *cnt);
 } SmAbi;
 #define SM_ABI_SIZES { sizeof(SmWorld), sizeof(SmPlayer), sizeof(SmClub), sizeof(SmMove), sizeof(SmMoves), \
                        sizeof(SmWin), sizeof(SmSeasonEnd), sizeof(SmLeague), sizeof(SmTable), sizeof(SmPidMap), \

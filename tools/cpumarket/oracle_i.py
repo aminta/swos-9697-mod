@@ -1077,6 +1077,66 @@ class TestHumanB(TestHuman2):
             self.returns += 1
 
 
+
+# ---------------------------------------------------------------- skills from q (MC 13/11, the h3 ruling; sm_skills.c)
+TMPL_SIZE, TMPL_MASKS = 544, 32                # the exe's dseg_17A184 (8 position masks) + dseg_17A1A4 (16 x 8 templates)
+POS0, POSN = (0, 1, 4, 7), (1, 3, 3, 1)        # the roles' game positions (G RB LB D RW LW M A)
+
+
+def q_skills(q, pos, tmpl, old=None):
+    """the record's skills +28..+31 and value +32 (5 bytes) for q16 q at game position pos: the game's own cseg_56B30
+    (a made player, old None) or, for a real one (old = his skills[4] + value), the template's step from his value's
+    level to q's added to each of his skills (3 bits, flag bit 3 and the top nibble kept, clamped 0..7), value q >> 4"""
+    assert 0 <= pos < 8 and 0 <= q <= I.Q_MAX16 and len(tmpl) == TMPL_SIZE
+    lvl = lambda price: min(15, price // 3)
+    tp = lambda L: struct.unpack_from('<I', tmpl, TMPL_MASKS + L * 32 + pos * 4)[0]
+    t1 = tp(lvl(q >> 4))
+    if old is None:
+        if not pos:
+            return bytes((0, 0, 0, 0, t1 & 255))
+        sk = t1 | struct.unpack_from('<I', tmpl, pos * 4)[0]
+        v = sum(t1 >> 4 * i & 15 for i in range(7)) & 255
+    else:
+        sk = struct.unpack('>I', bytes(old[:4]))[0]
+        if pos:
+            t0 = tp(lvl(old[4]))
+            for i in range(7):
+                n = sk >> 4 * i & 15
+                d = max(0, min(7, (n & 7) + (t1 >> 4 * i & 15) - (t0 >> 4 * i & 15)))
+                sk = (sk & ~(15 << 4 * i)) | ((n & 8) | d) << 4 * i
+        v = q >> 4
+    return struct.pack('>I', sk & M32) + bytes((v,))
+
+
+def gen_pos(role, pid, cnt):
+    """a made player's game position: G -> 0; D / M / A -> the role's position with the fewest in cnt[8] (the club's
+    records), ties by fnv1a(pid's 4 LE bytes) % ties"""
+    ps = [POS0[role] + i for i in range(POSN[role])]
+    b = min(cnt[p] for p in ps)
+    t = [p for p in ps if cnt[p] == b]
+    return t[0] if len(t) == 1 else t[fnv1a(struct.pack('<I', pid & M32)) % len(t)]
+
+
+def skills_dump(tmpl, olds=b''):
+    """sm_run's SM_RUN_SKILLS output (tests/market/sm_run.c skills_dump), from this module"""
+    out = bytearray()
+    for q in range(I.Q_MAX16 + 1):
+        for p in range(8):
+            out += q_skills(q, p, tmpl)
+    for i in range(0, len(olds), 6):
+        for price in range(50):
+            out += q_skills(price * 16, olds[i], tmpl, olds[i + 1:i + 6])
+    for role in range(4):
+        for c in range(27):
+            for pid in range(64):
+                cnt = [0] * 8
+                cnt[POS0[role]] = c % 3
+                if role in (1, 2):
+                    cnt[POS0[role] + 1], cnt[POS0[role] + 2] = c // 3 % 3, c // 9
+                out.append(gen_pos(role, pid * 2654435761 & M32, cnt))
+    return bytes(out)
+
+
 def run(seasons=20, seed=1, profile='realistic', world=WORLD, quiet=False, trace=None, tables_out=None, human=None,
         league='float', host=(), hclub=None, frozen=False, hclub2=None, hjob=None):
     """v3's run() with the same metrics (report.py reads both); trace: a list of (step, season, n moves, hash

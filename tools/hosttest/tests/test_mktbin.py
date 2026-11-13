@@ -21,6 +21,7 @@ sys.path.insert(0, TOOLS)
 sys.path.insert(0, os.path.join(TOOLS, 'cpumarket'))
 import mkmarketbin  # noqa: E402
 import sm_run_blob as B  # noqa: E402
+import oracle_i as O  # noqa: E402
 
 E = {v: k for k, v in B.MKT_ERR.items()}
 
@@ -52,7 +53,7 @@ def test_mktbin_build_deterministic():
     a, ia = mkmarketbin.build(mkmarketbin.link(objs))
     b, ib = mkmarketbin.build(mkmarketbin.link(list(objs)))
     assert a == b and ia == ib, 'two builds of the same objects differ'
-    assert a[:4] == b'SMKT' and ia['abi'] == 2 and ia['image'] + ia['bss'] <= mkmarketbin.BLOB_MAX
+    assert a[:4] == b'SMKT' and ia['abi'] == 3 and ia['image'] + ia['bss'] <= mkmarketbin.BLOB_MAX
     assert list(ia['symbols'])[0] == 'sm_abi' or ia['symbols']['sm_abi'] == 0
     return True, f'{len(a)} B, image {ia["image"]} + .bss {ia["bss"]}, {ia["relocations"]} relocations, FNV {ia["fnv"]}'
 
@@ -128,8 +129,8 @@ def test_mktbin_loader_refusals():
     case('a byte too many', good + b'\0', 'MKT_E_LONG')
     case('another tag', b'SMKX' + good[4:], 'MKT_E_HEAD')
     case('another format', good[:4] + struct.pack('<H', 2) + good[6:], 'MKT_E_HEAD')
-    case('an older ABI version (1)', good[:6] + struct.pack('<H', 1) + good[8:], 'MKT_E_ABI')
-    case('a newer ABI version (3)', good[:6] + struct.pack('<H', 3) + good[8:], 'MKT_E_ABI')
+    case('an older ABI version (2)', good[:6] + struct.pack('<H', 2) + good[8:], 'MKT_E_ABI')
+    case('a newer ABI version (4)', good[:6] + struct.pack('<H', 4) + good[8:], 'MKT_E_ABI')
     case('an image over SM_BLOB_MAX', good[:8] + struct.pack('<I', 49 * 1024) + good[12:], 'MKT_E_HEAD')
     for at in (32 + 0x100, 32 + img - 1, relat + 4 * (nrel // 2)):
         b = bytearray(good)
@@ -143,7 +144,7 @@ def test_mktbin_loader_refusals():
     struct.pack_into('<I', b, relat + 4 * (nrel - 1), img - 2)
     case('a relocation past the image (valid FNV)', _fix_fnv(b), 'MKT_E_REL')
     b = bytearray(good)
-    struct.pack_into('<I', b, 32, 3)
+    struct.pack_into('<I', b, 32, 4)
     case('the table\'s own version (valid FNV)', _fix_fnv(b), 'MKT_E_TABLE')
     b = bytearray(good)
     struct.pack_into('<H', b, 32 + 8, struct.unpack_from('<H', b, 32 + 8)[0] + 4)
@@ -411,3 +412,129 @@ def test_mktbin_start_no_leak():
     assert h.dpmi_allocs == 3 and h.dpmi_frees == 3 and h.dpmi_block is None, (h.dpmi_allocs, h.dpmi_frees)
     assert h.u32(h.lsyms['mkt_ctx']) == 0 and len(set(hashes)) == 1
     return True, '3 starts + mkt_stop: 3 x 0501h, 3 x 0502h, the same init hashes each time'
+
+
+# ---- skills from q (MC 13/11, the h3 ruling): sm_q_skills / sm_gen_pos = oracle_i's = the game's cseg_56B30 ---------
+ORIG = os.path.join(TOOLS, '..', 'orig')
+
+
+def _tmpl(lang='ITALIAN'):
+    """the exe's skill tables, found as trial.sites + t3 find them: (clamp = cseg_56B30's obj1 offset, the dseg
+    registers, the 544 B: dseg_17A184's masks + dseg_17A1A4's templates, contiguous)"""
+    import re
+    import sacups
+    import trial
+    from lepatch import LEPatch
+    p = LEPatch(os.path.join(ORIG, lang + '.EXE'))
+    s = trial.sites(p)
+    d1 = bytes(p.le.obj_bytes(1))
+    r = sacups.regs(d1)
+    pk = lambda a: re.escape(struct.pack('<I', a))
+    ms = [m.start(1) for m in re.finditer(rb'\xc7\x05' + pk(r['A0']) + rb'(....)', d1[s['clamp']:s['clamp'] + 0x100],
+                                          re.S)]
+    tpl, tpb = (p.target(1, s['clamp'] + x) for x in ms[:2])
+    assert tpl[0] == tpb[0] == 2 and tpl[1] == tpb[1] + 32, (tpl, tpb)
+    return s['clamp'], r, bytes(p.le.obj_bytes(2)[tpb[1]:tpb[1] + O.TMPL_SIZE])
+
+
+def _olds(tmpl):
+    """real players from the original TEAM files: up to 3 per (position, his value's level 0..16), as pos, skills[4],
+    value; a (position, level) pair no file has: that position's first player with his value set to 3 x the level
+    (49 for 16), so every L0 -> L1 is covered. And the number of those filled pairs"""
+    import glob
+    got = {}
+    for f in sorted(glob.glob(os.path.join(ORIG, 'DATA', 'TEAM.*'))):
+        b = open(f, 'rb').read()
+        for o in range(b[0] << 8 | b[1]):
+            for sl in range(16):
+                at = 2 + o * 684 + 76 + 38 * sl
+                rec = b[at:at + 38]
+                if len(rec) < 38 or not rec[3]:
+                    continue
+                pos, val = rec[26] >> 5, rec[32]
+                if val <= 49:
+                    got.setdefault((pos, val // 3), []).append(bytes((pos,)) + rec[28:33])
+    missing = sorted(set((p, L) for p in range(8) for L in range(17)) - set(got))
+    first = {p: v[0] for (p, _), v in sorted(got.items(), reverse=True)}
+    for p, L in missing:
+        got[(p, L)] = [first[p][:5] + bytes((min(49, 3 * L),))]
+    return b''.join(b''.join(v[:3]) for _, v in sorted(got.items())), len(missing)
+
+
+def test_mktbin_skills_game():
+    """oracle_i.q_skills (a made player) = the game's own cseg_56B30 in Unicorn, on each original exe (IT EN FR DE):
+    every price 0..49 x position 0..7 (the level price / 3, its clamp at 15 included)"""
+    sys.path.insert(0, os.path.join(TOOLS, 'hosttest'))
+    import emu
+    from unicorn import Uc, UC_ARCH_X86, UC_MODE_32
+    from unicorn.x86_const import UC_X86_REG_GDTR, UC_X86_REG_CS, UC_X86_REG_DS, UC_X86_REG_ES, UC_X86_REG_SS, \
+        UC_X86_REG_ESP
+    from le import LE
+    md5s, n = set(), 0
+    for lang in ('ITALIAN', 'ENGLISH', 'FRENCH', 'GERMAN'):
+        exe = os.path.join(ORIG, lang + '.EXE')
+        clamp, r, tmpl = _tmpl(lang)
+        md5s.add(mkmarketbin.fnv1a(tmpl))
+        le = LE(open(exe, 'rb').read())
+        b1 = 0x100000
+        b2 = (b1 + le.obj(1).vsize + 0xFFFF) & ~0xFFFF
+        o1, o2, _ = emu.relocate(exe, b1, b2)
+        top = (b2 + le.obj(2).vsize + 0xFFFF) & ~0xFFFF
+        uc = Uc(UC_ARCH_X86, UC_MODE_32)
+        uc.mem_map(0, top + 0x200000)
+        uc.mem_write(b1, bytes(o1))
+        uc.mem_write(b2, bytes(o2))
+        gdt, stack, sent, slot = top, top + 0x100000, top + 0x1FF000, top + 0x180000
+        g = bytearray(8 * 64)
+        g[emu.CODE_SEL:emu.CODE_SEL + 8] = emu._desc(0, 0xFFFFF, 0x9A)
+        g[emu.DATA_SEL:emu.DATA_SEL + 8] = emu._desc(0, 0xFFFFF, 0x92)
+        uc.mem_write(gdt, bytes(g))
+        uc.reg_write(UC_X86_REG_GDTR, (0, gdt, len(g) - 1, 0))
+        for reg in (UC_X86_REG_SS, UC_X86_REG_DS, UC_X86_REG_ES):
+            uc.reg_write(reg, emu.DATA_SEL)
+        uc.reg_write(UC_X86_REG_CS, emu.CODE_SEL)
+        uc.mem_write(sent, b'\xf4')
+        d2, a3 = b2 + r['D7'] - 20, b2 + r['A0'] + 12
+        for price in range(50):
+            for pos in range(8):
+                uc.mem_write(slot, bytes(0x80))
+                uc.mem_write(slot + 0x66, bytes((pos << 5,)))
+                uc.mem_write(d2, struct.pack('<H', price // 3))
+                uc.mem_write(a3, struct.pack('<I', slot))
+                uc.mem_write(stack - 64, struct.pack('<I', sent))
+                uc.reg_write(UC_X86_REG_ESP, stack - 64)
+                uc.emu_start(b1 + clamp, sent, count=100_000)
+                game = bytes(uc.mem_read(slot + 0x68, 5))
+                want = O.q_skills(price * 16, pos, tmpl)
+                assert game == want, (lang, price, pos, game.hex(), want.hex())
+                n += 1
+    assert len(md5s) == 1, 'the four exes have other tables'
+    return True, f'{n} cases (4 exes x 50 prices x 8 positions): the game\'s cseg_56B30 = oracle_i.q_skills; the ' \
+                 f'tables the same in IT EN FR DE (FNV {md5s.pop():08x})'
+
+
+def test_mktbin_skills_exact():
+    """MARKET.BIN's sm_q_skills / sm_gen_pos (sm_run's SM_RUN_SKILLS through the blob) = oracle_i's, byte for byte,
+    on the Italian exe's tables: every q 0..784 x position (made players); real players of the original TEAM files
+    (3 per position x level of their value) x every price 0..49 (each L0 -> L1); gen_pos on every role x 27 count
+    patterns x 64 pids; and the bad calls refused"""
+    if not _have():
+        return True, 'SKIP: no engine checkout (SCE_DIR)'
+    _, _, tmpl = _tmpl()
+    olds, nfill = _olds(tmpl)
+    with tempfile.TemporaryDirectory() as t:
+        tp, op, out = (os.path.join(t, n) for n in ('tmpl.bin', 'olds.bin', 'out.bin'))
+        open(tp, 'wb').write(tmpl)
+        open(op, 'wb').write(olds)
+        r = subprocess.run([os.path.join(TOOLS, 'cpumarket', 'sm_run_blob.sh'), 'x', 'x', 'calm', '1', 'x', 'x'],
+                           capture_output=True, text=True,
+                           env=dict(os.environ, SCE_DIR=B.SCE, SM_RUN_SKILLS=tp, SM_RUN_SKILLS_OLD=op,
+                                    SM_RUN_SKILLS_OUT=out))
+        assert r.returncode == 0, r.stderr[-400:]
+        got = open(out, 'rb').read()
+    want = O.skills_dump(tmpl, olds)
+    assert got == want, ('first difference at', next(i for i in range(min(len(got), len(want))) if got[i] != want[i])
+                         if got[:len(want)] != want[:len(got)] else (len(got), len(want)))
+    nold = len(olds) // 6
+    return True, f'{len(got)} B = oracle_i\'s: 785 q x 8 positions, {nold} real players x 50 prices ' \
+                 f'(all 136 position x level pairs; {nfill} filled with a real player\'s skills at that value), 6912 gen_pos'

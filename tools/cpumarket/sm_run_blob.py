@@ -172,6 +172,7 @@ class Host:
         img, self.lsyms, _ = loader or loader_image()
         self.uc.mem_write(LOADER_AT, img)
         self.dos_files = {}
+        self.read_max = {}                  # {DOS name: the most bytes one read returns}
         self.dh = {}
         self.files = {1: sys.stdout.buffer, 2: sys.stderr.buffer}
         self.next_h = 3
@@ -299,7 +300,7 @@ class Host:
             if ah == 0x3E:
                 del self.dh[bx & 0xFFFF]
                 return self._ret(0)
-            d = self.dos_files[f[0]][f[1]:f[1] + cx]
+            d = self.dos_files[f[0]][f[1]:f[1] + min(cx, self.read_max.get(f[0], cx))]   # (short DOS reads)
             if d:
                 self.uc.mem_write(dx, d)
             f[1] += len(d)

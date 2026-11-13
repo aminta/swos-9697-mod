@@ -28,5 +28,8 @@ const SmAbi *sm_abi_p;
 #define swc_fnv1a_more      (sm_abi_p->fnv1a_more)
 #define sm_kind_names       (sm_abi_p->kind_names)
 #define sm_reason_names     (sm_abi_p->reason_names)
+#define sm_smw_begin        (sm_abi_p->smw_begin)
+#define sm_smw_feed         (sm_abi_p->smw_feed)
+#define sm_smw_end          (sm_abi_p->smw_end)
 
 #include "sm_run.c"

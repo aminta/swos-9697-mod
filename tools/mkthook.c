@@ -1,4 +1,4 @@
-/* mkthook.c - the CPU market's exe hooks (4.3, Mercato CPU), obj4 swreg.MKTHOOK_AT..MKTHOOK_END (0x13000..0x13800,
+/* mkthook.c - the CPU market's exe hooks (4.3, Mercato CPU), obj4 swreg.MKTHOOK_AT..MKTHOOK_END (0x13800..0x15000,
    MC 13/11). Part 1: MARKET.BIN's loader (MC 13/11 option B, internal/handoff/mercato-integration.md section 1b).
 
    mkt_load(name, mem, cap, &abi, &used) reads MARKET.BIN (tools/cpumarket/mkmarketbin.py) through the engine's file
@@ -13,11 +13,14 @@
 
    Part 2: the career start (mkt_start; MC 13/11 W1 + the DPMI alloc). One linear block of SM_MEM_BUDGET from DPMI
    int 31h 0501h (freed by mkt_stop: 0502h - a career exit, a new career, the load of another one), laid out:
-       MARKET.BIN (image + .bss) | MktCtx (SmWorld, arena, moves, the hooks' state) | the SMW5 file table + club map |
-       pl[SM_CAP_MAX] | lst[SM_CAP_MAX] | cl[nc] | co / lv / dv | arena (SM_ARENA_MAX) | moves (SM_MOVES_MAX)
-   DATA\SMW5.DAT (tools/cpumarket/mksmw5.py) is read through a 4 KB window at the arena's place: its header, the
-   source-file table and the club map kept, the snapshot streamed into the records, the FNV-1a of the body checked;
-   PIDMAP.W5's size + FNV against the table's first entry (a half-applied patcher update: off). Then swc_init +
+       MARKET.BIN (image + .bss) | MktCtx (SmWorld, arena, moves, the stream state) | the read window (4 KB) |
+       pl[SM_CAP_MAX] | cl[nc] | co / dv / lv (placed by the blob's SMW1 stream reader) | lst[SM_CAP_MAX] |
+       moves (SM_MOVES_MAX) | arena (the rest, >= SM_ARENA_MAX)
+   DATA\SMW5.DAT (tools/cpumarket/mksmw5.py) is read once in window-sized chunks (any shorter DOS read works too):
+   the header; the source-file table + club map, only their FNV-1a kept (h3 reads them again and checks it) and
+   PIDMAP.W5's entry; the SMW1 snapshot fed to sm_smw_feed through the table (the engine's one reader, MC 13/11
+   option b); the body's FNV-1a against the header's. PIDMAP.W5's size + FNV against its entry (a half-applied
+   patcher update: off). Then swc_init +
    sm_init through the table. Any failure: an MKT_E_* code in mkt_err (the harness reads it), the block freed, the
    market off. */
 #include "swefile.h"
@@ -102,16 +105,27 @@ int mkt_load(const char *name, uint8_t *mem, uint32_t cap, const SmAbi **abi, ui
 #define MKT_SMW5_HEADER 32u
 #define MKT_FILE_ENTRY  20u
 #define MKT_WIN         4096u
+#define MKT_NF_MAX      1024u               /* SMW5's source files (198 for World 2026-27) */
+#define MKT_NCO_MAX     128u                /* SMW1's countries / divisions (91 / 134 for World 2026-27) */
+#define MKT_NDV_MAX     256u
+#define MKT_FNV0        0x811C9DC5u
 
 typedef struct {
     const SmAbi *abi;
     SmWorld w;
     SwcArena a;
     SmMoves mv;
-    const uint8_t *files;               /* SMW5's source-file table: nf x (12-B name, u32 size, u32 FNV) */
-    const uint32_t *clubs;              /* SMW5's club map: nc x (u8 file code, u8 0, u16 ordinal) */
-    uint32_t nf, used;
+    SmSmw smw;                          /* (the snapshot's stream state; the start only) */
+    uint8_t *win;                       /* the read window (MKT_WIN), the block's own: the start and h3 */
+    uint32_t nf, nc, pre, pre_fnv;      /* SMW5's file table + club map: [32, pre) of the file, read again by h3 and
+                                           checked against pre_fnv (the FNV-1a of those bytes at the start) */
+    uint32_t used;
 } MktCtx;
+
+/* the host's part of SM_MEM_BUDGET (SM_MEM_HOST, MC 13/11): the context, the window, the snapshot's country /
+   division / level arrays at their caps, the 16-byte roundings of the block's 9 pieces */
+typedef char mkt_assert_host[((sizeof(MktCtx) + 15u) & ~15u) + MKT_WIN + 8u * MKT_NCO_MAX
+                             + (sizeof(SmDiv) + sizeof(SmLevel)) * MKT_NDV_MAX + 9u * 16u <= SM_MEM_HOST ? 1 : -1];
 
 /* the hooks' state in obj4 (.data, never in a save: 23bis) */
 __attribute__((section(".data"))) MktCtx *mkt_ctx = 0;
@@ -137,46 +151,10 @@ void mkt_stop(void)
     mkt_ctx = 0;
 }
 
-typedef struct {                        /* a buffered reader over swe_fread, with the FNV-1a of what it read */
-    int h;
-    uint8_t *buf;
-    uint32_t pos, len, fnv, bad;
-} MktRd;
-
-static void rd_fill(MktRd *r)
-{
-    int n = swe_fread(r->h, r->buf, MKT_WIN);
-    r->pos = 0;
-    r->len = n > 0 ? (uint32_t)n : 0;
-    if (!r->len)
-        r->bad = 1;
-    r->fnv = mkt_fnv(r->buf, r->len, r->fnv);
-}
-
-static uint32_t rd_u(MktRd *r, int n)   /* n little-endian bytes (1, 2 or 4); past the end: 0 and bad */
-{
-    uint32_t v = 0;
-    int k;
-    for (k = 0; k < n; k++) {
-        if (r->pos == r->len)
-            rd_fill(r);
-        if (r->bad)
-            return 0;
-        v |= (uint32_t)r->buf[r->pos++] << 8 * k;
-    }
-    return v;
-}
-
-static void rd_copy(MktRd *r, uint8_t *d, uint32_t n)
-{
-    while (n--)
-        *d++ = (uint8_t)rd_u(r, 1);
-}
-
 static int mkt_file_ok(const uint8_t *e, uint8_t *buf)     /* a source file's size + FNV as SMW5 lists them */
 {
     char name[18];
-    uint32_t i, size = 0, fnv = 0x811C9DC5u;
+    uint32_t i, size = 0, fnv = MKT_FNV0;
     int h, n;
     name[0] = 'D', name[1] = 'A', name[2] = 'T', name[3] = 'A', name[4] = '\\';
     for (i = 0; i < 12 && e[i]; i++)
@@ -192,126 +170,89 @@ static int mkt_file_ok(const uint8_t *e, uint8_t *buf)     /* a source file's si
 
 #define MKT_TAKE(p, n) (p = (void *)(m + at), at += ((n) + 15) & ~15u, at <= SM_MEM_BUDGET)
 
+static uint32_t mkt_u32(const uint8_t *p)
+{
+    return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+/* SMW5.DAT read once, in MKT_WIN chunks: [0, 32) the header; [32, pre) the file table + club map (only their FNV
+   kept, and PIDMAP.W5's entry, the first); [pre, end) the SMW1 snapshot, fed to the blob's stream reader, which
+   places the world's arrays at m + at. The body's FNV (32..end) against the header's. */
 static int mkt_start_in(uint8_t *m, uint32_t human, uint32_t seed, uint8_t profile)
 {
     MktCtx *x;
-    MktRd r;
-    uint32_t at, i, j, np, nc, nco, ndv, nkeys, hd[8], body_fnv;
-    int e = mkt_load("DATA\\MARKET.BIN", m, SM_MEM_BUDGET, &(const SmAbi *){0}, &at);
+    const SmAbi *abi;
+    uint8_t hb[MKT_SMW5_HEADER], pm[MKT_FILE_ENTRY], *win;
+    uint32_t at, i, pos = 0, lo, hi, fnv = MKT_FNV0, body = 0, used;
+    int h = -1, n, e = mkt_load("DATA\\MARKET.BIN", m, SM_MEM_BUDGET, &abi, &at);
     if (e)
         return e;
     x = (MktCtx *)(m + at);
     at += (sizeof *x + 15) & ~15u;
     for (i = 0; i < sizeof *x; i++)     /* (DPMI memory is not zeroed) */
         ((uint8_t *)x)[i] = 0;
-    x->abi = (const SmAbi *)m;
-    r.buf = m + SM_MEM_BUDGET - MKT_WIN;   /* (the block's tail: the arena's place, read before it exists) */
-    r.pos = r.len = r.bad = 0;
-    r.fnv = 0x811C9DC5u;
-    if ((r.h = swe_fopen_r("DATA\\SMW5.DAT")) < 0)
-        return MKT_E_SMW;
-    for (i = 0; i < 8; i++)
-        hd[i] = rd_u(&r, 4);
-    body_fnv = hd[2];
-    r.fnv = mkt_fnv(r.buf + r.pos, r.len - r.pos, 0x811C9DC5u);    /* (the body's FNV from here on) */
-    x->nf = hd[3], nc = hd[4];
+    x->abi = abi;
+    x->win = win = m + at;
+    at += MKT_WIN;
     e = MKT_E_SMW;
-    if (r.bad || hd[0] != 0x35574D53u || (hd[1] & 0xFFFF) != 1 || (hd[1] >> 16 & 0xFF) != 5 || !x->nf
-        || x->nf > 1024 || nc > SM_NC_MAX)
+    if ((h = swe_fopen_r("DATA\\SMW5.DAT")) < 0)
         FAIL;
-    e = MKT_E_ROOM;
-    if (!MKT_TAKE(x->files, MKT_FILE_ENTRY * x->nf) || !MKT_TAKE(x->clubs, 4 * nc))
-        FAIL;
-    rd_copy(&r, (uint8_t *)x->files, MKT_FILE_ENTRY * x->nf);
-    rd_copy(&r, (uint8_t *)x->clubs, 4 * nc);
-    /* the snapshot (smw.py SMW1; sm_run.c's reader, field for field) */
-    e = MKT_E_SMW;
-    if (rd_u(&r, 4) != 0x31574D53u || rd_u(&r, 4) != 1)
-        FAIL;
-    np = rd_u(&r, 4);
-    if (rd_u(&r, 4) != nc)
-        FAIL;
-    nco = rd_u(&r, 2), ndv = rd_u(&r, 2), nkeys = rd_u(&r, 2);
-    rd_u(&r, 2);
-    x->w.start_year = (uint16_t)rd_u(&r, 2);
-    if (np > SM_NP_INIT_MAX || !nco || !ndv || !nkeys)
-        FAIL;
-    e = MKT_E_ROOM;
-    x->w.cap = SM_CAP_MAX;
-    if (!MKT_TAKE(x->w.pl, 16 * SM_CAP_MAX) || !MKT_TAKE(x->w.lst, 4 * SM_CAP_MAX)
-        || !MKT_TAKE(x->w.cl, sizeof(SmClub) * nc) || !MKT_TAKE(x->w.co, sizeof(SmCountry) * nco)
-        || !MKT_TAKE(x->w.dv, sizeof(SmDiv) * ndv) || !MKT_TAKE(x->w.lv, sizeof(SmLevel) * ndv))
-        FAIL;
-    for (i = 0; i < at - ((uint8_t *)x->w.pl - m); i++)
-        ((uint8_t *)x->w.pl)[i] = 0;
-    x->w.np = np, x->w.nc = (uint16_t)nc, x->w.nco = (uint16_t)nco, x->w.ndv = (uint16_t)ndv;
-    x->w.nkeys = (uint16_t)nkeys;
-    e = MKT_E_SMW;
-    for (i = 0; i < nco; i++) {
-        SmCountry *co = &x->w.co[i];
-        co->d0 = (uint16_t)rd_u(&r, 2), co->nd = (uint16_t)rd_u(&r, 2), co->nl = (uint16_t)rd_u(&r, 2);
-        co->l0 = x->w.nlv;
-        if (co->nl > ndv - x->w.nlv)
-            FAIL;
-        for (j = 0; j < co->nl; j++) {
-            SmLevel *lv = &x->w.lv[x->w.nlv++];
-            lv->d0 = (uint16_t)rd_u(&r, 2), lv->nd = (uint16_t)rd_u(&r, 2), lv->key = (uint16_t)rd_u(&r, 2);
+    while ((n = swe_fread(h, win, MKT_WIN)) > 0) {    /* (DOS may return fewer bytes: any chunk size works) */
+        for (i = pos; i < pos + n && i < MKT_SMW5_HEADER; i++)
+            hb[i] = win[i - pos];
+        if (pos + n < MKT_SMW5_HEADER) {
+            pos += n;
+            continue;
         }
-    }
-    for (i = 0; i < ndv; i++) {
-        SmDiv *d = &x->w.dv[i];
-        d->country = (uint16_t)rd_u(&r, 2), d->local = (uint16_t)rd_u(&r, 2);
-        d->promoted = (uint8_t)rd_u(&r, 1), d->relegated = (uint8_t)rd_u(&r, 1), d->size = (uint16_t)rd_u(&r, 2);
-    }
-    for (i = 0; i < nc; i++) {
-        SmClub *c = &x->w.cl[i];
-        uint32_t n;
-        c->home = (uint16_t)rd_u(&r, 2), c->lcountry = (uint16_t)rd_u(&r, 2), c->div = (int16_t)rd_u(&r, 2);
-        c->level = (uint16_t)rd_u(&r, 2);
-        if ((n = rd_u(&r, 2)) > SM_SQUAD_MAX)
-            FAIL;
-        c->n = (uint8_t)n;
-        for (j = 0; j < n; j++)
-            if ((c->players[j] = rd_u(&r, 4)) >= np)
+        if (pos < MKT_SMW5_HEADER) {    /* (the header complete: 'SMW5', format 1, world 5, the body's FNV, nf, nc) */
+            if (mkt_u32(hb) != 0x35574D53u || mkt_u32(hb + 4) != 0x00050001u || !(x->nf = mkt_u32(hb + 12))
+                || x->nf > MKT_NF_MAX || (x->nc = mkt_u32(hb + 16)) > SM_NC_MAX)
                 FAIL;
-        if (c->lcountry != SM_NONE16 && c->div >= 0) {
-            if (c->lcountry >= nco || (uint32_t)c->div >= x->w.co[c->lcountry].nd)
+            body = mkt_u32(hb + 8);
+            x->pre = MKT_SMW5_HEADER + MKT_FILE_ENTRY * x->nf + 4u * x->nc;
+            x->pre_fnv = MKT_FNV0;
+            if (abi->smw_begin(&x->smw, &x->w, m + at, SM_MEM_BUDGET - at, SM_CAP_MAX))
                 FAIL;
-            x->w.dv[x->w.co[c->lcountry].d0 + c->div].count++;
         }
-    }
-    for (i = 0; i < np; i++) {
-        SmPlayer *p = &x->w.pl[i];
-        p->role = (uint8_t)rd_u(&r, 1), p->nat = (uint16_t)rd_u(&r, 2), p->born = (uint16_t)rd_u(&r, 2);
-        p->q = (uint16_t)rd_u(&r, 2), p->club = (int16_t)rd_u(&r, 2), p->pid = i;
-        if (p->role >= SM_ROLES)
+        lo = pos < MKT_SMW5_HEADER ? MKT_SMW5_HEADER : pos;
+        fnv = mkt_fnv(win + lo - pos, pos + n - lo, fnv);
+        hi = pos + n < x->pre ? pos + n : x->pre;
+        if (lo < hi)
+            x->pre_fnv = mkt_fnv(win + lo - pos, hi - lo, x->pre_fnv);
+        for (i = lo; i < hi && i < MKT_SMW5_HEADER + MKT_FILE_ENTRY; i++)
+            pm[i - MKT_SMW5_HEADER] = win[i - pos];
+        lo = pos < x->pre ? x->pre : pos;
+        if (lo < pos + n && abi->smw_feed(&x->smw, win + lo - pos, pos + n - lo))
             FAIL;
+        pos += n;
     }
-    for (i = 0; i < nc; i++)
-        for (j = 0; j < x->w.cl[i].n; j++)
-            x->w.cl[i].rc[x->w.pl[x->w.cl[i].players[j]].role]++;
-    if (r.bad || r.pos != r.len || swe_fread(r.h, r.buf, 1) != 0 || r.fnv != body_fnv)
-        FAIL;                       /* (the whole file read, nothing after it, the body's FNV) */
-    swe_fclose(r.h);
-    r.h = -1;
-    if ((e = mkt_file_ok(x->files, r.buf)))     /* PIDMAP.W5 as SMW5 was built from */
+    swe_fclose(h);
+    h = -1;
+    if (n < 0 || pos < MKT_SMW5_HEADER || pos < x->pre || fnv != body || abi->smw_end(&x->smw, &used))
+        FAIL;                           /* (a read error, a short file, the body's FNV, a truncated snapshot) */
+    at += used;
+    if (x->w.nc != x->nc || x->w.np > SM_NP_INIT_MAX || !x->w.nco || x->w.nco > MKT_NCO_MAX || !x->w.ndv
+        || x->w.ndv > MKT_NDV_MAX || !x->w.nkeys)
+        FAIL;
+    if ((e = mkt_file_ok(pm, win)))     /* PIDMAP.W5 as SMW5 was built from */
         FAIL;
     e = MKT_E_ROOM;
-    if (!MKT_TAKE(x->mv.m, 16 * SM_MOVES_MAX) || at + SM_ARENA_MAX > SM_MEM_BUDGET)
+    if (!MKT_TAKE(x->w.lst, 4 * SM_CAP_MAX) || !MKT_TAKE(x->mv.m, 16 * SM_MOVES_MAX)
+        || at + SM_ARENA_MAX > SM_MEM_BUDGET)
         FAIL;
     x->mv.max = SM_MOVES_MAX;
     e = MKT_E_INIT;
-    if (x->abi->arena_init(&x->a, m + at, SM_MEM_BUDGET - at))
+    if (abi->arena_init(&x->a, m + at, SM_MEM_BUDGET - at))
         FAIL;
     x->w.human = (uint16_t)human;
-    if (x->abi->init(&x->w, seed, profile, &x->a))
+    if (abi->init(&x->w, seed, profile, &x->a))
         FAIL;
     x->used = at;
     mkt_ctx = x;
     return MKT_OK;
 out:
-    if (r.h >= 0)
-        swe_fclose(r.h);
+    if (h >= 0)
+        swe_fclose(h);
     return e;
 }
 

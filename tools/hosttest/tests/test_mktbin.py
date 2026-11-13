@@ -52,7 +52,7 @@ def test_mktbin_build_deterministic():
     a, ia = mkmarketbin.build(mkmarketbin.link(objs))
     b, ib = mkmarketbin.build(mkmarketbin.link(list(objs)))
     assert a == b and ia == ib, 'two builds of the same objects differ'
-    assert a[:4] == b'SMKT' and ia['abi'] == 1 and ia['image'] + ia['bss'] <= mkmarketbin.BLOB_MAX
+    assert a[:4] == b'SMKT' and ia['abi'] == 2 and ia['image'] + ia['bss'] <= mkmarketbin.BLOB_MAX
     assert list(ia['symbols'])[0] == 'sm_abi' or ia['symbols']['sm_abi'] == 0
     return True, f'{len(a)} B, image {ia["image"]} + .bss {ia["bss"]}, {ia["relocations"]} relocations, FNV {ia["fnv"]}'
 
@@ -128,7 +128,8 @@ def test_mktbin_loader_refusals():
     case('a byte too many', good + b'\0', 'MKT_E_LONG')
     case('another tag', b'SMKX' + good[4:], 'MKT_E_HEAD')
     case('another format', good[:4] + struct.pack('<H', 2) + good[6:], 'MKT_E_HEAD')
-    case('another ABI version', good[:6] + struct.pack('<H', 2) + good[8:], 'MKT_E_ABI')
+    case('an older ABI version (1)', good[:6] + struct.pack('<H', 1) + good[8:], 'MKT_E_ABI')
+    case('a newer ABI version (3)', good[:6] + struct.pack('<H', 3) + good[8:], 'MKT_E_ABI')
     case('an image over SM_BLOB_MAX', good[:8] + struct.pack('<I', 49 * 1024) + good[12:], 'MKT_E_HEAD')
     for at in (32 + 0x100, 32 + img - 1, relat + 4 * (nrel // 2)):
         b = bytearray(good)
@@ -142,7 +143,7 @@ def test_mktbin_loader_refusals():
     struct.pack_into('<I', b, relat + 4 * (nrel - 1), img - 2)
     case('a relocation past the image (valid FNV)', _fix_fnv(b), 'MKT_E_REL')
     b = bytearray(good)
-    struct.pack_into('<I', b, 32, 2)
+    struct.pack_into('<I', b, 32, 3)
     case('the table\'s own version (valid FNV)', _fix_fnv(b), 'MKT_E_TABLE')
     b = bytearray(good)
     struct.pack_into('<H', b, 32 + 8, struct.unpack_from('<H', b, 32 + 8)[0] + 4)
@@ -228,6 +229,24 @@ def test_mktbin_start_exact():
     return True, msg
 
 
+def test_mktbin_start_chunks():
+    """SMW5.DAT through the blob's SMW1 stream with DOS reads cut to 1, 7 and 8192 bytes (the exe feeds what each read
+    returns; its own window is 4 KB): the same init hashes as whole-window reads (MC 13/11 option b)"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    files = _w5()
+    got = []
+    for k in (None, 8192, 7, 1):
+        h = _host()
+        if k:
+            h.read_max['DATA\\SMW5.DAT'] = k
+        r, x = h.start(files, human=0, seed=1, profile=1)
+        assert r == 0 and x, (k, B.MKT_ERR.get(r, r), h.u32(h.lsyms['mkt_line']))
+        got.append(_hash(h, x))
+    assert len(set(got)) == 1, got
+    return True, f'DOS reads of 4096 (the window), 8192, 7 and 1 bytes: the same init hashes {got[0][0]:08x} {got[0][1]:08x}'
+
+
 def test_mktbin_start_refusals():
     """every bad input = an MKT_E_* code, the DPMI block given back, mkt_ctx 0"""
     if not _have_w5():
@@ -270,6 +289,10 @@ def test_mktbin_start_refusals():
     r, _ = h.start(dict(good, **{'SMW5.DAT': b + b'\0'}))
     assert r == E['MKT_E_SMW'] and h.dpmi_block is None
     cases.append('SMW5 a byte too many')
+    h = _host()
+    r, _ = h.start(dict(good, **{'SMW5.DAT': b[:20]}))
+    assert r == E['MKT_E_SMW'] and h.dpmi_block is None
+    cases.append('SMW5 cut in its header')
     return True, f'{len(cases)} cases: ' + ', '.join(cases)
 
 

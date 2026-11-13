@@ -29,6 +29,7 @@ _H = open(os.path.join(TOOLS, 'swce_market', 'swosmarket.h')).read()
 ABI = int(re.search(r'#define SM_ABI_VERSION (\d+)u', _H).group(1))           # (the vendored header's = the loader's)
 NSZ = re.search(r'#define SM_ABI_SIZES \{(.*?)\}', _H, re.S).group(1).count('sizeof')
 ABI_HASH = 8 + 2 * NSZ + 4 * 14                 # SmAbi.hash: abi, size, sz[NSZ], then init .. compact (14 pointers)
+SEASON_AT = 84                                  # SmWorld.season (i486 offset; MktCtx.w at +4)
 
 
 def _have():
@@ -241,6 +242,27 @@ def test_mktbin_start_exact():
         msg += ' (no engine golden to compare: build/market-world)'
     assert h.dpmi_allocs == 1 and h.dpmi_block is not None
     return True, msg
+
+
+def test_mktbin_start_season():
+    """the fallback's restart (MC 13/11 S2): mkt_start at season 3 = oracle_i's World(start=3) init hashes (the shipped
+    world, ages advanced to season 3: the clubs' money / brands move, the players do not); season 1 = start(1)'s"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    out = []
+    for season in (1, 3):
+        h = _host()
+        r, x = h.start(_w5(), human=0, seed=1, profile=1, season=season)
+        assert r == 0 and x, (season, B.MKT_ERR.get(r, r))
+        got = _hash(h, x)
+        want = O.World(1, 'calm', WORLD, start=season).hashes()
+        assert got == tuple(want), (season, [f'{v:08x}' for v in got], [f'{v:08x}' for v in want])
+        assert h.u32(x + 4 + SEASON_AT) == season, h.u32(x + 4 + SEASON_AT)
+        out.append(f'season {season} {got[0]:08x} {got[1]:08x}')
+    h = _host()
+    r, _ = h.start(_w5(), human=0, seed=1, profile=1, season=0)
+    assert r == E['MKT_E_INIT'], B.MKT_ERR.get(r, r)
+    return True, ', '.join(out) + ' = oracle_i World(start=S); season 0: MKT_E_INIT'
 
 
 def test_mktbin_start_chunks():

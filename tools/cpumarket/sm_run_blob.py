@@ -241,11 +241,11 @@ class Host:
         r = self.call(self.lsyms['mkt_load'], nm, ALLOC_AT, cap, out, out + 4)
         return r, self.u32(out), self.u32(out + 4)
 
-    def start(self, files, human=0, seed=1, profile=1):
+    def start(self, files, human=0, seed=1, profile=1, season=1):
         """the exe's mkt_start with DATA\\{name: bytes} served: (code, MktCtx address or 0)"""
         for k, v in files.items():
             self.dos_files['DATA\\' + k.upper()] = bytes(v)
-        r = self.call(self.lsyms['mkt_start'], human, seed, profile)
+        r = self.call(self.lsyms['mkt_start'], human, seed, profile, season)
         return r, self.u32(self.lsyms['mkt_ctx'])
 
     # --- interrupts -----------------------------------------------------------------------------------------------

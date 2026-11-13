@@ -243,7 +243,7 @@ static int mkt_head(MktCtx *x, MktCut *c, uint32_t nc)  /* SMW5's [0, pre) again
 /* SMW5.DAT read once, in MKT_WIN chunks: [0, 32) the header; [32, pre) the file table + club map (only their FNV
    kept, and PIDMAP.W5's entry, the first); [pre, end) the SMW1 snapshot, fed to the blob's stream reader, which
    places the world's arrays at m + at. The body's FNV (32..end) against the header's. */
-static int mkt_start_in(uint8_t *m, uint32_t human, uint32_t seed, uint8_t profile)
+static int mkt_start_in(uint8_t *m, uint32_t human, uint32_t seed, uint8_t profile, uint32_t season)
 {
     MktCtx *x;
     const SmAbi *abi;
@@ -310,7 +310,7 @@ static int mkt_start_in(uint8_t *m, uint32_t human, uint32_t seed, uint8_t profi
     if (abi->arena_init(&x->a, m + at, SM_MEM_BUDGET - at))
         FAIL;
     x->w.human = (uint16_t)human;
-    if (abi->init(&x->w, seed, profile, &x->a))
+    if (abi->init(&x->w, seed, profile, season, &x->a))
         FAIL;
     x->used = at;
     mkt_ctx = x;
@@ -321,16 +321,17 @@ out:
     return e;
 }
 
-/* the career start (a new market career, or the fallback's restart): 0 = the market on (mkt_ctx), else MKT_E_*
-   (mkt_err; the block freed). human = the human's SmWorld club + 1 (0: none) */
-int mkt_start(uint32_t human, uint32_t seed, uint8_t profile)
+/* the career start (a new market career: season 1, or the fallback's restart at the career's next season end: that
+   season, MC 13/11 S2-S3): 0 = the market on (mkt_ctx), else MKT_E_* (mkt_err; the block freed). human = the human's
+   SmWorld club + 1 (0: none) */
+int mkt_start(uint32_t human, uint32_t seed, uint8_t profile, uint32_t season)
 {
     uint32_t bx = (SM_MEM_BUDGET + 16) >> 16, cx = (SM_MEM_BUDGET + 16) & 0xFFFF, si = 0, di = 0;   /* (+16: align) */
     mkt_stop();
     if (mkt_dpmi(0x0501, &bx, &cx, &si, &di))
         return mkt_err = MKT_E_ALLOC;
     mkt_handle = si << 16 | (di & 0xFFFF);
-    mkt_err = mkt_start_in((uint8_t *)((bx << 16 | (cx & 0xFFFF)) + 15 & ~15u), human, seed, profile);
+    mkt_err = mkt_start_in((uint8_t *)((bx << 16 | (cx & 0xFFFF)) + 15 & ~15u), human, seed, profile, season);
     if (mkt_err)
         mkt_stop();
     return mkt_err;

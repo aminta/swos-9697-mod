@@ -131,7 +131,7 @@ class C:
 
 
 class World:
-    def __init__(self, seed, profile, world=WORLD):
+    def __init__(self, seed, profile, world=WORLD, start=1):
         self.seed = seed
         self.prof = I.PROFILES[profile]
         self.profile = profile
@@ -149,7 +149,8 @@ class World:
         #   agents still leave the pool (no draws). The windows trade as always.
         self.mv_listed, self.win_mv0 = set(), 0     # (moves of listed players; the window's first move)
         self.load(world)
-        self.season = 1
+        self.season = start                         # (C: sm_init's season, ABI 5, MC 13/11 S2: a fresh market from
+        #   season S = the shipped world, its ages advanced to S - born years kept -, no history; 1 = a new career)
         self.names = self._names()
         self.init_money()
         act = [self.players[x].q for c in self.clubs for x in c.players]
@@ -1138,20 +1139,21 @@ def skills_dump(tmpl, olds=b''):
 
 
 def run(seasons=20, seed=1, profile='realistic', world=WORLD, quiet=False, trace=None, tables_out=None, human=None,
-        league='float', host=(), hclub=None, frozen=False, hclub2=None, hjob=None):
+        league='float', host=(), hclub=None, frozen=False, hclub2=None, hjob=None, start=1):
     """v3's run() with the same metrics (report.py reads both); trace: a list of (step, season, n moves, hash
-    players, hash clubs); tables_out: a list of every season's final tables (the C runner's input)."""
+    players, hash clubs); tables_out: a list of every season's final tables (the C runner's input). start: the fresh
+    market's first season (sm_init's season; seasons start .. start + seasons - 1, a summer window in each but season 1)"""
     t0 = time.time()
-    w = World(seed, profile, world)
+    w = World(seed, profile, world, start)
     w.human = human
     w.hclub = hclub
     w.hclub2 = hclub2
     w.frozen = frozen
     tr = trace if trace is not None else []
-    tr.append(('init', 1, 0) + w.hashes())
+    tr.append(('init', start, 0) + w.hashes())
     s1, xi1, rows = {}, {}, []
     titles = defaultdict(Counter)
-    for s in range(1, seasons + 1):
+    for s in range(start, start + seasons):
         if hjob and s == hjob[0]:                    # a job change: the human takes club hjob[1], no B team (the
             w.hclub, w.hclub2 = hjob[1], None          # old clubs become CPU; C: sm_run's 'job S C')
         sea = Season(w) if league == 'float' else SeasonI(w, host)
@@ -1185,7 +1187,7 @@ def run(seasons=20, seed=1, profile='realistic', world=WORLD, quiet=False, trace
             srt = sorted(st, reverse=True)
             gap[cn] = (sum(srt[:4]) - sum(srt[-4:])) / 4
             gi[cn] = gini(st)
-            if s == 1:
+            if s == start:
                 s1[cn] = {i: w.strength(w.clubs[i]) for i in order}
                 xi1.update({i: set(w.xi_ids(w.clubs[i])) for i in order})
             common = [i for i in order if i in s1[cn]]

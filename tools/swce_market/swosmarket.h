@@ -179,8 +179,10 @@ typedef struct {
 
 enum { SM_MORE = 1, SM_OK = 0, SM_E_ARG = -1, SM_E_NOMEM = -2, SM_E_FULL = -3, SM_E_MOVES = -4, SM_E_STATE = -5, SM_E_OPEN = -6 };
 
-/* season-1 money, brands and youngsters' nationalities; season = 1 */
-int  sm_init(SmWorld *w, uint64_t seed, uint8_t profile, SwcArena *a);
+/* a fresh market from career season `season` (>= 1; 1 = a new career): the money, brands and youngsters'
+   nationalities of the shipped world with its ages advanced to that season (born years kept: age = start_year +
+   season - 1 - born), no history (MC 13/11 S2: the host's restart after a missing / refused NAME.MKT) */
+int  sm_init(SmWorld *w, uint64_t seed, uint8_t profile, uint32_t season, SwcArena *a);
 /* the free records (cap - np) the next call may need at most: a window, its fills (the squads' shortfalls at its
    start: trades never open one); the season end, its youngsters (3 a club). With fewer the call returns SM_E_FULL
    before any change: the world, the moves and the arena are as they were (the host grows pl and calls again).
@@ -348,12 +350,13 @@ int sm_mkt_end(SmMkt *s);
    exe calls the market ONLY through this table (sm_abi, the image's first bytes), and the blob calls nothing in the
    exe: its data comes in as pointer arguments. SM_ABI_VERSION goes up with any change to the table or to a record
    the host shares (the sz_* fields let the loader check its own header against the blob's). */
-#define SM_ABI_VERSION 4u                 /* (2: the SMW1 stream, MC 13/11 option b; 3: q_skills, gen_pos; 4: NAME.MKT) */
+#define SM_ABI_VERSION 5u                 /* (2: the SMW1 stream, MC 13/11 option b; 3: q_skills, gen_pos; 4: NAME.MKT;
+                                             5: sm_init's season) */
 typedef struct {
     uint32_t abi, size;                /* SM_ABI_VERSION, sizeof(SmAbi) */
     uint16_t sz[14];                   /* SM_ABI_SIZES: SmWorld, SmPlayer, SmClub, SmMove, SmMoves, SmWin, SmSeasonEnd,
                                           SmLeague, SmTable, SmPidMap, SwcArena, SmSmw, SmMktHost, SmMkt */
-    int  (*init)(SmWorld *w, uint64_t seed, uint8_t profile, SwcArena *a);
+    int  (*init)(SmWorld *w, uint64_t seed, uint8_t profile, uint32_t season, SwcArena *a);
     uint32_t (*room)(const SmWorld *w, int what);
     int  (*window)(SmWorld *w, int kind, uint32_t wno, SmMoves *out, SwcArena *a);
     int  (*window_begin)(SmWorld *w, SmWin *s, int kind, uint32_t wno, SwcArena *a);

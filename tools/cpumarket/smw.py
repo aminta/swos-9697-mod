@@ -3,6 +3,7 @@
 - tables-<profile>-s<seed>.smt: every season's final tables (the league the driver played; sm_season_end's input);
 - golden-moves.tsv / golden-trace.tsv: v3i's moves and hashes after every step (what sm_run must print);
 - --human: the same with oracle_i.TestHuman's moves between the buyers (human-<tag>.tsv, tables-h-, golden-h-).
+- --start S: a fresh market from season S (sm_init's season, ABI 5, MC 13/11 S2), seasons S..: tables-st<S>-, golden-st<S>-.
 - --league C,..: oracle_i.SeasonI drives every league but those countries' (the host's: v3's float driver stands in for
   the game): tables-l-<tag>.smt (all the final tables, global division order: what sm_run's driver + the host's must
   give), league-<tag>.txt (the host countries' indices, or "none"), golden-l-.
@@ -91,6 +92,8 @@ def main():
                     "(7 x seed + 3) mod clubs); written as human-*.tsv's first line 'human IDX'")
     ap.add_argument('--frozen', action='store_true', help="the career option ageing NO (SmWorld.frozen): files as "
                     "tables-f-, golden-f- (with --human2: humanf2-, tables-fh2-, golden-fh2-)")
+    ap.add_argument('--start', type=int, default=1, help="a fresh market from season S (sm_init's season, ABI 5; "
+                    "sm_run SM_RUN_START): files as tables-st<S>-, golden-st<S>-")
     ap.add_argument('--league', help="the integer league driver (oracle_i.SeasonI); the host plays these countries "
                     "(comma-separated codes, or 'none')")
     a = ap.parse_args()
@@ -106,11 +109,14 @@ def main():
     res, w = O.run(a.seasons, a.seed, a.profile, a.world, quiet=True, trace=tr, tables_out=tabs, human=hum,
                    league='int' if a.league else 'float', host=host, hclub=a.hclub, frozen=a.frozen,
                    hclub2=(a.hclub + 1) % len(w0.clubs) if a.humanb else None,
-                   hjob=tuple(int(x) for x in a.hjob.split(':')) if a.hjob else None)
+                   hjob=tuple(int(x) for x in a.hjob.split(':')) if a.hjob else None, start=a.start)
     tag = f'{a.profile}-s{a.seed}'
     h = 'hj-' if a.hjob else 'hb-' if a.humanb else 'h2-' if a.human2 else 'h-' if a.human else 'l-' if a.league else ''
     if a.frozen:
         h = 'f' + (h or '-')
+    if a.start > 1:
+        assert not h, '--start with the plain runs only'
+        h = f'st{a.start}-'
     open(os.path.join(a.out, f'tables-{h}{tag}.smt'), 'wb').write(tables_bin(tabs, cidx, bool(a.league)))
     if a.league:
         with open(os.path.join(a.out, f'league-{tag}.txt'), 'w') as f:

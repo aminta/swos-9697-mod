@@ -32706,7 +32706,7 @@ def mkt_row(s):
     tab = scr.ptrs[i + 1]
     word, first = struct.unpack('<IH', r.read(tab, 6))
     v = struct.unpack('<H', r.read(word, 2))[0]
-    sp = struct.unpack('<I', r.read(tab + 6 + 4 * (v - first), 4))[0] if 0 <= v - first < 2 else 0
+    sp = struct.unpack('<I', r.read(tab + 6 + 4 * (v - first), 4))[0] if 0 <= v - first < 3 else 0
     val = r.read(sp, 32).split(b'\0')[0].decode('latin-1') if sp else f'?{v}'
     return lbl, val, i + 1, scr.geom[i + 1][1]
 
@@ -32774,11 +32774,11 @@ def mkt_check_pair(car, profile, errs, tag):
 
 
 def mkt_menu_check(s, errs, info, want_row=True, toggles=0):
-    """menu(s) for new_career: the row there (want_row) at y 125 showing REALISTICO (the default), then `toggles` FIREs,
-    each flipping it; or no row (SWOS++)"""
+    """menu(s) for new_career: the row there (want_row) at y 125 showing DISATTIVATO (the default, M-c), then `toggles`
+    FIREs, each one the next of REALISTICO -> TRANQUILLO -> DISATTIVATO; or no row (SWOS++)"""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import mkthook
-    _, v0, v1 = mkthook.ROW[UI]
+    _, v0, v1, v2 = mkthook.ROW[UI]
     row = mkt_row(s)
     if not want_row:
         check(row is None, f'a row under SWOS++: {row}', errs)
@@ -32786,12 +32786,12 @@ def mkt_menu_check(s, errs, info, want_row=True, toggles=0):
         return
     if not check(row is not None, f'no {mkthook.ROW[UI][0]} row: {s.screen()}', errs):
         return
-    check(row[1] == v0 and row[3] == 105 + mkthook.ROW_DY, f'row {row} (want {v0} at y {105 + mkthook.ROW_DY})', errs)
+    check(row[1] == v2 and row[3] == 105 + mkthook.ROW_DY, f'row {row} (want {v2} at y {105 + mkthook.ROW_DY})', errs)
     seen = [row[1]]
     for k in range(toggles):
         row = mkt_toggle(s, row)
         seen.append(row[1] if row else None)
-        check(row is not None and row[1] == (v1, v0)[k % 2], f'FIRE {k + 1}: {row}', errs)
+        check(row is not None and row[1] == (v0, v1, v2)[k % 3], f'FIRE {k + 1}: {row}', errs)
         if row is None:
             break
     if toggles:
@@ -32815,7 +32815,8 @@ MKT_TEAM = ('ITALIA', 'SERIE A', None)         # (the career club: Serie A's fir
 
 
 def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False, started=None):
-    """A new World 2026-27 career with the row set to `profile` (0: left at REALISTICO; 1: FIRE x3 = TRANQUILLO), then
+    """A new World 2026-27 career with the row set to `profile` (from DISATTIVATO, M-c: 0 FIRE x1 = REALISTICO, 1 FIRE
+    x2 = TRANQUILLO, 2 FIRE x3 = the whole cycle back to DISATTIVATO), then
     the timed save NAME (mkt_timed_save) at CYCLES = MKT_CYCLES. keep(s) after the save (the session still up).
     Returns (ticks, .CAR path) or None."""
     global SPP_STEP
@@ -32833,7 +32834,7 @@ def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False
                 check(ok, f'{name}: SWOS++ not running: {why}', errs)
             ct, lg, tm = MKT_TEAM               # (SWOS++: ITALY lists its clubs at once, no league step)
             new_career(s, ct, None if spp else lg, tm,
-                       menu=lambda s: mkt_menu_check(s, errs, info, not spp, 3 if profile else 0))
+                       menu=lambda s: mkt_menu_check(s, errs, info, not spp, 0 if spp else profile + 1))
             if s.result.outcome != 'dump':
                 errs.append(f'{name}: after the club pick: {s.result}')
                 return None
@@ -32862,9 +32863,9 @@ def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False
 def mkt_profile_menu():
     """4.3 the CPU market's NEW CAREER row (Davide 14/11; mkthook.py MENU_ASM; MKT_TEST build of World 2026-27 with
     MARKET.BIN / SMW5.DAT / PIDMAP.W5 in DATA). Every SWOSTEST_UI: CARRIERA's screen shows MERCATO CPU (the exe's own
-    words: CPU MARKET, MERCATO CPU, CPU-TRANSFERMARKT) at y 125 with REALISTICO (the default), FIRE flips it to
-    TRANQUILLO and back (x3: TRANQUILLO). IT also: two careers started from it, TRANQUILLO and REALISTICO left
-    alone: each SALVA CARRIERA writes the .CAR with MKT0 {seed, profile, on 1} and NAME.MKT next to it (mkt.py: its
+    words: CPU MARKET, MERCATO CPU, CPU-TRANSFERMARKT) at y 125 with DISATTIVATO (the default, M-c: OFF, DESACTIVE,
+    AUS), FIRE x3: REALISTICO -> TRANQUILLO -> DISATTIVATO. IT also: two careers started from it, TRANQUILLO (FIRE x2)
+    and REALISTICO (FIRE x1): each SALVA CARRIERA writes the .CAR with MKT0 {seed, profile, on 1} and NAME.MKT next to it (mkt.py: its
     car_fnv = the .CAR's FNV-1a, world 5, that profile, season 1). The save times at CYCLES 26800 (a 486, as the
     market's DOS timings) are reported (mkt_save_timing: the measure)."""
     errs, info = [], []
@@ -33080,6 +33081,44 @@ def mkt_wait_line():
 
 
 @scenario
+def mkt_off_career():
+    """4.3 M-c (Davide 14/11 via Regia; MC 14/11): MERCATO CPU = DISATTIVATO, the row's default. A new World 2026-27
+    career whose row is cycled back to DISATTIVATO (REALISTICO -> TRANQUILLO -> DISATTIVATO, mkt_menu_check) and
+    started: no market (mkt_ctx 0); saved: MKT0 = {0, 0, on 0}, no NAME.MKT, mkt_save_rc 1, the save's time = the same
+    build's without MARKET.BIN (no market at all; +-1 tick); loaded back: no box, rc 3, still off. IT only."""
+    x = it_only('mkt_off_career')
+    if x:
+        return x
+    errs, info = [], []
+    b = mkt_build()
+    files = mkt_files(b)
+    sy = mkt_syms(b)
+    st = {}
+
+    def keep(s):
+        rd = lambda k, n: s.result.read(s.result.lin(sy[k]), n)
+        st['save'] = (struct.unpack('<i', rd('mkt_save_rc', 4))[0], struct.unpack('<I', rd('mkt_ctx', 4))[0])
+        _, box, ld = mkt_load(s, 'MKTOFF', b, False)
+        st['load'] = (box, ld)
+
+    got = mkt_career('mkt_off', b, files, 2, keep, errs, info)
+    base = mkt_career('mkt_offbase', b, {k: v for k, v in files.items() if not k.endswith('MARKET.BIN')}, 2, None,
+                      errs, [])
+    if not got or not base:
+        return False, '; '.join(errs) or 'no career saved'
+    car = got[1]
+    it = mkt_item_of(car)
+    check(it == (0, 0, 0) and not os.path.exists(car[:-4] + '.MKT') and st.get('save') == (1, 0),
+          f'OFF saved: MKT0 {it}, .MKT {os.path.exists(car[:-4] + ".MKT")}, save rc / ctx {st.get("save")}', errs)
+    box, ld = st.get('load', (None, {}))
+    check(box is None and ld.get('menu') and (ld.get('rc'), ld.get('ctx'), ld.get('on')) == (3, 0, 0),
+          f'OFF loaded: box {box}, {ld}', errs)
+    check(abs(got[0] - base[0]) <= 1, f'OFF save {got[0]} ticks vs no market {base[0]}', errs)
+    info.append(f'OFF: save {got[0]} ticks (no market {base[0]}), MKT0 {it}, no .MKT; loaded: rc 3, no box')
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
 def mkt_load_pair():
     """4.3 the CPU market's load half (MC 13/11 S1/S3, MC 14/11 (1) and (2); mktload.c, MKT_TEST World 2026-27 build).
     A new career (REALISTICO) saved = the pair NAME.CAR + NAME.MKT; then each case is the pair (or a variant) loaded
@@ -33087,9 +33126,9 @@ def mkt_load_pair():
     - the pair: no box, mkt_load_rc 0, the market on, MKT0.on 1; saved again: the new pair = the same world (mkt.py
       hashes) paired with the new .CAR; loaded again: on.
     - never half applied (MC 14/11 (1)): a missing .MKT, a .CAR whose FNV is not the .MKT's (MKT0's spare bytes), a
-      .MKT cut by a byte, a 4.2 .CAR (MKT0 unknown to the build: skipped): the box in the exe's language, the career
-      menu reached, the market off (no block), MKT0.on 2 (the 4.2 one: its seed = the .CAR's FNV-1a, REALISTICO); the
-      missing one also saved (MKT0 on 2, no .MKT written) and loaded again: no box, still off, rc 2.
+      .MKT cut by a byte: the box in the exe's language, the career menu reached, the market off (no block), MKT0.on 2;
+      the missing one also saved (MKT0 on 2, no .MKT written) and loaded again: no box, still off, rc 2.
+    - a 4.2 .CAR (MKT0 unknown to the build: skipped; M-c, Davide 14/11): silently off, no box, rc 3, MKT0.on 0.
     - the LOAD time (MC 14/11 (2)): FIRE on the name -> the next frame in BIOS ticks at CYCLES 26800 and 13400
       (MKT_TIMING_CYCLES), market on (the pair) vs off (the same .CAR with MKT0.on 2: nothing read). IT only."""
     x = it_only('mkt_load_pair')
@@ -33129,7 +33168,7 @@ def mkt_load_pair():
            'old42': {f'{nm}.CAR': mkt_car_edit(car, os.path.join(w, 'OLD42.CAR'), unknown=True)},
            'off': {f'{nm}.CAR': mkt_car_edit(car, os.path.join(w, 'OFF.CAR'), on=2), f'{nm}.MKT': mk}}
     hz = 1193182 / 65536
-    want = {'missing': -21, 'fnv': -23, 'cut': -22, 'old42': -21}
+    want = {'missing': -21, 'fnv': -23, 'cut': -22, 'old42': 3}
     split = {}
     old = os.environ.get('CYCLES')
     try:
@@ -33178,11 +33217,13 @@ def mkt_load_pair():
             _, box, st = mkt_load(s, nm, b, False)
             sy = mkt_syms(b)
             seed = struct.unpack('<IB', s.result.read(s.result.lin(sy['mkt_item']), 5))
+            if tag == 'old42':                  # (M-c, Davide 14/11: a .CAR from before 4.3 loads silently off)
+                check(box is None and st['menu'] and (st['rc'], st['ctx'], st['on']) == (3, 0, 0) and seed == (0, 0),
+                      f'old42: box {box}, {st}, MKT0 {seed} (want silent off: rc 3, on 0)', errs)
+                info.append('old42: silent off, rc 3, no box')
+                continue
             check(box is not None and st['menu'] and (st['rc'], st['ctx'], st['on']) == (want[tag], 0, 2),
                   f'{tag}: box {box}, {st} (want rc {want[tag]}, off, on 2)', errs)
-            if tag == 'old42':
-                check(seed == (mkt.fnv1a(open(var[tag][f"{nm}.CAR"], 'rb').read()), 0),
-                      f'old42: MKT0 seed/profile {seed} (want the .CAR FNV, 0)', errs)
             line = f'{tag}: box, off, rc {st["rc"]}'
             if tag == 'missing':               # (off, saved, loaded: still off, no box, no crash)
                 _, _, car3 = mkt_timed_save(s, 'mktoff')

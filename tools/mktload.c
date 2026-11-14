@@ -10,8 +10,8 @@
         own checks (tag, format, rules, mode, sizes, every field, the FNV, no byte short or more), world 5, car_fnv =
         the .CAR's, the human's club = careerTeam's, seed / profile = MKT0's, no league leg open or played (their
         SmLeague.played is the league hooks' to set again: until they exist such a file is refused).
-     on 0 (MKT_ON_NONE: a 4.2 .CAR, no item): seed = the FNV-1a of the .CAR as loaded, profile 0 (REALISTICO), and
-        the fallback below. Written into the item at the next save.
+     on 0 (MKT_ON_NONE: a career started DISATTIVATO, or a .CAR from before 4.3 - no item; Davide 14/11, M-c): the
+        market off, silently - no box, nothing read, never restarted.
      on 2 (MKT_ON_WAIT: the fallback already taken, saved so): the market stays off, no box.
    The fallback (MC 13/11 S3; MC 14/11: never half applied): any refusal frees the whole block (mkt_stop: nothing of
    the .MKT stays), MKT0.on = 2, the warning box in the exe's language; the .CAR loads intact, the game as without a
@@ -19,7 +19,7 @@
    end (its hook: with the season-end hooks), starts a fresh market at that season (sm_init(seed, profile, S)) and sets
    on 1: the next save writes a new pair.
    mkt_load_rc: the last load's result (0 the market on from NAME.MKT; < 0 the MKT_E_* refusal, the box shown;
-   1 not a market career / not a *.CAR; 2 on 2, still off). mkt_load_fnv: the .CAR's FNV-1a it computed. */
+   1 not a market career / not a *.CAR; 2 on 2, still off; 3 on 0, off). mkt_load_fnv: the .CAR's FNV-1a. */
 #include "mkthook.h"
 
 __attribute__((section(".data"))) int mkt_load_rc = 1;
@@ -204,10 +204,11 @@ void mkt_new_in(uint32_t world, const uint8_t *ct)
     for (i = 0; i < sizeof mkt_item; i++)
         ((uint8_t *)&mkt_item)[i] = 0;
     mkt_stop();
-    if (world != 5)
+    mkt_rowseen = 0;                    /* (the next NEW CAREER flow opens on the default again) */
+    if (world != 5 || mkt_profile > 1)  /* (M-c: DISATTIVATO = the item zeroed, on 0: no market, no .MKT) */
         return;
     mkt_item.seed = mkt_seed_force ? mkt_seed_force : *(volatile uint32_t *)0x46C;  /* (DOS/4GW maps the 1st MB) */
-    mkt_item.profile = (uint8_t)(mkt_profile & 1);
+    mkt_item.profile = (uint8_t)mkt_profile;
     mkt_item.on = MKT_ON;
     mkt_wait(2);
     MKT_TICK(1);                        /* (MC 14/11: the NEW CAREER start's time, in the load's slots 1..7) */
@@ -222,6 +223,7 @@ int mkt_load_car(const char *car, uint32_t world, const uint8_t *ct)
     uint32_t i, dot = 0;
     int r;
     mkt_stop();
+    mkt_rowseen = 0;
     for (i = 0; i < SWEF_NAMEMAX - 1 && car[i]; i++) {
         mkt_mk[i] = car[i];
         if (car[i] == '.')
@@ -233,22 +235,16 @@ int mkt_load_car(const char *car, uint32_t world, const uint8_t *ct)
     if (world != 5 || !dot || i != dot + 4 || (car[dot + 1] | 0x20) != 'c' || (car[dot + 2] | 0x20) != 'a'
         || (car[dot + 3] | 0x20) != 'r')
         return mkt_car_mem = 0, mkt_load_rc = 1;    /* (another world: no market; a season .SEA: none either) */
-    if (mkt_item.on == MKT_ON_WAIT)
-        return mkt_car_mem = 0, mkt_load_rc = 2;
+    if (mkt_item.on != MKT_ON)          /* (on 2: the fallback taken, still waiting; on 0: OFF or a career from before */
+        return mkt_car_mem = 0, mkt_load_rc = mkt_item.on == MKT_ON_WAIT ? 2 : 3;   /*  4.3 - silent, M-c) */
     mkt_mk[dot + 1] = 'M', mkt_mk[dot + 2] = 'K', mkt_mk[dot + 3] = 'T';
     MKT_TICK(0);
     r = mkt_car_mem ? 0 : mkt_car_fnv(car, &mkt_load_fnv);  /* (no LoadFile hash - host tests: read back) */
     MKT_TICK(1);
     if (!r) {
-        if (mkt_item.on == MKT_ON_NONE) {   /* (a 4.2 .CAR: its seed from its bytes, REALISTICO) */
-            mkt_item.seed = mkt_load_fnv;
-            mkt_item.profile = 0;
-            r = MKT_E_NOMKT;
-        } else {
-            mkt_wait(1);                /* (the market on: NAME.MKT about to be read) */
-            r = mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, 0);
-            mkt_wait(3);
-        }
+        mkt_wait(1);                    /* (NAME.MKT about to be read) */
+        r = mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, 0);
+        mkt_wait(3);
     }
     if (r) {
         mkt_stop();

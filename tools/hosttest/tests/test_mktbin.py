@@ -862,7 +862,8 @@ def test_mktbin_load_half():
     (hashes, human, season) and saves again to the same bytes; every refusal leaves the market off (no block, no
     leak), MKT0.on = 2, one box, the item's seed / profile kept: a missing .MKT, a .CAR changed (FNV), a .MKT cut by a
     byte / a byte more / a byte flipped / another mode / a league leg played, the item's seed / profile not the .MKT's,
-    careerTeam another club, MARKET.BIN missing; a 4.2 .CAR (no MKT0): seed = its FNV-1a, profile 0, on 2, box; on 2:
+    careerTeam another club, MARKET.BIN missing; on 0 (a DISATTIVATO career or a .CAR from before 4.3, M-c): off, rc 3,
+    no box, nothing read; a new career DISATTIVATO: no market, item zeroed, no .MKT; on 2:
     off, no box, nothing read; another world / a .SEA: nothing. A good load after each refusal still works. The
     restart (mkt_restart_in at season 3): on 1, = a fresh start at 3, its next save a new pair that loads back"""
     if not _have_w5():
@@ -986,8 +987,19 @@ def test_mktbin_load_half():
     assert _records(h, c)[0] == E['MKT_E_SRC'], ('mkt_records on a changed PIDMAP.W5', _records(h, c)[0])
     h.dos_files['DATA\\PIDMAP.W5'] = pm
     ok_load('PIDMAP.W5 back')
-    r, x, nb = load(b'SAVE1.CAR', it=(0, 0, 0))              # a 4.2 .CAR: no MKT0 item
-    assert r == E['MKT_E_NOMKT'] and not x and nb == 1 and item() == (mkt.fnv1a(car), 0, 2, 0), item()
+    a0, w0 = h.dpmi_allocs, waits()                          # on 0 (M-c): a career started DISATTIVATO, or a .CAR
+    r, x, nb = load(b'SAVE1.CAR', it=(0, 0, 0))              #  from before 4.3 (no MKT0): off, silently, nothing read
+    assert r == 3 and not x and nb == 0 and item() == (0, 0, 0, 0) and h.dpmi_allocs == a0 and waits() == w0, (r, item())
+    # M-c: a new career DISATTIVATO (mkt_profile 2): the item zeroed (on 0), no market, no line; mkt_rowseen cleared
+    h.uc.mem_write(S['mkt_profile'], struct.pack('<H', 2))
+    h.uc.mem_write(S['mkt_rowseen'], b'\x01')
+    a0, w0 = h.dpmi_allocs, waits()
+    h.call(S['mkt_new_in'], 5, pct)
+    assert (not h.u32(S['mkt_ctx']) and item() == (0, 0, 0, 0) and h.dpmi_allocs == a0 and waits() == w0
+            and h.rd(S['mkt_rowseen'], 1) == b'\0'), ('DISATTIVATO', item())
+    h.dos_files['SAVE9.CAR'] = car
+    assert h.call(S['mkt_save_car'], h.put_str(b'SAVE9.CAR')) == 1 and 'SAVE9.MKT' not in h.dos_files, 'OFF: no .MKT'
+    h.uc.mem_write(S['mkt_profile'], struct.pack('<H', 1))
     for args, want in (((b'SAVE1.CAR', 5, pct, (7, 1, 2)), 2), ((b'SAVE1.CAR', 4), 1), ((b'SAVE1.SEA',), 1)):
         a0, w0 = h.dpmi_allocs, waits()
         r, x, nb = load(*args)
@@ -1009,7 +1021,7 @@ def test_mktbin_load_half():
     assert h.dpmi_block is None and h.dpmi_allocs == h.dpmi_frees
     return True, (f'pair {len(car)} + {len(mk)} B loads back = saved (hashes {mem[0]:08x} {mem[1]:08x}), saves again '
                   f'byte-identical; {len(out)} refusals (box, off, on 2, no block): ' + ', '.join(out)
-                  + '; a cut save\'s MK! recovered, MK$ dropped; 4.2 .CAR: seed = its FNV, box; on 2 / world 4 / .SEA: nothing read; restart at 3 = fresh, '
+                  + '; a cut save\'s MK! recovered, MK$ dropped; on 0 (OFF / pre-4.3): silent off, a DISATTIVATO start: no market, no .MKT; on 2 / world 4 / .SEA: nothing read; restart at 3 = fresh, '
                   f'its pair loads back; DPMI {h.dpmi_allocs} allocs = frees')
 
 

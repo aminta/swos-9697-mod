@@ -36,8 +36,14 @@ ITEM = 'MKT0'                                   # the save item {seed u32, profi
 # 4.3 the NEW CAREER row (Davide 14/11, texts ok'd via Regia): the market's profile, the engine's 0 realistic / 1 calm
 # Under SWOS++ the row is not added (its menus are its own) and the market still runs, with the default profile 0
 # REALISTICO: a STATED choice (MC 14/11) - mkt_new_in has no SWOS++ test, mkt_profile stays 0 (harness: mkt_spp_career).
-ROW = {'it': ('MERCATO CPU', 'REALISTICO', 'TRANQUILLO'), 'en': ('CPU MARKET', 'REALISTIC', 'CALM'),
-       'fr': ('MERCATO CPU', 'REALISTE', 'CALME'), 'de': ('CPU-TRANSFERMARKT', 'REALISTISCH', 'RUHIG')}
+ROW = {'it': ('MERCATO CPU', 'REALISTICO', 'TRANQUILLO', 'DISATTIVATO'), 'en': ('CPU MARKET', 'REALISTIC', 'CALM', 'OFF'),
+       'fr': ('MERCATO CPU', 'REALISTE', 'CALME', 'DESACTIVE'),
+       'de': ('CPU-TRANSFERMARKT', 'REALISTISCH', 'RUHIG', 'AUS')}
+# (M-c, Davide 14/11 via Regia: the third value OFF, the row's DEFAULT - it opens on it at every NEW CAREER flow:
+#  mkt_rowseen, cleared by a career start / load; FIRE cycles REALISTICO -> TRANQUILLO -> DISATTIVATO. OFF = MKT0 on 0,
+#  no market, no .MKT - as a career from before 4.3 (no MKT0): both load silently off. SWOS++: no row, mkt_profile keeps
+#  its .data 0 = REALISTICO, MC 14/11)
+OFF = 2                                         # (mkt_profile's OFF value; 0 / 1 = the engine's profiles)
 ROW_W = 120                                     # (the label / value boxes: START CAREER AS's, x 30 / 154, 120 wide)
 NE, LBL, VAL, NEXT = 12, 8, 9, 10               # careerMenu's entries: 12; ours copy START CAREER AS (8 / 9), above
 ROW_DY = 20                                     #  CHOOSE TEAM (10): y 105 + 20 = 125 (the gap to 165; no re-pitch)
@@ -45,7 +51,8 @@ MENUSZ = 6500                                   # (g_currentMenu's size, as ffp.
 
 MENU_ASM = r"""
 ; ---- the NEW CAREER row MERCATO CPU (careerMenu's entries NE / NE+1 = copies of LBL / VAL, ROW_DY lower): VAL -> NE+1 ->
-;      NEXT; FIRE on the value toggles mkt_profile (the word the string table shows: 0 REALISTICO, 1 TRANQUILLO)
+;      NEXT; FIRE on the value cycles mkt_profile (the word the string table shows: 0 REALISTICO, 1 TRANQUILLO,
+;      2 DISATTIVATO - the default the row opens on, once per NEW CAREER flow: ROWSEEN)
 mkt_mi:
     call PREV_INIT
     jmp mkt_madd
@@ -113,20 +120,30 @@ mkt_madd:
     mov byte [esi + 12h], NE + 1
 .n: mov word [ebx + 10h], NE + 2
     add dword [ebx + 12h], 2 * 38h
+    cmp byte [ROWSEEN], 0               ; (this NEW CAREER flow's first view: the default, DISATTIVATO)
+    jne .x
+    mov word [PROFILE], OFF_
+    mov byte [ROWSEEN], 1
 .x: popad
     ret
 
 mkt_tog:
-    xor word [PROFILE], 1
+    mov ax, [PROFILE]
+    inc ax
+    cmp ax, OFF_
+    jbe .w
+    xor ax, ax
+.w: mov [PROFILE], ax
     jmp DRAWITEM
 
 align 4
 TAB: dd PROFILE                         ; (type 10: the word, its first index, the strings)
     dw 0
-    dd S_V0, S_V1
+    dd S_V0, S_V1, S_V2
 S_LBL: db LBL_S, 0
 S_V0: db V0_S, 0
 S_V1: db V1_S, 0
+S_V2: db V2_S, 0
 """
 
 
@@ -170,7 +187,7 @@ def patch(p):
                                limit=swreg.MKTHOOK_END, text_obj=4,
                                roots=['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err', 'mkt_line',
                                       'mkt_h2', 'mkt_job', 'mkt_job_team', 'mkt_item', 'mkt_profile', 'mkt_seed_force',
-                                      'mkt_save_rc', 'mkt_save_tail', 'mkt_save_car',
+                                      'mkt_save_rc', 'mkt_save_tail', 'mkt_save_car', 'mkt_rowseen',
                                       'mkt_dpmi', 'mkt_pass', 'mkt_car', 'mkt_car_name', 'mkt_from', 'mkt_wbuf',
                                       'mkt_waitp', 'mkt_name']
                                      + (['mkt_tk'] if TEST else []))
@@ -252,7 +269,7 @@ def load_patch(p, ext, flags):
     ext = dict(ext, swe_recover=swefile.LABELS['swe_recover'])
     ext.update({k: LABELS[k][:2] for k in ('mkt_ctx', 'mkt_err', 'mkt_line', 'mkt_item', 'mkt_car', 'mkt_from',
                                            'mkt_dpmi', 'mkt_pass', 'mkt_start', 'mkt_stop', 'mkt_car_name',
-                                           'mkt_name', 'mkt_profile', 'mkt_seed_force')})
+                                           'mkt_name', 'mkt_profile', 'mkt_seed_force', 'mkt_rowseen')})
     if TEST:
         ext['mkt_tk'] = LABELS['mkt_tk'][:2]
     ext.update(MKT_LOADFILE=p.call_target(1, site), MKT_ERRTEXT=ins['ERRTEXT'], MKT_A6R=ins['A6R'],
@@ -336,8 +353,8 @@ def menu_patch(p, at, syms, lang):
     import nasmcave
     import zones
     from complist import px
-    lbl, v0, v1 = ROW[lang]
-    for t in (lbl, v0, v1):
+    lbl, v0, v1, v2 = ROW[lang]
+    for t in (lbl, v0, v1, v2):
         assert px(t) <= ROW_W and all(c.isupper() or c in " -'" for c in t), ('mkthook: the row\'s text', t, px(t))
     hdr = career_menu(p)
     prev = [p.target(2, hdr + k) for k in (0, 4)]
@@ -345,7 +362,8 @@ def menu_patch(p, at, syms, lang):
     sym = {'PREV_INIT': prev[0], 'PREV_FIN': prev[1], 'SWOSPP': controls.locate(p)['SWOSPP'],
            'MENU_': zones._current_menu(p), 'DRAWITEM': (1, cpucards.find(p)['DRAWITEM']),
            'PROFILE': syms['mkt_profile'][:2], 'NE': (0, NE), 'LBL': (0, LBL), 'VAL': (0, VAL), 'NEXT': (0, NEXT),
-           'ROW_DY': (0, ROW_DY), 'MENUSZ_': (0, MENUSZ), 'LBL_S': (0, q(lbl)), 'V0_S': (0, q(v0)), 'V1_S': (0, q(v1))}
+           'ROW_DY': (0, ROW_DY), 'MENUSZ_': (0, MENUSZ), 'LBL_S': (0, q(lbl)), 'V0_S': (0, q(v0)), 'V1_S': (0, q(v1)),
+           'V2_S': (0, q(v2)), 'OFF_': (0, OFF), 'ROWSEEN': syms['mkt_rowseen'][:2]}
     code, fix, rel = nasmcave.assemble_obj(MENU_ASM, at, sym, 4)
     lab = nasmcave.labels(MENU_ASM, at, sym)
     assert not any(p.get(4, at, len(code)))

@@ -55,7 +55,8 @@ typedef struct { uint32_t seed; uint8_t profile, on; uint16_t pad; } MktItem;   
 extern MktCtx *mkt_ctx;
 extern int mkt_err, mkt_line;
 extern MktItem mkt_item;
-extern uint16_t mkt_profile;              /* (the NEW CAREER row's value) */
+extern uint16_t mkt_profile;              /* (the NEW CAREER row's value: 0 / 1 the engine's profile, 2 OFF) */
+extern uint8_t mkt_rowseen;               /* (the row's default set in this NEW CAREER flow) */
 extern uint32_t mkt_seed_force;           /* (harness: a fixed seed) */
 extern char mkt_car[SWEF_NAMEMAX];
 void mkt_name(char *d, const uint8_t *e);

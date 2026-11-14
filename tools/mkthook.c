@@ -23,16 +23,8 @@
    patcher update: off). Then swc_init +
    sm_init through the table. Any failure: an MKT_E_* code in mkt_err (the harness reads it), the block freed, the
    market off. */
-#include "swefile.h"
-#include "swce_market/swosmarket.h"
+#include "mkthook.h"
 
-#define MKT_FMT     1u
-#define MKT_MAGIC   0x544B4D53u                 /* 'SMKT' */
-#define MKT_HEADER  32u
-
-enum { MKT_OK = 0, MKT_E_OPEN = -1, MKT_E_SHORT = -2, MKT_E_HEAD = -3, MKT_E_ABI = -4, MKT_E_ROOM = -5,
-       MKT_E_LONG = -6, MKT_E_FNV = -7, MKT_E_REL = -8, MKT_E_TABLE = -9,
-       MKT_E_ALLOC = -16, MKT_E_SMW = -17, MKT_E_SRC = -18, MKT_E_INIT = -19, MKT_E_PID = -20 };
 
 static uint32_t mkt_fnv(const uint8_t *p, uint32_t n, uint32_t h)
 {
@@ -102,36 +94,6 @@ int mkt_load(const char *name, uint8_t *mem, uint32_t cap, const SmAbi **abi, ui
 }
 
 /* ---- part 2: the career start --------------------------------------------------------------------------------- */
-#define MKT_SMW5_HEADER 32u
-#define MKT_FILE_ENTRY  20u
-#define MKT_WIN         4096u
-#define MKT_NCODE       118u                /* team files 101..218: pidmap.py's file codes (pools 128 + code) */
-#define MKT_SLOTS       (1u + 3u * MKT_NCODE)   /* SMW5 format 2's file table: PIDMAP, team, XTRA, pool slots */
-#define MKT_TEAM        684u
-#define MKT_PL          38u
-#define MKT_NCO_MAX     128u                /* SMW1's countries / divisions (91 / 134 for World 2026-27) */
-#define MKT_NDV_MAX     256u
-#define MKT_FNV0        0x811C9DC5u
-#define MKT_NOKEY       0xFFFFFFFFu         /* mkt_start: no human club */
-
-typedef struct {
-    const SmAbi *abi;
-    SmWorld w;
-    SwcArena a;
-    SmMoves mv;
-    SmSmw smw;                          /* (the snapshot's stream state; the start only) */
-    uint8_t *win;                       /* the read window (MKT_WIN), the block's own: the start and h3 */
-    uint32_t nc, pre, pre_fnv;          /* SMW5's file table + club map: [32, pre) of the file, read again by h3 and
-                                           checked against pre_fnv (the FNV-1a of those bytes at the start) */
-    uint32_t used;
-    SmWin wn;                           /* the market's runtime state the save writes (part 4): the window, season */
-    SmSeasonEnd se;                     /* end and league leg (none open until their hooks exist), their arrays the */
-    SmLeague lg;                        /* block's SM_SIDE_MAX part (MKT_TAKE, zeroed); the host's NAME.MKT block */
-    SmMktHost h;
-    int fh;                             /* (NAME.MKT's handle while the save writes it) */
-    uint32_t loc[SM_SQUAD_CAP], slot[SM_SQUAD_CAP];     /* (mkt_records' scratch: PIDMAP locs, SMW5 slots) */
-    uint8_t ent[1 + SM_SQUAD_CAP][MKT_FILE_ENTRY];     /* (the slots' entries: PIDMAP's, then by first player) */
-} MktCtx;
 
 /* the host's part of SM_MEM_BUDGET (SM_MEM_HOST, MC 13/11): the context, the window, the snapshot's country /
    division / level arrays at their caps, the 16-byte roundings of the block's 9 pieces */
@@ -145,7 +107,7 @@ __attribute__((section(".data"))) int mkt_err = 0;
 __attribute__((section(".data"))) int mkt_line = 0;      /* (the source line of the last refusal: the log line) */
 #define FAIL do { mkt_line = __LINE__; goto out; } while (0)
 
-static int mkt_dpmi(uint32_t ax, uint32_t *bx, uint32_t *cx, uint32_t *si, uint32_t *di)
+int mkt_dpmi(uint32_t ax, uint32_t *bx, uint32_t *cx, uint32_t *si, uint32_t *di)
 {
     uint32_t cf;
     __asm__ volatile("int $0x31\n\tsbbl %%edx, %%edx"
@@ -157,6 +119,11 @@ static int mkt_dpmi(uint32_t ax, uint32_t *bx, uint32_t *cx, uint32_t *si, uint3
    load): the old club's SmWorld index + 1 (0 = not a market club / no job change) and its game team number */
 __attribute__((section(".data"))) uint32_t mkt_job = 0;
 __attribute__((section(".data"))) uint32_t mkt_job_team = 0;
+/* season 0's reader (mktload.c's mkt_from_mkt; mktload.py writes its address): 0 = no load half linked */
+__attribute__((section(".data"))) int (*mkt_from)(MktCtx *x) = 0;
+#ifdef MKT_H4
+__attribute__((section(".data"))) uint32_t mkt_tk[8] = { 0 };
+#endif
 
 void mkt_stop(void)
 {
@@ -182,7 +149,6 @@ static uint32_t mkt_u32(const uint8_t *p)
    club map). No seek, no resident table: SMW5's head is read again (its FNV against the start's), PIDMAP.W5 whole,
    then every file the squad needs whole, each one's size + FNV against its SMW5 slot: any mismatch = MKT_E_SRC (a
    half-applied patcher update: the market off, MC 13/11). */
-typedef struct { uint32_t off, n; uint8_t *dst; } MktCut;
 
 static void mkt_name(char *d, const uint8_t *e)        /* "DATA\" + a slot's 8.3 name */
 {
@@ -195,7 +161,7 @@ static void mkt_name(char *d, const uint8_t *e)        /* "DATA\" + a slot's 8.3
 
 /* DATA\<name> from its start, through win, until hhi bytes are in (0xFFFFFFFF: all of it): the cuts copied, the
    FNV-1a of [hlo, hhi) in *fnv. The bytes read, or -1 */
-static int32_t mkt_pass(const char *name, uint8_t *win, MktCut *c, uint32_t nc, uint32_t hlo, uint32_t hhi,
+int32_t mkt_pass(const char *name, uint8_t *win, MktCut *c, uint32_t nc, uint32_t hlo, uint32_t hhi,
                         uint32_t *fnv)
 {
     uint32_t pos = 0, i, a, b, f = MKT_FNV0;
@@ -256,6 +222,7 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
     uint8_t hb[MKT_SMW5_HEADER], pm[MKT_FILE_ENTRY], *win;
     uint32_t at, i, pos = 0, lo, hi, fnv = MKT_FNV0, body = 0, used, cm = 0, human = 0, side;
     int h = -1, n, e = mkt_load("DATA\\MARKET.BIN", m, SM_MEM_BUDGET, &abi, &at);
+    MKT_TICK(2);
     if (e)
         return e;
     x = (MktCtx *)(m + at);
@@ -310,6 +277,7 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
     if (x->w.nc != x->nc || x->w.np > SM_NP_INIT_MAX || !x->w.nco || x->w.nco > MKT_NCO_MAX || !x->w.ndv
         || x->w.ndv > MKT_NDV_MAX || !x->w.nkeys)
         FAIL;
+    MKT_TICK(3);
     if ((e = mkt_file_ok(pm, win, 0, 0)))   /* PIDMAP.W5 as SMW5 was built from */
         FAIL;
     e = MKT_E_ROOM;
@@ -326,11 +294,20 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
     x->h.world = 5;
     x->mv.max = SM_MOVES_MAX;
     e = MKT_E_INIT;
+    MKT_TICK(4);
     if (abi->arena_init(&x->a, m + at, SM_MEM_BUDGET - at))
         FAIL;
-    x->w.human = (uint16_t)human;
-    if (abi->init(&x->w, seed, profile, season, &x->a))
+    MKT_TICK(5);
+    if (season) {                       /* (a fresh market: the human found in the club map) */
+        x->w.human = (uint16_t)human;
+        if (abi->init(&x->w, seed, profile, season, &x->a))
+            FAIL;
+    } else if (!mkt_from || (e = mkt_from(x)) || x->w.human != human || x->w.seed != seed || x->w.profile != profile) {
+        if (!e)                         /* (season 0: NAME.MKT read into it, mktload.c; the career's own club, seed */
+            e = MKT_E_PAIR;             /*  and profile as the .CAR has them, or it is not this career's market) */
         FAIL;
+    }
+    MKT_TICK(6);
     x->used = at;
     mkt_ctx = x;
     return MKT_OK;
@@ -341,8 +318,10 @@ out:
 }
 
 /* the career start (a new market career: season 1, or the fallback's restart at the career's next season end: that
-   season, MC 13/11 S2-S3): 0 = the market on (mkt_ctx), else MKT_E_* (mkt_err; the block freed). key = the human's
-   club as SMW5's club map has it (u8 file code | u16 ordinal << 16; MKT_NOKEY or a club not in the map: no human) */
+   season, MC 13/11 S2-S3; season 0: a loaded career's NAME.MKT through mkt_from, the world it read checked against
+   key / seed / profile): 0 = the market on (mkt_ctx), else MKT_E_* (mkt_err; the block freed: nothing of a refused
+   .MKT stays). key = the human's club as SMW5's club map has it (u8 file code | u16 ordinal << 16; MKT_NOKEY or a
+   club not in the map: no human) */
 int mkt_start(uint32_t key, uint32_t seed, uint8_t profile, uint32_t season)
 {
     uint32_t bx = (SM_MEM_BUDGET + 16) >> 16, cx = (SM_MEM_BUDGET + 16) & 0xFFFF, si = 0, di = 0;   /* (+16: align) */
@@ -452,12 +431,10 @@ __asm__(".globl mkt_h2\nmkt_h2:\n\tpushal\n\tcall mkt_h2_skip\n\ttestl %eax, %ea
    .MKT) in World 2026-27 (the world byte 5) sets seed = the BIOS ticks (mkt_seed_force: the harness's), profile = the
    NEW CAREER menu's choice (mkt_profile; under SWOS++ the row is not shown and the market runs with the default 0
    REALISTICO: a stated choice, MC 14/11 - no SWOS++ test here), on = 1, and starts the market (season 1, the human's club found by
-   careerTeam's file / ordinal in SMW5's club map). Any other career stops it. A career load stops it too (the load
-   half reads NAME.MKT back). SaveCareerFile's WriteFile (the trailer's SAVE_TAIL, chained after careerworld's big
+   careerTeam's file / ordinal in SMW5's club map). Any other career stops it. A career load: mktload.c (the load half). SaveCareerFile's WriteFile (the trailer's SAVE_TAIL, chained after careerworld's big
    world tail): when it wrote the file (ZF = 1), the market is on and the name is a *.CAR, NAME.MKT is written next to it
    through the atomic save, its car_fnv = the FNV-1a of NAME.CAR read back (pairing). mkt_save_rc: the last one's
    result (0 written; < 0 a DOS / engine code: the .CAR stays saved, the load half finds no pair -> the fallback). */
-typedef struct { uint32_t seed; uint8_t profile, on; uint16_t pad; } MktItem;
 typedef char mkt_assert_item[sizeof(MktItem) == 8 ? 1 : -1];
 __attribute__((section(".data"))) MktItem mkt_item = { 0, 0, 0, 0 };
 /* mkt_profile: the NEW CAREER row's value (mkthook.py MENU_ASM; a word: its string table reads one) = the engine's
@@ -467,16 +444,42 @@ __attribute__((section(".data"))) uint32_t mkt_seed_force = 0;  /* (harness: a f
 __attribute__((section(".data"))) int mkt_save_rc = 1;          /* (1: no market save yet) */
 __attribute__((section(".data"))) char mkt_car[SWEF_NAMEMAX] = { 0 };   /* SaveCareerFile's name */
 
+/* the save's writes through the read window as a buffer (Regia/Davide 14/11: 4,468 DOS writes per save, ~7 s on the
+   MiSTer's z486): the engine's small puts (club heads, lists) gathered into MKT_WIN-byte writes, a put of a full window
+   or more written as it is; the file's bytes the same. mkt_wbuf: the buffer's size (0: every put its own write - the
+   host test's reference) */
+__attribute__((section(".data"))) uint32_t mkt_wbuf = MKT_WIN;
+
+static int mkt_flush(MktCtx *x)
+{
+    uint32_t n = x->bn;
+    x->bn = 0;
+    return n ? swe_fwrite(x->fh, x->win, n) : 0;    /* (< 0: SWEF_ESHORT / -DOS) */
+}
+
 static int mkt_put(void *ctx, const void *p, uint32_t n)
 {
-    return swe_fwrite(*(int *)ctx, p, n);       /* (< 0: SWEF_ESHORT / -DOS: sm_mkt_save stops and returns it) */
+    MktCtx *x = ctx;
+    uint32_t i;
+    int r;
+    if (x->bn + n > mkt_wbuf && (r = mkt_flush(x)) < 0)
+        return r;
+    if (n >= mkt_wbuf)
+        return swe_fwrite(x->fh, p, n); /* (sm_mkt_save stops at the first < 0 and returns it) */
+    for (i = 0; i < n; i++)
+        x->win[x->bn + i] = ((const uint8_t *)p)[i];
+    x->bn += n;
+    return 0;
 }
 
 static int mkt_fill(int h, void *ctx)
 {
     MktCtx *x = ctx;
+    int r;
     x->fh = h;
-    return x->abi->mkt_save(&x->w, &x->wn, &x->se, &x->lg, &x->mv, &x->h, mkt_put, &x->fh);
+    x->bn = 0;
+    r = x->abi->mkt_save(&x->w, &x->wn, &x->se, &x->lg, &x->mv, &x->h, mkt_put, x);
+    return r < 0 ? r : mkt_flush(x);
 }
 
 /* a new career (world: its world byte, ct: careerTeam's first two bytes): the item, the market on in World 2026-27 */
@@ -490,7 +493,7 @@ void mkt_new_in(uint32_t world, const uint8_t *ct)
         return;
     mkt_item.seed = mkt_seed_force ? mkt_seed_force : *(volatile uint32_t *)0x46C;  /* (DOS/4GW maps the 1st MB) */
     mkt_item.profile = (uint8_t)(mkt_profile & 1);
-    mkt_item.on = 1;
+    mkt_item.on = MKT_ON;
     mkt_start(ct[0] - 101u < MKT_NCODE ? (uint32_t)(ct[0] - 101) | (uint32_t)ct[1] << 16 : MKT_NOKEY,
               mkt_item.seed, mkt_item.profile, 1);
 }
@@ -530,11 +533,6 @@ void MKT_SAVE_PREV(void);               /* SAVE_TAIL's previous target: WriteFil
 void mkt_new(void)
 {
     mkt_new_in(MKT_WORLD, MKT_CT);
-}
-
-void mkt_loaded(void)
-{
-    mkt_stop();
 }
 
 void mkt_car_name(void)                 /* (before WriteFile: it may change A0) */

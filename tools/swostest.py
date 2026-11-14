@@ -32943,6 +32943,173 @@ def mkt_save_timing():
     return not errs, '; '.join(errs + info)
 
 
+def mkt_load(s, name, b, timed=True):
+    """Main menu -> CARICA VECCHIA COMPETIZIONE -> `name` selected (one key at a time, no fire), then FIRE and a pause
+    at the next frame: the BIOS ticks between = LoadCareerFile + the market's load half (the .CAR read back, NAME.MKT
+    read) + the frame (as mkt_timed_save's fire -> menu back). Then to the career menu: a box on the way (the load
+    half's fallback) noted and closed with CONTINUA. Returns (ticks, box text or None, the load half's state:
+    mkt_load_rc / mkt_ctx / MKT0.on, the career menu reached)."""
+    press(s, s.screen(), 'CARICA VECCHIA COMPETIZIONE', wait=3)
+    for _ in range(40):
+        sc = s.screen()
+        i = sc.find(name, exact=True)
+        if i is None and sc.find('CONTINUA', exact=True) is not None:     # (a career in memory: the game's
+            press(s, sc, 'CONTINUA', wait=3)                               #  continue / abandon prompt first)
+            continue
+        if i is None:
+            raise AssertionError(f'{name} not in the load list: {sc}')
+        if sc.selected == i:
+            break
+        s.send(sc.path(i)[0] + ' dump:0.5')
+    t0 = mkt_ticks(s)
+    s.send('fire dump:0')
+    t1 = mkt_ticks(s)
+    box = None
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkthook
+    for _ in range(10):
+        sc = s.screen()
+        if 'TRASFERIMENTI' in sc.texts():
+            break
+        if mkthook.BOX[UI] in sc.texts():
+            box = mkthook.BOX[UI]
+            s.shot('mkt_box')
+        if press(s, sc, 'CONTINUA') is None:
+            s.send('dump:2')
+    sy = mkt_syms(b)
+    rd = lambda k, n: s.result.read(s.result.lin(sy[k]), n)
+    st = {'rc': struct.unpack('<i', rd('mkt_load_rc', 4))[0], 'ctx': struct.unpack('<I', rd('mkt_ctx', 4))[0],
+          'on': rd('mkt_item', 8)[5], 'menu': 'TRASFERIMENTI' in s.screen().texts()}
+    if 'mkt_tk' in sy:                          # (MKT_TEST: the load's phases in BIOS ticks, mkthook.h MKT_TICK)
+        tk = struct.unpack('<8I', rd('mkt_tk', 32))
+        st['split'] = ' '.join(f'{n} {(tk[i + 1] - tk[i]) & 0xFFFFFFFF}' for i, n in enumerate(
+            ('car', 'bin', 'smw5', 'pidmap', 'arena', 'mkt', 'end')))
+    return ((t1 - t0) & 0xFFFFFFFF) if timed else 0, box, st
+
+
+def mkt_car_edit(src, dst, on=None, pad=None, unknown=False):
+    """a copy of the .CAR src with its MKT0 item edited: on (the byte), pad (its 2 spare bytes: the file's FNV moves,
+    the game reads nothing there), unknown (the item's id changed: a build that does not know it skips it - as a 4.2
+    .CAR without the item)"""
+    import zlib
+    d = bytearray(open(src, 'rb').read())
+    k = d.find(struct.pack('<HH', zlib.crc32(b'MKT0') & 0xFFFF, 8))
+    assert k >= 0, src
+    if on is not None:
+        d[k + 9] = on
+    if pad is not None:
+        struct.pack_into('<H', d, k + 10, pad)
+    if unknown:
+        struct.pack_into('<H', d, k, (zlib.crc32(b'MKT0') + 1) & 0xFFFF)
+    open(dst, 'wb').write(d)
+    return dst
+
+
+@scenario
+def mkt_load_pair():
+    """4.3 the CPU market's load half (MC 13/11 S1/S3, MC 14/11 (1) and (2); mktload.c, MKT_TEST World 2026-27 build).
+    A new career (REALISTICO) saved = the pair NAME.CAR + NAME.MKT; then each case is the pair (or a variant) loaded
+    through CARICA VECCHIA COMPETIZIONE:
+    - the pair: no box, mkt_load_rc 0, the market on, MKT0.on 1; saved again: the new pair = the same world (mkt.py
+      hashes) paired with the new .CAR; loaded again: on.
+    - never half applied (MC 14/11 (1)): a missing .MKT, a .CAR whose FNV is not the .MKT's (MKT0's spare bytes), a
+      .MKT cut by a byte, a 4.2 .CAR (MKT0 unknown to the build: skipped): the box in the exe's language, the career
+      menu reached, the market off (no block), MKT0.on 2 (the 4.2 one: its seed = the .CAR's FNV-1a, REALISTICO); the
+      missing one also saved (MKT0 on 2, no .MKT written) and loaded again: no box, still off, rc 2.
+    - the LOAD time (MC 14/11 (2)): FIRE on the name -> the next frame in BIOS ticks at CYCLES 26800 and 13400
+      (MKT_TIMING_CYCLES), market on (the pair) vs off (the same .CAR with MKT0.on 2: nothing read). IT only."""
+    x = it_only('mkt_load_pair')
+    if x:
+        return x
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
+    import mkt
+    errs, info = [], []
+    b = mkt_build()
+    files = mkt_files(b)
+    got = mkt_career('mkt_load_mk', b, files, 0, None, errs, [])
+    if not got:
+        return False, '; '.join(errs) or 'no career saved'
+    car = got[1]
+    mk = car[:-4] + '.MKT'
+    if not check(os.path.exists(mk), f'no {mk}', errs):
+        return False, '; '.join(errs)
+    nm = os.path.basename(car)[:-4]
+    w = os.path.join(RUNS, 'mkt_load_pair_files')
+    shutil.rmtree(w, ignore_errors=True)
+    os.makedirs(w)
+    raw = open(car, 'rb').read()
+    ref = mkt.hashes(mkt.parse(open(mk, 'rb').read()))
+    open(os.path.join(w, 'CUT.MKT'), 'wb').write(open(mk, 'rb').read()[:-1])
+    var = {'pair': {f'{nm}.CAR': car, f'{nm}.MKT': mk},
+           'missing': {f'{nm}.CAR': car},
+           'fnv': {f'{nm}.CAR': mkt_car_edit(car, os.path.join(w, 'FNV.CAR'), pad=0x5A5A), f'{nm}.MKT': mk},
+           'cut': {f'{nm}.CAR': car, f'{nm}.MKT': os.path.join(w, 'CUT.MKT')},
+           'old42': {f'{nm}.CAR': mkt_car_edit(car, os.path.join(w, 'OLD42.CAR'), unknown=True)},
+           'off': {f'{nm}.CAR': mkt_car_edit(car, os.path.join(w, 'OFF.CAR'), on=2), f'{nm}.MKT': mk}}
+    hz = 1193182 / 65536
+    want = {'missing': -21, 'fnv': -23, 'cut': -22, 'old42': -21}
+    split = {}
+    old = os.environ.get('CYCLES')
+    try:
+        for cyc in os.environ.get('MKT_TIMING_CYCLES', '26800,13400').split(','):
+            os.environ['CYCLES'] = cyc
+            t = {}
+            for tag in ('pair', 'off'):
+                with Session(f'mkt_load_{tag}_{cyc}', b, dict(files, **var[tag]), 'dump:3', 600) as s:
+                    if s.wait().outcome != 'dump':
+                        errs.append(f'{tag} {cyc}: no first pause ({s.result})')
+                        continue
+                    t[tag], box, st = mkt_load(s, nm, b)
+                    if tag == 'pair':
+                        split[cyc] = st.get('split')
+                    ok = (st['rc'], bool(st['ctx']), st['on']) == ((0, True, 1) if tag == 'pair' else (2, False, 2))
+                    check(ok and box is None and st['menu'], f'{tag} {cyc}: box {box}, {st}', errs)
+                    if tag == 'pair' and cyc == MKT_CYCLES and ok:     # (saved again, loaded again: still paired)
+                        ticks, _, car2 = mkt_timed_save(s, 'mktload2')
+                        mk2 = car2[:-4] + '.MKT'
+                        if check(os.path.exists(mk2), f'pair: saved again, no .MKT', errs):
+                            d2 = mkt.parse(open(mk2, 'rb').read())
+                            check(mkt.hashes(d2) == ref and d2['head']['car_fnv'] == mkt.fnv1a(open(car2, 'rb').read()),
+                                  f'pair: saved again: hashes {mkt.hashes(d2)} (loaded {ref}), car_fnv', errs)
+                            _, box2, st2 = mkt_load(s, 'MKTLOAD2', b, False)
+                            check(box2 is None and st2['rc'] == 0 and st2['ctx'], f'pair: its 2nd pair loaded: {box2} {st2}', errs)
+                            info.append(f'pair saved again ({ticks / hz:.2f} s) = the same world, loads back on')
+            if len(t) == 2:
+                info.append(f'{cyc}: load phases in ticks: {split.get(cyc)}')
+                info.append(f'{cyc}: load on {t["pair"]} ticks ({t["pair"] / hz:.2f} s), off {t["off"]} '
+                            f'({t["off"] / hz:.2f} s): the load half costs {(t["pair"] - t["off"]) / hz:.2f} s')
+    finally:
+        if old is None:
+            os.environ.pop('CYCLES', None)
+        else:
+            os.environ['CYCLES'] = old
+    for tag in ('missing', 'fnv', 'cut', 'old42'):
+        with Session(f'mkt_load_{tag}', b, dict(files, **var[tag]), 'dump:3', 600) as s:
+            if s.wait().outcome != 'dump':
+                errs.append(f'{tag}: no first pause ({s.result})')
+                continue
+            _, box, st = mkt_load(s, nm, b, False)
+            sy = mkt_syms(b)
+            seed = struct.unpack('<IB', s.result.read(s.result.lin(sy['mkt_item']), 5))
+            check(box is not None and st['menu'] and (st['rc'], st['ctx'], st['on']) == (want[tag], 0, 2),
+                  f'{tag}: box {box}, {st} (want rc {want[tag]}, off, on 2)', errs)
+            if tag == 'old42':
+                check(seed == (mkt.fnv1a(open(var[tag][f"{nm}.CAR"], 'rb').read()), 0),
+                      f'old42: MKT0 seed/profile {seed} (want the .CAR FNV, 0)', errs)
+            line = f'{tag}: box, off, rc {st["rc"]}'
+            if tag == 'missing':               # (off, saved, loaded: still off, no box, no crash)
+                _, _, car3 = mkt_timed_save(s, 'mktoff')
+                it = mkt_item_of(car3) if os.path.exists(car3) else None
+                check(it is not None and it[2] == 2 and not os.path.exists(car3[:-4] + '.MKT'),
+                      f'missing: saved off: MKT0 {it}, .MKT {os.path.exists(car3[:-4] + ".MKT")}', errs)
+                _, box3, st3 = mkt_load(s, 'MKTOFF', b, False)
+                check(box3 is None and st3['menu'] and (st3['rc'], st3['ctx'], st3['on']) == (2, 0, 2),
+                      f'missing: saved off, loaded: box {box3}, {st3}', errs)
+                line += '; saved (on 2, no .MKT), loaded: still off, no box'
+            info.append(line)
+    return not errs, '; '.join(errs + info)
+
+
 @scenario
 def mkt_spp_career():
     """4.3 MC 14/11, the stated SWOS++ choice: under SWOS++ 1.9.2.2 (SWOSTEST_UI=en, an English MKT_TEST build with

@@ -12,13 +12,15 @@ import struct
 import sys
 
 MAGIC, FORMAT, RULES = b'SMK1', 1, 3          # (RULES = the engine's SM_RULES_VERSION)
+MODE_FULL = 0                                 # header +112: the form (SM_MKT_MODE_FULL; MC 14/11, reserved for a later one)
 HPID, NCO, SQUAD_CAP, ROLES, Q_MAX16 = 32, 256, 32, 4, 784
 HEAD = [  # (offset, struct code, name) in the 128-B header (sm_mkt.c f_head + the fixed fields)
     (0, '4s', 'magic'), (4, 'H', 'format'), (6, 'H', 'rules'), (8, 'I', 'size'), (12, 'I', 'car_fnv'),
     (16, 'I', 'played_fnv'), (20, 'B', 'world'), (21, 'B', 'mk'), (22, 'B', 'profile'), (23, 'B', 'open'),
     (24, 'B', 'lg_open'), (25, 'B', 'ageing'), (26, 'H', 'nkeys'), (28, 'H', 'nc'), (30, 'H', 'human'),
     (32, 'H', 'human2'), (34, 'H', 'start_year'), (36, 'I', 'season'), (40, 'I', 'next_pid'), (44, 'I', 'np'),
-    (48, 'I', 'freed'), (52, 'I', 'nlog'), (56, 'Q', 'seed'), (64, 'i', 'q0'), (68, 'i', 'drift'), (72, 'i', 'base_min')]
+    (48, 'I', 'freed'), (52, 'I', 'nlog'), (56, 'Q', 'seed'), (64, 'i', 'q0'), (68, 'i', 'drift'), (72, 'i', 'base_min'),
+    (112, 'B', 'mode')]
 SECTIONS = ('hpid', 'c6', 'levels', 'players', 'clubs', 'win', 'se', 'lg', 'log')
 PLAYER = struct.Struct('<IHHHhHBB')          # pid nat born q club fa_since role flags
 CLUB = struct.Struct('<iihhHHHHHHBBBB4B')    # cash income brand div home lcountry level place nplace nat streak
@@ -45,7 +47,7 @@ def parse(b, nc=None, nkeys=None, start_year=None):
     if len(b) < 132:
         raise Bad('short')
     h = {k: struct.unpack_from('<' + c, b, o)[0] for o, c, k in HEAD}
-    if h['magic'] != MAGIC or h['format'] != FORMAT or h['rules'] != RULES or any(b[112:128]):
+    if h['magic'] != MAGIC or h['format'] != FORMAT or h['rules'] != RULES or h['mode'] != MODE_FULL or any(b[113:128]):
         raise Bad('header')
     for k, v in (('nc', nc), ('nkeys', nkeys), ('start_year', start_year)):
         if v is not None and h[k] != v:

@@ -15,6 +15,7 @@ the build.log grep for 'MKT_H4' on the release exe is the gate)."""
 import os
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkthook.c')
+LOAD_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mktload.c')   # the load half (MKTLOAD band)
 TEST = os.environ.get('MKT_TEST') == '1'
 LABELS = {}
 FILE_LAYER = ('swe_fopen_r', 'swe_fread', 'swe_fclose', 'swe_fwrite', 'swe_save_atomic_cb')
@@ -27,7 +28,7 @@ def on():
 
 def page_end():
     import swreg
-    return (swreg.MKTHOOK_END + 0xFFF) & ~0xFFF
+    return (swreg.MKTLOAD_END + 0xFFF) & ~0xFFF   # (the load half's band, after MKTAGE's: MC 14/11)
 
 
 ITEM = 'MKT0'                                   # the save item {seed u32, profile u8, on u8, pad 2} (MC 13/11 S1)
@@ -168,13 +169,15 @@ def patch(p):
                                limit=swreg.MKTHOOK_END, text_obj=4,
                                roots=['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err', 'mkt_line',
                                       'mkt_h2', 'mkt_job', 'mkt_job_team', 'mkt_item', 'mkt_profile', 'mkt_seed_force',
-                                      'mkt_save_rc', 'mkt_new', 'mkt_loaded', 'mkt_save_tail', 'mkt_save_car', 'mkt_new_in'])
+                                      'mkt_save_rc', 'mkt_new', 'mkt_save_tail', 'mkt_save_car', 'mkt_new_in',
+                                      'mkt_dpmi', 'mkt_pass', 'mkt_car', 'mkt_car_name', 'mkt_from', 'mkt_wbuf']
+                                     + (['mkt_tk'] if TEST else []))
     assert not bss, 'mkthook.c: no .bss (its state is in .data or in the DPMI block)'
+    assert TEST or 'mkt_tk' not in syms, 'mkthook: the tick probes in a release build (MKT_TEST only, MC 14/11)'
     p.branch(1, site['acpp'], 0xE8, *syms['mkt_h2'][:2])    # h2: cseg_5A6A1's `call AddCareerPoolPlayer`
     p.retarget(1, save_dd, *syms['mkt_save_tail'][:2])      # SaveCareerFile's WriteFile, then NAME.MKT
     engine.ITEM_AT[ITEM] = syms['mkt_item'][:2]
     engine.CALL_AT['mkt_new'] = syms['mkt_new'][:2]
-    engine.CALL_AT['mkt_loaded'] = syms['mkt_loaded'][:2]
     LABELS.clear()
     LABELS.update(syms)
     import swe
@@ -183,6 +186,76 @@ def patch(p):
     print(f'exe: CPU market hooks (mkthook.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTHOOK_END - end} B left '
           f'to MKTHOOK_END {swreg.MKTHOOK_END:#x}); h2 cseg_5A6A1 obj1+{site["acpp"]:#x}; save item {ITEM}, SAVE_TAIL '
           f'-> mkt_save_tail' + (' MKT_H4' if TEST else ''))
+    return load_patch(p, ext, flags)
+
+
+# 4.3 the load half's warning box (MC 13/11 S3; texts to Davide via Regia 14/11): the small font, <= BOX_W px
+BOX = {'it': 'DATI MERCATO CPU ASSENTI: RIPARTE A FINE STAGIONE', 'en': 'CPU MARKET DATA MISSING: RESTARTS AT SEASON END',
+       'fr': 'DONNEES MERCATO CPU ABSENTES: REPART EN FIN DE SAISON', 'de': 'CPU-MARKT-DATEN FEHLEN: NEUSTART ZUM SAISONENDE'}
+BOX_W = 290                                     # (continueMenu's text entry: 300 wide)
+LOAD_ROOTS = ['mkt_from_mkt', 'mkt_load_car', 'mkt_restart_in', 'mkt_loaded', 'mkt_restart', 'mkt_load_name',
+              'mkt_load_rc', 'mkt_load_fnv', 'mkt_msg', 'mkt_mk']
+
+
+def load_site(p):
+    """obj1 offset of LoadCareerFile's `call LoadFile` (A0 = the file's name there): `mov A1, offset careerFileBuffer;
+    call LoadFile; jnz; call SetZeroFlag2; jnz; call ProcessCareerFile` (trailer.py's pattern; the buffer unique to it)"""
+    import re
+    import struct
+    import sacups
+    d1 = bytes(p.le.obj_bytes(1))
+    a1 = sacups.regs(d1)['A1']
+    m = [x for x in re.finditer(rb'\xc7\x05' + re.escape(struct.pack('<I', a1)) + rb'(.{4})\xe8.{4}\x75.\xe8.{4}\x75.\xe8.{4}',
+                                d1, re.S)]
+    m = [x for x in m if sum(y.group(1) == x.group(1) for y in m) == 1]
+    assert len(m) == 1, ('mktload: LoadCareerFile', len(m))
+    at = m[0].start() + 10
+    assert p.get(1, at, 1)[0] == 0xE8, 'mktload: LoadCareerFile call LoadFile'
+    return at
+
+
+def load_patch(p, ext, flags):
+    """mktload.c at obj4+MKTLOAD_AT (MC 14/11), on mkthook.c's symbols (LABELS): mkt_from = its .MKT reader, the
+    career load's callback mkt_loaded (engine.after_process), LoadCareerFile's `call LoadFile` -> mkt_load_name (the
+    name), the box's text in the exe's language; returns its end"""
+    import struct
+    import cobj
+    import engine
+    import instcheck
+    import sacups
+    import swe
+    import swefile
+    import swreg
+    from complist import px
+    msg = BOX[swe.LANG[0]]
+    import complist
+    for t in BOX.values():                      # (all four at every build: font chars only, as difficulty._font_guard)
+        assert px(t) <= BOX_W and len(t) < 64 and not complist.font_odd(t), ('mktload: the box text', t, px(t))
+    at = swreg.MKTLOAD_AT
+    site = load_site(p)
+    ins = instcheck.sites(p)
+    d7 = sacups.regs(bytes(p.le.obj_bytes(1)))['D7']
+    ext = dict(ext, swe_recover=swefile.LABELS['swe_recover'])
+    ext.update({k: LABELS[k][:2] for k in ('mkt_ctx', 'mkt_err', 'mkt_line', 'mkt_item', 'mkt_car', 'mkt_from',
+                                           'mkt_dpmi', 'mkt_pass', 'mkt_start', 'mkt_stop', 'mkt_car_name')})
+    if TEST:
+        ext['mkt_tk'] = LABELS['mkt_tk'][:2]
+    ext.update(MKT_LOADFILE=p.call_target(1, site), MKT_ERRTEXT=ins['ERRTEXT'], MKT_A6R=ins['A6R'],
+               MKT_CONTMENU=ins['CONTMENU'], MKT_SHOWMENU=ins['SHOWMENU'], MKT_REGS=(2, d7 - 28),
+               MKT_FONTW=(ins['CONTMENU'][0], ins['CONTMENU'][1] + instcheck.FONT_FLAG))
+    syms, end, bss = cobj.link(p, cobj.compile_c(LOAD_SRC, flags + ['-DMKT_BOX'], sections=True), at, (4, 0), externs=ext,
+                               limit=swreg.MKTLOAD_END, text_obj=4, roots=LOAD_ROOTS)
+    assert not bss, 'mktload.c: no .bss'
+    assert end + 256 <= swreg.MKTLOAD_END, ('mktload: under the 256 B floor of MKTLOAD_END', hex(end))
+    fr = LABELS['mkt_from'][:2]
+    p.put(*fr, struct.pack('<I', syms['mkt_from_mkt'][1]))     # (season 0's reader: a pointer with its fixup)
+    p.add_ptr(*fr, *syms['mkt_from_mkt'][:2])
+    p.put(*syms['mkt_msg'][:2], msg.encode('latin1') + b'\0')
+    p.branch(1, site, 0xE8, *syms['mkt_load_name'][:2])      # LoadCareerFile's `call LoadFile`: the name first
+    engine.CALL_AT['mkt_loaded'] = syms['mkt_loaded'][:2]
+    LABELS.update(syms)
+    print(f'exe: CPU market load half (mktload.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTLOAD_END - end} B '
+          f'left to MKTLOAD_END {swreg.MKTLOAD_END:#x}); LoadCareerFile call LoadFile obj1+{site:#x}; box "{msg}"')
     return end
 
 

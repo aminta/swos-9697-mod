@@ -1,0 +1,73 @@
+/* mkthook.h - what mkthook.c (obj4 MKTHOOK) and mktload.c (obj4 MKTLOAD, the .MKT load half) share: the error
+   codes, the context in the DPMI block, the functions mktload.c calls (the exe links them by mkthook.py's symbols) */
+#ifndef MKTHOOK_H
+#define MKTHOOK_H
+#include "swefile.h"
+#include "swce_market/swosmarket.h"
+
+#define MKT_FMT     1u
+#define MKT_MAGIC   0x544B4D53u                 /* 'SMKT' */
+#define MKT_HEADER  32u
+
+enum { MKT_OK = 0, MKT_E_OPEN = -1, MKT_E_SHORT = -2, MKT_E_HEAD = -3, MKT_E_ABI = -4, MKT_E_ROOM = -5,
+       MKT_E_LONG = -6, MKT_E_FNV = -7, MKT_E_REL = -8, MKT_E_TABLE = -9,
+       MKT_E_ALLOC = -16, MKT_E_SMW = -17, MKT_E_SRC = -18, MKT_E_INIT = -19, MKT_E_PID = -20,
+       MKT_E_NOMKT = -21, MKT_E_MKT = -22, MKT_E_PAIR = -23, MKT_E_LEG = -24 };   /* (-21.. the load half: mktload.c) */
+
+#define MKT_SMW5_HEADER 32u
+#define MKT_FILE_ENTRY  20u
+#define MKT_WIN         4096u
+#define MKT_NCODE       118u                /* team files 101..218: pidmap.py's file codes (pools 128 + code) */
+#define MKT_SLOTS       (1u + 3u * MKT_NCODE)   /* SMW5 format 2's file table: PIDMAP, team, XTRA, pool slots */
+#define MKT_TEAM        684u
+#define MKT_PL          38u
+#define MKT_NCO_MAX     128u                /* SMW1's countries / divisions (91 / 134 for World 2026-27) */
+#define MKT_NDV_MAX     256u
+#define MKT_FNV0        0x811C9DC5u
+#define MKT_NOKEY       0xFFFFFFFFu         /* mkt_start: no human club */
+
+typedef struct {
+    const SmAbi *abi;
+    SmWorld w;
+    SwcArena a;
+    SmMoves mv;
+    SmSmw smw;                          /* (the snapshot's stream state; the start only) */
+    uint8_t *win;                       /* the read window (MKT_WIN), the block's own: the start and h3 */
+    uint32_t nc, pre, pre_fnv;          /* SMW5's file table + club map: [32, pre) of the file, read again by h3 and
+                                           checked against pre_fnv (the FNV-1a of those bytes at the start) */
+    uint32_t used;
+    SmWin wn;                           /* the market's runtime state the save writes (part 4): the window, season */
+    SmSeasonEnd se;                     /* end and league leg (none open until their hooks exist), their arrays the */
+    SmLeague lg;                        /* block's SM_SIDE_MAX part (MKT_TAKE, zeroed); the host's NAME.MKT block */
+    SmMktHost h;
+    int fh;                             /* (NAME.MKT's handle while the save writes it) */
+    uint32_t bn;                        /* (the bytes waiting in win: the save's write buffer, MKT_WIN) */
+    uint32_t loc[SM_SQUAD_CAP], slot[SM_SQUAD_CAP];     /* (mkt_records' scratch: PIDMAP locs, SMW5 slots) */
+    uint8_t ent[1 + SM_SQUAD_CAP][MKT_FILE_ENTRY];     /* (the slots' entries: PIDMAP's, then by first player) */
+} MktCtx;
+
+typedef struct { uint32_t off, n; uint8_t *dst; } MktCut;
+typedef struct { uint32_t seed; uint8_t profile, on; uint16_t pad; } MktItem;   /* the 'MKT0' save item */
+#define MKT_ON_NONE 0u                  /* MKT0.on: no item (a 4.2 .CAR, another world) */
+#define MKT_ON      1u                  /*  the market on, NAME.MKT paired with the .CAR at each save */
+#define MKT_ON_WAIT 2u                  /*  off: restarts at the career's next season end (MC 13/11 S3) */
+
+extern MktCtx *mkt_ctx;
+extern int mkt_err, mkt_line;
+extern MktItem mkt_item;
+extern char mkt_car[SWEF_NAMEMAX];
+extern int (*mkt_from)(MktCtx *x);       /* mkt_start(.., season 0): the .MKT reader (mktload.c), set by mktload.py */
+int mkt_dpmi(uint32_t ax, uint32_t *bx, uint32_t *cx, uint32_t *si, uint32_t *di);
+int32_t mkt_pass(const char *name, uint8_t *win, MktCut *c, uint32_t nc, uint32_t hlo, uint32_t hhi, uint32_t *fnv);
+int mkt_start(uint32_t key, uint32_t seed, uint8_t profile, uint32_t season);
+void mkt_stop(void);
+/* MKT_TEST builds only (MKT_H4, never in a release): BIOS ticks at the phase boundaries of a market start / load
+   (Regia 14/11: the load's split) - 0 the load's start, 1 the .CAR's FNV, 2 MARKET.BIN, 3 SMW5.DAT, 4 PIDMAP.W5,
+   5 the arena, 6 sm_init / NAME.MKT, 7 the load's end */
+#ifdef MKT_H4
+extern uint32_t mkt_tk[8];
+#define MKT_TICK(i) (mkt_tk[i] = *(volatile uint32_t *)0x46C)
+#else
+#define MKT_TICK(i) ((void)0)
+#endif
+#endif

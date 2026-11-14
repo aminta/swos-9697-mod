@@ -29,6 +29,9 @@ A player who ages keeps his strengths; his ratings move by the game's own steps.
 ### Good to know
 - A career save now writes a second file next to the .CAR with the same name and the extension .MKT: it holds the
   CPU market. Keep the two files together when you copy a save.
+- If the .MKT is missing or does not belong to that save (for example a .CAR copied without it, or a career started
+  before 4.3), the career still loads: a message says the CPU market data are missing, the CPU clubs keep their squads
+  as they are, and the market starts again by itself at the end of the season.
 
 ## Italiano
 
@@ -59,3 +62,6 @@ Un giocatore che invecchia conserva i suoi punti di forza; i suoi valori cambian
 ### Da sapere
 - Il salvataggio di una carriera ora scrive accanto al .CAR un secondo file con lo stesso nome e l'estensione .MKT:
   contiene il mercato CPU. Quando copi un salvataggio, tieni insieme i due file.
+- Se il .MKT manca o non è di quel salvataggio (per esempio un .CAR copiato senza, o una carriera iniziata prima della
+  4.3), la carriera si carica lo stesso: un messaggio avvisa che mancano i dati del mercato CPU, le squadre del
+  computer restano come sono e il mercato riparte da solo a fine stagione.

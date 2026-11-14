@@ -315,6 +315,9 @@ int sm_gen_pos(uint8_t role, uint32_t pid, const uint8_t *cnt);
    the snapshot again + sm_init). The layout: sm_mkt.c's head comment. */
 #define SM_MKT_HPID 32u                    /* the human squad's records (a TEAM record 16 + XTRA 14 + 2: <= 32) */
 #define SM_MKT_NCO  256u                   /* C6 point 5's per-country block (the exe's country ids) */
+#define SM_MKT_MODE_FULL 0u               /* NAME.MKT header +112, the form of the sections (MC 14/11): 0 = the full state
+                                              (the only one; any other is refused). Reserved for a later form, e.g.
+                                              compressed, read under the same format id */
 typedef struct {
     uint32_t car_fnv, played_fnv;          /* the .CAR's FNV-1a (pairing), SmLeague.played's (host) */
     uint8_t  world, mk;                    /* the world id, the 'MK' save item's copy (the ageing option) */

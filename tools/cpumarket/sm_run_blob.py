@@ -43,7 +43,8 @@ DRIVER_FLAGS = ['-target', 'i686-unknown-none-elf', '-march=i486', '-ffreestandi
 
 MKT_ERR = {0: 'ok', -1: 'MKT_E_OPEN', -2: 'MKT_E_SHORT', -3: 'MKT_E_HEAD', -4: 'MKT_E_ABI', -5: 'MKT_E_ROOM',
            -6: 'MKT_E_LONG', -7: 'MKT_E_FNV', -8: 'MKT_E_REL', -9: 'MKT_E_TABLE', -16: 'MKT_E_ALLOC', -17: 'MKT_E_SMW',
-           -18: 'MKT_E_SRC', -19: 'MKT_E_INIT', -20: 'MKT_E_PID'}
+           -18: 'MKT_E_SRC', -19: 'MKT_E_INIT', -20: 'MKT_E_PID', -21: 'MKT_E_NOMKT', -22: 'MKT_E_MKT',
+           -23: 'MKT_E_PAIR', -24: 'MKT_E_LEG'}
 
 
 def _newer(out, srcs):
@@ -110,7 +111,8 @@ class _Rec:
 
 
 ROOTS = ['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err', 'mkt_handle', 'mkt_line',
-         'mkt_new_in', 'mkt_save_car', 'mkt_item', 'mkt_profile', 'mkt_seed_force']
+         'mkt_new_in', 'mkt_save_car', 'mkt_item', 'mkt_profile', 'mkt_seed_force',
+         'mkt_load_car', 'mkt_restart_in', 'mkt_from_mkt', 'mkt_from', 'mkt_load_rc', 'mkt_load_fnv', 'mkt_boxes', 'mkt_mk', 'mkt_wbuf']
 
 
 def loader_image(defines=(), roots=ROOTS, externs=None):
@@ -119,7 +121,8 @@ def loader_image(defines=(), roots=ROOTS, externs=None):
     import cobj
     src = os.path.join(CACHE, f'mkthook_host.{os.getpid()}.c')
     os.makedirs(CACHE, exist_ok=True)
-    open(src, 'w').write('#define SWEFILE_IMPL\n#include "%s/swefile.h"\n#include "%s/mkthook.c"\n' % (TOOLS, TOOLS))
+    open(src, 'w').write('#define SWEFILE_IMPL\n#include "%s/swefile.h"\n#include "%s/mkthook.c"\n#include "%s/mktload.c"\n'
+                         % (TOOLS, TOOLS, TOOLS))   # (the load half too: one image here, two bands in the exe)
     try:
         obj = cobj.compile_c(src, flags=['-I' + TOOLS, *defines], sections=True)
     finally:
@@ -133,6 +136,8 @@ def loader_image(defines=(), roots=ROOTS, externs=None):
         img[off] = b
     for off, toff in p.ptrs:
         struct.pack_into('<I', img, off, LOADER_AT + toff)
+    if 'mkt_from' in syms and 'mkt_from_mkt' in syms:   # (season 0's reader: the pointer mkthook.load_patch writes)
+        struct.pack_into('<I', img, syms['mkt_from'][1], LOADER_AT + syms['mkt_from_mkt'][1])
     return bytes(img), {k: LOADER_AT + v[1] for k, v in syms.items()}, end
 
 

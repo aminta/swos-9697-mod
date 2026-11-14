@@ -175,7 +175,9 @@ D 9 x 18 = 162 rows; the 36 stand-ins stay off-file, pool 253, as in 4.1) theref
   career cache.** Format v1 = the engine's records as they are, little-endian:
   - header + scalars (~128 B): 'SMK1', format and rules versions, **the .CAR's FNV-1a** (the pairing, below), seed,
     season, profile, q0, drift, base_min, next_pid, np, nc, open, the 'MK' byte's copy (the ageing option; the .CAR's
-    value wins), the FNV-1a of SmLeague's `played` bytes;
+    value wins), the FNV-1a of SmLeague's `played` bytes; **+112 the mode byte** (MC 14/11): 0 = the full state, the
+    only form today; a later form (e.g. compressed) gets its own value under the same format id, and a reader refuses
+    a mode it does not know (engine f5fa11c, mkt.py);
   - `level_base` + `level_youth`: 8·nkeys B (sm_init's season-1 values; World 2026-27: 968 B);
   - players: **16·np B** (SmPlayer, retired ones dropped by sm_compact);
   - clubs: **Σ (32 + 4·n_c) B** (SmClub's 32-B head + its players' ids in arrival order);
@@ -208,3 +210,10 @@ D 9 x 18 = 162 rows; the 36 stand-ins stay off-file, pool 253, as in 4.1) theref
   - At load the hook hashes the .CAR it just read. A missing .MKT, or a hash that differs, never mixes the two: the
     career loads with the market off for the season, a warning is shown, and the market restarts from the shipped
     world at the next season end (details in internal/handoff/mercato-integration.md).
+- **The load half (tools/mktload.c, obj4 MKTLOAD; MC 13/11 S1/S3, MC 14/11):** by the 'MKT0' item's `on` byte - 1 =
+  on: the .CAR read back (FNV-1a), NAME.MKT read into a fresh DPMI block; it becomes the market only when the whole
+  file passed the engine's reader and the pairing (car_fnv, world 5, the human's club = careerTeam's, seed / profile
+  = MKT0's, no league leg open or played until the league hooks set `played` again). Any refusal frees the block: the
+  .CAR loads intact, the market is off, one box in the exe's language, `on` = 2. 2 = off, waiting for the career's next
+  season end (mkt_restart: sm_init(seed, profile, S), `on` 1, a new pair at the next save); no box. 0 = no item (a 4.2
+  .CAR): seed = its FNV-1a, profile 0 (REALISTICO), then as a refusal. A stale NAME.MKT is never deleted.

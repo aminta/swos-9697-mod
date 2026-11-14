@@ -17,7 +17,9 @@
      [x] the big clubs stay big: YOUTH_LEVEL_MIX -0.15 (Davide 15/11); gate tools/cpumarket/giants.py: A 0 giants
          relegated, at most 1 tail case in 12 runs that comes straight back; Brazil <= 3 and Argentina <= 2 a run
          (as in reality, Davide 15/11); B rel. zone <= 5, C bottom third <= 19, D top half >= 90%, E top 4 / median
-         1.25-1.31 at season 20 -->
+         1.25-1.31 at season 20
+     [ ] 1996-97 ages from benefactor_r's table (OpenSWOS Career+ fork; measure only, internal/ages9697): credit in
+         README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it -->
 ## English
 
 **SWOS 96/97 Mod 4.3 (draft)**

@@ -27,6 +27,12 @@ SWOS++ uses its own menus, so the CPU MARKET row is not shown there. The market 
 #### Players who age
 A player who ages keeps his strengths; his ratings move by the game's own steps.
 
+#### The big clubs stay big
+Over a long career the big clubs keep their place: their youth teams bring through players that match the club, so a
+top club stays among the best of its league season after season. A big club can have a bad spell, and very rarely
+one drops into the second division, but it comes straight back up. Only in Brazil and Argentina, as in real life,
+can a big club be relegated now and then (think of Palmeiras, Corinthians or River Plate).
+
 ### Good to know
 - A career save now writes a second file next to the .CAR with the same name and the extension .MKT: it holds the
   CPU market. Keep the two files together when you copy a save.
@@ -64,6 +70,12 @@ SWOS++ usa menu suoi, quindi lì la riga MERCATO CPU non c'è. Il mercato funzio
 
 #### I giocatori che invecchiano
 Un giocatore che invecchia conserva i suoi punti di forza; i suoi valori cambiano a passi, come fa il gioco.
+
+#### Le grandi squadre restano grandi
+In una carriera lunga le grandi squadre tengono il loro posto: i loro settori giovanili sfornano giocatori all'altezza
+del club, quindi una squadra di vertice resta tra le migliori del suo campionato stagione dopo stagione. Una grande
+può avere un periodo nero e, molto di rado, finire in serie B, ma risale subito. Solo in Brasile e in Argentina, come
+nella realtà, una grande può retrocedere ogni tanto (pensate al Palmeiras, al Corinthians o al River Plate).
 
 ### Da sapere
 - Il salvataggio di una carriera ora scrive accanto al .CAR un secondo file con lo stesso nome e l'estensione .MKT:

@@ -1,5 +1,23 @@
 <!-- DRAFT 4.3 (Mercato CPU session, started 14/11 at M-b on MC's request). Not final: the market's other items
-     (the transfer windows, the job change, the player ages) are added as they land. EN + IT kept in sync. -->
+     (the transfer windows, the job change, the player ages) are added as they land. EN + IT kept in sync, and every
+     gameplay / market decision also goes into README.md (EN + IT), Davide 15/11.
+
+     DECISIONS CHECKLIST (regia checks it before the rc; [x] = in the game and in notes + README, [~] = text written,
+     the feature lands later)
+     [x] CPU MARKET / MERCATO CPU row: REALISTIC, CALM, OFF; OFF (DISATTIVATO / DESACTIVE / AUS) is the default
+         (Davide 14/11, M-c 2666922)
+     [x] careers started before 4.3 load without the market, no message (Davide 14/11)
+     [x] "DATI MERCATO CPU ASSENTI: RIPARTE A FINE STAGIONE" box only for careers with the market whose .MKT is
+         missing or not theirs (Davide 14/11)
+     [x] SWOS++: no row, the market on REALISTIC
+     [x] wait lines SAVING / LOADING (Davide 14/11) and PREPARING MARKET for a new career (Davide 15/11), 4 languages
+     [~] ageing, retirements, youngsters, contract ends of the computer's clubs (rules.py; live with the C6
+         season-end hooks)
+     [ ] your own squad ageing + the ageing option + "retired from your squad" list (planned, mercato-integration.md)
+     [x] the big clubs stay big: YOUTH_LEVEL_MIX -0.15 (Davide 15/11); gate tools/cpumarket/giants.py: A 0 giants
+         relegated, at most 1 tail case in 12 runs that comes straight back; Brazil <= 3 and Argentina <= 2 a run
+         (as in reality, Davide 15/11); B rel. zone <= 5, C bottom third <= 19, D top half >= 90%, E top 4 / median
+         1.25-1.31 at season 20 -->
 ## English
 
 **SWOS 96/97 Mod 4.3 (draft)**
@@ -27,6 +45,17 @@ SWOS++ uses its own menus, so the CPU MARKET row is not shown there. The market 
 #### Players who age
 A player who ages keeps his strengths; his ratings move by the game's own steps.
 
+#### Older players, retirements and youngsters
+With the CPU market on, at the end of every season, in the computer's clubs:
+- players get older: they improve until about 25, then slowly decline, faster after 30 (goalkeepers two years
+  later);
+- nobody retires before 33; from 33 the chance grows every season (1 in 10 at 33, 4 in 10 at 35) and everybody has
+  stopped by 38 (goalkeepers two years later);
+- every club brings 1 to 3 youngsters aged 17 to 19 up from its youth team: they start well below the first team and
+  grow over the seasons, and a big club's youth team brings better ones;
+- some players outside a club's best eleven leave on a free when their contract ends (about 1 in 8 a season on
+  REALISTIC, 1 in 20 on CALM), and other clubs can sign them.
+
 #### The big clubs stay big
 Over a long career the big clubs keep their place: their youth teams bring through players that match the club, so a
 top club stays among the best of its league season after season. A big club can have a bad spell, and very rarely
@@ -42,6 +71,9 @@ can a big club be relegated now and then (think of Palmeiras, Corinthians or Riv
 - Saving or loading a World 2026-27 career with the CPU market takes a few seconds more on a real PC or a MiSTer: a
   line at the bottom of the screen says PLEASE WAIT: SAVING or PLEASE WAIT: LOADING meanwhile (ATTENDERE in Italian,
   PATIENTEZ in French, BITTE WARTEN in German).
+- Starting a new World 2026-27 career with the CPU market on takes a few seconds too: the line says PLEASE WAIT:
+  PREPARING MARKET (ATTENDERE: PREPARAZIONE MERCATO, PATIENTEZ: PREPARATION MERCATO, BITTE WARTEN: MARKT WIRD
+  VORBEREITET).
 
 ## Italiano
 
@@ -71,6 +103,17 @@ SWOS++ usa menu suoi, quindi lì la riga MERCATO CPU non c'è. Il mercato funzio
 #### I giocatori che invecchiano
 Un giocatore che invecchia conserva i suoi punti di forza; i suoi valori cambiano a passi, come fa il gioco.
 
+#### Giocatori che invecchiano, ritiri e giovani
+Con il mercato CPU attivo, alla fine di ogni stagione, nelle squadre del computer:
+- i giocatori invecchiano: migliorano fino a circa 25 anni, poi calano piano, più in fretta dopo i 30 (i portieri
+  due anni più tardi);
+- nessuno si ritira prima dei 33 anni; dai 33 la probabilità cresce ogni stagione (1 su 10 a 33 anni, 4 su 10 a 35)
+  e a 38 hanno smesso tutti (i portieri due anni più tardi);
+- ogni squadra promuove dal settore giovanile da 1 a 3 ragazzi di 17-19 anni: partono molto sotto la prima squadra e
+  crescono con le stagioni, e il vivaio di una grande sforna ragazzi migliori;
+- alcuni giocatori fuori dai migliori undici della squadra se ne vanno a parametro zero a fine contratto (circa 1 su 8
+  a stagione con REALISTICO, 1 su 20 con TRANQUILLO) e le altre squadre possono ingaggiarli.
+
 #### Le grandi squadre restano grandi
 In una carriera lunga le grandi squadre tengono il loro posto: i loro settori giovanili sfornano giocatori all'altezza
 del club, quindi una squadra di vertice resta tra le migliori del suo campionato stagione dopo stagione. Una grande
@@ -86,3 +129,6 @@ nella realtà, una grande può retrocedere ogni tanto (pensate al Palmeiras, al 
 - Salvare o caricare una carriera del Mondo 2026-27 con il mercato CPU richiede qualche secondo in più su un PC vero o
   sul MiSTer: intanto una riga in fondo allo schermo dice ATTENDERE: SALVATAGGIO o ATTENDERE: CARICAMENTO (PLEASE WAIT
   in inglese, PATIENTEZ in francese, BITTE WARTEN in tedesco).
+- Anche iniziare una nuova carriera del Mondo 2026-27 con il mercato CPU attivo richiede qualche secondo: la riga dice
+  ATTENDERE: PREPARAZIONE MERCATO (PLEASE WAIT: PREPARING MARKET, PATIENTEZ: PREPARATION MERCATO, BITTE WARTEN: MARKT
+  WIRD VORBEREITET).

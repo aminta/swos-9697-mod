@@ -479,7 +479,7 @@ class World:
         med = xs[len(xs) // 2] if xs else self.level_youth.get(c.level, I.YOUTH_MED_NONE16)
         if youth:
             ly = self.level_youth.get(c.level, med)
-            ym = ((256 - I.YOUTH_MIX256) * med + I.YOUTH_MIX256 * ly >> 8) - I.YOUTH_BELOW16 \
+            ym = asr((256 - I.YOUTH_MIX256) * med + I.YOUTH_MIX256 * ly, 8) - I.YOUTH_BELOW16 \
                 - I.YOUTH_FEEDBACK * self.drift
             q = ym + pr.ih(I.YOUTH_K)
             age = I.YOUTH_AGE0 + pr.below(I.YOUTH_AGEN)

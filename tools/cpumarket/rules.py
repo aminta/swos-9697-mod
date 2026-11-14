@@ -83,8 +83,10 @@ WAGE_K = 1.0
 # satiation: a champion asks more of an upgrade, + SATIATION a consecutive title, up to SATIATION_MAX titles
 SATIATION = 1.5
 SATIATION_MAX = 3
-# youngsters: their mean mixes the club's XI median with its level's (season 1) by this share, so a rich academy
-# is better than the level's but does not copy the club's own stars
-YOUTH_LEVEL_MIX = 0.3
+# youngsters: their mean = the club's XI median + YOUTH_LEVEL_MIX x (the level's season-1 median - the club's).
+# Negative: the club's standing in its level is amplified a little, so a giant's academy keeps it a giant over
+# 20 seasons (0.3 / 0: the season-1 top 4 drifted to the level's middle, some relegated; -0.15: none in 6 runs,
+# top 4 / median 1.31 -> 1.26..1.30 at season 20, the bottom end steady; giants measure 2026-11-14)
+YOUTH_LEVEL_MIX = -0.15
 # exodus: after this many consecutive titles a club also sells starters to poorer buyers (the stars want to move)
 EXODUS_STREAK = 2

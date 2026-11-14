@@ -39,7 +39,7 @@ ROW = {'it': ('MERCATO CPU', 'REALISTICO', 'TRANQUILLO'), 'en': ('CPU MARKET', '
 ROW_W = 120                                     # (the label / value boxes: START CAREER AS's, x 30 / 154, 120 wide)
 NE, LBL, VAL, NEXT = 12, 8, 9, 10               # careerMenu's entries: 12; ours copy START CAREER AS (8 / 9), above
 ROW_DY = 20                                     #  CHOOSE TEAM (10): y 105 + 20 = 125 (the gap to 165; no re-pitch)
-TAIL_MAX = 0x400                                # (careerMenu's tail after its entries: 0x46 B seen; g_currentMenu 6500 B)
+MENUSZ = 6500                                   # (g_currentMenu's size, as ffp.py / uprize.py / cpucards: the row's room check)
 
 MENU_ASM = r"""
 ; ---- the NEW CAREER row MERCATO CPU (careerMenu's entries NE / NE+1 = copies of LBL / VAL, ROW_DY lower): VAL -> NE+1 ->
@@ -57,11 +57,13 @@ mkt_madd:
     cmp word [ebx + 10h], NE            ; (the game's 12 entries, nothing after them: not added yet)
     jne .x
     lea edx, [ebx + 16h + NE * 38h]     ; the entries' end = the tail's start: what UnpackMenu stored after them (+12h
-    mov ecx, [ebx + 12h]                ;  its end; NATIONALITY's 'ENG' text, entry 7 +26h -> tail+0, M-b 14/11)
+    mov ecx, [ebx + 12h]                ;  its end; NATIONALITY's 'ENG' text, entry 7 +26h -> tail+0, M-b 14/11;
+    lea eax, [ecx + 2 * 38h]            ;  the same move as ffp.py's ff_biz / uprize.py)
+    lea edi, [ebx + MENUSZ_]
+    cmp eax, edi
+    ja .x                               ; (no room for two more entries in g_currentMenu: MC 14/11, at run time)
     sub ecx, edx
     jb .x                               ; (an end before the entries': not this layout)
-    cmp ecx, TAIL_MAX
-    ja .x
     lea esi, [edx + ecx - 1]            ; the tail moved up by the two new entries (backwards: it overlaps)
     lea edi, [esi + 2 * 38h]
     std
@@ -177,7 +179,7 @@ def patch(p):
     LABELS.update(syms)
     import swe
     end = menu_patch(p, (end + 3) & ~3, syms, swe.LANG[0])
-    assert end <= swreg.MKTHOOK_END, ('mkthook: past MKTHOOK_END', hex(end))
+    assert end + 256 <= swreg.MKTHOOK_END, ('mkthook: under the 256 B floor of MKTHOOK_END (MC 14/11)', hex(end))
     print(f'exe: CPU market hooks (mkthook.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTHOOK_END - end} B left '
           f'to MKTHOOK_END {swreg.MKTHOOK_END:#x}); h2 cseg_5A6A1 obj1+{site["acpp"]:#x}; save item {ITEM}, SAVE_TAIL '
           f'-> mkt_save_tail' + (' MKT_H4' if TEST else ''))
@@ -245,7 +247,7 @@ def menu_patch(p, at, syms, lang):
     sym = {'PREV_INIT': prev[0], 'PREV_FIN': prev[1], 'SWOSPP': controls.locate(p)['SWOSPP'],
            'MENU_': zones._current_menu(p), 'DRAWITEM': (1, cpucards.find(p)['DRAWITEM']),
            'PROFILE': syms['mkt_profile'][:2], 'NE': (0, NE), 'LBL': (0, LBL), 'VAL': (0, VAL), 'NEXT': (0, NEXT),
-           'ROW_DY': (0, ROW_DY), 'TAIL_MAX': (0, TAIL_MAX), 'LBL_S': (0, q(lbl)), 'V0_S': (0, q(v0)), 'V1_S': (0, q(v1))}
+           'ROW_DY': (0, ROW_DY), 'MENUSZ_': (0, MENUSZ), 'LBL_S': (0, q(lbl)), 'V0_S': (0, q(v0)), 'V1_S': (0, q(v1))}
     code, fix, rel = nasmcave.assemble_obj(MENU_ASM, at, sym, 4)
     lab = nasmcave.labels(MENU_ASM, at, sym)
     assert not any(p.get(4, at, len(code)))

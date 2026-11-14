@@ -5,7 +5,7 @@ as the exe loads it.
     internal/hosttest/.venv/bin/python tools/cpumarket/sm_run_blob.py <sm_run's arguments>
 
 - the exe's own loader: tools/mkthook.c's mkt_load + tools/swefile.c (the engine's file layer), linked by cobj.link
-  as patch.py links them, reads MARKET.BIN through int 21h (a read-only DOS of this file's own) into the market
+  as patch.py links them, reads MARKET.BIN through int 21h (a DOS of this file's own: reads, and the writes NAME.MKT's save makes) into the market
   alloc and returns the entry table;
 - the driver: the engine's tests/market/sm_run.c, unchanged, built for the i486 by blobhost/sm_run_blob.c, which sends
   every sm_* / swc_* call through that table (it links nothing of the market: ld.lld would fail);
@@ -109,7 +109,8 @@ class _Rec:
         self.rels.append((objn, off, tobj, toff))
 
 
-ROOTS = ['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err', 'mkt_handle', 'mkt_line']
+ROOTS = ['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err', 'mkt_handle', 'mkt_line',
+         'mkt_new_in', 'mkt_save_car', 'mkt_item', 'mkt_profile', 'mkt_seed_force']
 
 
 def loader_image(defines=(), roots=ROOTS, externs=None):
@@ -163,7 +164,7 @@ class Exit(Exception):
 
 
 class Host:
-    """the Unicorn machine: loader + MARKET.BIN + the driver; DOS (int 21h, read-only) and the hypercalls (int 0x80)"""
+    """the Unicorn machine: loader + MARKET.BIN + the driver; DOS (int 21h: files in dos_files, writes too) and the hypercalls (int 0x80)"""
 
     def __init__(self, blob_path=None, loader=None):
         from unicorn import Uc, UC_ARCH_X86, UC_MODE_32, UC_HOOK_INTR, UC_HOOK_MEM_INVALID
@@ -175,6 +176,8 @@ class Host:
         self.uc.mem_write(LOADER_AT, img)
         self.dos_files = {}
         self.read_max = {}                  # {DOS name: the most bytes one read returns}
+        self.disk_left = None               # (writes: the bytes the disk still takes, None = no limit: a short write)
+        self.dos_log = []                   # (the writing calls: (op, name[, name2]))
         self.dh = {}
         self.files = {1: sys.stdout.buffer, 2: sys.stderr.buffer}
         self.next_h = 3
@@ -241,11 +244,12 @@ class Host:
         r = self.call(self.lsyms['mkt_load'], nm, ALLOC_AT, cap, out, out + 4)
         return r, self.u32(out), self.u32(out + 4)
 
-    def start(self, files, human=0, seed=1, profile=1, season=1):
-        """the exe's mkt_start with DATA\\{name: bytes} served: (code, MktCtx address or 0)"""
+    def start(self, files, key=0xFFFFFFFF, seed=1, profile=1, season=1):
+        """the exe's mkt_start with DATA\\{name: bytes} served: (code, MktCtx address or 0); key = the human's club in
+        SMW5's club map (file code | ordinal << 16; default none)"""
         for k, v in files.items():
             self.dos_files['DATA\\' + k.upper()] = bytes(v)
-        r = self.call(self.lsyms['mkt_start'], human, seed, profile, season)
+        r = self.call(self.lsyms['mkt_start'], key, seed, profile, season)
         return r, self.u32(self.lsyms['mkt_ctx'])
 
     # --- interrupts -----------------------------------------------------------------------------------------------
@@ -286,28 +290,61 @@ class Host:
         raise AssertionError(f'int 31h ax {ax:#x}')
 
     def _dos(self):
+        """int 21h: 3Dh open (read), 3Ch create, 3Fh read, 40h write (disk_left: a short write), 3Eh close, 41h delete,
+        56h rename (onto an existing name: access denied, as DOS)"""
         ax, bx, cx, dx = (self.reg(r) for r in ('eax', 'ebx', 'ecx', 'edx'))
         ah = ax >> 8 & 0xFF
-        if ah == 0x3D:
+        if ah in (0x3C, 0x3D, 0x41, 0x56):
             nm = self.cstr(dx).decode('latin-1').upper()
-            if nm not in self.dos_files:
+        if ah == 0x3D or ah == 0x3C:
+            if ah == 0x3C:
+                self.dos_files[nm] = bytearray()
+                self.dos_log.append(('create', nm))
+            elif nm not in self.dos_files:
                 return self._ret(2, True)
-            h = 5 + len(self.dh)
+            h = 5
+            while h in self.dh:
+                h += 1
             self.dh[h] = [nm, 0]
             return self._ret(h)
-        if ah in (0x3E, 0x3F):
+        if ah == 0x41:
+            if nm not in self.dos_files:
+                return self._ret(2, True)
+            del self.dos_files[nm]
+            self.dos_log.append(('delete', nm))
+            return self._ret(0)
+        if ah == 0x56:
+            to = self.cstr(self.reg('edi')).decode('latin-1').upper()
+            if nm not in self.dos_files:
+                return self._ret(2, True)
+            if to in self.dos_files:
+                return self._ret(5, True)
+            self.dos_files[to] = self.dos_files.pop(nm)
+            self.dos_log.append(('rename', nm, to))
+            return self._ret(0)
+        if ah in (0x3E, 0x3F, 0x40):
             f = self.dh.get(bx & 0xFFFF)
             if not f:
                 return self._ret(6, True)
             if ah == 0x3E:
                 del self.dh[bx & 0xFFFF]
                 return self._ret(0)
+            if ah == 0x40:
+                n = cx if self.disk_left is None else min(cx, self.disk_left)
+                b = self.dos_files[f[0]]
+                if not isinstance(b, bytearray):
+                    b = self.dos_files[f[0]] = bytearray(b)
+                b[f[1]:f[1] + n] = self.rd(dx, n)
+                f[1] += n
+                if self.disk_left is not None:
+                    self.disk_left -= n
+                return self._ret(n)
             d = self.dos_files[f[0]][f[1]:f[1] + min(cx, self.read_max.get(f[0], cx))]   # (short DOS reads)
             if d:
-                self.uc.mem_write(dx, d)
+                self.uc.mem_write(dx, bytes(d))
             f[1] += len(d)
             return self._ret(len(d))
-        raise AssertionError(f'int 21h ah {ah:#x} (a read-only DOS)')
+        raise AssertionError(f'int 21h ah {ah:#x}')
 
     def _hc(self):
         n, a = self.reg('eax'), self.reg('edx')

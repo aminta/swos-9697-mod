@@ -230,7 +230,7 @@ def test_mktbin_start_exact():
     if not _have_w5():
         return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
     h = _host()
-    r, x = h.start(_w5(), human=0, seed=1, profile=1)
+    r, x = h.start(_w5(), seed=1, profile=1)
     assert r == 0 and x, (B.MKT_ERR.get(r, r), h.u32(h.lsyms['mkt_line']))
     hp, hc = _hash(h, x)
     msg = f'init hashes {hp:08x} {hc:08x}'
@@ -252,7 +252,7 @@ def test_mktbin_start_season():
     out = []
     for season in (1, 3):
         h = _host()
-        r, x = h.start(_w5(), human=0, seed=1, profile=1, season=season)
+        r, x = h.start(_w5(), seed=1, profile=1, season=season)
         assert r == 0 and x, (season, B.MKT_ERR.get(r, r))
         got = _hash(h, x)
         want = O.World(1, 'calm', WORLD, start=season).hashes()
@@ -260,7 +260,7 @@ def test_mktbin_start_season():
         assert h.u32(x + 4 + SEASON_AT) == season, h.u32(x + 4 + SEASON_AT)
         out.append(f'season {season} {got[0]:08x} {got[1]:08x}')
     h = _host()
-    r, _ = h.start(_w5(), human=0, seed=1, profile=1, season=0)
+    r, _ = h.start(_w5(), seed=1, profile=1, season=0)
     assert r == E['MKT_E_INIT'], B.MKT_ERR.get(r, r)
     return True, ', '.join(out) + ' = oracle_i World(start=S); season 0: MKT_E_INIT'
 
@@ -276,7 +276,7 @@ def test_mktbin_start_chunks():
         h = _host()
         if k:
             h.read_max['DATA\\SMW5.DAT'] = k
-        r, x = h.start(files, human=0, seed=1, profile=1)
+        r, x = h.start(files, seed=1, profile=1)
         assert r == 0 and x, (k, B.MKT_ERR.get(r, r), h.u32(h.lsyms['mkt_line']))
         got.append(_hash(h, x))
     assert len(set(got)) == 1, got
@@ -568,6 +568,8 @@ def test_mktbin_skills_exact():
 
 
 # ---- h2 (MC 13/11): cseg_5A6A1's AddCareerPoolPlayer appends off for the job change's old market club -----------
+SITE_EXT = {'MKT_SAVE_PREV': 0xF100, 'MKT_A0': 0xF820, 'MKT_WORLD': 0xF830, 'MKT_CT': 0xF840}   # (the other sites'
+                                                        # game symbols, in the same tail: test_mktbin_save_tail)
 H2_ACPP, H2_D0, H2_MARK = 0xF000, 0xF800, 0xF810       # (the image's unused tail: the game's AddCareerPoolPlayer
                                                         # stand-in, its pseudo register D0, the stand-in's call count)
 
@@ -577,7 +579,7 @@ def test_mktbin_h2():
     on AND a job change is recorded (mkt_job) AND D0's low word = the old club's team number (mkt_job_team); every
     register comes back as it went in (pushal / popal), on both paths"""
     img, syms, end = B.loader_image(('-DMKT_SITES',), B.ROOTS + ['mkt_h2', 'mkt_job', 'mkt_job_team'],
-                                    {'MKT_ACPP': H2_ACPP, 'MKT_D0': H2_D0})
+                                    dict(SITE_EXT, MKT_ACPP=H2_ACPP, MKT_D0=H2_D0))
     assert end <= H2_ACPP, hex(end)
     img = bytearray(img)
     img[H2_ACPP:H2_ACPP + 7] = b'\xff\x05' + struct.pack('<I', B.LOADER_AT + H2_MARK) + b'\xc3'   # inc [mark]; ret
@@ -680,3 +682,134 @@ def test_mktbin_mkt_format():
             assert bad == 5, (tag, bad)
             out.append(f'{tag} {len(b)} B')
     return True, ', '.join(out) + ': host = blob bytes, mkt.py round trip, hashes = the golden; 5 refusals each'
+
+
+def test_mktbin_save_half():
+    """the save half (MC 13/11 S1, Q1-Q4; Davide 14/11 the profile): mkt_new_in (a new career) in World 2026-27 sets the
+    'MKT0' item {seed (forced), profile (the menu's), on} and starts the market with the human's club found by
+    careerTeam's file / ordinal; another world: item zeroed, market off. mkt_save_car after a .CAR save writes NAME.MKT
+    through the atomic save (MK$ -> MK! -> NAME): mkt.py reads it, its car_fnv = the .CAR's FNV-1a, world 5, the
+    profile, seed, human, season 1, its hashes = the world in memory; not a *.CAR (a season save, no extension,
+    a separator after the dot) or no market: nothing written; no .CAR to read back: MKT_E_OPEN, nothing written; a
+    save under a new name gets its own .MKT, the old one untouched; a disk full mid-file: SWEF_ESHORT, the previous
+    NAME.MKT untouched and no temporary file left"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    import mkt
+    import mksmw5
+    files = _w5()
+    smw = files['SMW5.DAT']
+    nc = struct.unpack_from('<I', smw, 16)[0]
+    base = mksmw5.HEADER + mksmw5.FILE_ENTRY * mksmw5.SLOTS
+    keys = [struct.unpack_from('<I', smw, base + 4 * c)[0] for c in range(nc)]
+    c = next(i for i, k in enumerate(keys) if i >= 100 and (k & 0xFF) < mksmw5.NCODE and k >> 16 < 256
+             and keys.count(k) == 1)
+    h = _host()
+    for k, v in files.items():
+        h.dos_files['DATA\\' + k.upper()] = bytes(v)
+    S = h.lsyms
+    item = lambda: struct.unpack('<IBBH', h.rd(S['mkt_item'], 8))
+    h.uc.mem_write(S['mkt_seed_force'], struct.pack('<I', 0x5EED1234))
+    h.uc.mem_write(S['mkt_profile'], b'\x01')
+    ct = h.put_str(bytes([101 + (keys[c] & 0xFF), keys[c] >> 16]))
+    h.call(S['mkt_new_in'], 4, ct)
+    assert item() == (0, 0, 0, 0) and not h.u32(S['mkt_ctx']), ('world 4', item())
+    h.call(S['mkt_new_in'], 5, ct)
+    x = h.u32(S['mkt_ctx'])
+    assert x and item() == (0x5EED1234, 1, 1, 0), (B.MKT_ERR.get(h.u32(S['mkt_err'])), item())
+    mem = _hash(h, x)
+    save = lambda name: h.call(S['mkt_save_car'], h.put_str(name))
+    car = bytes((i * 131 + 7) & 0xFF for i in range(71234))
+    h.dos_files['SAVE1.CAR'] = car
+    h.dos_log.clear()
+    assert save(b'SAVE1.CAR') == 0
+    assert h.dos_log == [('create', 'SAVE1.MK$'), ('rename', 'SAVE1.MK$', 'SAVE1.MK!'), ('rename', 'SAVE1.MK!', 'SAVE1.MKT')], h.dos_log
+    b = bytes(h.dos_files['SAVE1.MKT'])
+    d = mkt.parse(b, nc=nc)
+    hd = d['head']
+    want = dict(car_fnv=mkt.fnv1a(car), world=5, profile=1, seed=0x5EED1234, human=c + 1, season=1, open=0, nlog=0)
+    assert {k: hd[k] for k in want} == want, ({k: hd[k] for k in want}, want)
+    assert mkt.hashes(d) == mem and mkt.encode(d) == b, ([hex(v) for v in mkt.hashes(d)], [hex(v) for v in mem])
+    assert d['hpid'] == [0xFFFFFF] * 32
+    for name in (b'SAVE1.SEA', b'SAVE1', b'SAVE1.CARS', b'SAVE1.C', b'D.CAR\\X'):
+        before = set(h.dos_files)
+        assert save(name) == 1 and set(h.dos_files) == before, name
+    assert save(b'NONE.CAR') == E['MKT_E_OPEN'] and 'NONE.MKT' not in h.dos_files
+    car2 = car[::-1]
+    h.dos_files['DIR\\SAVE2.CAR'] = car2
+    assert save(b'dir\\save2.car') == 0
+    d2 = mkt.parse(bytes(h.dos_files['DIR\\SAVE2.MKT']))
+    assert d2['head']['car_fnv'] == mkt.fnv1a(car2) and bytes(h.dos_files['SAVE1.MKT']) == b
+    h.dos_files['SAVE1.CAR'] = car2                       # (a save over SAVE1: the disk fills mid-file)
+    h.disk_left = len(b) // 2
+    r = save(b'SAVE1.CAR')
+    h.disk_left = None
+    assert r == -0x101, r                                  # SWEF_ESHORT
+    assert bytes(h.dos_files['SAVE1.MKT']) == b and not [n for n in h.dos_files if '.MK$' in n or '.MK!' in n]
+    h.dos_log.clear()
+    assert save(b'SAVE1.CAR') == 0 and ('delete', 'SAVE1.MKT') in h.dos_log
+    assert mkt.parse(bytes(h.dos_files['SAVE1.MKT']))['head']['car_fnv'] == mkt.fnv1a(car2)
+    h.call(S['mkt_stop'])
+    assert save(b'SAVE1.CAR') == 1
+    h.call(S['mkt_new_in'], 5, h.put_str(bytes([250, 0])))   # (careerTeam not a club-range file: no human)
+    x = h.u32(S['mkt_ctx'])
+    h.dos_files['SAVE4.CAR'] = car
+    assert x and save(b'SAVE4.CAR') == 0 and mkt.parse(bytes(h.dos_files['SAVE4.MKT']))['head']['human'] == 0
+    return True, (f'World 2026-27: club {c} (file {101 + (keys[c] & 0xFF)} ordinal {keys[c] >> 16}) = human {c + 1}; '
+                  f'NAME.MKT {len(b)} B = the world in memory (hashes {mem[0]:08x} {mem[1]:08x}); 5 non-.CAR names, '
+                  f'no .CAR, new name, disk full mid-file, market off, no human: as specified')
+
+
+def test_mktbin_save_tail():
+    """mkt_save_tail as the exe links it (-DMKT_SITES; trailer's SAVE_TAIL -> it): SaveCareerFile's file name taken
+    from A0 BEFORE the previous target (WriteFile / careerworld's tail: it may change A0), the previous target run once,
+    its flags and every register returned as it left them; NAME.MKT written only when it succeeded (ZF = 1), in World
+    2026-27 (world byte 5) with the market on; a failed WriteFile (ZF = 0), another world, the market off: nothing
+    written, mkt_save_rc unchanged"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    import mkt
+    img, syms, end = B.loader_image(('-DMKT_SITES',), B.ROOTS + ['mkt_save_tail', 'mkt_save_rc', 'mkt_car'],
+                                    dict(SITE_EXT, MKT_ACPP=H2_ACPP, MKT_D0=H2_D0))
+    assert end <= SITE_EXT['MKT_SAVE_PREV'], hex(end)
+    A = {k: B.LOADER_AT + v for k, v in SITE_EXT.items()}
+    img = bytearray(img)
+    # the previous target: inc [mark]; mov [A0], 0 (clobbers it); test byte [zf], 1 ... sets ZF = [zf]; ret
+    mark, zf = B.LOADER_AT + H2_MARK, B.LOADER_AT + H2_MARK + 4
+    prev = (b'\xff\x05' + struct.pack('<I', mark) + b'\xc7\x05' + struct.pack('<I', A['MKT_A0']) + bytes(4)
+            + b'\x80\x3d' + struct.pack('<I', zf) + b'\x01' + b'\xc3')       # cmp byte [zf], 1: ZF = ([zf] == 1)
+    off = SITE_EXT['MKT_SAVE_PREV']
+    img[off:off + len(prev)] = prev
+    h = B.Host(B.market_bin(), (bytes(img), syms, end))
+    for k, v in _w5().items():
+        h.dos_files['DATA\\' + k.upper()] = bytes(v)
+    w = lambda a, v: h.uc.mem_write(a, struct.pack('<I', v))
+    r, x = h.start({})
+    assert r == 0 and x
+    car = bytes(range(256)) * 300
+    regs = ('ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp')
+    out = []
+    for i, (world, ok, on, writes) in enumerate([(5, 1, 1, True), (5, 0, 1, False), (4, 1, 1, False), (5, 1, 0, False)]):
+        name = f'T{i}.CAR'.encode()
+        h.dos_files[name.decode()] = car
+        w(A['MKT_A0'], h.put_str(name))
+        h.uc.mem_write(A['MKT_WORLD'], bytes([world]))
+        h.uc.mem_write(zf, bytes([ok]))
+        w(mark, 0)
+        w(syms['mkt_save_rc'], 77)
+        if not on:
+            w(syms['mkt_ctx'], 0)
+        for k, rg in enumerate(regs):
+            h.reg(rg, 0x01010000 * (k + 1) + i)
+        h.call(syms['mkt_save_tail'])
+        assert h.u32(mark) == 1, (i, 'previous target runs once')
+        assert bool(h.reg('eflags') & 0x40) == bool(ok), (i, 'ZF as WriteFile left it')
+        assert all(h.reg(rg) == (0x01010000 * (k + 1) + i) & 0xFFFFFFFF for k, rg in enumerate(regs)), (i, 'registers')
+        mk = f'T{i}.MKT'
+        assert (mk in h.dos_files) == writes, (i, mk)
+        assert h.u32(syms['mkt_save_rc']) == (0 if writes else 77), (i, h.u32(syms['mkt_save_rc']))
+        if writes:
+            assert mkt.parse(bytes(h.dos_files[mk]))['head']['car_fnv'] == mkt.fnv1a(car)
+        out.append(f'{"written" if writes else "none"}')
+    return True, ('4 cases (ok, WriteFile failed, world 4, market off): ' + ', '.join(out)
+                  + '; the name read before WriteFile clobbered A0; flags / registers kept')

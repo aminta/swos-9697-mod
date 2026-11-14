@@ -31,6 +31,75 @@ def page_end():
 
 
 ITEM = 'MKT0'                                   # the save item {seed u32, profile u8, on u8, pad 2} (MC 13/11 S1)
+# 4.3 the NEW CAREER row (Davide 14/11, texts ok'd via Regia): the market's profile, the engine's 0 realistic / 1 calm
+ROW = {'it': ('MERCATO CPU', 'REALISTICO', 'TRANQUILLO'), 'en': ('CPU MARKET', 'REALISTIC', 'CALM'),
+       'fr': ('MERCATO CPU', 'REALISTE', 'CALME'), 'de': ('CPU-TRANSFERMARKT', 'REALISTISCH', 'RUHIG')}
+ROW_W = 120                                     # (the label / value boxes: START CAREER AS's, x 30 / 154, 120 wide)
+NE, LBL, VAL, NEXT = 12, 8, 9, 10               # careerMenu's entries: 12; ours copy START CAREER AS (8 / 9), above
+ROW_DY = 20                                     #  CHOOSE TEAM (10): y 105 + 20 = 125 (the gap to 165; no re-pitch)
+
+MENU_ASM = r"""
+; ---- the NEW CAREER row MERCATO CPU (careerMenu's entries NE / NE+1 = copies of LBL / VAL, ROW_DY lower): VAL -> NE+1 ->
+;      NEXT; FIRE on the value toggles mkt_profile (the word the string table shows: 0 REALISTICO, 1 TRANQUILLO)
+mkt_mi:
+    call PREV_INIT
+    jmp mkt_madd
+mkt_mf:
+    call PREV_FIN
+mkt_madd:
+    pushad
+    cmp byte [SWOSPP], 0FFh             ; SWOS++ running: no row (its careers have no market)
+    jne .x
+    mov ebx, MENU_
+    cmp word [ebx + 10h], NE            ; (the game's 12 entries, nothing after them: not added yet)
+    jne .x
+    lea edi, [ebx + 16h + NE * 38h]
+    cmp [ebx + 12h], edi
+    jne .x
+    lea esi, [ebx + 16h + LBL * 38h]
+    mov ecx, 2 * 38h
+    rep movsb
+    lea edi, [ebx + 16h + NE * 38h]
+    mov word [edi + 2], NE
+    mov dword [edi + 26h], S_LBL
+    add word [edi + 16h], ROW_DY
+    mov word [edi + 38h + 2], NE + 1
+    mov dword [edi + 38h + 26h], TAB
+    mov dword [edi + 38h + 2Ah], mkt_tog
+    add word [edi + 38h + 16h], ROW_DY
+    mov byte [edi + 38h + 0Ah], VAL     ; VAL -> NE+1 -> NEXT (and the skip links that were the same)
+    mov byte [edi + 38h + 0Bh], NEXT
+    mov byte [edi + 38h + 12h], VAL
+    mov byte [edi + 38h + 13h], NEXT
+    lea esi, [ebx + 16h + VAL * 38h]
+    mov byte [esi + 0Bh], NE + 1
+    cmp byte [esi + 13h], NEXT
+    jne .s
+    mov byte [esi + 13h], NE + 1
+.s: lea esi, [ebx + 16h + NEXT * 38h]
+    cmp byte [esi + 0Ah], VAL
+    jne .t
+    mov byte [esi + 0Ah], NE + 1
+.t: cmp byte [esi + 12h], VAL
+    jne .n
+    mov byte [esi + 12h], NE + 1
+.n: mov word [ebx + 10h], NE + 2
+    add dword [ebx + 12h], 2 * 38h
+.x: popad
+    ret
+
+mkt_tog:
+    xor word [PROFILE], 1
+    jmp DRAWITEM
+
+align 4
+TAB: dd PROFILE                         ; (type 10: the word, its first index, the strings)
+    dw 0
+    dd S_V0, S_V1
+S_LBL: db LBL_S, 0
+S_V0: db V0_S, 0
+S_V1: db V1_S, 0
+"""
 
 
 def prepare():
@@ -82,6 +151,9 @@ def patch(p):
     engine.CALL_AT['mkt_loaded'] = syms['mkt_loaded'][:2]
     LABELS.clear()
     LABELS.update(syms)
+    import swe
+    end = menu_patch(p, (end + 3) & ~3, syms, swe.LANG[0])
+    assert end <= swreg.MKTHOOK_END, ('mkthook: past MKTHOOK_END', hex(end))
     print(f'exe: CPU market hooks (mkthook.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTHOOK_END - end} B left '
           f'to MKTHOOK_END {swreg.MKTHOOK_END:#x}); h2 cseg_5A6A1 obj1+{site["acpp"]:#x}; save item {ITEM}, SAVE_TAIL '
           f'-> mkt_save_tail' + (' MKT_H4' if TEST else ''))
@@ -111,6 +183,58 @@ def h2_site(p):
     cur = bytes(p.get(1, at, 5))
     assert cur == d1[at:at + 5] or cur[0] == 0xE8, ('mkthook h2: site not a call', cur.hex())
     return {'acpp': at, 'target': t, 'D0': D0, 'A0': r['A0']}
+
+
+def career_menu(p):
+    """careerMenu (obj2, the NEW CAREER screen's packed menu): CareerMenu's `mov A6, offset careerMenu; call ShowMenu`
+    after `mov A0, offset aCareer; call CheckContinueAbortPrompt; jnz` (the seed lines before it). Returns its obj2
+    offset; its init / after-draw dwords are hdr+0 / hdr+4."""
+    import re
+    import struct
+    import sacups
+    d1 = bytes(p.le.obj_bytes(1))
+    r = sacups.regs(d1)
+    pk = lambda a: re.escape(struct.pack('<I', a))
+    m = [x.start(2) for x in re.finditer(rb'\x66\xa3(....)\x66\xc7\x05\1\x00\x00\xc7\x05' + pk(r['A0']) + rb'....\xe8....\x75.'
+                                         rb'\xc7\x05' + pk(r['A0'] + 24) + rb'(....)\xe8', d1, re.S)]
+    d2 = bytes(p.le.obj_bytes(2))
+    t = [p.target(1, o) for o in m]               # (a second menu has the same lines: its header 0 / 1 / x 62; ours:
+    t = [x for x in t if x[0] == 2 and struct.unpack_from('<IHHH', d2, x[1] + 12) == (3, 92, 0, 120)]  # default 3, x 92)
+    assert len(t) == 1, ('mkthook: careerMenu', m, t)
+    return t[0][1]
+
+
+def menu_patch(p, at, syms, lang):
+    """the NEW CAREER row (MENU_ASM) at obj4+at, careerMenu's init / after-draw chained; returns its end"""
+    import struct
+    import controls
+    import cpucards
+    import nasmcave
+    import zones
+    from complist import px
+    lbl, v0, v1 = ROW[lang]
+    for t in (lbl, v0, v1):
+        assert px(t) <= ROW_W and all(c.isupper() or c in " -'" for c in t), ('mkthook: the row\'s text', t, px(t))
+    hdr = career_menu(p)
+    prev = [p.target(2, hdr + k) for k in (0, 4)]
+    q = lambda t: '"' + t + '"'
+    sym = {'PREV_INIT': prev[0], 'PREV_FIN': prev[1], 'SWOSPP': controls.locate(p)['SWOSPP'],
+           'MENU_': zones._current_menu(p), 'DRAWITEM': (1, cpucards.find(p)['DRAWITEM']),
+           'PROFILE': syms['mkt_profile'][:2], 'NE': (0, NE), 'LBL': (0, LBL), 'VAL': (0, VAL), 'NEXT': (0, NEXT),
+           'ROW_DY': (0, ROW_DY), 'LBL_S': (0, q(lbl)), 'V0_S': (0, q(v0)), 'V1_S': (0, q(v1))}
+    code, fix, rel = nasmcave.assemble_obj(MENU_ASM, at, sym, 4)
+    lab = nasmcave.labels(MENU_ASM, at, sym)
+    assert not any(p.get(4, at, len(code)))
+    p.put(4, at, code)
+    for o, t_obj, t_off in fix:
+        p.add_ptr(4, at + o, t_obj, t_off)
+    for o, t_obj, t_off in rel:
+        p.add_rel(4, at + o, t_obj, t_off)
+    for k, l in ((0, 'mkt_mi'), (4, 'mkt_mf')):
+        p.retarget(2, hdr + k, 4, lab[l])
+        p.put(2, hdr + k, struct.pack('<I', lab[l]))
+    LABELS.update({k: (4, lab[k]) for k in ('mkt_mi', 'mkt_mf', 'mkt_tog', 'TAB')})
+    return (at + len(code) + 3) & ~3
 
 
 def check_pages(p):

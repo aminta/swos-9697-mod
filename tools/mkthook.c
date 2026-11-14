@@ -459,8 +459,9 @@ __asm__(".globl mkt_h2\nmkt_h2:\n\tpushal\n\tcall mkt_h2_skip\n\ttestl %eax, %ea
 typedef struct { uint32_t seed; uint8_t profile, on; uint16_t pad; } MktItem;
 typedef char mkt_assert_item[sizeof(MktItem) == 8 ? 1 : -1];
 __attribute__((section(".data"))) MktItem mkt_item = { 0, 0, 0, 0 };
-__attribute__((section(".data"))) uint8_t mkt_profile = 0;     /* the NEW CAREER row: the engine's profile, 0 REALISTICO
-                                                                   (realistic), 1 TRANQUILLO (calm); a zeroed item = 0 */
+/* mkt_profile: the NEW CAREER row's value (mkthook.py MENU_ASM; a word: its string table reads one) = the engine's
+   profile, 0 REALISTICO (realistic, the default; a zeroed item too), 1 TRANQUILLO (calm) */
+__attribute__((section(".data"))) uint16_t mkt_profile = 0;
 __attribute__((section(".data"))) uint32_t mkt_seed_force = 0;  /* (harness: a fixed seed instead of the ticks) */
 __attribute__((section(".data"))) int mkt_save_rc = 1;          /* (1: no market save yet) */
 __attribute__((section(".data"))) char mkt_car[SWEF_NAMEMAX] = { 0 };   /* SaveCareerFile's name */
@@ -487,7 +488,7 @@ void mkt_new_in(uint32_t world, const uint8_t *ct)
     if (world != 5)
         return;
     mkt_item.seed = mkt_seed_force ? mkt_seed_force : *(volatile uint32_t *)0x46C;  /* (DOS/4GW maps the 1st MB) */
-    mkt_item.profile = mkt_profile;
+    mkt_item.profile = (uint8_t)(mkt_profile & 1);
     mkt_item.on = 1;
     mkt_start(ct[0] - 101u < MKT_NCODE ? (uint32_t)(ct[0] - 101) | (uint32_t)ct[1] << 16 : MKT_NOKEY,
               mkt_item.seed, mkt_item.profile, 1);

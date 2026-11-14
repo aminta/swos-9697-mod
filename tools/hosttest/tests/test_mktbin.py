@@ -813,3 +813,39 @@ def test_mktbin_save_tail():
         out.append(f'{"written" if writes else "none"}')
     return True, ('4 cases (ok, WriteFile failed, world 4, market off): ' + ', '.join(out)
                   + '; the name read before WriteFile clobbered A0; flags / registers kept')
+
+
+def test_mktbin_menu_site():
+    """the NEW CAREER row's site on each original exe (IT EN FR DE): careerMenu = the packed menu CareerMenu shows
+    (default entry 3, x 92), its init / after-draw dwords code in obj1; its entries START CAREER AS (8 label, 9 the
+    COACH / PLAYER-COACH string table, y 105), CHOOSE TEAM (10, y 165): the row goes at y 125 with no other entry in
+    105 < y < 165 (no re-pitch); the row's texts fit 120 px in the small font, font characters only"""
+    import mkthook
+    from lepatch import LEPatch
+    from complist import px
+    out = []
+    for lang, l2 in (('ITALIAN', 'it'), ('ENGLISH', 'en'), ('FRENCH', 'fr'), ('GERMAN', 'de')):
+        p = LEPatch(os.path.join(ORIG, lang + '.EXE'))
+        h = mkthook.career_menu(p)
+        assert all(p.target(2, h + k)[0] == 1 for k in (0, 4)), lang
+        d2 = bytes(p.le.obj_bytes(2))
+        ys = []
+        o = h + 20                                    # (the packed entries: x y w h, then their fields until dw 0)
+        while struct.unpack_from('<h', d2, o)[0] != -999:
+            x, y, w, hh = struct.unpack_from('<4H', d2, o)
+            ys.append((x, y, w))
+            o += 8
+            while True:                               # (field type, its data: the game's packed entry types used here)
+                t = struct.unpack_from('<H', d2, o)[0]
+                o += 2
+                if t == 0:
+                    break
+                o += {1: 0, 2: 4, 4: 2, 8: 6, 10: 6, 13: 4, 14: 6}[t]
+        assert len(ys) == mkthook.NE, (lang, len(ys))
+        assert ys[mkthook.LBL] == (30, 105, 120) and ys[mkthook.VAL] == (154, 105, 120) and ys[mkthook.NEXT][1] == 165, (lang, ys)
+        y = 105 + mkthook.ROW_DY
+        assert not [e for e in ys if 105 < e[1] < 165] and y + 11 < 165, (lang, ys)
+        for t in mkthook.ROW[l2]:
+            assert px(t) <= mkthook.ROW_W and re.fullmatch(r"[A-Z -]+", t), (l2, t, px(t))
+        out.append(f'{lang[:2]} {h:#x}')
+    return True, 'careerMenu ' + ', '.join(out) + f'; row at y {105 + mkthook.ROW_DY}, texts fit (max {max(px(t) for v in mkthook.ROW.values() for t in v)} px)'

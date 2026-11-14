@@ -56,7 +56,9 @@ extern MktCtx *mkt_ctx;
 extern int mkt_err, mkt_line;
 extern MktItem mkt_item;
 extern char mkt_car[SWEF_NAMEMAX];
+void mkt_name(char *d, const uint8_t *e);
 extern int (*mkt_from)(MktCtx *x);       /* mkt_start(.., season 0): the .MKT reader (mktload.c), set by mktload.py */
+extern void (*mkt_waitp)(uint32_t k);     /* mktload.c's wait line (Davide 14/11): 0 saving, 1 loading, 2 its end; 0 = none */
 int mkt_dpmi(uint32_t ax, uint32_t *bx, uint32_t *cx, uint32_t *si, uint32_t *di);
 int32_t mkt_pass(const char *name, uint8_t *win, MktCut *c, uint32_t nc, uint32_t hlo, uint32_t hhi, uint32_t *fnv);
 int mkt_start(uint32_t key, uint32_t seed, uint8_t profile, uint32_t season);

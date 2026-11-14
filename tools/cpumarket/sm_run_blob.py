@@ -112,7 +112,8 @@ class _Rec:
 
 ROOTS = ['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err', 'mkt_handle', 'mkt_line',
          'mkt_new_in', 'mkt_save_car', 'mkt_item', 'mkt_profile', 'mkt_seed_force',
-         'mkt_load_car', 'mkt_restart_in', 'mkt_from_mkt', 'mkt_from', 'mkt_load_rc', 'mkt_load_fnv', 'mkt_boxes', 'mkt_mk', 'mkt_wbuf']
+         'mkt_load_car', 'mkt_restart_in', 'mkt_from_mkt', 'mkt_from', 'mkt_load_rc', 'mkt_load_fnv', 'mkt_boxes', 'mkt_mk', 'mkt_wbuf',
+         'mkt_car_hash', 'mkt_car_mem', 'mkt_wait', 'mkt_waits', 'mkt_waitp']
 
 
 def loader_image(defines=(), roots=ROOTS, externs=None):
@@ -138,6 +139,8 @@ def loader_image(defines=(), roots=ROOTS, externs=None):
         struct.pack_into('<I', img, off, LOADER_AT + toff)
     if 'mkt_from' in syms and 'mkt_from_mkt' in syms:   # (season 0's reader: the pointer mkthook.load_patch writes)
         struct.pack_into('<I', img, syms['mkt_from'][1], LOADER_AT + syms['mkt_from_mkt'][1])
+    if 'mkt_waitp' in syms and 'mkt_wait' in syms:     # (the wait line's pointer, as load_patch writes it)
+        struct.pack_into('<I', img, syms['mkt_waitp'][1], LOADER_AT + syms['mkt_wait'][1])
     return bytes(img), {k: LOADER_AT + v[1] for k, v in syms.items()}, end
 
 

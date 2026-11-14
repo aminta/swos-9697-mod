@@ -568,7 +568,8 @@ def test_mktbin_skills_exact():
 
 
 # ---- h2 (MC 13/11): cseg_5A6A1's AddCareerPoolPlayer appends off for the job change's old market club -----------
-SITE_EXT = {'MKT_SAVE_PREV': 0xF100, 'MKT_LOADFILE': 0xF180, 'MKT_A0': 0xF820, 'MKT_WORLD': 0xF830, 'MKT_CT': 0xF840}   # (the other sites'
+SITE_EXT = {'MKT_SAVE_PREV': 0xF100, 'MKT_LOADFILE': 0xF180, 'MKT_A0': 0xF820, 'MKT_WORLD': 0xF830, 'MKT_CT': 0xF840,
+            'MKT_A1': 0xF850, 'MKT_D1': 0xF860}   # (the other sites'
                                                         # game symbols, in the same tail: test_mktbin_save_tail)
 H2_ACPP, H2_D0, H2_MARK = 0xF000, 0xF800, 0xF810       # (the image's unused tail: the game's AddCareerPoolPlayer
                                                         # stand-in, its pseudo register D0, the stand-in's call count)
@@ -828,7 +829,10 @@ def test_mktbin_save_tail():
             w(syms['mkt_ctx'], 0)
         for k, rg in enumerate(regs):
             h.reg(rg, 0x01010000 * (k + 1) + i)
+        w0 = struct.unpack('<III', h.rd(syms['mkt_waits'], 12))
         h.call(syms['mkt_save_tail'])
+        assert struct.unpack('<III', h.rd(syms['mkt_waits'], 12)) == (w0[0] + writes, w0[1], w0[2] + writes), \
+            (i, 'the "saving" line only before a NAME.MKT write, the strip back after it')
         assert h.u32(mark) == 1, (i, 'previous target runs once')
         assert bool(h.reg('eflags') & 0x40) == bool(ok), (i, 'ZF as WriteFile left it')
         assert all(h.reg(rg) == (0x01010000 * (k + 1) + i) & 0xFFFFFFFF for k, rg in enumerate(regs)), (i, 'registers')
@@ -839,7 +843,7 @@ def test_mktbin_save_tail():
             assert mkt.parse(bytes(h.dos_files[mk]))['head']['car_fnv'] == mkt.fnv1a(car)
         out.append(f'{"written" if writes else "none"}')
     return True, ('4 cases (ok, WriteFile failed, world 4, market off): ' + ', '.join(out)
-                  + '; the name read before WriteFile clobbered A0; flags / registers kept')
+                  + '; the name read before WriteFile clobbered A0; flags / registers kept; the "saving" line only before a write')
 
 
 def _club(smw):
@@ -894,8 +898,12 @@ def test_mktbin_load_half():
         assert h.u32(S['mkt_load_rc']) == r & 0xFFFFFFFF
         return r, h.u32(S['mkt_ctx']), boxes() - b0
 
+    waits = lambda: struct.unpack('<III', h.rd(S['mkt_waits'], 12))
+
     def ok_load(tag):
+        w0 = waits()
         r, x, nb = load(b'SAVE1.CAR')
+        assert waits() == (w0[0], w0[1] + 1, w0[2] + 1), (tag, 'one "loading" line, then the strip back', w0, waits())
         assert r == 0 and x and nb == 0 and item() == good + (0,), (tag, B.MKT_ERR.get(r, r), item())
         assert _hash(h, x) == mem and h.u32(S['mkt_load_fnv']) == mkt.fnv1a(car), tag
         return x
@@ -914,6 +922,7 @@ def test_mktbin_load_half():
     leg = mkt.encode(dict(d, lg=bytes(lg)))
     mode = bytearray(mk)
     mode[112] = 1
+    pm = bytes(files['PIDMAP.W5'])
     cases = [('a missing .MKT', 'SAVE2.CAR', {'SAVE2.CAR': car}, {}, 'MKT_E_NOMKT'),
              ('a .CAR changed by a byte', 'SAVE1.CAR', {'SAVE1.CAR': car[:-1] + b'\0'}, {}, 'MKT_E_PAIR'),
              ('the .MKT cut by a byte', 'SAVE1.CAR', {'SAVE1.MKT': mk[:-1]}, {}, 'MKT_E_MKT'),
@@ -925,7 +934,12 @@ def test_mktbin_load_half():
              ('the item\'s seed', 'SAVE1.CAR', {}, {'it': (0x5EED1235, 1, 1)}, 'MKT_E_PAIR'),
              ('the item\'s profile', 'SAVE1.CAR', {}, {'it': (0x5EED1234, 0, 1)}, 'MKT_E_PAIR'),
              ('careerTeam another club', 'SAVE1.CAR', {}, {'ctp': pct2}, 'MKT_E_PAIR'),
-             ('MARKET.BIN missing', 'SAVE1.CAR', {'DATA\\MARKET.BIN': None}, {}, 'MKT_E_OPEN')]
+             ('MARKET.BIN missing', 'SAVE1.CAR', {'DATA\\MARKET.BIN': None}, {}, 'MKT_E_OPEN'),
+             ('PIDMAP.W5 tag', 'SAVE1.CAR', {'DATA\\PIDMAP.W5': b'X' + pm[1:]}, {}, 'MKT_E_SRC'),
+             ('PIDMAP.W5 another world', 'SAVE1.CAR', {'DATA\\PIDMAP.W5': pm[:5] + b'\4' + pm[6:]}, {}, 'MKT_E_SRC'),
+             ('PIDMAP.W5 another count', 'SAVE1.CAR', {'DATA\\PIDMAP.W5': pm[:16] + bytes([pm[16] ^ 1]) + pm[17:]}, {},
+              'MKT_E_SRC'),
+             ('no PIDMAP.W5', 'SAVE1.CAR', {'DATA\\PIDMAP.W5': None}, {}, 'MKT_E_SRC')]
     out = []
     for tag, name, edit, kw, want in cases:
         keep = {k: h.dos_files.get(k) for k in edit}
@@ -946,12 +960,33 @@ def test_mktbin_load_half():
                 h.dos_files[k] = v
         out.append(tag)
         ok_load(tag)
+    # MC 14/11 C: the .CAR's FNV from LoadFile's buffer (mkt_car_hash), no read back: the file gone from the disk loads
+    # the same; a buffer not the saved .CAR's bytes = MKT_E_PAIR; the flag is the next load's only (consumed)
+    pcar = h.put_str(car)
+    h.dos_files.pop('SAVE1.CAR')
+    h.call(S['mkt_car_hash'], pcar, len(car))
+    ok_load('the .CAR hashed in memory')
+    assert h.u32(S['mkt_car_mem']) == 0
+    r, x, nb = load(b'SAVE1.CAR')
+    assert r == E['MKT_E_OPEN'] and not x and nb == 1, ('no hash, no file', r)  # (read back: no file there)
+    h.call(S['mkt_car_hash'], pcar, len(car) - 1)
+    r, x, nb = load(b'SAVE1.CAR')
+    assert r == E['MKT_E_PAIR'] and not x and nb == 1 and h.u32(S['mkt_car_mem']) == 0, ('a buffer of other bytes', r)
+    h.dos_files['SAVE1.CAR'] = car
+    ok_load('read back again')
+    # MC 14/11 D: a load checks PIDMAP.W5's header only (tag, format, world, its counts' size = SMW5's entry); a body
+    # byte changed loads, and mkt_records (it reads the file whole at each use) refuses it
+    h.dos_files['DATA\\PIDMAP.W5'] = pm[:-1] + bytes([pm[-1] ^ 1])
+    x = ok_load('PIDMAP.W5 body: the load reads the header only')
+    assert _records(h, c)[0] == E['MKT_E_SRC'], ('mkt_records on a changed PIDMAP.W5', _records(h, c)[0])
+    h.dos_files['DATA\\PIDMAP.W5'] = pm
+    ok_load('PIDMAP.W5 back')
     r, x, nb = load(b'SAVE1.CAR', it=(0, 0, 0))              # a 4.2 .CAR: no MKT0 item
     assert r == E['MKT_E_NOMKT'] and not x and nb == 1 and item() == (mkt.fnv1a(car), 0, 2, 0), item()
     for args, want in (((b'SAVE1.CAR', 5, pct, (7, 1, 2)), 2), ((b'SAVE1.CAR', 4), 1), ((b'SAVE1.SEA',), 1)):
-        a0 = h.dpmi_allocs
+        a0, w0 = h.dpmi_allocs, waits()
         r, x, nb = load(*args)
-        assert r == want and not x and nb == 0 and h.dpmi_allocs == a0, (args, r)
+        assert r == want and not x and nb == 0 and h.dpmi_allocs == a0 and waits() == w0, (args, r)
     set_item(0x5EED1234, 1, 2)                                # the restart at the next season end (season 3)
     assert h.call(S['mkt_restart_in'], 4, pct, 3) == 1 and h.call(S['mkt_restart_in'], 5, pct, 0) == 1
     assert h.call(S['mkt_restart_in'], 5, pct, 3) == 0 and item() == good + (0,)
@@ -980,15 +1015,21 @@ def test_mktbin_load_name():
     MKT_CT: the saved world back"""
     if not _have_w5():
         return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
-    img, syms, end = B.loader_image(('-DMKT_SITES',), B.ROOTS + ['mkt_load_name', 'mkt_loaded', 'mkt_save_tail', 'mkt_car'],
+    img, syms, end = B.loader_image(('-DMKT_SITES',), B.ROOTS + ['mkt_load_name', 'mkt_loaded', 'mkt_save_tail', 'mkt_car', 'mkt_load_pre',
+                                                                'mkt_load_post'],
                                     dict(SITE_EXT, MKT_ACPP=H2_ACPP, MKT_D0=H2_D0))
     assert end <= SITE_EXT['MKT_SAVE_PREV'], hex(end)
     A = {k: B.LOADER_AT + v for k, v in SITE_EXT.items()}
     img = bytearray(img)
     mark = B.LOADER_AT + H2_MARK
-    # the previous target (LoadFile's stand-in): inc [mark]; mov [A0], 0; mov eax, 1234h; cmp eax, eax (ZF = 1); ret
+    car = bytes(range(256)) * 400
+    # the previous target (LoadFile's stand-in): inc [mark]; mov [A0], 0; mov [D1], len(car) (the bytes read into
+    # [A1]); mov eax, 1234h; cmp dword [zfw], 1 (ZF = 1: read, by the test's word - no code rewrite: Unicorn keeps
+    # translated blocks); ret
+    zfw = B.LOADER_AT + 0xF870
     prev = (b'\xff\x05' + struct.pack('<I', mark) + b'\xc7\x05' + struct.pack('<I', A['MKT_A0']) + bytes(4)
-            + b'\xb8' + struct.pack('<I', 0x1234) + b'\x39\xc0\xc3')
+            + b'\xc7\x05' + struct.pack('<II', A['MKT_D1'], len(car))
+            + b'\xb8' + struct.pack('<I', 0x1234) + b'\x83\x3d' + struct.pack('<I', zfw) + b'\x01\xc3')
     off = SITE_EXT['MKT_LOADFILE']
     img[off:off + len(prev)] = prev
     h = B.Host(B.market_bin(), (bytes(img), syms, end))
@@ -1002,21 +1043,38 @@ def test_mktbin_load_name():
     h.call(syms['mkt_new_in'], 5, A['MKT_CT'])
     x = h.u32(syms['mkt_ctx'])
     mem = _hash(h, x)
-    h.dos_files['C1.CAR'] = bytes(range(256)) * 400
+    h.dos_files['C1.CAR'] = car
     assert x and h.call(syms['mkt_save_car'], h.put_str(b'C1.CAR')) == 0
     h.call(syms['mkt_stop'])
-    h.uc.mem_write(A['MKT_A0'], struct.pack('<I', h.put_str(b'C1.CAR')))
-    h.uc.mem_write(mark, bytes(4))
-    for k, rg in enumerate(('ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp')):
-        h.reg(rg, 0x01010000 * (k + 1))
-    h.call(syms['mkt_load_name'])
-    assert h.u32(mark) == 1 and h.reg('eax') == 0x1234 and h.reg('eflags') & 0x40, 'the previous target, as it left'
-    assert all(h.reg(rg) == 0x01010000 * (k + 1) for k, rg in enumerate(('ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp')))
-    assert h.rd(syms['mkt_car'], 7) == b'C1.CAR\0' and not h.u32(syms['mkt_ctx'])
+    pbuf = h.put_str(car)                       # (LoadFile's buffer: the stand-in "read" the file there)
+    import mkt
+
+    def run(zf):
+        h.uc.mem_write(zfw, struct.pack('<I', zf))  # (ZF 0: a failed read)
+        h.uc.mem_write(A['MKT_A0'], struct.pack('<I', h.put_str(b'C1.CAR')))
+        h.uc.mem_write(A['MKT_A1'], struct.pack('<I', pbuf))
+        h.uc.mem_write(A['MKT_D1'], bytes(4))
+        h.uc.mem_write(mark, bytes(4))
+        h.uc.mem_write(syms['mkt_load_fnv'], bytes(4))
+        for k, rg in enumerate(('ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp')):
+            h.reg(rg, 0x01010000 * (k + 1))
+        h.call(syms['mkt_load_name'])
+        assert h.u32(mark) == 1 and h.reg('eax') == 0x1234 and bool(h.reg('eflags') & 0x40) == zf, \
+            ('the previous target, as it left', zf, h.u32(mark), hex(h.reg('eax')), hex(h.reg('eflags')))
+        assert all(h.reg(rg) == 0x01010000 * (k + 1) for k, rg in enumerate(('ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp')))
+        assert h.rd(syms['mkt_car'], 7) == b'C1.CAR\0' and not h.u32(syms['mkt_ctx'])
+        assert h.u32(syms['mkt_car_mem']) == zf and h.u32(syms['mkt_load_fnv']) == (mkt.fnv1a(car) if zf else 0), \
+            'MC 14/11 C: the hash of LoadFile\'s buffer, only when it read the file'
+
+    run(False)
+    run(True)
+    del h.dos_files['C1.CAR']                   # (the hash from memory: the .CAR is not read back)
     h.call(syms['mkt_loaded'])
     x = h.u32(syms['mkt_ctx'])
     assert x and h.u32(syms['mkt_load_rc']) == 0 and _hash(h, x) == mem, B.MKT_ERR.get(h.u32(syms['mkt_load_rc']))
-    return True, 'name from A0 before LoadFile (it clobbers A0), LoadFile once, its eax / ZF / registers kept; mkt_loaded: the pair back'
+    assert not h.u32(syms['mkt_car_mem'])
+    return True, ('name from A0 before LoadFile (it clobbers A0), LoadFile once, its eax / ZF / registers kept; the .CAR '
+                  'hashed from [A1] for D1 bytes only on ZF = 1 (MC 14/11 C); mkt_loaded with no .CAR on the disk: the pair back')
 
 
 def test_mktbin_menu_site():

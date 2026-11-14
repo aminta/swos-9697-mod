@@ -170,7 +170,8 @@ def patch(p):
                                roots=['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err', 'mkt_line',
                                       'mkt_h2', 'mkt_job', 'mkt_job_team', 'mkt_item', 'mkt_profile', 'mkt_seed_force',
                                       'mkt_save_rc', 'mkt_new', 'mkt_save_tail', 'mkt_save_car', 'mkt_new_in',
-                                      'mkt_dpmi', 'mkt_pass', 'mkt_car', 'mkt_car_name', 'mkt_from', 'mkt_wbuf']
+                                      'mkt_dpmi', 'mkt_pass', 'mkt_car', 'mkt_car_name', 'mkt_from', 'mkt_wbuf',
+                                      'mkt_waitp', 'mkt_name']
                                      + (['mkt_tk'] if TEST else []))
     assert not bss, 'mkthook.c: no .bss (its state is in .data or in the DPMI block)'
     assert TEST or 'mkt_tk' not in syms, 'mkthook: the tick probes in a release build (MKT_TEST only, MC 14/11)'
@@ -193,8 +194,14 @@ def patch(p):
 BOX = {'it': 'DATI MERCATO CPU ASSENTI: RIPARTE A FINE STAGIONE', 'en': 'CPU MARKET DATA MISSING: RESTARTS AT SEASON END',
        'fr': 'DONNEES MERCATO CPU ABSENTES: REPART EN FIN DE SAISON', 'de': 'CPU-MARKT-DATEN FEHLEN: NEUSTART ZUM SAISONENDE'}
 BOX_W = 290                                     # (continueMenu's text entry: 300 wide)
+WAIT = {'it': ('ATTENDERE: SALVATAGGIO', 'ATTENDERE: CARICAMENTO'),    # (Davide 14/11; the strip: x 8 .. 312)
+        'en': ('PLEASE WAIT: SAVING', 'PLEASE WAIT: LOADING'),
+        'fr': ('PATIENTEZ: SAUVEGARDE', 'PATIENTEZ: CHARGEMENT'),
+        'de': ('BITTE WARTEN: SPEICHERN', 'BITTE WARTEN: LADEN')}
+WAIT_W = 304
 LOAD_ROOTS = ['mkt_from_mkt', 'mkt_load_car', 'mkt_restart_in', 'mkt_loaded', 'mkt_restart', 'mkt_load_name',
-              'mkt_load_rc', 'mkt_load_fnv', 'mkt_msg', 'mkt_mk']
+              'mkt_load_rc', 'mkt_load_fnv', 'mkt_msg', 'mkt_mk', 'mkt_car_hash', 'mkt_car_mem', 'mkt_car_buf',
+              'mkt_load_pre', 'mkt_load_post', 'mkt_wait', 'mkt_wtxt']
 
 
 def load_site(p):
@@ -231,25 +238,41 @@ def load_patch(p, ext, flags):
     import complist
     for t in BOX.values():                      # (all four at every build: font chars only, as difficulty._font_guard)
         assert px(t) <= BOX_W and len(t) < 64 and not complist.font_odd(t), ('mktload: the box text', t, px(t))
+    for t in sum(WAIT.values(), ()):
+        assert px(t) <= WAIT_W and len(t) < 40 and not complist.font_odd(t), ('mktload: the wait text', t, px(t))
     at = swreg.MKTLOAD_AT
     site = load_site(p)
     ins = instcheck.sites(p)
-    d7 = sacups.regs(bytes(p.le.obj_bytes(1)))['D7']
+    d1 = bytes(p.le.obj_bytes(1))
+    d7 = sacups.regs(d1)['D7']
+    lf = p.call_target(1, site)                 # MC 14/11 C: the .CAR hashed right after LoadFile returns, so nothing may
+    assert lf == (1, site + 5 + struct.unpack_from('<i', d1, site + 1)[0]), \
+        ('mktload: LoadCareerFile call LoadFile already hooked: the hash would see its changes', lf)   # sit in between
     ext = dict(ext, swe_recover=swefile.LABELS['swe_recover'])
     ext.update({k: LABELS[k][:2] for k in ('mkt_ctx', 'mkt_err', 'mkt_line', 'mkt_item', 'mkt_car', 'mkt_from',
-                                           'mkt_dpmi', 'mkt_pass', 'mkt_start', 'mkt_stop', 'mkt_car_name')})
+                                           'mkt_dpmi', 'mkt_pass', 'mkt_start', 'mkt_stop', 'mkt_car_name',
+                                           'mkt_name')})
     if TEST:
         ext['mkt_tk'] = LABELS['mkt_tk'][:2]
     ext.update(MKT_LOADFILE=p.call_target(1, site), MKT_ERRTEXT=ins['ERRTEXT'], MKT_A6R=ins['A6R'],
-               MKT_CONTMENU=ins['CONTMENU'], MKT_SHOWMENU=ins['SHOWMENU'], MKT_REGS=(2, d7 - 28),
+               MKT_CONTMENU=ins['CONTMENU'], MKT_SHOWMENU=ins['SHOWMENU'], MKT_REGS=(2, d7 - 28), MKT_D1=(2, d7 - 24), MKT_A1=(2, d7 + 8),
                MKT_FONTW=(ins['CONTMENU'][0], ins['CONTMENU'][1] + instcheck.FONT_FLAG))
+    import quietend
+    drawtext, smallt, delta, linadr, _ = quietend.draw_sites(p)
+    ext.update(MKT_DRAWTEXT=(1, drawtext), MKT_SMALLT=smallt, MKT_DELTA=delta, MKT_LINADR=linadr)
     syms, end, bss = cobj.link(p, cobj.compile_c(LOAD_SRC, flags + ['-DMKT_BOX'], sections=True), at, (4, 0), externs=ext,
-                               limit=swreg.MKTLOAD_END, text_obj=4, roots=LOAD_ROOTS)
+                               limit=swreg.MKTLOAD_END, text_obj=4, roots=LOAD_ROOTS + (['mkt_wsnap', 'mkt_wvirt'] if TEST else []))
     assert not bss, 'mktload.c: no .bss'
+    assert TEST or 'mkt_wsnap' not in syms, 'mktload: the harness snapshot in a release'
     assert end + 256 <= swreg.MKTLOAD_END, ('mktload: under the 256 B floor of MKTLOAD_END', hex(end))
     fr = LABELS['mkt_from'][:2]
     p.put(*fr, struct.pack('<I', syms['mkt_from_mkt'][1]))     # (season 0's reader: a pointer with its fixup)
     p.add_ptr(*fr, *syms['mkt_from_mkt'][:2])
+    wp = LABELS['mkt_waitp'][:2]
+    p.put(*wp, struct.pack('<I', syms['mkt_wait'][1]))       # (the save's wait line: mkthook.c calls it through this)
+    p.add_ptr(*wp, *syms['mkt_wait'][:2])
+    for k, t in enumerate(WAIT[swe.LANG[0]]):
+        p.put(syms['mkt_wtxt'][0], syms['mkt_wtxt'][1] + 40 * k, t.encode('latin1') + b'\0')
     p.put(*syms['mkt_msg'][:2], msg.encode('latin1') + b'\0')
     p.branch(1, site, 0xE8, *syms['mkt_load_name'][:2])      # LoadCareerFile's `call LoadFile`: the name first
     engine.CALL_AT['mkt_loaded'] = syms['mkt_loaded'][:2]

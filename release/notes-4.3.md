@@ -32,6 +32,9 @@ A player who ages keeps his strengths; his ratings move by the game's own steps.
 - If the .MKT is missing or does not belong to that save (for example a .CAR copied without it, or a career started
   before 4.3), the career still loads: a message says the CPU market data are missing, the CPU clubs keep their squads
   as they are, and the market starts again by itself at the end of the season.
+- Saving or loading a World 2026-27 career with the CPU market takes a few seconds more on a real PC or a MiSTer: a
+  line at the bottom of the screen says PLEASE WAIT: SAVING or PLEASE WAIT: LOADING meanwhile (ATTENDERE in Italian,
+  PATIENTEZ in French, BITTE WARTEN in German).
 
 ## Italiano
 
@@ -65,3 +68,6 @@ Un giocatore che invecchia conserva i suoi punti di forza; i suoi valori cambian
 - Se il .MKT manca o non è di quel salvataggio (per esempio un .CAR copiato senza, o una carriera iniziata prima della
   4.3), la carriera si carica lo stesso: un messaggio avvisa che mancano i dati del mercato CPU, le squadre del
   computer restano come sono e il mercato riparte da solo a fine stagione.
+- Salvare o caricare una carriera del Mondo 2026-27 con il mercato CPU richiede qualche secondo in più su un PC vero o
+  sul MiSTer: intanto una riga in fondo allo schermo dice ATTENDERE: SALVATAGGIO o ATTENDERE: CARICAMENTO (PLEASE WAIT
+  in inglese, PATIENTEZ in francese, BITTE WARTEN in tedesco).

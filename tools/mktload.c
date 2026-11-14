@@ -3,7 +3,7 @@
 
    A career load (engine.after_process, after ProcessCareerFile; LoadCareerFile's `call LoadFile` chained first to
    keep the file's name: A0 there) in World 2026-27 (the world byte 5), by the 'MKT0' item it loaded:
-     on 1 (MKT_ON): the .CAR read back (its FNV-1a, pairing), the market started from NAME.MKT instead of sm_init
+     on 1 (MKT_ON): the .CAR's FNV-1a (pairing; from LoadFile's buffer, mkt_car_hash - MC 14/11 C), the market started from NAME.MKT instead of sm_init
         (mkt_start season 0 -> mkt_from_mkt): a fresh block, MARKET.BIN, the SMW5 snapshot, then NAME.MKT fed to the
         engine's reader in window chunks. It becomes the market (mkt_ctx) only when ALL of it is good: the reader's
         own checks (tag, format, rules, mode, sizes, every field, the FNV, no byte short or more), world 5, car_fnv =
@@ -25,6 +25,19 @@ __attribute__((section(".data"))) int mkt_load_rc = 1;
 __attribute__((section(".data"))) uint32_t mkt_load_fnv = 0;
 __attribute__((section(".data"))) char mkt_msg[64] = { 0 };    /* the box's text (mktload.py: the exe's language) */
 __attribute__((section(".data"))) char mkt_mk[SWEF_NAMEMAX] = { 0 };   /* NAME.MKT of the career being loaded */
+__attribute__((section(".data"))) uint32_t mkt_car_mem = 0;  /* 1: mkt_load_fnv = the .CAR's bytes as LoadFile read them */
+
+/* MC 14/11 C: the .CAR's FNV-1a from LoadFile's buffer (mkt_load_name: right after LoadFile returned, before any later
+   hook of the load could touch the buffer - mktload.py asserts the site's previous target is the game's LoadFile),
+   not read back from the disk; the save still reads its .CAR back */
+void mkt_car_hash(const uint8_t *p, uint32_t n)
+{
+    uint32_t h = MKT_FNV0;
+    while (n--)
+        h = (h ^ *p++) * 0x01000193u;
+    mkt_load_fnv = h;
+    mkt_car_mem = 1;
+}
 
 static uint32_t mkt_key(const uint8_t *ct)  /* careerTeam -> SMW5's club map key (mkt_new_in's rule) */
 {
@@ -45,13 +58,27 @@ static int mkt_car_fnv(const char *car, uint32_t *f)
     return r;
 }
 
-/* mkt_start's season 0 (mkthook.c, into the fresh block): NAME.MKT (mkt_mk) whole through the engine's reader, then
-   the pairing. 0 = read and paired */
+/* mkt_start's season 0 (mkthook.c, into the fresh block, SMW5's body FNV good): PIDMAP.W5 by its 32-B header (MC
+   14/11 D: 'PIDM', format 1, world 5, the size its counts give = SMW5's entry's; one window - mkt_records reads it
+   whole at every use), then NAME.MKT (mkt_mk) whole through the engine's reader, then the pairing. 0 = read and
+   paired */
 int mkt_from_mkt(MktCtx *x)
 {
     const SmAbi *abi = x->abi;
+    const uint8_t *pe = x->ent[0], *w = x->win;
     SmMkt s;
+    char pn[18];
+    uint32_t f;
     int h, n, e = MKT_E_MKT;
+    if (!pe[0])
+        return MKT_E_SRC;
+    mkt_name(pn, pe);
+    if (mkt_pass(pn, x->win, 0, 0, 0, 32, &f) < 32 || (w[0] | w[1] << 8 | w[2] << 16 | (uint32_t)w[3] << 24) != 0x4D444950u
+        || w[4] != 1 || w[5] != 5
+        || 32 + 3 * (w[16] | w[17] << 8 | w[18] << 16 | (uint32_t)w[19] << 24)
+           + 41 * (w[20] | w[21] << 8 | w[22] << 16 | (uint32_t)w[23] << 24)
+           != (pe[12] | pe[13] << 8 | pe[14] << 16 | (uint32_t)pe[15] << 24))
+        return MKT_E_SRC;
     if (swe_recover(mkt_mk) < 0)        /* (the atomic save's contract: a cut save's MK$ removed, a complete MK! made */
         return MKT_E_MKT;               /*  NAME.MKT - before any open; swefile.h) */
     if ((h = swe_fopen_r(mkt_mk)) < 0)
@@ -71,6 +98,73 @@ int mkt_from_mkt(MktCtx *x)
         return MKT_E_LEG;
     return 0;
 }
+
+/* the wait line (Davide 14/11: "ATTENDERE: SALVATAGGIO" / "ATTENDERE: CARICAMENTO" in the exe's language, mktload.py):
+   quietend's way - the screen's bottom strip (rows 190-199) cleared in the virtual screen, the text drawn there by the
+   game's DrawMenuText (small font), that strip copied to the video memory; then the virtual screen's strip put back as
+   it was (a 4 KB DPMI block of its own holds it meanwhile: no DPMI memory, no line). k 0: before NAME.MKT's write,
+   1: before its read; k 2, when that is over: the video memory's strip = the virtual screen's again (MC 14/11: nothing
+   left on the screen). The pseudo registers D0..A6 kept. MKT_H4 builds keep the line drawn, 1 bit a pixel, in
+   mkt_wsnap (the harness's check). */
+__attribute__((section(".data"))) char mkt_wtxt[2][40] = { { 0 }, { 0 } };
+#define MKT_STRIP (10 * 320)
+#ifdef MKT_H4
+__attribute__((section(".data"))) uint8_t mkt_wsnap[MKT_STRIP / 8 + 4] = { 0 };    /* (+ the line's k + 1, 0 none) */
+__attribute__((section(".data"))) uint32_t mkt_wvirt = 0;       /* (the virtual screen's address: the harness's compare) */
+#endif
+#ifdef MKT_BOX
+extern uint8_t *MKT_LINADR;             /* linAdr384k: the virtual screen (320 x 200) */
+extern uint8_t MKT_SMALLT[], MKT_DELTA;
+extern uint32_t MKT_REGS[15];           /* the game's pseudo registers D0..D7, A0..A6 */
+void MKT_DRAWTEXT(void);
+
+void mkt_wait(uint32_t k)
+{
+    uint32_t r[15], i, bx = 0, cx = MKT_WIN, si = 0, di = 0;
+    uint8_t *v = MKT_LINADR + 190 * 320, *t;
+    volatile uint8_t *vga = (volatile uint8_t *)0xA0000 + 190 * 320;
+    if (k > 1) {
+        for (i = 0; i < MKT_STRIP; i++)
+            vga[i] = v[i];
+        return;
+    }
+    if (mkt_dpmi(0x0501, &bx, &cx, &si, &di))
+        return;
+    t = (uint8_t *)(bx << 16 | (cx & 0xFFFF));
+    for (i = 0; i < 15; i++)
+        r[i] = MKT_REGS[i];
+    for (i = 0; i < MKT_STRIP; i++)
+        t[i] = v[i], v[i] = 0;
+    MKT_REGS[8] = (uint32_t)mkt_wtxt[k];    /* A0 the text, A1 the font, D1 x, D2 y, D3 the colour */
+    MKT_REGS[9] = (uint32_t)MKT_SMALLT;
+    MKT_REGS[1] = 8, MKT_REGS[2] = 192, MKT_REGS[3] = 2;
+    MKT_DELTA = 0;
+    __asm__ volatile("pushal\n\tcall MKT_DRAWTEXT\n\tpopal" : : : "memory", "cc");
+    for (i = 0; i < MKT_STRIP; i++)
+        vga[i] = v[i];
+#ifdef MKT_H4
+    for (i = 0; i < MKT_STRIP / 8; i++)
+        mkt_wsnap[i] = 0;
+    for (i = 0; i < MKT_STRIP; i++)
+        if (v[i])
+            mkt_wsnap[i >> 3] |= (uint8_t)(1 << (i & 7));
+    mkt_wsnap[MKT_STRIP / 8] = (uint8_t)(k + 1);
+    mkt_wvirt = (uint32_t)MKT_LINADR;
+#endif
+    for (i = 0; i < MKT_STRIP; i++)
+        v[i] = t[i];
+    for (i = 0; i < 15; i++)
+        MKT_REGS[i] = r[i];
+    bx = cx = 0;
+    mkt_dpmi(0x0502, &bx, &cx, &si, &di);
+}
+#else
+__attribute__((section(".data"))) uint32_t mkt_waits[3] = { 0, 0, 0 };   /* (host tests: the lines shown, the ends) */
+void mkt_wait(uint32_t k)
+{
+    mkt_waits[k > 2 ? 2 : k]++;
+}
+#endif
 
 /* the box (instcheck's way: ShowErrorMenu's continueMenu, the small font); the game's pseudo registers D0..A6 kept
    (MKT_BOX: the exe's link; the host tests count it) */
@@ -117,20 +211,23 @@ int mkt_load_car(const char *car, uint32_t world, const uint8_t *ct)
     mkt_mk[i] = 0;
     if (world != 5 || !dot || i != dot + 4 || (car[dot + 1] | 0x20) != 'c' || (car[dot + 2] | 0x20) != 'a'
         || (car[dot + 3] | 0x20) != 'r')
-        return mkt_load_rc = 1;         /* (another world: no market; a season .SEA: none either) */
+        return mkt_car_mem = 0, mkt_load_rc = 1;    /* (another world: no market; a season .SEA: none either) */
     if (mkt_item.on == MKT_ON_WAIT)
-        return mkt_load_rc = 2;
+        return mkt_car_mem = 0, mkt_load_rc = 2;
     mkt_mk[dot + 1] = 'M', mkt_mk[dot + 2] = 'K', mkt_mk[dot + 3] = 'T';
     MKT_TICK(0);
-    r = mkt_car_fnv(car, &mkt_load_fnv);
+    r = mkt_car_mem ? 0 : mkt_car_fnv(car, &mkt_load_fnv);  /* (no LoadFile hash - host tests: read back) */
     MKT_TICK(1);
     if (!r) {
         if (mkt_item.on == MKT_ON_NONE) {   /* (a 4.2 .CAR: its seed from its bytes, REALISTICO) */
             mkt_item.seed = mkt_load_fnv;
             mkt_item.profile = 0;
             r = MKT_E_NOMKT;
-        } else
+        } else {
+            mkt_wait(1);                /* (the market on: NAME.MKT about to be read) */
             r = mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, 0);
+            mkt_wait(2);
+        }
     }
     if (r) {
         mkt_stop();
@@ -138,6 +235,7 @@ int mkt_load_car(const char *car, uint32_t world, const uint8_t *ct)
         mkt_box();
     }
     MKT_TICK(7);
+    mkt_car_mem = 0;
     return mkt_load_rc = r;
 }
 
@@ -170,5 +268,22 @@ int mkt_restart(uint32_t season)
     return mkt_restart_in(MKT_WORLD, MKT_CT, season);
 }
 
-__asm__(".globl mkt_load_name\nmkt_load_name:\n\tpushal\n\tcall mkt_car_name\n\tpopal\n\tjmp MKT_LOADFILE\n");
+extern uint8_t *MKT_A1;                 /* the game's pseudo registers A1 (LoadFile's buffer) and D1 (the bytes read) */
+extern uint32_t MKT_D1;
+__attribute__((section(".data"))) uint8_t *mkt_car_buf = 0;
+
+void mkt_load_pre(void)                 /* (before LoadFile: the name, its buffer; no hash yet) */
+{
+    mkt_car_name();
+    mkt_car_buf = MKT_A1;
+    mkt_car_mem = 0;
+}
+
+void mkt_load_post(void)                /* (LoadFile read the file: ZF = 1) */
+{
+    mkt_car_hash(mkt_car_buf, MKT_D1);
+}
+
+__asm__(".globl mkt_load_name\nmkt_load_name:\n\tpushal\n\tcall mkt_load_pre\n\tpopal\n\tcall MKT_LOADFILE\n"
+        "\tpushfl\n\tpushal\n\tjnz 1f\n\tcall mkt_load_post\n1:\tpopal\n\tpopfl\n\tret\n");
 #endif

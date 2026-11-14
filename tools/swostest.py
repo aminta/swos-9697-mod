@@ -33005,6 +33005,71 @@ def mkt_car_edit(src, dst, on=None, pad=None, unknown=False):
     return dst
 
 
+def mkt_wait_check(s, b, k, text, tag, errs, info):
+    """the wait line just shown (mktload.c's MKT_H4 snapshot mkt_wsnap: rows 190-199, 1 bit a pixel, + k + 1): k's
+    line drawn, from x 8, as wide as `text` in the small font (complist.px; no stray char: width + the font's
+    charset); then at the next frame the video memory's strip = the virtual screen's and not the line (MC 14/11:
+    nothing left). Its picture: shots/<tag>.png"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import complist
+    sy = mkt_syms(b)
+    snap = s.result.read(s.result.lin(sy['mkt_wsnap']), 404)
+    virt = struct.unpack('<I', s.result.read(s.result.lin(sy['mkt_wvirt']), 4))[0]
+    bits = [(snap[i >> 3] >> (i & 7)) & 1 for i in range(3200)]
+    cols = sorted({i % 320 for i in range(3200) if bits[i]})
+    w = cols[-1] - cols[0] + 1 if cols else 0
+    check(snap[400] == k + 1, f'{tag}: line {snap[400] - 1} drawn (want {k})', errs)
+    check(not complist.font_odd(text) and cols and cols[0] in (8, 9) and complist.px(text) - 3 <= w <= complist.px(text),
+          f'{tag}: "{text}" drawn x {cols[:1]} width {w} (px {complist.px(text)})', errs)
+    from PIL import Image
+    im = Image.new('L', (320, 10))
+    im.putdata([255 * x for x in bits])
+    path = os.path.join(s.run, 'shots', tag + '.png')
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    im.resize((960, 30)).save(path)
+    s.send('dump:2')
+    vga, vb = s.box.dump(0xA0000 + 190 * 320, 3200), s.box.dump(virt + 190 * 320, 3200)
+    left = [1 if x else 0 for x in vga] == bits
+    check(vga == vb and not left, f'{tag}: after the menu back: video strip = virtual {vga == vb}, the line left {left}',
+          errs)
+    s.shot(tag + '_after')
+    info.append(f'{tag}: "{text}" x {cols[0] if cols else None} w {w}/{complist.px(text)} px, strip back')
+
+
+@scenario
+def mkt_wait_line():
+    """4.3 the wait line (Davide 14/11; mktload.c mkt_wait; MC 14/11: 4 languages, width + charset, nothing left): a
+    new World 2026-27 career saved (the line "saving" before NAME.MKT's write) and loaded back ("loading" before its
+    read), in an IT MKT_TEST build; then the same with EN / FR / DE's texts poked into mkt_wtxt (the font is the
+    exe's small one in all four; mkthook.WAIT). Each: mkt_wait_check. IT only (the career's menus)."""
+    x = it_only('mkt_wait_line')
+    if x:
+        return x
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkthook
+    errs, info = [], []
+    b = mkt_build()
+    files = mkt_files(b)
+    sy = mkt_syms(b)
+
+    def keep(s):
+        mkt_wait_check(s, b, 0, mkthook.WAIT['it'][0], 'wait_it_save', errs, info)
+        _, box, st = mkt_load(s, 'MKTWAIT', b, False)
+        check(box is None and st['rc'] == 0, f'it: loaded: {box} {st}', errs)
+        mkt_wait_check(s, b, 1, mkthook.WAIT['it'][1], 'wait_it_load', errs, info)
+        for lang in ('en', 'fr', 'de'):
+            sv, ld = mkthook.WAIT[lang]
+            s.poke(s.result.lin(sy['mkt_wtxt']), sv.encode('latin1').ljust(40, b'\0') + ld.encode('latin1').ljust(40, b'\0'))
+            _, _, car = mkt_timed_save(s, 'mktw' + lang)
+            check(os.path.exists(car[:-4] + '.MKT'), f'{lang}: no .MKT', errs)
+            mkt_wait_check(s, b, 0, sv, f'wait_{lang}_save', errs, info)
+            _, box, st = mkt_load(s, 'MKTW' + lang.upper(), b, False)
+            check(box is None and st['rc'] == 0, f'{lang}: loaded: {box} {st}', errs)
+            mkt_wait_check(s, b, 1, ld, f'wait_{lang}_load', errs, info)
+    mkt_career('mkt_wait', b, files, 0, keep, errs, info)
+    return not errs, '; '.join(errs + info)
+
+
 @scenario
 def mkt_load_pair():
     """4.3 the CPU market's load half (MC 13/11 S1/S3, MC 14/11 (1) and (2); mktload.c, MKT_TEST World 2026-27 build).
@@ -33026,7 +33091,15 @@ def mkt_load_pair():
     errs, info = [], []
     b = mkt_build()
     files = mkt_files(b)
-    got = mkt_career('mkt_load_mk', b, files, 0, None, errs, [])
+    start = {}
+
+    def start_split(s, cyc):                    # (MC 14/11: the NEW CAREER start in ticks, mkt_new_in's slots 1..7)
+        sy = mkt_syms(b)
+        if 'mkt_tk' in sy:
+            tk = struct.unpack('<8I', s.result.read(s.result.lin(sy['mkt_tk']), 32))
+            start[cyc] = ((tk[7] - tk[1]) & 0xFFFFFFFF, ' '.join(f'{n} {(tk[i + 1] - tk[i]) & 0xFFFFFFFF}' for i, n in
+                                                                enumerate(('bin', 'smw5', 'pidmap', 'arena', 'init', 'end'), 1)))
+    got = mkt_career('mkt_load_mk', b, files, 0, lambda s: start_split(s, os.environ.get('CYCLES')), errs, [])
     if not got:
         return False, '; '.join(errs) or 'no career saved'
     car = got[1]
@@ -33074,6 +33147,11 @@ def mkt_load_pair():
                             _, box2, st2 = mkt_load(s, 'MKTLOAD2', b, False)
                             check(box2 is None and st2['rc'] == 0 and st2['ctx'], f'pair: its 2nd pair loaded: {box2} {st2}', errs)
                             info.append(f'pair saved again ({ticks / hz:.2f} s) = the same world, loads back on')
+            if cyc not in start:                # (the pair's career was made at MKT_CYCLES: another one at this speed)
+                mkt_career(f'mkt_start_{cyc}', b, files, 0, lambda s: start_split(s, cyc), errs, [])
+            if cyc in start:
+                info.append(f'{cyc}: NEW CAREER market start {start[cyc][0]} ticks ({start[cyc][0] / hz:.2f} s): '
+                            f'{start[cyc][1]}')
             if len(t) == 2:
                 info.append(f'{cyc}: load phases in ticks: {split.get(cyc)}')
                 info.append(f'{cyc}: load on {t["pair"]} ticks ({t["pair"] / hz:.2f} s), off {t["off"]} '

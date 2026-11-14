@@ -121,6 +121,7 @@ __attribute__((section(".data"))) uint32_t mkt_job = 0;
 __attribute__((section(".data"))) uint32_t mkt_job_team = 0;
 /* season 0's reader (mktload.c's mkt_from_mkt; mktload.py writes its address): 0 = no load half linked */
 __attribute__((section(".data"))) int (*mkt_from)(MktCtx *x) = 0;
+__attribute__((section(".data"))) void (*mkt_waitp)(uint32_t k) = 0;  /* (mktload.c's mkt_wait, mktload.py) */
 #ifdef MKT_H4
 __attribute__((section(".data"))) uint32_t mkt_tk[8] = { 0 };
 #endif
@@ -150,7 +151,7 @@ static uint32_t mkt_u32(const uint8_t *p)
    then every file the squad needs whole, each one's size + FNV against its SMW5 slot: any mismatch = MKT_E_SRC (a
    half-applied patcher update: the market off, MC 13/11). */
 
-static void mkt_name(char *d, const uint8_t *e)        /* "DATA\" + a slot's 8.3 name */
+void mkt_name(char *d, const uint8_t *e)               /* "DATA\" + a slot's 8.3 name */
 {
     uint32_t i;
     d[0] = 'D', d[1] = 'A', d[2] = 'T', d[3] = 'A', d[4] = '\\';
@@ -219,7 +220,7 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
 {
     MktCtx *x;
     const SmAbi *abi;
-    uint8_t hb[MKT_SMW5_HEADER], pm[MKT_FILE_ENTRY], *win;
+    uint8_t hb[MKT_SMW5_HEADER], *win;
     uint32_t at, i, pos = 0, lo, hi, fnv = MKT_FNV0, body = 0, used, cm = 0, human = 0, side;
     int h = -1, n, e = mkt_load("DATA\\MARKET.BIN", m, SM_MEM_BUDGET, &abi, &at);
     MKT_TICK(2);
@@ -258,7 +259,7 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
         if (lo < hi)
             x->pre_fnv = mkt_fnv(win + lo - pos, hi - lo, x->pre_fnv);
         for (i = lo; i < hi && i < MKT_SMW5_HEADER + MKT_FILE_ENTRY; i++)
-            pm[i - MKT_SMW5_HEADER] = win[i - pos];
+            x->ent[0][i - MKT_SMW5_HEADER] = win[i - pos];   /* (PIDMAP.W5's entry) */
         for (i = lo > x->pre - 4 * x->nc ? lo : x->pre - 4 * x->nc; i < hi; i++) {  /* (the club map: the key's club) */
             cm = cm >> 8 | (uint32_t)win[i - pos] << 24;
             if (((i - x->pre) & 3) == 3 && cm == key && !human)
@@ -278,8 +279,8 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
         || x->w.ndv > MKT_NDV_MAX || !x->w.nkeys)
         FAIL;
     MKT_TICK(3);
-    if ((e = mkt_file_ok(pm, win, 0, 0)))   /* PIDMAP.W5 as SMW5 was built from */
-        FAIL;
+    if (season && (e = mkt_file_ok(x->ent[0], win, 0, 0)))  /* PIDMAP.W5 as SMW5 was built from (a load: mkt_from */
+        FAIL;                           /* checks its header only, MC 14/11 D; mkt_records reads it whole at use) */
     e = MKT_E_ROOM;
     side = at;
     if (!MKT_TAKE(x->w.lst, 4 * SM_CAP_MAX) || !MKT_TAKE(x->mv.m, 16 * SM_MOVES_MAX)
@@ -494,8 +495,10 @@ void mkt_new_in(uint32_t world, const uint8_t *ct)
     mkt_item.seed = mkt_seed_force ? mkt_seed_force : *(volatile uint32_t *)0x46C;  /* (DOS/4GW maps the 1st MB) */
     mkt_item.profile = (uint8_t)(mkt_profile & 1);
     mkt_item.on = MKT_ON;
+    MKT_TICK(1);                        /* (MC 14/11: the NEW CAREER start's time, in the load's slots 1..7) */
     mkt_start(ct[0] - 101u < MKT_NCODE ? (uint32_t)(ct[0] - 101) | (uint32_t)ct[1] << 16 : MKT_NOKEY,
               mkt_item.seed, mkt_item.profile, 1);
+    MKT_TICK(7);
 }
 
 /* after a .CAR was written as car (the market on): NAME.MKT next to it. 1 = not a *.CAR (nothing written), else
@@ -547,8 +550,15 @@ void mkt_car_name(void)                 /* (before WriteFile: it may change A0) 
 void mkt_saved(void)
 {
     int r;
-    if (MKT_WORLD == 5 && (r = mkt_save_car(mkt_car)) != 1)
+    void (*w)(uint32_t) = mkt_ctx ? mkt_waitp : 0;    /* (the market on: the wait line around NAME.MKT's write) */
+    if (MKT_WORLD != 5)
+        return;
+    if (w)
+        w(0);
+    if ((r = mkt_save_car(mkt_car)) != 1)
         mkt_save_rc = r;
+    if (w)
+        w(2);
 }
 
 __asm__(".globl mkt_save_tail\nmkt_save_tail:\n\tpushal\n\tcall mkt_car_name\n\tpopal\n\tcall MKT_SAVE_PREV\n"

@@ -223,7 +223,7 @@ def emit_h():
             '/* the one signed shift: floor(x / 2^n) for any int32_t (C\'s >> on a negative value is implementation-',
             '   defined; oracle_i.asr = Python\'s >>, a floor); every signed shift of the module goes through it */',
             'static inline int32_t sm_asr(int32_t x, unsigned n)',
-            '{ return x >= 0 ? x >> n : -(int32_t)((((uint32_t)0 - (uint32_t)x) + ((1u << n) - 1u)) >> n); }',
+            '{ return n == 0 ? x : x >= 0 ? x >> n : -(int32_t)((((uint32_t)0 - (uint32_t)x) + ((1u << n) - 1u)) >> n); }',
             '', '#endif', '']
     return '\n'.join(out)
 

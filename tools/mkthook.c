@@ -483,24 +483,6 @@ static int mkt_fill(int h, void *ctx)
     return r < 0 ? r : mkt_flush(x);
 }
 
-/* a new career (world: its world byte, ct: careerTeam's first two bytes): the item, the market on in World 2026-27 */
-void mkt_new_in(uint32_t world, const uint8_t *ct)
-{
-    uint32_t i;
-    for (i = 0; i < sizeof mkt_item; i++)
-        ((uint8_t *)&mkt_item)[i] = 0;
-    mkt_stop();
-    if (world != 5)
-        return;
-    mkt_item.seed = mkt_seed_force ? mkt_seed_force : *(volatile uint32_t *)0x46C;  /* (DOS/4GW maps the 1st MB) */
-    mkt_item.profile = (uint8_t)(mkt_profile & 1);
-    mkt_item.on = MKT_ON;
-    MKT_TICK(1);                        /* (MC 14/11: the NEW CAREER start's time, in the load's slots 1..7) */
-    mkt_start(ct[0] - 101u < MKT_NCODE ? (uint32_t)(ct[0] - 101) | (uint32_t)ct[1] << 16 : MKT_NOKEY,
-              mkt_item.seed, mkt_item.profile, 1);
-    MKT_TICK(7);
-}
-
 /* after a .CAR was written as car (the market on): NAME.MKT next to it. 1 = not a *.CAR (nothing written), else
    mkt_save_rc's value */
 int mkt_save_car(const char *car)
@@ -533,11 +515,6 @@ extern uint8_t MKT_CT[];                /* careerTeam: +0 its team file, +1 its 
 extern char *MKT_A0;                    /* the game's pseudo register A0 (SaveCareerFile: the file's name) */
 void MKT_SAVE_PREV(void);               /* SAVE_TAIL's previous target: WriteFile, or careerworld's w_save_tail */
 
-void mkt_new(void)
-{
-    mkt_new_in(MKT_WORLD, MKT_CT);
-}
-
 void mkt_car_name(void)                 /* (before WriteFile: it may change A0) */
 {
     const char *s = MKT_A0;
@@ -558,7 +535,7 @@ void mkt_saved(void)
     if ((r = mkt_save_car(mkt_car)) != 1)
         mkt_save_rc = r;
     if (w)
-        w(2);
+        w(3);
 }
 
 __asm__(".globl mkt_save_tail\nmkt_save_tail:\n\tpushal\n\tcall mkt_car_name\n\tpopal\n\tcall MKT_SAVE_PREV\n"

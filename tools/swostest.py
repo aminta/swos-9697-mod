@@ -32814,7 +32814,7 @@ def mkt_menu_check(s, errs, info, want_row=True, toggles=0):
 MKT_TEAM = ('ITALIA', 'SERIE A', None)         # (the career club: Serie A's first)
 
 
-def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False):
+def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False, started=None):
     """A new World 2026-27 career with the row set to `profile` (0: left at REALISTICO; 1: FIRE x3 = TRANQUILLO), then
     the timed save NAME (mkt_timed_save) at CYCLES = MKT_CYCLES. keep(s) after the save (the session still up).
     Returns (ticks, .CAR path) or None."""
@@ -32842,6 +32842,8 @@ def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False
                 if scr.find('TRASFERIMENTI', exact=True) is not None:
                     break
                 press(s, scr, 'CONTINUA') or s.send('fire dump:2')
+            if started:                         # (the career menu reached, before the save)
+                started(s)
             ticks, after, car = mkt_timed_save(s, re.sub('[^a-z0-9]', '', name.lower())[-8:], spp)
             info.append(f'{name}: ' + ('saved (SWOS++: not timed)' if spp else
                                        f'save {ticks} ticks = {ticks / (1193182 / 65536):.2f} s') + f'; then {str(after)[:60]}')
@@ -33039,9 +33041,10 @@ def mkt_wait_check(s, b, k, text, tag, errs, info):
 @scenario
 def mkt_wait_line():
     """4.3 the wait line (Davide 14/11; mktload.c mkt_wait; MC 14/11: 4 languages, width + charset, nothing left): a
-    new World 2026-27 career saved (the line "saving" before NAME.MKT's write) and loaded back ("loading" before its
-    read), in an IT MKT_TEST build; then the same with EN / FR / DE's texts poked into mkt_wtxt (the font is the
-    exe's small one in all four; mkthook.WAIT). Each: mkt_wait_check. IT only (the career's menus)."""
+    new World 2026-27 career started ("preparing the market" before sm_init), saved ("saving" before NAME.MKT's write)
+    and loaded back ("loading" before its read), in an IT MKT_TEST build; then the same save / load with EN / FR / DE's
+    texts poked into mkt_wtxt, and each one's new-career text drawn through the save's slot (the font is the exe's
+    small one in all four; mkthook.WAIT). Each: mkt_wait_check. IT only (the career's menus)."""
     x = it_only('mkt_wait_line')
     if x:
         return x
@@ -33057,16 +33060,22 @@ def mkt_wait_line():
         _, box, st = mkt_load(s, 'MKTWAIT', b, False)
         check(box is None and st['rc'] == 0, f'it: loaded: {box} {st}', errs)
         mkt_wait_check(s, b, 1, mkthook.WAIT['it'][1], 'wait_it_load', errs, info)
+        poke = lambda *t: s.poke(s.result.lin(sy['mkt_wtxt']), b''.join(x.encode('latin1').ljust(40, b'\0') for x in t))
         for lang in ('en', 'fr', 'de'):
-            sv, ld = mkthook.WAIT[lang]
-            s.poke(s.result.lin(sy['mkt_wtxt']), sv.encode('latin1').ljust(40, b'\0') + ld.encode('latin1').ljust(40, b'\0'))
+            sv, ld, nw = mkthook.WAIT[lang]
+            poke(sv, ld, nw)
             _, _, car = mkt_timed_save(s, 'mktw' + lang)
             check(os.path.exists(car[:-4] + '.MKT'), f'{lang}: no .MKT', errs)
             mkt_wait_check(s, b, 0, sv, f'wait_{lang}_save', errs, info)
             _, box, st = mkt_load(s, 'MKTW' + lang.upper(), b, False)
             check(box is None and st['rc'] == 0, f'{lang}: loaded: {box} {st}', errs)
             mkt_wait_check(s, b, 1, ld, f'wait_{lang}_load', errs, info)
-    mkt_career('mkt_wait', b, files, 0, keep, errs, info)
+            poke(nw, ld, nw)                    # (the new career's text through the save's slot: the same drawing)
+            mkt_timed_save(s, 'mktn' + lang)
+            mkt_wait_check(s, b, 0, nw, f'wait_{lang}_new', errs, info)
+            _, box, st = mkt_load(s, 'MKTN' + lang.upper(), b, False)
+    mkt_career('mkt_wait', b, files, 0, keep, errs, info,
+               started=lambda s: mkt_wait_check(s, b, 2, mkthook.WAIT['it'][2], 'wait_it_new', errs, info))
     return not errs, '; '.join(errs + info)
 
 

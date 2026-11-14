@@ -1,5 +1,6 @@
-/* mktload.c - the CPU market's load half (4.3, Mercato CPU), obj4 swreg.MKTLOAD_AT..MKTLOAD_END (MC 14/11: 4 KB after
-   MKTAGE). Linked by mktload.py after mkthook.c, whose symbols it calls (mkthook.h).
+/* mktload.c - the CPU market's load half (4.3, Mercato CPU), obj4 swreg.MKTLOAD_AT..MKTLOAD_END (MC 14/11: 4 KB right
+   after MKTHOOK; MKTAGE after it, last). Linked by mktload.py after mkthook.c, whose symbols it calls (mkthook.h); also
+   the new career's start (mkt_new_in, moved here from MKTHOOK: MC 14/11, the overflow band) and the wait line.
 
    A career load (engine.after_process, after ProcessCareerFile; LoadCareerFile's `call LoadFile` chained first to
    keep the file's name: A0 there) in World 2026-27 (the world byte 5), by the 'MKT0' item it loaded:
@@ -103,10 +104,10 @@ int mkt_from_mkt(MktCtx *x)
    quietend's way - the screen's bottom strip (rows 190-199) cleared in the virtual screen, the text drawn there by the
    game's DrawMenuText (small font), that strip copied to the video memory; then the virtual screen's strip put back as
    it was (a 4 KB DPMI block of its own holds it meanwhile: no DPMI memory, no line). k 0: before NAME.MKT's write,
-   1: before its read; k 2, when that is over: the video memory's strip = the virtual screen's again (MC 14/11: nothing
-   left on the screen). The pseudo registers D0..A6 kept. MKT_H4 builds keep the line drawn, 1 bit a pixel, in
+   1: before its read, 2: before a new career's first season (sm_init); k 3, when that is over: the video memory's
+   strip = the virtual screen's again (MC 14/11: nothing left on the screen). The pseudo registers D0..A6 kept. MKT_H4 builds keep the line drawn, 1 bit a pixel, in
    mkt_wsnap (the harness's check). */
-__attribute__((section(".data"))) char mkt_wtxt[2][40] = { { 0 }, { 0 } };
+__attribute__((section(".data"))) char mkt_wtxt[3][40] = { { 0 }, { 0 }, { 0 } };
 #define MKT_STRIP (10 * 320)
 #ifdef MKT_H4
 __attribute__((section(".data"))) uint8_t mkt_wsnap[MKT_STRIP / 8 + 4] = { 0 };    /* (+ the line's k + 1, 0 none) */
@@ -123,7 +124,7 @@ void mkt_wait(uint32_t k)
     uint32_t r[15], i, bx = 0, cx = MKT_WIN, si = 0, di = 0;
     uint8_t *v = MKT_LINADR + 190 * 320, *t;
     volatile uint8_t *vga = (volatile uint8_t *)0xA0000 + 190 * 320;
-    if (k > 1) {
+    if (k > 2) {
         for (i = 0; i < MKT_STRIP; i++)
             vga[i] = v[i];
         return;
@@ -159,10 +160,10 @@ void mkt_wait(uint32_t k)
     mkt_dpmi(0x0502, &bx, &cx, &si, &di);
 }
 #else
-__attribute__((section(".data"))) uint32_t mkt_waits[3] = { 0, 0, 0 };   /* (host tests: the lines shown, the ends) */
+__attribute__((section(".data"))) uint32_t mkt_waits[4] = { 0, 0, 0, 0 };  /* (host tests: the lines shown, the ends) */
 void mkt_wait(uint32_t k)
 {
-    mkt_waits[k > 2 ? 2 : k]++;
+    mkt_waits[k > 3 ? 3 : k]++;
 }
 #endif
 
@@ -195,6 +196,26 @@ static void mkt_box(void)
 }
 #endif
 
+/* a new career (world: its world byte, ct: careerTeam's first two bytes): the item, the market on in World 2026-27,
+   its first season prepared under the wait line "preparing the market" (MC 14/11: sm_init ~5 s at 13400) */
+void mkt_new_in(uint32_t world, const uint8_t *ct)
+{
+    uint32_t i;
+    for (i = 0; i < sizeof mkt_item; i++)
+        ((uint8_t *)&mkt_item)[i] = 0;
+    mkt_stop();
+    if (world != 5)
+        return;
+    mkt_item.seed = mkt_seed_force ? mkt_seed_force : *(volatile uint32_t *)0x46C;  /* (DOS/4GW maps the 1st MB) */
+    mkt_item.profile = (uint8_t)(mkt_profile & 1);
+    mkt_item.on = MKT_ON;
+    mkt_wait(2);
+    MKT_TICK(1);                        /* (MC 14/11: the NEW CAREER start's time, in the load's slots 1..7) */
+    mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, 1);
+    MKT_TICK(7);
+    mkt_wait(3);
+}
+
 /* a career just loaded as car (world: its world byte, ct: careerTeam's file / ordinal): see the head comment */
 int mkt_load_car(const char *car, uint32_t world, const uint8_t *ct)
 {
@@ -226,7 +247,7 @@ int mkt_load_car(const char *car, uint32_t world, const uint8_t *ct)
         } else {
             mkt_wait(1);                /* (the market on: NAME.MKT about to be read) */
             r = mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, 0);
-            mkt_wait(2);
+            mkt_wait(3);
         }
     }
     if (r) {
@@ -257,6 +278,11 @@ extern uint8_t MKT_WORLD;
 extern uint8_t MKT_CT[];
 void mkt_car_name(void);                /* (mkthook.c: A0's name -> mkt_car) */
 void MKT_LOADFILE(void);                /* LoadCareerFile's `call LoadFile`'s previous target */
+
+void mkt_new(void)
+{
+    mkt_new_in(MKT_WORLD, MKT_CT);
+}
 
 void mkt_loaded(void)
 {

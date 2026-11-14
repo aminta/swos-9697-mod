@@ -28,7 +28,8 @@ def on():
 
 def page_end():
     import swreg
-    return (swreg.MKTLOAD_END + 0xFFF) & ~0xFFF   # (the load half's band, after MKTAGE's: MC 14/11)
+    return (swreg.MKTLOAD_END + 0xFFF) & ~0xFFF   # (the load half's band, the last linked one: MKTAGE after it stays
+                                                  #  unpaged until its code links - then page_end grows to MKTAGE_END)
 
 
 ITEM = 'MKT0'                                   # the save item {seed u32, profile u8, on u8, pad 2} (MC 13/11 S1)
@@ -169,7 +170,7 @@ def patch(p):
                                limit=swreg.MKTHOOK_END, text_obj=4,
                                roots=['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err', 'mkt_line',
                                       'mkt_h2', 'mkt_job', 'mkt_job_team', 'mkt_item', 'mkt_profile', 'mkt_seed_force',
-                                      'mkt_save_rc', 'mkt_new', 'mkt_save_tail', 'mkt_save_car', 'mkt_new_in',
+                                      'mkt_save_rc', 'mkt_save_tail', 'mkt_save_car',
                                       'mkt_dpmi', 'mkt_pass', 'mkt_car', 'mkt_car_name', 'mkt_from', 'mkt_wbuf',
                                       'mkt_waitp', 'mkt_name']
                                      + (['mkt_tk'] if TEST else []))
@@ -178,7 +179,6 @@ def patch(p):
     p.branch(1, site['acpp'], 0xE8, *syms['mkt_h2'][:2])    # h2: cseg_5A6A1's `call AddCareerPoolPlayer`
     p.retarget(1, save_dd, *syms['mkt_save_tail'][:2])      # SaveCareerFile's WriteFile, then NAME.MKT
     engine.ITEM_AT[ITEM] = syms['mkt_item'][:2]
-    engine.CALL_AT['mkt_new'] = syms['mkt_new'][:2]
     LABELS.clear()
     LABELS.update(syms)
     import swe
@@ -194,14 +194,15 @@ def patch(p):
 BOX = {'it': 'DATI MERCATO CPU ASSENTI: RIPARTE A FINE STAGIONE', 'en': 'CPU MARKET DATA MISSING: RESTARTS AT SEASON END',
        'fr': 'DONNEES MERCATO CPU ABSENTES: REPART EN FIN DE SAISON', 'de': 'CPU-MARKT-DATEN FEHLEN: NEUSTART ZUM SAISONENDE'}
 BOX_W = 290                                     # (continueMenu's text entry: 300 wide)
-WAIT = {'it': ('ATTENDERE: SALVATAGGIO', 'ATTENDERE: CARICAMENTO'),    # (Davide 14/11; the strip: x 8 .. 312)
-        'en': ('PLEASE WAIT: SAVING', 'PLEASE WAIT: LOADING'),
-        'fr': ('PATIENTEZ: SAUVEGARDE', 'PATIENTEZ: CHARGEMENT'),
-        'de': ('BITTE WARTEN: SPEICHERN', 'BITTE WARTEN: LADEN')}
+WAIT = {'it': ('ATTENDERE: SALVATAGGIO', 'ATTENDERE: CARICAMENTO', 'ATTENDERE: PREPARAZIONE MERCATO'),
+        'en': ('PLEASE WAIT: SAVING', 'PLEASE WAIT: LOADING', 'PLEASE WAIT: PREPARING MARKET'),
+        'fr': ('PATIENTEZ: SAUVEGARDE', 'PATIENTEZ: CHARGEMENT', 'PATIENTEZ: PREPARATION MERCATO'),
+        'de': ('BITTE WARTEN: SPEICHERN', 'BITTE WARTEN: LADEN', 'BITTE WARTEN: MARKT WIRD VORBEREITET')}
+# (Davide 14/11 the save / load texts; the new career's (MC 14/11) proposed, to Davide via Regia. The strip: x 8 .. 312)
 WAIT_W = 304
 LOAD_ROOTS = ['mkt_from_mkt', 'mkt_load_car', 'mkt_restart_in', 'mkt_loaded', 'mkt_restart', 'mkt_load_name',
               'mkt_load_rc', 'mkt_load_fnv', 'mkt_msg', 'mkt_mk', 'mkt_car_hash', 'mkt_car_mem', 'mkt_car_buf',
-              'mkt_load_pre', 'mkt_load_post', 'mkt_wait', 'mkt_wtxt']
+              'mkt_load_pre', 'mkt_load_post', 'mkt_wait', 'mkt_wtxt', 'mkt_new_in', 'mkt_new']
 
 
 def load_site(p):
@@ -251,7 +252,7 @@ def load_patch(p, ext, flags):
     ext = dict(ext, swe_recover=swefile.LABELS['swe_recover'])
     ext.update({k: LABELS[k][:2] for k in ('mkt_ctx', 'mkt_err', 'mkt_line', 'mkt_item', 'mkt_car', 'mkt_from',
                                            'mkt_dpmi', 'mkt_pass', 'mkt_start', 'mkt_stop', 'mkt_car_name',
-                                           'mkt_name')})
+                                           'mkt_name', 'mkt_profile', 'mkt_seed_force')})
     if TEST:
         ext['mkt_tk'] = LABELS['mkt_tk'][:2]
     ext.update(MKT_LOADFILE=p.call_target(1, site), MKT_ERRTEXT=ins['ERRTEXT'], MKT_A6R=ins['A6R'],
@@ -276,6 +277,7 @@ def load_patch(p, ext, flags):
     p.put(*syms['mkt_msg'][:2], msg.encode('latin1') + b'\0')
     p.branch(1, site, 0xE8, *syms['mkt_load_name'][:2])      # LoadCareerFile's `call LoadFile`: the name first
     engine.CALL_AT['mkt_loaded'] = syms['mkt_loaded'][:2]
+    engine.CALL_AT['mkt_new'] = syms['mkt_new'][:2]          # (engine.after_new; the new career's start lives here)
     LABELS.update(syms)
     print(f'exe: CPU market load half (mktload.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTLOAD_END - end} B '
           f'left to MKTLOAD_END {swreg.MKTLOAD_END:#x}); LoadCareerFile call LoadFile obj1+{site:#x}; box "{msg}"')
@@ -360,9 +362,10 @@ def menu_patch(p, at, syms, lang):
 
 
 def check_pages(p):
-    """before the save: market linked => obj4 pages 18-24 in use (no empty page in a release)"""
+    """before the save: market linked => obj4 pages 18 .. page_end() in use (no empty page in a release)"""
     import modver
     if not on() or modver.is_test():
         return
-    for page in range(17, 24):                  # (0-based: pages 18-24, 0x11000..0x18000; S7 + OBJ1MV fill 0x11800..0x16800)
+    for page in range(17, page_end() // 0x1000):  # (0-based: from page 18, 0x11000, through the last linked band: S7 +
+                                                  #  OBJ1MV fill 0x11800..0x16800, MKTHOOK, MKTLOAD; MC 14/11 order)
         assert any(p.get(4, page * 0x1000, 0x1000)), f'mkthook: obj4 page {page + 1} empty in a release (MC 13/11)'

@@ -829,9 +829,9 @@ def test_mktbin_save_tail():
             w(syms['mkt_ctx'], 0)
         for k, rg in enumerate(regs):
             h.reg(rg, 0x01010000 * (k + 1) + i)
-        w0 = struct.unpack('<III', h.rd(syms['mkt_waits'], 12))
+        w0 = struct.unpack('<IIII', h.rd(syms['mkt_waits'], 16))
         h.call(syms['mkt_save_tail'])
-        assert struct.unpack('<III', h.rd(syms['mkt_waits'], 12)) == (w0[0] + writes, w0[1], w0[2] + writes), \
+        assert struct.unpack('<IIII', h.rd(syms['mkt_waits'], 16)) == (w0[0] + writes, w0[1], w0[2], w0[3] + writes), \
             (i, 'the "saving" line only before a NAME.MKT write, the strip back after it')
         assert h.u32(mark) == 1, (i, 'previous target runs once')
         assert bool(h.reg('eflags') & 0x40) == bool(ok), (i, 'ZF as WriteFile left it')
@@ -882,6 +882,11 @@ def test_mktbin_load_half():
     h.call(S['mkt_new_in'], 5, pct)
     x = h.u32(S['mkt_ctx'])
     assert x, B.MKT_ERR.get(h.u32(S['mkt_err']))
+    assert struct.unpack('<IIII', h.rd(S['mkt_waits'], 16)) == (0, 0, 1, 1), 'a new career: the "preparing" line, the strip back'
+    h.call(S['mkt_new_in'], 4, pct)
+    assert struct.unpack('<IIII', h.rd(S['mkt_waits'], 16)) == (0, 0, 1, 1), 'world 4: no market, no line'
+    h.call(S['mkt_new_in'], 5, pct)
+    x = h.u32(S['mkt_ctx'])
     car = bytes((i * 131 + 7) & 0xFF for i in range(163689))
     h.dos_files['SAVE1.CAR'] = car
     assert h.call(S['mkt_save_car'], h.put_str(b'SAVE1.CAR')) == 0
@@ -898,12 +903,12 @@ def test_mktbin_load_half():
         assert h.u32(S['mkt_load_rc']) == r & 0xFFFFFFFF
         return r, h.u32(S['mkt_ctx']), boxes() - b0
 
-    waits = lambda: struct.unpack('<III', h.rd(S['mkt_waits'], 12))
+    waits = lambda: struct.unpack('<IIII', h.rd(S['mkt_waits'], 16))
 
     def ok_load(tag):
         w0 = waits()
         r, x, nb = load(b'SAVE1.CAR')
-        assert waits() == (w0[0], w0[1] + 1, w0[2] + 1), (tag, 'one "loading" line, then the strip back', w0, waits())
+        assert waits() == (w0[0], w0[1] + 1, w0[2], w0[3] + 1), (tag, 'one "loading" line, then the strip back', w0, waits())
         assert r == 0 and x and nb == 0 and item() == good + (0,), (tag, B.MKT_ERR.get(r, r), item())
         assert _hash(h, x) == mem and h.u32(S['mkt_load_fnv']) == mkt.fnv1a(car), tag
         return x

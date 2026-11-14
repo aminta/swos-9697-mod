@@ -450,7 +450,8 @@ __asm__(".globl mkt_h2\nmkt_h2:\n\tpushal\n\tcall mkt_h2_skip\n\ttestl %eax, %ea
    The 'MKT0' save item (engine.save_item, the .CAR's EN block): {seed, profile, on}. A new career (engine.after_new,
    trailer's new_career_defaults at its first season's start - an abandoned NEW CAREER never gets there: no market, no
    .MKT) in World 2026-27 (the world byte 5) sets seed = the BIOS ticks (mkt_seed_force: the harness's), profile = the
-   NEW CAREER menu's choice (mkt_profile), on = 1, and starts the market (season 1, the human's club found by
+   NEW CAREER menu's choice (mkt_profile; under SWOS++ the row is not shown and the market runs with the default 0
+   REALISTICO: a stated choice, MC 14/11 - no SWOS++ test here), on = 1, and starts the market (season 1, the human's club found by
    careerTeam's file / ordinal in SMW5's club map). Any other career stops it. A career load stops it too (the load
    half reads NAME.MKT back). SaveCareerFile's WriteFile (the trailer's SAVE_TAIL, chained after careerworld's big
    world tail): when it wrote the file (ZF = 1), the market is on and the name is a *.CAR, NAME.MKT is written next to it

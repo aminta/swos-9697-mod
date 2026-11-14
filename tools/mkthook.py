@@ -32,11 +32,14 @@ def page_end():
 
 ITEM = 'MKT0'                                   # the save item {seed u32, profile u8, on u8, pad 2} (MC 13/11 S1)
 # 4.3 the NEW CAREER row (Davide 14/11, texts ok'd via Regia): the market's profile, the engine's 0 realistic / 1 calm
+# Under SWOS++ the row is not added (its menus are its own) and the market still runs, with the default profile 0
+# REALISTICO: a STATED choice (MC 14/11) - mkt_new_in has no SWOS++ test, mkt_profile stays 0 (harness: mkt_spp_career).
 ROW = {'it': ('MERCATO CPU', 'REALISTICO', 'TRANQUILLO'), 'en': ('CPU MARKET', 'REALISTIC', 'CALM'),
        'fr': ('MERCATO CPU', 'REALISTE', 'CALME'), 'de': ('CPU-TRANSFERMARKT', 'REALISTISCH', 'RUHIG')}
 ROW_W = 120                                     # (the label / value boxes: START CAREER AS's, x 30 / 154, 120 wide)
 NE, LBL, VAL, NEXT = 12, 8, 9, 10               # careerMenu's entries: 12; ours copy START CAREER AS (8 / 9), above
 ROW_DY = 20                                     #  CHOOSE TEAM (10): y 105 + 20 = 125 (the gap to 165; no re-pitch)
+TAIL_MAX = 0x400                                # (careerMenu's tail after its entries: 0x46 B seen; g_currentMenu 6500 B)
 
 MENU_ASM = r"""
 ; ---- the NEW CAREER row MERCATO CPU (careerMenu's entries NE / NE+1 = copies of LBL / VAL, ROW_DY lower): VAL -> NE+1 ->
@@ -48,14 +51,35 @@ mkt_mf:
     call PREV_FIN
 mkt_madd:
     pushad
-    cmp byte [SWOSPP], 0FFh             ; SWOS++ running: no row (its careers have no market)
+    cmp byte [SWOSPP], 0FFh             ; SWOS++ running: no row (the market runs with the default profile, REALISTICO)
     jne .x
     mov ebx, MENU_
     cmp word [ebx + 10h], NE            ; (the game's 12 entries, nothing after them: not added yet)
     jne .x
-    lea edi, [ebx + 16h + NE * 38h]
-    cmp [ebx + 12h], edi
-    jne .x
+    lea edx, [ebx + 16h + NE * 38h]     ; the entries' end = the tail's start: what UnpackMenu stored after them (+12h
+    mov ecx, [ebx + 12h]                ;  its end; NATIONALITY's 'ENG' text, entry 7 +26h -> tail+0, M-b 14/11)
+    sub ecx, edx
+    jb .x                               ; (an end before the entries': not this layout)
+    cmp ecx, TAIL_MAX
+    ja .x
+    lea esi, [edx + ecx - 1]            ; the tail moved up by the two new entries (backwards: it overlaps)
+    lea edi, [esi + 2 * 38h]
+    std
+    rep movsb
+    cld
+    mov ecx, [ebx + 12h]
+    lea esi, [ebx + 16h + 26h]
+    mov eax, NE
+.p: mov edi, [esi]                      ; each entry's text pointer into the tail: moved with it
+    cmp edi, edx
+    jb .q
+    cmp edi, ecx
+    jae .q
+    add dword [esi], 2 * 38h
+.q: add esi, 38h
+    dec eax
+    jnz .p
+    mov edi, edx
     lea esi, [ebx + 16h + LBL * 38h]
     mov ecx, 2 * 38h
     rep movsb
@@ -221,7 +245,7 @@ def menu_patch(p, at, syms, lang):
     sym = {'PREV_INIT': prev[0], 'PREV_FIN': prev[1], 'SWOSPP': controls.locate(p)['SWOSPP'],
            'MENU_': zones._current_menu(p), 'DRAWITEM': (1, cpucards.find(p)['DRAWITEM']),
            'PROFILE': syms['mkt_profile'][:2], 'NE': (0, NE), 'LBL': (0, LBL), 'VAL': (0, VAL), 'NEXT': (0, NEXT),
-           'ROW_DY': (0, ROW_DY), 'LBL_S': (0, q(lbl)), 'V0_S': (0, q(v0)), 'V1_S': (0, q(v1))}
+           'ROW_DY': (0, ROW_DY), 'TAIL_MAX': (0, TAIL_MAX), 'LBL_S': (0, q(lbl)), 'V0_S': (0, q(v0)), 'V1_S': (0, q(v1))}
     code, fix, rel = nasmcave.assemble_obj(MENU_ASM, at, sym, 4)
     lab = nasmcave.labels(MENU_ASM, at, sym)
     assert not any(p.get(4, at, len(code)))

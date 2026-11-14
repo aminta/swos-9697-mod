@@ -1331,6 +1331,7 @@ class Screen:
         mem = r.read(m, 0x16 + n * 0x38)
         ptrs = [struct.unpack_from('<I', mem, 0x16 + i * 0x38 + 0x26)[0] for i in range(n)]
         ptrs = [p if 0x1000 < p < MEMSIZE - 64 else 0 for p in ptrs]
+        self.ptrs = ptrs                            # (4.3 mkt_row: a string table entry's value is read through it)
         out = [p for p in ptrs if p and not r.cached(p, 64)]
         if out and max(out) - min(out) < 0x100000:     # texts outside the cached ranges: one dump for all
             r.read(min(out), max(out) + 64 - min(out))
@@ -32600,17 +32601,20 @@ def world_ns():
 
 
 
-def new_career(s, country, league, team, continent='EUROPA', original=False):
+def new_career(s, country, league, team, continent='EUROPA', original=False, menu=None):
     """Main menu -> CARRIERA -> SCEGLI SQUADRA -> continent -> country -> league -> team -> the
     chairman's note -> career menu. original=True: the 1996-97 CARRIERA (career_entry) even where the green
     CARRIERA 2026-27 button exists - else a plain 'CARRIERA' takes the green one on such builds (the callers that
-    rely on that: cpu_* / gk_inj / foreign_buy / fin_statement, I10p 05/11)."""
+    rely on that: cpu_* / gk_inj / foreign_buy / fin_statement, I10p 05/11). menu(s): called on the NEW CAREER screen
+    (after CARRIERA, before SCEGLI SQUADRA; 4.3 mkt_profile_menu: the MERCATO CPU row)."""
     for t in ('CARRIERA', 'SCEGLI SQUADRA', continent):
         walk(s, career_entry(s, t) if original else t, 3)
         sc = s.screen()                         # (a career already held in this session: CARRIERA asks first -
         if t == 'CARRIERA' and sc.find('SCEGLI SQUADRA', exact=True) is None and \
                 sc.find('CONTINUA', exact=True) is not None and sc.find('ABBANDONA', exact=True) is not None:
             walk(s, 'CONTINUA', 3)              #  CONTINUA = a new one, ABBANDONA = back)
+        if t == 'CARRIERA' and menu:            # (4.3: menu(s) on the NEW CAREER screen, before SCEGLI SQUADRA)
+            menu(s)
     for _ in range(60):                         # the countries (columns): one key at a time by the geometry, fire
         scr = s.screen()                        # only on a selection still there one pause later (a move can be
         i = scr.find(country, exact=True)       # taken twice)
@@ -32633,6 +32637,338 @@ def new_career(s, country, league, team, continent='EUROPA', original=False):
     walk(s, team, 3)
     s.send('fire dump:3')
 
+
+# ---- 4.3 the CPU market (tools/mkthook.c / .py): the NEW CAREER row MERCATO CPU, the .MKT save and its time (M-b) ----
+MKT_CYCLES = '26800'            # (the 486 the market's DOS timings use: mercato-slices.md, 26800 / 13400 cycles)
+
+
+def mkt_build(lang=None, test='1'):
+    """An MKT_TEST build (MKTHOOK on, MKT_H4) of this checkout in `lang` (default SWOSTEST_UI) with the World 2026-27 of
+    world_data() (as q27_run: ddr + the world's files); MKT_BUILD: a ready dir (its ITALIAN.EXE that language's)."""
+    if os.environ.get('MKT_BUILD'):
+        return os.environ['MKT_BUILD']
+    src = world_data()
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    return build('mkt43', env={'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]),
+                               'MKT_TEST': test}, lang=lang or UI)
+
+
+def mkt_files(b):
+    """{game path: source} of the DATA files a market career start reads, for build b: MARKET.BIN (the engine checkout's,
+    sm_run_blob.market_bin), PIDMAP.W5 (pidmap over world_data()) and SMW5.DAT (mksmw5 over world_data() and b's own
+    team / pool files: the sizes + FNVs the exe checks are b's); made once per build in WORK/mktdata/<b> (MKT_DATA: a
+    ready dir of the three, e.g. for remote_run.sh)"""
+    out = os.environ.get('MKT_DATA') or os.path.join(WORK, 'mktdata', os.path.basename(os.path.normpath(b)))
+    names = ('MARKET.BIN', 'SMW5.DAT', 'PIDMAP.W5')
+    if not all(os.path.exists(os.path.join(out, n)) for n in names):
+        sys.path.insert(0, os.path.join(ROOT, 'tools'))
+        sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
+        import mksmw5
+        import pidmap
+        import sm_run_blob
+        src = world_data()
+        tmp = f'{out}.tmp{os.getpid()}'
+        shutil.rmtree(tmp, ignore_errors=True)
+        os.makedirs(os.path.join(tmp, 'd'))
+        for f in os.listdir(os.path.join(b, 'DATA')):
+            if f.upper().startswith(('TMW5.', 'XTW5.', 'RS5', 'XP5')):
+                shutil.copy(os.path.join(b, 'DATA', f), os.path.join(tmp, 'd', f.upper()))
+        reg, _ = pidmap.update(None, pidmap.world_rows(src), 5)
+        pm = pidmap.pidmap_bytes(reg)
+        open(os.path.join(tmp, 'd', 'PIDMAP.W5'), 'wb').write(pm)
+        smw5, _ = mksmw5.build(src, os.path.join(tmp, 'd'))
+        open(os.path.join(tmp, 'SMW5.DAT'), 'wb').write(smw5)
+        open(os.path.join(tmp, 'PIDMAP.W5'), 'wb').write(pm)
+        shutil.copy(sm_run_blob.market_bin(), os.path.join(tmp, 'MARKET.BIN'))
+        shutil.rmtree(os.path.join(tmp, 'd'))
+        shutil.rmtree(out, ignore_errors=True)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        os.rename(tmp, out)
+    return {os.path.join('DATA', n): os.path.join(out, n) for n in names}
+
+
+def mkt_syms(b):
+    """build b's mkthook symbols {name: (obj, offset)} (HOSTTEST_SYMS' ITALIAN.syms.json)"""
+    return {k: tuple(v) for k, v in json.load(open(os.path.join(b, 'ITALIAN.syms.json'))).get('mkthook', {}).items()}
+
+
+def mkt_row(s):
+    """The NEW CAREER screen's MERCATO CPU row: (label as drawn, value as drawn, value entry, its y) or None. The
+    label = an entry whose drawn text is mkthook.ROW[UI][0]; the value = the entry after it (type 10: the string table
+    {dd the word, dw the first index, dd the strings} read through the entry's pointer)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkthook
+    scr, r = s.screen(), s.result
+    lbl = mkthook.ROW[UI][0]
+    i = next((k for k, raw in enumerate(scr.raw) if raw.decode('latin-1') == lbl and not scr.entries[k][2]), None)
+    if i is None or i + 1 >= len(scr.ptrs) or not scr.ptrs[i + 1]:
+        return None
+    tab = scr.ptrs[i + 1]
+    word, first = struct.unpack('<IH', r.read(tab, 6))
+    v = struct.unpack('<H', r.read(word, 2))[0]
+    sp = struct.unpack('<I', r.read(tab + 6 + 4 * (v - first), 4))[0] if 0 <= v - first < 2 else 0
+    val = r.read(sp, 32).split(b'\0')[0].decode('latin-1') if sp else f'?{v}'
+    return lbl, val, i + 1, scr.geom[i + 1][1]
+
+
+def mkt_toggle(s, row):
+    """FIRE on the row's value (walk: select it, fire); the row read again"""
+    walk(s, row[2], 2)
+    return mkt_row(s)
+
+
+def mkt_ticks(s):
+    return struct.unpack('<I', s.result.read(0x46C, 4))[0]
+
+
+def mkt_timed_save(s, name, spp=False):
+    """Career menu -> ESCI -> main menu SALVA CARRIERA -> the name typed (a pause), then ENTER and a pause at the next
+    menu frame: the BIOS ticks (0:46C) between the two pauses = WriteFile + NAME.MKT + the frame back (emulated time:
+    CYCLES fixed). Returns (ticks, the screen after, the .CAR path)."""
+    press(s, s.screen(), 'ESCI', wait=3)
+    if press(s, s.screen(), 'SALVA CARRIERA', wait=3) is None:
+        raise AssertionError(f'no SALVA CARRIERA: {s.screen()}')
+    s.log.append(f'[mkt] save dialog: {s.screen()}')
+    keys = name_entry(name)
+    assert keys.endswith(' enter:1')
+    if spp:                                     # (SWOS++: typed in one go, ENTER held longer - as tac_name_swospp; no
+        s.send(keys[:-len(' enter:1')] + ' enter:2 dump:3')   #  pause inside the text input: no timing here)
+        return 0, s.screen(), os.path.join(s.result.game, name.upper() + '.CAR')
+    s.send(keys[:-len(' enter:1')] + ' dump:1')
+    s.log.append(f'[mkt] name typed: {s.screen()}')
+    t0 = mkt_ticks(s)
+    s.send('enter dump:0')
+    t1 = mkt_ticks(s)
+    return (t1 - t0) & 0xFFFFFFFF, s.screen(), os.path.join(s.result.game, name.upper() + '.CAR')
+
+
+def mkt_item_of(car):
+    """the .CAR's 'MKT0' item (its EN block: word id = crc32 & FFFF, word length 8): (seed, profile, on) or None"""
+    import zlib
+    d = open(car, 'rb').read()
+    k = d.find(struct.pack('<HH', zlib.crc32(b'MKT0') & 0xFFFF, 8))
+    return struct.unpack_from('<IBB', d, k + 4) if k >= 0 else None
+
+
+def mkt_check_pair(car, profile, errs, tag):
+    """NAME.MKT next to car: mkt.py parses it, car_fnv = the .CAR's FNV-1a, world 5, the profile; the .CAR's MKT0
+    on with that profile. Returns a short report."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
+    import mkt
+    it = mkt_item_of(car) if os.path.exists(car) else None
+    check(it is not None and it[1:] == (profile, 1), f'{tag}: MKT0 {it} (want profile {profile}, on 1)', errs)
+    mk = car[:-4] + '.MKT'
+    if not check(os.path.exists(mk), f'{tag}: {os.path.basename(mk)} not written ({sorted(os.listdir(os.path.dirname(car)))})', errs):
+        return f'{tag}: MKT0 {it}, no .MKT'
+    b = open(mk, 'rb').read()
+    try:
+        h = mkt.parse(b)['head']
+    except Exception as e:
+        check(False, f'{tag}: {os.path.basename(mk)} does not parse ({type(e).__name__}: {e})', errs)
+        return f'{tag}: .MKT {len(b)} B unparsed'
+    cf = mkt.fnv1a(open(car, 'rb').read())
+    check(h['car_fnv'] == cf and h['world'] == 5 and h['profile'] == profile and h['season'] == 1 and
+          it is not None and h['seed'] == it[0], f"{tag}: .MKT head car_fnv {h['car_fnv']:08x} (.CAR {cf:08x}) world "
+          f"{h['world']} profile {h['profile']} season {h['season']} seed {h['seed']:#x} (MKT0 {it})", errs)
+    return f"{tag}: MKT0 {it[0]:#x}/{it[1]}/{it[2]}, .MKT {len(b)} B (human {h['human']}, pairs the .CAR)"
+
+
+def mkt_menu_check(s, errs, info, want_row=True, toggles=0):
+    """menu(s) for new_career: the row there (want_row) at y 125 showing REALISTICO (the default), then `toggles` FIREs,
+    each flipping it; or no row (SWOS++)"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkthook
+    _, v0, v1 = mkthook.ROW[UI]
+    row = mkt_row(s)
+    if not want_row:
+        check(row is None, f'a row under SWOS++: {row}', errs)
+        info.append('no row' if row is None else f'row {row}')
+        return
+    if not check(row is not None, f'no {mkthook.ROW[UI][0]} row: {s.screen()}', errs):
+        return
+    check(row[1] == v0 and row[3] == 105 + mkthook.ROW_DY, f'row {row} (want {v0} at y {105 + mkthook.ROW_DY})', errs)
+    seen = [row[1]]
+    for k in range(toggles):
+        row = mkt_toggle(s, row)
+        seen.append(row[1] if row else None)
+        check(row is not None and row[1] == (v1, v0)[k % 2], f'FIRE {k + 1}: {row}', errs)
+        if row is None:
+            break
+    if toggles:
+        s.shot(f'row_{UI}')
+        nat = lambda: (lambda sc: sc.raw[7].decode('latin-1') if len(sc.raw) > 7 else '')(s.screen())
+        n0 = nat()                              # (NATIONALITY's text lives after the entries: moved for the row;
+        for _ in range(10):                     #  ChangeNationality writes it through the entry's pointer, on
+            sc = s.screen()                     #  FIRE + a direction)
+            if sc.selected == 7:
+                break
+            s.send(sc.path(7)[0] + ' dump:0.5')
+        s.send('fire+right dump:2')
+        n1 = nat()
+        check(re.fullmatch('[A-Z]{3}', n0) and re.fullmatch('[A-Z]{3}|OTHER', n1) and n1 != n0 and mkt_row(s) is not None,
+              f'NATIONALITY with the row: {n0!r} -> FIRE+RIGHT -> {n1!r}, row {mkt_row(s)}', errs)
+        seen.append(f'nationality {n0} -> {n1}')
+    info.append(f"{UI}: {mkthook.ROW[UI][0]} {' -> '.join(map(str, seen))}")
+
+
+MKT_TEAM = ('ITALIA', 'SERIE A', None)         # (the career club: Serie A's first)
+
+
+def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False):
+    """A new World 2026-27 career with the row set to `profile` (0: left at REALISTICO; 1: FIRE x3 = TRANQUILLO), then
+    the timed save NAME (mkt_timed_save) at CYCLES = MKT_CYCLES. keep(s) after the save (the session still up).
+    Returns (ticks, .CAR path) or None."""
+    global SPP_STEP
+    old, old_step = os.environ.get('CYCLES'), SPP_STEP
+    os.environ['CYCLES'] = old or MKT_CYCLES
+    files = dict(files, **{'SETUP.DAT': setup_file(name, 0)})   # (World 2026-27 the default: CARRIERA's world)
+    SPP_STEP = SPP_STEP or spp                  # (SWOS++: press() one tap at a time, as tac_name_swospp)
+    try:
+        with Session(name, b, files, 'dump:3', timeout, timer=spp) as s:
+            if s.wait().outcome != 'dump':
+                errs.append(f'{name}: no first pause ({s.result})')
+                return None
+            if spp:
+                ok, why = swospp_on(s.result, os.path.join(s.run, 'SWOS', 'ITALIAN.EXE'))
+                check(ok, f'{name}: SWOS++ not running: {why}', errs)
+            ct, lg, tm = MKT_TEAM               # (SWOS++: ITALY lists its clubs at once, no league step)
+            new_career(s, ct, None if spp else lg, tm,
+                       menu=lambda s: mkt_menu_check(s, errs, info, not spp, 3 if profile else 0))
+            if s.result.outcome != 'dump':
+                errs.append(f'{name}: after the club pick: {s.result}')
+                return None
+            for _ in range(6):                  # (to the career menu: chairman's notes ...)
+                scr = s.screen()
+                if scr.find('TRASFERIMENTI', exact=True) is not None:
+                    break
+                press(s, scr, 'CONTINUA') or s.send('fire dump:2')
+            ticks, after, car = mkt_timed_save(s, re.sub('[^a-z0-9]', '', name.lower())[-8:], spp)
+            info.append(f'{name}: ' + ('saved (SWOS++: not timed)' if spp else
+                                       f'save {ticks} ticks = {ticks / (1193182 / 65536):.2f} s') + f'; then {str(after)[:60]}')
+            if keep:
+                keep(s)
+            return ticks, car
+    finally:
+        SPP_STEP = old_step
+        if old is None:
+            os.environ.pop('CYCLES', None)
+        else:
+            os.environ['CYCLES'] = old
+
+
+@scenario
+def mkt_profile_menu():
+    """4.3 the CPU market's NEW CAREER row (Davide 14/11; mkthook.py MENU_ASM; MKT_TEST build of World 2026-27 with
+    MARKET.BIN / SMW5.DAT / PIDMAP.W5 in DATA). Every SWOSTEST_UI: CARRIERA's screen shows MERCATO CPU (the exe's own
+    words: CPU MARKET, MERCATO CPU, CPU-TRANSFERMARKT) at y 125 with REALISTICO (the default), FIRE flips it to
+    TRANQUILLO and back (x3: TRANQUILLO). IT also: two careers started from it, TRANQUILLO and REALISTICO left
+    alone: each SALVA CARRIERA writes the .CAR with MKT0 {seed, profile, on 1} and NAME.MKT next to it (mkt.py: its
+    car_fnv = the .CAR's FNV-1a, world 5, that profile, season 1). The save times at CYCLES 26800 (a 486, as the
+    market's DOS timings) are reported (mkt_save_timing: the measure)."""
+    errs, info = [], []
+    b = mkt_build()
+    files = mkt_files(b)
+    if UI != 'it':
+        with Session(f'mkt_menu_{UI}', b, files, 'dump:3', 300) as s:
+            if s.wait().outcome != 'dump':
+                return False, f'no first pause ({s.result})'
+            walk(s, 'CARRIERA', 3)
+            mkt_menu_check(s, errs, info, True, 3)
+        return not errs, '; '.join(errs + info)
+    for prof, tag in ((1, 'mkt_prof_calm'), (0, 'mkt_prof_real')):
+        got = mkt_career(tag, b, files, prof, None, errs, info)
+        if got:
+            info.append(mkt_check_pair(got[1], prof, errs, tag))
+    return not errs, '; '.join(errs + info)
+
+
+def mkt_rc(b):
+    """keep(s) for mkt_career: mkthook's mkt_save_rc / mkt_profile / mkt_ctx read at the pause after the save"""
+    sy = mkt_syms(b)
+    out = {}
+
+    def keep(s):
+        for k, n in (('mkt_save_rc', 4), ('mkt_profile', 2), ('mkt_ctx', 4)):
+            if k in sy:
+                v = s.result.read(s.result.lin(sy[k]), n)
+                out[k] = struct.unpack('<i' if n == 4 else '<H', v)[0]
+    return keep, out
+
+
+@scenario
+def mkt_save_timing():
+    """4.3 MC (1a): SALVA CARRIERA's time with the CPU market's NAME.MKT, in emulated time (BIOS ticks; DOSBox's disk
+    costs none: the MiSTer's is the real measure) at CYCLES 26800 and 13400 (MKT_TIMING_CYCLES; the 486 of the market's
+    DOS timings, mercato-slices.md). A new World 2026-27 career (REALISTICO) saved at its first career menu: market ON
+    (MARKET.BIN + SMW5.DAT + PIDMAP.W5 in DATA: the .CAR + NAME.MKT, mkt_save_rc 0) and OFF (the same build without
+    MARKET.BIN: the start refused, no .MKT, mkt_save_rc 1): fire -> the menu back. The difference = NAME.MKT's cost
+    (the .CAR re-read for car_fnv + the state written through the atomic save). IT only."""
+    x = it_only('mkt_save_timing')
+    if x:
+        return x
+    errs, info = [], []
+    b = mkt_build()
+    files = mkt_files(b)
+    off = {k: v for k, v in files.items() if not k.endswith('MARKET.BIN')}
+    hz = 1193182 / 65536
+    old = os.environ.get('CYCLES')
+    try:
+        for cyc in os.environ.get('MKT_TIMING_CYCLES', '26800,13400').split(','):
+            os.environ['CYCLES'] = cyc
+            t = {}
+            for tag, f in (('on', files), ('off', off)):
+                keep, rc = mkt_rc(b)
+                got = mkt_career(f'mkt_time_{tag}_{cyc}', b, f, 0, keep, errs, [])
+                if not got:
+                    continue
+                t[tag] = got[0]
+                mk = got[1][:-4] + '.MKT'
+                if tag == 'on':
+                    check(rc.get('mkt_save_rc') == 0 and os.path.exists(mk), f'{cyc} on: rc {rc}, .MKT '
+                          f'{os.path.exists(mk)}', errs)
+                    info.append(f'{cyc} on: .CAR {os.path.getsize(got[1])} B + .MKT '
+                                f'{os.path.getsize(mk) if os.path.exists(mk) else 0} B in {got[0]} ticks ({got[0] / hz:.2f} s)')
+                else:
+                    check(rc.get('mkt_save_rc') == 1 and not os.path.exists(mk), f'{cyc} off: rc {rc}, .MKT '
+                          f'{os.path.exists(mk)}', errs)
+                    info.append(f'{cyc} off: .CAR {os.path.getsize(got[1]) if os.path.exists(got[1]) else 0} B in '
+                                f'{got[0]} ticks ({got[0] / hz:.2f} s)')
+            if len(t) == 2:
+                info.append(f'{cyc}: NAME.MKT costs {t["on"] - t["off"]} ticks = {(t["on"] - t["off"]) / hz:.2f} s')
+    finally:
+        if old is None:
+            os.environ.pop('CYCLES', None)
+        else:
+            os.environ['CYCLES'] = old
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+def mkt_spp_career():
+    """4.3 MC 14/11, the stated SWOS++ choice: under SWOS++ 1.9.2.2 (SWOSTEST_UI=en, an English MKT_TEST build with
+    SWOS++ installed as swefile_layer's) CAREER's screen has no CPU MARKET row, and a new World 2026-27 career still
+    runs the market with the default profile: its save writes the .CAR with MKT0 {seed, 0 REALISTIC, on 1} and NAME.MKT
+    (mkt.py: car_fnv = the .CAR's, world 5, profile 0)."""
+    if UI != 'en':
+        return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+    import swospp
+    errs, info = [], []
+    b = mkt_build()
+    files = mkt_files(b)
+    d = xdir('mkt_spp')
+    shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(b, d)
+    exe = os.path.join(d, 'ITALIAN.EXE')
+    shutil.copy(exe, exe + '.nospp')
+    swospp.install(exe + '.nospp', exe)
+    pp = os.path.join(MAIN, 'internal', 'swospp-test')
+    files = dict(files, **{'LOADER.BIN': os.path.join(pp, 'loader.bin'), 'SWOSPP.BIN': os.path.join(pp, 'swospp.bin')})
+    keep, rc = mkt_rc(b)
+    got = mkt_career('mkt_spp', d, files, 0, keep, errs, info, spp=True)
+    if got:
+        info.append(mkt_check_pair(got[1], 0, errs, 'spp'))
+        check(rc.get('mkt_save_rc') == 0 and rc.get('mkt_profile') == 0, f'spp: {rc}', errs)
+    return not errs, '; '.join(errs + info)
 
 def league_table(r, base, n):
     """Rows (played, won, drawn, lost, for, against, points) of a league slot's table (18-byte rows from +2B3h, in

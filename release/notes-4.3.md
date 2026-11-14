@@ -18,6 +18,7 @@
          relegated, at most 1 tail case in 12 runs that comes straight back; Brazil <= 3 and Argentina <= 2 a run
          (as in reality, Davide 15/11); B rel. zone <= 5, C bottom third <= 19, D top half >= 90%, E top 4 / median
          1.25-1.31 at season 20
+         RC GATE (MC 15/11): giants.py gate PASS on the rc's rules; rerun after every rules.py change
      [ ] 1996-97 ages from benefactor_r's table (OpenSWOS Career+ fork; measure only, internal/ages9697): credit in
          README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it -->
 ## English

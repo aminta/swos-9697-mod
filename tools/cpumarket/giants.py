@@ -1,6 +1,7 @@
 """The giants gate (Davide 15/11): over 20 seasons the CPU market must keep the big clubs big.
 
-  python3 tools/cpumarket/giants.py run PROFILE SEED OUT.json [--seasons 20] [--mix M]
+  python3 tools/cpumarket/giants.py run PROFILE SEED OUT.json [--seasons 20] [--mix M] [--frozen]
+    (--frozen: the career option AGEING = NO, Davide 12/11: no ageing, retirement, contract end or youngsters)
   python3 tools/cpumarket/giants.py gate OUT_DIR/*.json          (exit 1 on a FAIL)
 
 The gate takes the 12 runs realistic + calm x seeds 1..6 (each run ~5-25 min; run them in parallel:
@@ -37,7 +38,7 @@ B_MAX, C_MAX, D_MIN, E_RANGE = 5, 19, 0.90, (1.25, 1.31)
 CHECK = (5, 10, 20)
 
 
-def run(profile, seed, out, seasons=20, mix=None):
+def run(profile, seed, out, seasons=20, mix=None, frozen=False):
     import oracle_i as O
     if mix is not None:                 # tuning only: YOUTH_LEVEL_MIX override (the rules keep theirs)
         O.I.YOUTH_MIX256 = round(mix * 256)
@@ -70,7 +71,7 @@ def run(profile, seed, out, seasons=20, mix=None):
 
     O.World.__init__, O.World.season_end = init, season_end
     try:
-        res, w = O.run(seasons=seasons, seed=seed, profile=profile, league='int', quiet=True)
+        res, w = O.run(seasons=seasons, seed=seed, profile=profile, league='int', quiet=True, frozen=frozen)
     finally:
         O.World.__init__, O.World.season_end = _init, _se
     yo = [m for m in w.moves if m[1] == 'youth']
@@ -129,7 +130,7 @@ def gate(files):
         print(f"| {run_} | {len(r['A'])} {' '.join(n + ('' if b else ' (stayed down)') for n, b in r['A'])} | "
               f"{'/'.join(str(r['loose'][c]) for c in LOOSE)} | {r['B']} | {r['C']} | "
               + '/'.join(f'{v:.0%}' for v in d.values()) + f" | {r['E']:.2f} | "
-              + (f"{y['floor'] / y['n']:.1%}" if y else '-') + ' |')
+              + (f"{y['floor'] / y['n']:.1%}" if y and y['n'] else '-') + ' |')
         for n, b in r['A']:
             (tails if b else fails).append(f'{run_}: A {n}' + ('' if b else ' relegated, not straight back'))
         fails += [f'{run_}: A-BR {c} {r["loose"][c]} > {LOOSE[c]}' for c in LOOSE if r['loose'][c] > LOOSE[c]]
@@ -149,6 +150,9 @@ if __name__ == '__main__':
     if a and a[0] == 'run':
         kw = {}
         rest = a[1:]
+        if '--frozen' in rest:
+            kw['frozen'] = True
+            rest.remove('--frozen')
         while '--seasons' in rest or '--mix' in rest:
             k = next(x for x in rest if x in ('--seasons', '--mix'))
             j = rest.index(k)

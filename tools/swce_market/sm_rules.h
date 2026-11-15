@@ -15,7 +15,7 @@
 #define SM_YOUTH_BELOW16         160
 #define SM_YOUTH_FEEDBACK        3
 #define SM_YOUTH_K               97
-#define SM_YOUTH_MIX256          77
+#define SM_YOUTH_MIX256          (-38)
 #define SM_YOUTH_MED_NONE16      80
 #define SM_FILLER_BELOW16        64
 #define SM_FILLER_K              55
@@ -49,7 +49,7 @@
 #define SM_SATIATION16           24
 #define SM_SATIATION_MAX         3
 #define SM_EXODUS_STREAK         2
-#define SM_RULES_VERSION         3
+#define SM_RULES_VERSION         4
 #define SM_LG_STEP               44
 #define SM_LG_BMAX               128
 #define SM_LG_KMAX               24
@@ -76,5 +76,10 @@ extern const uint32_t sm_eb65536[769];
 extern const uint32_t sm_lg_lamh16[2 * SM_LG_BMAX + 1], sm_lg_lama16[2 * SM_LG_BMAX + 1];
 extern const uint32_t sm_lg_p0h[2 * SM_LG_BMAX + 1], sm_lg_p0a[2 * SM_LG_BMAX + 1];   /* index b + SM_LG_BMAX */
 extern const SmProfile sm_profiles[2];   /* [0] realistic, [1] calm */
+
+/* the one signed shift: floor(x / 2^n) for any int32_t (C's >> on a negative value is implementation-
+   defined; oracle_i.asr = Python's >>, a floor); every signed shift of the module goes through it */
+static inline int32_t sm_asr(int32_t x, unsigned n)
+{ return n == 0 ? x : x >= 0 ? x >> n : -(int32_t)((((uint32_t)0 - (uint32_t)x) + ((1u << n) - 1u)) >> n); }
 
 #endif

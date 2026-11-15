@@ -61,12 +61,12 @@ def run(profile, seed, out, seasons=20, mix=None):
         snap['rel'] = {cn: {d: (co['divs'][d].get('relegated', 0) or 0) for d in range(len(co['divs']))}
                        for cn, co in self.countries.items()}
 
-    def season_end(self, final):
+    def season_end(self, final, *a, **k):               # (C6: cset, cs, native passed through)
         lv = levels(self)
         tab = {r[0]: (pos + 1, len(rows)) for rows in final.values() for pos, r in enumerate(rows)}
         snap['seasons'].append({i: [self.strength(c)] + list(lv.get(i, (None, None, None)))
                                 + list(tab.get(i, (None, None))) for i, c in enumerate(self.clubs)})
-        return _se(self, final)
+        return _se(self, final, *a, **k)
 
     O.World.__init__, O.World.season_end = init, season_end
     try:

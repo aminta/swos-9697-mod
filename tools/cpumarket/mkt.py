@@ -11,9 +11,10 @@ sm_hash (players, clubs): the same numbers as sm_run's traces / the oracle's gol
 import struct
 import sys
 
-MAGIC, FORMAT, RULES = b'SMK1', 1, 3          # (RULES = the engine's SM_RULES_VERSION)
+MAGIC, FORMAT, RULES = b'SMK1', 1, 4          # (RULES = the engine's SM_RULES_VERSION; 4: C6, a v3 file is refused)
 MODE_FULL = 0                                 # header +112: the form (SM_MKT_MODE_FULL; MC 14/11, reserved for a later one)
 HPID, NCO, SQUAD_CAP, ROLES, Q_MAX16 = 32, 256, 32, 4, 784
+SE_HEAD = 76                                  # SmSeasonEnd's packed head (C6: phase native cs grp pad next rng[2] cset)
 HEAD = [  # (offset, struct code, name) in the 128-B header (sm_mkt.c f_head + the fixed fields)
     (0, '4s', 'magic'), (4, 'H', 'format'), (6, 'H', 'rules'), (8, 'I', 'size'), (12, 'I', 'car_fnv'),
     (16, 'I', 'played_fnv'), (20, 'B', 'world'), (21, 'B', 'mk'), (22, 'B', 'profile'), (23, 'B', 'open'),
@@ -39,7 +40,7 @@ def fnv1a(b, h=0x811C9DC5):
 
 def _sizes(h, clubs):
     nc, nk = h['nc'], h['nkeys']
-    return [4 * HPID, 3 * NCO, 8 * nk, 16 * h['np'], clubs, 28 + 2 * nc + 4 * nk, 8 + 4 * nk, 8 + 10 * nc, 16 * h['nlog']]
+    return [4 * HPID, 3 * NCO, 8 * nk, 16 * h['np'], clubs, 28 + 2 * nc + 4 * nk, SE_HEAD + 4 * nk, 8 + 10 * nc, 16 * h['nlog']]
 
 
 def parse(b, nc=None, nkeys=None, start_year=None):
@@ -111,7 +112,10 @@ def _check(d):
         sq += len(c[-1])
     win, se, lg = d['win'], d['se'], d['lg']
     if sq != inclub or (h['open'] == 1) != (win[0] == 1) or (h['open'] == 2) != (se[0] != 0) \
-            or h['lg_open'] != (lg[0] == 1) or win[0] > 1 or win[1] > 1 or se[0] > 5 or any(se[1:4]) or lg[0] > 1 \
+            or h['lg_open'] != (lg[0] == 1) or win[0] > 1 or win[1] > 1 or se[0] > 5 or se[1] > 1 or any(se[6:8]) \
+            or struct.unpack_from('<I', se, 8)[0] > h['nc'] + 1 \
+            or struct.unpack_from('<H', se, 4)[0] not in range(NCO) and struct.unpack_from('<H', se, 4)[0] != 0xFFFF \
+            or lg[0] > 1 \
             or lg[1] > 1 or lg[2] > 3 or lg[3] or any(lg[6:8]):
         raise Bad('the open state')
     nbuy, nxt = struct.unpack_from('<HH', win, 2)

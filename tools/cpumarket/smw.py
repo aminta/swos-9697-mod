@@ -18,8 +18,16 @@ world.smw (all little-endian):
   per club: u16 home (the clubs.csv country, interned), u16 league country (0xFFFF none), i16 local division (-1),
       u16 level key, u16 players, then u32 player ids (arrival order)
   per player: u8 role (0 G, 1 D, 2 M, 3 A), u16 nat, u16 born, u16 q16, i16 club
-tables-*.smt: 'SMT1' u16 seasons; per season: u16 tables; per table: u16 country, u16 local division, u16 rows,
-  rows of (u16 club, u16 points, u16 games) in the final order.
+tables-*.smt (SMT2, C6 - MC 15/11; SMT1, one world-wide table set a season, converted in the C6 rebaseline commit):
+  'SMT2' u16 2 (version), u16 seasons, u32 events; then the events in the run's order, each a type byte:
+  'W' a window:         u8 kind (0 summer, 1 winter), u16 season, u32 wno
+  'H' a league half:    u8 leg, u16 season (the market's at that time), u16 n, n x u16 country (the leagues played)
+  'E' a season end:     u8 native (1: the native end - its countries + the native part, season += 1), u16 cs (the
+                        career season it belongs to), u16 n, n x u16 country (key order), u16 tables, per table:
+                        u16 country, u16 local division, u16 rows, rows of (u16 club, u16 points, u16 games) in the
+                        final order.
+- --plan CO:SLOT,..: the C6 world plan (slot A / B / N / C + an optional group name, oracle_i.run's plan): files as
+  tables-c6-, golden-c6-, plan-<tag>.txt (the plan as given).
 """
 import argparse
 import os
@@ -60,15 +68,23 @@ def snapshot(w):
     return bytes(b), cidx
 
 
-def tables_bin(seasons, cidx, ordered=False):
-    b = bytearray(b'SMT1' + struct.pack('<H', len(seasons)))
-    for final in seasons:
-        b += struct.pack('<H', len(final))
-        its = sorted(final.items(), key=lambda kv: (cidx[kv[0][0]], kv[0][1])) if ordered else final.items()
-        for (cn, dv), rows in its:
-            b += struct.pack('<HHH', cidx[cn], dv, len(rows))
-            for i, pts, gm in rows:
-                b += struct.pack('<HHH', i, pts, gm)
+def tables_bin(events, seasons, cidx, ordered=False):
+    """SMT2 from oracle_i.run's events"""
+    b = bytearray(b'SMT2' + struct.pack('<HHI', 2, seasons, len(events)))
+    for e in events:
+        if e[0] == 'W':
+            b += struct.pack('<cBHI', b'W', e[1], e[2], e[3])
+        elif e[0] == 'H':
+            b += struct.pack('<cBHH', b'H', e[1], e[2], len(e[3])) + struct.pack(f'<{len(e[3])}H', *(cidx[c] for c in e[3]))
+        else:
+            _, cs, cset, native, final = e
+            b += struct.pack('<cBHH', b'E', int(native), cs, len(cset)) + struct.pack(f'<{len(cset)}H', *(cidx[c] for c in cset))
+            b += struct.pack('<H', len(final))
+            its = sorted(final.items(), key=lambda kv: (cidx[kv[0][0]], kv[0][1])) if ordered else final.items()
+            for (cn, dv), rows in its:
+                b += struct.pack('<HHH', cidx[cn], dv, len(rows))
+                for i, pts, gm in rows:
+                    b += struct.pack('<HHH', i, pts, gm)
     return bytes(b)
 
 
@@ -96,12 +112,14 @@ def main():
                     "sm_run SM_RUN_START): files as tables-st<S>-, golden-st<S>-")
     ap.add_argument('--league', help="the integer league driver (oracle_i.SeasonI); the host plays these countries "
                     "(comma-separated codes, or 'none')")
+    ap.add_argument('--plan', help="the C6 world plan, CO:SLOT,.. (e.g. BBB:A,CCC:C): files as tables-c6-, golden-c6-")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
+    plan = dict(x.split(':') for x in a.plan.split(',')) if a.plan else None
     w0 = O.World(a.seed, a.profile, a.world)
     snap, cidx = snapshot(w0)
     open(os.path.join(a.out, 'world.smw'), 'wb').write(snap)
-    tr, tabs = [], []
+    tr, tabs, ev = [], [], []
     hum = O.TestHumanB() if a.humanb else O.TestHuman2() if a.human2 else O.TestHuman() if a.human else None
     if a.hclub is None and hum:
         a.hclub = (7 * a.seed + 3) % len(w0.clubs)
@@ -109,7 +127,8 @@ def main():
     res, w = O.run(a.seasons, a.seed, a.profile, a.world, quiet=True, trace=tr, tables_out=tabs, human=hum,
                    league='int' if a.league else 'float', host=host, hclub=a.hclub, frozen=a.frozen,
                    hclub2=(a.hclub + 1) % len(w0.clubs) if a.humanb else None,
-                   hjob=tuple(int(x) for x in a.hjob.split(':')) if a.hjob else None, start=a.start)
+                   hjob=tuple(int(x) for x in a.hjob.split(':')) if a.hjob else None, start=a.start, plan=plan,
+                   events=ev)
     tag = f'{a.profile}-s{a.seed}'
     h = 'hj-' if a.hjob else 'hb-' if a.humanb else 'h2-' if a.human2 else 'h-' if a.human else 'l-' if a.league else ''
     if a.frozen:
@@ -117,7 +136,11 @@ def main():
     if a.start > 1:
         assert not h, '--start with the plain runs only'
         h = f'st{a.start}-'
-    open(os.path.join(a.out, f'tables-{h}{tag}.smt'), 'wb').write(tables_bin(tabs, cidx, bool(a.league)))
+    if plan:
+        assert not h, '--plan with the plain runs only'
+        h = 'c6-'
+        open(os.path.join(a.out, f'plan-{tag}.txt'), 'w').write(a.plan + '\n')
+    open(os.path.join(a.out, f'tables-{h}{tag}.smt'), 'wb').write(tables_bin(ev, a.seasons, cidx, bool(a.league)))
     if a.league:
         with open(os.path.join(a.out, f'league-{tag}.txt'), 'w') as f:
             f.write((' '.join(str(cidx[c]) for c in host) or 'none') + '\n')

@@ -137,7 +137,8 @@ def test_mktbin_loader_refusals():
     case('another format', good[:4] + struct.pack('<H', 2) + good[6:], 'MKT_E_HEAD')
     case(f'an older ABI version ({ABI - 1})', good[:6] + struct.pack('<H', ABI - 1) + good[8:], 'MKT_E_ABI')
     case(f'a newer ABI version ({ABI + 1})', good[:6] + struct.pack('<H', ABI + 1) + good[8:], 'MKT_E_ABI')
-    case('an image over SM_BLOB_MAX', good[:8] + struct.pack('<I', 49 * 1024) + good[12:], 'MKT_E_HEAD')
+    case('an image over SM_BLOB_MAX', good[:8] + struct.pack('<I', mkmarketbin.BLOB_MAX + 1) + good[12:],
+         'MKT_E_HEAD')
     for at in (32 + 0x100, 32 + img - 1, relat + 4 * (nrel // 2)):
         b = bytearray(good)
         b[at] ^= 0x10
@@ -625,12 +626,12 @@ def test_mktbin_h2_site():
 # ---- NAME.MKT v1 (MC 13/11 Q1: the engine's sm_mkt.c is the format; tools/cpumarket/mkt.py its Python reader) -----
 def _host_sm_run():
     """the engine's sm_run built for this machine (cc, the engine's sources): the host-side bytes"""
-    out = os.path.join(B.CACHE, 'sm_run_host')
     src = [os.path.join(B.SCE, p) for p in ('tests/market/sm_run.c', 'market/sm_market.c', 'market/sm_rules.c',
                                             'market/sm_pidmap.c', 'market/sm_smw.c', 'market/sm_skills.c',
                                             'market/sm_mkt.c', 'format/swc_format.c')]
     hdr = [os.path.join(B.SCE, p) for p in ('market/swosmarket.h', 'market/sm_rules.h', 'format/swc_format.h')]
-    if not B._newer(out, src + hdr):
+    out = os.path.join(B.CACHE, f'sm_run_host-{B._key(src + hdr)}')     # (by contents: the blob runner's rule, 15/11)
+    if not os.path.exists(out):
         tmp = out + f'.{os.getpid()}'
         subprocess.run(['cc', '-std=c99', '-O1', '-w', '-I' + os.path.join(B.SCE, 'market'),
                         '-I' + os.path.join(B.SCE, 'format'), '-o', tmp, *src], check=True)
@@ -683,6 +684,64 @@ def test_mktbin_mkt_format():
             assert bad == 5, (tag, bad)
             out.append(f'{tag} {len(b)} B')
     return True, ', '.join(out) + ': host = blob bytes, mkt.py round trip, hashes = the golden; 5 refusals each'
+
+
+def _canon(d):
+    """MC 15/11: a world's state without pids (the only value that depends on the order of the season ends): every
+    club's tuple (cash, income, brand, div, level, place, nplace, streak) and its players in arrival order by (role,
+    born, q, nat, flags, fa_since); the free agents as a sorted multiset; season, drift, the c6 seasons"""
+    pl = d['players']
+    cp = lambda p: (p[6], p[2], p[3], p[1], p[7], p[5])
+    clubs = tuple((c[0], c[1], c[2], c[3], c[6], c[7], c[8], c[10], tuple(cp(pl[x]) for x in c[-1])) for c in d['clubs'])
+    fa = tuple(sorted(cp(p) for p in pl if p[4] == -1))
+    h = d['head']
+    return (h['season'], h['drift'], tuple(d['c6_season'][:3]), clubs, fa)
+
+
+def test_mktbin_c6_order():
+    """C6's order test on the C engine (MC 15/11): one career season of the sample world with AAA and BBB ending as
+    two slot-B groups, in both orders (the SMT2 file's two country-end events swapped; the tables from the oracle's
+    league driver in integers, so they do not depend on the groups): the final worlds (NAME.MKT, SM_RUN_MKT_OUT) give
+    the same canonical state, while the new players' pids differ (the only order-dependent value); both end with the
+    three countries' c6 at season 1; and the oracle's own two runs agree"""
+    if not _have():
+        return True, 'SKIP: no engine checkout (SCE_DIR)'
+    import mkt
+    import smw
+    import test_oracle_i as T
+    sw = T._sample_world()
+    run = _host_sm_run()
+    s = os.path.join(B.SCE, 'tests/market/sample')
+    plan = {'AAA': 'B1', 'BBB': 'B2'}
+    ev = []
+    O.run(1, 1, 'calm', world=sw, quiet=True, league='int', plan=plan, events=ev)
+    _, cidx = smw.snapshot(O.World(1, 'calm', sw))
+    ends = [i for i, e in enumerate(ev) if e[0] == 'E' and not e[3]]
+    assert len(ends) == 2 and ends[1] == ends[0] + 1 and ev[ends[0]][2] == ['AAA'] and ev[ends[1]][2] == ['BBB'], ends
+    ev2 = list(ev)
+    ev2[ends[0]], ev2[ends[1]] = ev[ends[1]], ev[ends[0]]
+    got = []
+    with tempfile.TemporaryDirectory() as t:
+        for k, e in enumerate((ev, ev2)):
+            tf, mf = os.path.join(t, f'tables-{k}.smt'), os.path.join(t, f'w-{k}.MKT')
+            open(tf, 'wb').write(smw.tables_bin(e, 1, cidx, True))
+            r = subprocess.run([run, os.path.join(s, 'world.smw'), tf, 'calm', '1', '/dev/null', '/dev/null', '1'],
+                               capture_output=True, text=True, env=dict(os.environ, SM_RUN_MKT_OUT=mf))
+            assert r.returncode == 0, (k, r.stderr[-300:])
+            got.append(mkt.parse(open(mf, 'rb').read()))
+    ca, cb = _canon(got[0]), _canon(got[1])
+    assert ca == cb, 'the two orders: another canonical state'
+    pa, pb = [p[0] for p in got[0]['players']], [p[0] for p in got[1]['players']]
+    gen = sum(1 for p in got[0]['players'] if p[7] & 1)
+    assert ca[2] == (1, 1, 1) and ca[0] == 2, ca[:3]
+    pid_moves = sum(1 for c0, c1 in zip(got[0]['clubs'], got[1]['clubs'])
+                    for x, y in zip(c0[-1], c1[-1]) if got[0]['players'][x][0] != got[1]['players'][y][0])
+    assert pid_moves, 'the pids did not differ: the test proves nothing'
+    st = [T.canonical(T._c6_run(1, p, league='int')[1]) for p in (plan, {'AAA': 'B2', 'BBB': 'B1'})]
+    assert st[0] == st[1], 'the oracle: the two orders differ'
+    return True, (f'AAA, BBB ending as two slot-B groups in either order: the same canonical state ({len(pa)} / '
+                  f'{len(pb)} records, {gen} generated), {pid_moves} squad places with another pid; c6 = season 1; '
+                  f'the oracle agrees')
 
 
 def _writes(h, f):
@@ -861,7 +920,8 @@ def test_mktbin_load_half():
     .CAR's FNV-1a read back, NAME.MKT through the engine's reader into a fresh block) = the world that was saved
     (hashes, human, season) and saves again to the same bytes; every refusal leaves the market off (no block, no
     leak), MKT0.on = 2, one box, the item's seed / profile kept: a missing .MKT, a .CAR changed (FNV), a .MKT cut by a
-    byte / a byte more / a byte flipped / another mode / a league leg played, the item's seed / profile not the .MKT's,
+    byte / a byte more / a byte flipped / another mode / a v3 file (rules 3, before C6; MC 15/11 Q4) / a league leg
+    played, the item's seed / profile not the .MKT's,
     careerTeam another club, MARKET.BIN missing; on 0 (a DISATTIVATO career or a .CAR from before 4.3, M-c): off, rc 3,
     no box, nothing read; a new career DISATTIVATO: no market, item zeroed, no .MKT; on 2:
     off, no box, nothing read; another world / a .SEA: nothing. A good load after each refusal still works. The
@@ -928,6 +988,14 @@ def test_mktbin_load_half():
     leg = mkt.encode(dict(d, lg=bytes(lg)))
     mode = bytearray(mk)
     mode[112] = 1
+    v3 = bytearray(mk)                                      # C6 (MC 15/11 Q4): a .MKT of rules v3 (before C6: no
+    v3[6:8] = struct.pack('<H', 3)                          #  SM_F_AGED parity, the 8-B season-end head), its FNV
+    v3[-4:] = struct.pack('<I', mkt.fnv1a(bytes(v3[:-4])))  #  valid: refused by the rules check -> the box, market off
+    try:
+        mkt.parse(bytes(v3))
+        raise AssertionError('mkt.py read a v3 .MKT')
+    except mkt.Bad:
+        pass
     pm = bytes(files['PIDMAP.W5'])
     cases = [('a missing .MKT', 'SAVE2.CAR', {'SAVE2.CAR': car}, {}, 'MKT_E_NOMKT'),
              ('a .CAR changed by a byte', 'SAVE1.CAR', {'SAVE1.CAR': car[:-1] + b'\0'}, {}, 'MKT_E_PAIR'),
@@ -936,6 +1004,7 @@ def test_mktbin_load_half():
              ('a .MKT byte flipped', 'SAVE1.CAR', {'SAVE1.MKT': mk[:700000] + bytes([mk[700000] ^ 1]) + mk[700001:]}, {},
               'MKT_E_MKT'),
              ('another mode', 'SAVE1.CAR', {'SAVE1.MKT': bytes(mode)}, {}, 'MKT_E_MKT'),
+             ('a v3 .MKT (rules 3, before C6)', 'SAVE1.CAR', {'SAVE1.MKT': bytes(v3)}, {}, 'MKT_E_MKT'),
              ('a league leg played', 'SAVE1.CAR', {'SAVE1.MKT': leg}, {}, 'MKT_E_LEG'),
              ('the item\'s seed', 'SAVE1.CAR', {}, {'it': (0x5EED1235, 1, 1)}, 'MKT_E_PAIR'),
              ('the item\'s profile', 'SAVE1.CAR', {}, {'it': (0x5EED1234, 0, 1)}, 'MKT_E_PAIR'),

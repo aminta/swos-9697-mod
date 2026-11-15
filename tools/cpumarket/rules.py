@@ -7,7 +7,7 @@ Units:
 Two activity profiles (Davide chooses on the numbers): REALISTIC (summer 2026 TM-like activity) and CALM.
 """
 
-RULES_VERSION = 3
+RULES_VERSION = 4            # 4 (MC 15/11, one bump): the youth mix (YOUTH_LEVEL_MIX -0.15) + C6, the per-country season ends
 
 # --- seasons -------------------------------------------------------------------------------------------------
 GOALS_HOME = 1.40            # expected goals of two equal teams, home / away

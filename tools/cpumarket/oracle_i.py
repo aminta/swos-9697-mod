@@ -42,6 +42,8 @@ TOP = ('ENG', 'ESP', 'ITA', 'GER', 'FRA', 'POR', 'NED', 'BRA', 'ARG', 'TUR', 'SC
 M64 = (1 << 64) - 1
 M32 = 0xFFFFFFFF
 FA, RETIRED = -1, -2                          # a player's club: >= 0, a free agent, retired
+NATIVE = 0xFFFF                               # C6: the native pseudo-country's stream key (free agents, non-league
+#   clubs, movers into countries that already ended; never 0)
 
 
 # ---------------------------------------------------------------- the engine's primitives (format/swc_format.c)
@@ -111,7 +113,9 @@ def curve(tab, x):
 
 
 class P:
-    __slots__ = ('id', 'name', 'nat', 'role', 'born', 'q', 'club', 'orig', 'gen', 'filler', 'fa_since', 'moved_w')
+    __slots__ = ('id', 'name', 'nat', 'role', 'born', 'q', 'club', 'orig', 'gen', 'filler', 'fa_since', 'moved_w',
+                 'aged')                          # aged: C6 parity bit (SM_F_AGED): aged in career season cs iff
+    #   aged == cs & 1 (MC 15/11 Q1: no clearing pass; every player ages exactly once per career season)
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -131,7 +135,7 @@ class C:
 
 
 class World:
-    def __init__(self, seed, profile, world=WORLD, start=1):
+    def __init__(self, seed, profile, world=WORLD, start=1, plan=None):
         self.seed = seed
         self.prof = I.PROFILES[profile]
         self.profile = profile
@@ -149,6 +153,13 @@ class World:
         #   agents still leave the pool (no draws). The windows trade as always.
         self.mv_listed, self.win_mv0 = set(), 0     # (moves of listed players; the window's first move)
         self.load(world)
+        self.cidx = {cn: k for k, cn in enumerate(self.countries)}   # the country key (smw.py's league country index)
+        self.plan = {cn: 'N' for cn in self.countries}             # C6: each league country's season-end slot
+        self.plan.update(plan or {})
+        self.c6 = {cn: start - 1 for cn in self.countries}         # C6: the career season of its last season end
+        self.agelog = None                                          # (tests: a Counter of (pid, cs) ageings)
+        for p in self.players:
+            p.aged = (start - 1) & 1                                # season start's first end ages everyone
         self.season = start                         # (C: sm_init's season, ABI 5, MC 13/11 S2: a fresh market from
         #   season S = the shipped world, its ages advanced to S - born years kept -, no history; 1 = a new career)
         self.names = self._names()
@@ -286,7 +297,7 @@ class World:
         c = self.clubs[club]
         assert len(c.players) < I.SQUAD_MAX + 2       # (C: SM_SQUAD_CAP)
         p = P(id=len(self.players), name=None, nat=nat, role=role, born=born, q=q, club=club, orig=None, gen=True,
-              filler=False, fa_since=0, moved_w=-1)
+              filler=False, fa_since=0, moved_w=-1, aged=(self.season - 1) & 1)
         self.players.append(p)
         self.add(c, p.id)
         return p
@@ -300,8 +311,15 @@ class World:
         c.rc[self.players[pid].role] -= 1
 
     # ---------------------------------------------------------------- money
-    def squad_value(self, c):
-        return sum(self.val(self.players[pid]) for pid in c.players)
+    def squad_value(self, c, season=None):
+        if season is None:
+            return sum(self.val(self.players[pid]) for pid in c.players)
+        y = START_YEAR + season - 1
+        return sum(I.value(self.players[pid].q, y - self.players[pid].born) for pid in c.players)
+
+    def lcountry(self, c):
+        """the club's league country (C: SmClub.lcountry), None: none (non-league: the native group)"""
+        return c.country if c.div is not None and c.country in self.countries else None
 
     def init_money(self):
         sv = [self.squad_value(c) for c in self.clubs]
@@ -350,10 +368,30 @@ class World:
         return base * f * I.EXPB4096[b + I.EXPB_MAX] >> 20
 
     # ---------------------------------------------------------------- the season end (the market's half)
-    def season_end(self, tables):
-        """tables: {(country, div): [(club, points, games)] in final order} (the game's, here the driver's)."""
+    def season_end(self, tables, cset=None, cs=None, native=True):
+        """C6 (c-calendar-contract.md): the season end of the countries in cset, belonging to career season cs.
+        tables: {(country, div): [(club, points, games)] in final order} of those countries (the game's, here the
+        driver's). Default: every country not ended yet in the current season + the native part = the one world-wide
+        season end of before C6.
+        A country end (key order): places, brands, promotions from its tables; then on its own substreams
+        stream(seed, cs, purpose, country key) - ageing (its clubs in index order, players in arrival order, the ones
+        not aged in cs yet), contract ends (group_age), then the squad-value medians of its levels, youngsters + money
+        (group_youth; the drift frozen at the last native end). native: then the native part on key NATIVE (0xFFFF):
+        ageing of every player not aged in cs whose club is not in a country still to end in cs (movers into ended
+        countries, non-league clubs, then the free agents in canonical order), the non-league clubs' contract ends;
+        then the drift from the world as it is, season += 1; then group_youth of every group of this end in key order
+        (a native end's youngsters see its drift, as before C6). A country ending after the native end (slot C) has
+        cs = season - 1."""
         mv0 = len(self.moves)
-        year = START_YEAR + self.season
+        if cs is None:
+            cs = self.season
+        if cset is None:
+            cset = [cn for cn in self.countries if self.c6[cn] < cs]
+        cset = sorted(cset, key=lambda cn: self.cidx[cn])
+        assert cs in (self.season, self.season - 1) and (not native or cs == self.season), (cs, self.season, native)
+        for cn in cset:
+            assert self.c6[cn] == cs - 1, ('one end a career season', cn, self.c6[cn], cs)
+        assert all(k[0] in cset for k in tables), 'tables of countries not ending'
         final = {k: [i for i, _, _ in v] for k, v in tables.items()}
         row = {i: (pts, gm) for v in tables.values() for i, pts, gm in v}
         for order in final.values():
@@ -364,69 +402,108 @@ class World:
                 c.place, c.nplace = k, n
                 c.streak = c.streak + 1 if k == 0 else 0
                 c.brand = asr(c.brand * I.BRAND_KEEP256, 8) + (2 * I.BRAND_SUCC * (d - k)) // d - I.BRAND_SUCC
-        self.promote(final, row)
+        self.promote(final, row, set(cset))
+        self.freed = retired = youth = 0
+        groups = []
+        for cn in cset:
+            mine = [c for c in self.clubs if self.lcountry(c) == cn]
+            retired += self.group_age(self.cidx[cn], cs, mine, [p for c in mine for p in self._club_ps(c)])
+            self.c6[cn] = cs
+            groups.append((self.cidx[cn], mine))
+            if not native:                          # A / B / C: the drift frozen at the last native end
+                youth += self.group_youth(*groups.pop(), cs)
+        if native:
+            ages = [p for c in self.clubs if self.lcountry(c) is None or self.c6[self.lcountry(c)] == cs
+                    for p in self._club_ps(c)]
+            ages += sorted((p for p in self.players if p.club == FA),
+                           key=lambda p: (p.born, ROLES.index(p.role), p.q, p.nat, p.id))
+            nl = [c for c in self.clubs if self.lcountry(c) is None]
+            retired += self.group_age(NATIVE, cs, nl, ages)
+            groups.append((NATIVE, nl))
+            act = [self.players[x].q for c in self.clubs for x in c.players]
+            self.drift = sum(act) // len(act) - self.q0
+            self.season += 1
+            for key, mine in groups:                # the native end's groups: youngsters with the new drift
+                youth += self.group_youth(key, mine, cs)
+        return retired, youth, len(self.moves) - mv0
+
+    def _club_ps(self, c):
+        return [self.players[pid] for pid in c.players]
+
+    def group_age(self, key, cs, clubs, ages):
+        """the first half of one country's (or the native group's) season end on its own substreams (key): ages = the
+        players to age in draw order (the ones already aged in cs are skipped), clubs = its clubs (contract ends).
+        The draws: one stream per purpose (age, cend), consumed in that order."""
+        par = cs & 1
+        year = START_YEAR + cs
         retired = 0
-        for p in self.players:
-            if p.club == RETIRED:
+        pr = stream(self.seed, cs, 'age', key)
+        for p in ages:
+            if p.club == RETIRED or p.aged == par:
                 continue
+            p.aged = par
+            if self.agelog is not None:
+                self.agelog[(p.id, cs)] += 1
+            a = year - p.born
             if self.frozen:                         # ageing off: only the unsigned free agents leave
-                a = year - p.born
-                if p.club == FA and (a >= I.FA_RETIRE_AGE or self.season - p.fa_since >= 1):
-                    self.moves.append((self.season, 'retire', 'age', p.id, p.club, RETIRED, 0))
+                if p.club == FA and (a >= I.FA_RETIRE_AGE or cs - p.fa_since >= 1):
+                    self.moves.append((cs, 'retire', 'age', p.id, p.club, RETIRED, 0))
                     self.retire(p)
                     retired += 1
                 continue
-            a = year - p.born
             ae = a - (I.GK_AGE_SHIFT if p.role == 'G' else 0)
-            pr = stream(self.seed, self.season, 'age', p.id)
             p.q = max(0, min(I.Q_MAX16, p.q + curve(I.AGE_CURVE16, ae) + pr.ih(I.AGE_K)))
             ar = a - (I.RETIRE_GK_SHIFT if p.role == 'G' else 0)
             ret = pr.chance(curve(I.RETIRE16, ar))
             if ret and self.is_h(p.club):          # nothing fills the human's squad: never below its minima
                 H = self.clubs[p.club]
                 ret = len(H.players) > I.SQUAD_MIN and H.rc[p.role] > I.ROLE_MIN[p.role]
-            if ret or (p.club == FA and (a >= I.FA_RETIRE_AGE or self.season - p.fa_since >= 1)):
-                self.moves.append((self.season, 'retire', 'age', p.id, p.club, RETIRED, 0))
+            if ret or (p.club == FA and (a >= I.FA_RETIRE_AGE or cs - p.fa_since >= 1)):
+                self.moves.append((cs, 'retire', 'age', p.id, p.club, RETIRED, 0))
                 self.retire(p)
                 retired += 1
-        freed = 0
-        for c in self.clubs:
+        cr = stream(self.seed, cs, 'cend', key)
+        for c in clubs:
             if self.is_h(c.idx) or self.frozen:
                 continue
             xi = set(self.xi_ids(c))
             for pid in list(c.players):
                 p = self.players[pid]
                 if pid not in xi and len(c.players) > I.SQUAD_MIN and c.rc[p.role] > I.ROLE_MIN[p.role] and \
-                        stream(self.seed, self.season, 'cend', pid).chance(self.prof['contract16']):
+                        cr.chance(self.prof['contract16']):
                     self.rem(c, pid)
-                    p.club, p.fa_since = FA, self.season + 1
-                    self.moves.append((self.season, 'contract-end', 'contract', pid, c.idx, FA, 0))
-                    freed += 1
-        self.freed = freed
-        self.season += 1
-        act = [self.players[x].q for c in self.clubs for x in c.players]
-        self.drift = sum(act) // len(act) - self.q0
+                    p.club, p.fa_since = FA, cs + 1
+                    self.moves.append((cs, 'contract-end', 'contract', pid, c.idx, FA, 0))
+                    self.freed += 1
+        return retired
+
+    def group_youth(self, key, clubs, cs):
+        """the second half of a group's end: squad-value medians, youngsters, money (streams ycnt, mkpl of key)."""
         youth = 0
-        svs = defaultdict(list)                     # v3 wage drag: squad value vs the level's median, now
-        for c in self.clubs:
-            svs[c.level].append(self.squad_value(c))
+        svs = defaultdict(list)                     # v3 wage drag: squad value vs the level's median, now (season
+        for c in clubs:                             # cs + 1's ages)
+            svs[c.level].append(self.squad_value(c, cs + 1))
         smed = {k: sorted(v)[len(v) // 2] or 1 for k, v in svs.items()}
-        for c in self.clubs:
+        yr, mr = stream(self.seed, cs, 'ycnt', key), stream(self.seed, cs, 'mkpl', key)
+        for c in clubs:
             if self.is_h(c.idx):
                 continue
-            ny = 0 if self.frozen else I.YOUTH_MIN + stream(self.seed, self.season, 'ycnt', c.idx).below(I.YOUTH_N)
+            ny = 0 if self.frozen else I.YOUTH_MIN + yr.below(I.YOUTH_N)
             for _ in range(ny):
                 if len(c.players) < I.SQUAD_MAX:
-                    self.make_player(c, youth=True)
+                    self.make_player(c, youth=True, rng=mr, season=cs + 1)
                     youth += 1
             c.income = self.income(c)
-            c.cash = min(c.cash + (self.transfer_share(c, smed) * c.income >> 8), c.income * I.CASH_CAP256 >> 8)
-        return retired, youth, len(self.moves) - mv0
+            c.cash = min(c.cash + (self.transfer_share(c, smed, cs + 1) * c.income >> 8), c.income * I.CASH_CAP256 >> 8)
+        return youth
 
-    def promote(self, final, row):
-        """v3's promote; points a game compared exactly (fractions), ties by the club's index."""
+    def promote(self, final, row, cset=None):
+        """v3's promote; points a game compared exactly (fractions), ties by the club's index. cset: the countries
+        ending now (C6; None: all)."""
         ppg = lambda i: (Fraction(row[i][0], max(1, row[i][1])), i)
         for cn, co in self.countries.items():
+            if cset is not None and cn not in cset:
+                continue
             divs, lv = co['divs'], co['levels']
             moved = set()
             plan = []
@@ -468,13 +545,16 @@ class World:
             self.rem(self.clubs[p.club], p.id)
         p.club = RETIRED
 
-    def make_player(self, c, youth=False, role=None, why='youth'):
-        """A youngster or a filler: a pure function of (seed, season, its id = slot); the host rebuilds its record
-        and name from (seed, season, slot, club, role, q16, born)."""
+    def make_player(self, c, youth=False, role=None, why='youth', rng=None, season=None):
+        """A youngster or a filler. A filler (a window's): a pure function of (seed, season, its id = slot); a
+        youngster (C6): the next draws of its season end's 'mkpl' stream (rng; season = cs + 1, its first). The host
+        rebuilds its record and name from (seed, season, slot, club, role, q16, born)."""
         if role is None:
             role = max(ROLES, key=lambda r: (I.ROLE_TARGET[r] - c.rc[r], I.ROLE_RANK[r]))
         slot = len(self.players)
-        pr = stream(self.seed, self.season, 'mkpl', slot)
+        if season is None:
+            season = self.season
+        pr = rng if rng is not None else stream(self.seed, season, 'mkpl', slot)
         xs = sorted(self.xi(c))
         med = xs[len(xs) // 2] if xs else self.level_youth.get(c.level, I.YOUTH_MED_NONE16)
         if youth:
@@ -486,17 +566,17 @@ class World:
         else:
             q = med - I.FILLER_BELOW16 + pr.ih(I.FILLER_K)
             age = I.FILLER_AGE0 + pr.below(I.FILLER_AGEN)
-        p = P(id=slot, name=None, nat=c.nat, role=role, born=START_YEAR + self.season - 1 - age,
+        p = P(id=slot, name=None, nat=c.nat, role=role, born=START_YEAR + season - 1 - age,
               q=max(0, min(I.Q_MAX16, q)), club=c.idx, orig=None, gen=True, filler=not youth, fa_since=0,
-              moved_w=-1)
+              moved_w=-1, aged=(season - 1) & 1)
         self.players.append(p)
         self.add(c, p.id)
-        self.moves.append((self.season, 'youth' if youth else 'filler', why, p.id, -3, c.idx, p.q * 10000 + p.born))
+        self.moves.append((season, 'youth' if youth else 'filler', why, p.id, -3, c.idx, p.q * 10000 + p.born))
         return p
 
     # ---------------------------------------------------------------- market
-    def transfer_share(self, c, smed):
-        r = self.squad_value(c) * 256 // smed[c.level]
+    def transfer_share(self, c, smed, season=None):
+        r = self.squad_value(c, season) * 256 // smed[c.level]
         return I.TRANSFER_SHARE256 * 256 // (256 + I.WAGE_K * max(0, r - I.WAGE_FREE256))
 
     def window(self, kind, wno):
@@ -784,11 +864,13 @@ class World:
 class Season:
     """v3's double round robin with Poisson goals, on its own float RNG: the game's stand-in. It hands the market
     the final tables (order, points, games), exactly what sm_season_end takes."""
-    def __init__(self, w):
+    def __init__(self, w, group=None, tag=''):
         self.w = w
-        self.rng = random.Random((w.seed << 16) ^ w.season)
+        self.rng = random.Random((w.seed << 16) ^ w.season if not tag else f'{w.seed}:{w.season}:{tag}')
         self.tables = {}
         for cn, co in w.countries.items():
+            if group is not None and cn not in group:
+                continue
             for dv, ids in co['clubs'].items():
                 if len(ids) >= 2:
                     self.tables[(cn, dv)] = {'ids': list(ids), 'row': {i: [0, 0, 0, 0] for i in ids}}
@@ -834,11 +916,13 @@ class SeasonI:
     u32 each, lambda from the XI sums' difference in quarter points (rules_i LG_*). The final order: points, goal
     difference, goals for, then one u32 a club from 'lgt' (id: the first club), then the index.
     host: the countries the host plays (their divisions are not driven; final() takes their rows from the host)."""
-    def __init__(self, w, host=()):
+    def __init__(self, w, host=(), group=None, tag=''):
         self.w = w
         self.host = set(host)
         self.tables = {}
         for cn, co in w.countries.items():
+            if group is not None and cn not in group:
+                continue
             for dv, ids in co['clubs'].items():
                 if len(ids) >= 2 and cn not in self.host:
                     ids = sorted(ids)
@@ -1139,12 +1223,12 @@ def skills_dump(tmpl, olds=b''):
 
 
 def run(seasons=20, seed=1, profile='realistic', world=WORLD, quiet=False, trace=None, tables_out=None, human=None,
-        league='float', host=(), hclub=None, frozen=False, hclub2=None, hjob=None, start=1):
+        league='float', host=(), hclub=None, frozen=False, hclub2=None, hjob=None, start=1, plan=None, events=None):
     """v3's run() with the same metrics (report.py reads both); trace: a list of (step, season, n moves, hash
     players, hash clubs); tables_out: a list of every season's final tables (the C runner's input). start: the fresh
     market's first season (sm_init's season; seasons start .. start + seasons - 1, a summer window in each but season 1)"""
     t0 = time.time()
-    w = World(seed, profile, world, start)
+    w = World(seed, profile, world, start, plan)
     w.human = human
     w.hclub = hclub
     w.hclub2 = hclub2
@@ -1153,23 +1237,76 @@ def run(seasons=20, seed=1, profile='realistic', world=WORLD, quiet=False, trace
     tr.append(('init', start, 0) + w.hashes())
     s1, xi1, rows = {}, {}, []
     titles = defaultdict(Counter)
+    groups = sorted(set(w.plan.values()))           # C6: 'A..' 'B..' 'N' 'C..' (slot letter + group name)
+    assert all(g[0] in 'ABNC' for g in groups) and all(g == 'N' for g in groups if g[0] == 'N')
+    hc = w.clubs[hclub].country if hclub is not None else None
+    assert all(w.plan[cn] == 'N' for cn in set(host) | {hc} if cn in w.plan), 'the career / host country is N'
+    gset = {g: {cn for cn, x in w.plan.items() if x == g} for g in groups}
+    ev = events if events is not None else []
+
+    def mk(g):
+        tag = '' if g == 'N' else g
+        return Season(w, gset[g], tag) if league == 'float' else SeasonI(w, host, gset[g], tag)
+
+    def end(g, cs, native, sea, fsea=None):
+        final = sea.final() if fsea is None else sea.final(fsea.final())
+        ev.append(('E', cs, sorted(gset[g] | (set(c for c in w.countries if w.c6[c] < cs and w.plan[c][0] != 'C')
+                                              if native else set()), key=lambda c: w.cidx[c]), native, final))
+        out = w.season_end(final, ev[-1][2], cs, native)
+        tr.append(('season-end' if native else 'country-end', cs, out[2]) + w.hashes())
+        return final, out
+
+    def half(leg, gs):
+        if gs:
+            ev.append(('H', leg, w.season, sorted((c for g in gs for c in gset[g]), key=lambda c: w.cidx[c])))
+        for g in gs:
+            leagues[g].half(leg)
+            if g == 'N' and fhost:
+                fhost.half(leg)
+
+    leagues = {}
+    fhost = None
+    A = [g for g in groups if g[0] == 'A']
     for s in range(start, start + seasons):
         if hjob and s == hjob[0]:                    # a job change: the human takes club hjob[1], no B team (the
             w.hclub, w.hclub2 = hjob[1], None          # old clubs become CPU; C: sm_run's 'job S C')
-        sea = Season(w) if league == 'float' else SeasonI(w, host)
-        fsea = Season(w) if league != 'float' and host else None     # the host's own leagues (its stand-in)
+        for g in groups:
+            if g[0] != 'A' or s == start:
+                leagues[g] = mk(g)
+        fhost = Season(w, gset['N']) if league != 'float' and host and 'N' in gset else None   # the host's own
         nm0 = len(w.moves)
         ms = fs = 0
+        freed = 0
         if s > 1:
             ms, fs, k = w.window('summer', 2 * s)
+            ev.append(('W', 0, s, 2 * s))
             tr.append(('summer', s, k) + w.hashes())
-        for x in (sea, fsea):
-            x and x.half(0)
+        if s == start:
+            half(0, A)
+        half(1, A)
+        half(0, [g for g in groups if g[0] != 'A'])
+        final = {}
+        ret = yo = 0
+        for g in A:                                  # slot A: the leagues that started in the last winter
+            f, out = end(g, s, False, leagues[g])
+            final.update(f)
+            ret, yo, freed = ret + out[0], yo + out[1], freed + w.freed
         mw, fw, k = w.window('winter', 2 * s + 1)
+        ev.append(('W', 1, s, 2 * s + 1))
         tr.append(('winter', s, k) + w.hashes())
-        for x in (sea, fsea):
-            x and x.half(1)
-        final = sea.final() if fsea is None else sea.final(fsea.final())
+        for g in A:
+            leagues[g] = mk(g)
+        half(0, A)
+        half(1, [g for g in groups if g[0] != 'A'])
+        for g in groups:
+            if g[0] == 'B':
+                f, out = end(g, s, False, leagues[g])
+                final.update(f)
+                ret, yo, freed = ret + out[0], yo + out[1], freed + w.freed
+        nfin = leagues['N'].final() if 'N' in leagues else {}
+        if 'N' in leagues and fhost:
+            nfin = leagues['N'].final(fhost.final())
+        final.update(nfin)
         if tables_out is not None:
             tables_out.append(final)
         row = {'season': s, 'year': f'{START_YEAR + s - 1}-{(START_YEAR + s) % 100:02d}',
@@ -1209,9 +1346,16 @@ def run(seasons=20, seed=1, profile='realistic', world=WORLD, quiet=False, trace
             'all_moves_per_club': sum(mv.values()) / len(w.clubs),
             'xi_kept': sum(len(xi1[i] & set(w.xi_ids(w.clubs[i]))) for i in xi1) / max(1, 11 * len(xi1)),
         })
-        ret, yo, k = w.season_end(final)
-        tr.append(('season-end', s, k) + w.hashes())
-        row['retired'], row['youth'], row['contracts_ended'] = ret, yo, w.freed
+        ev.append(('E', s, sorted((c for c in w.countries if w.c6[c] < s and w.plan[c][0] != 'C'),
+                                  key=lambda c: w.cidx[c]), True, nfin))
+        out = w.season_end(nfin, ev[-1][2], s, True)
+        tr.append(('season-end', s, out[2]) + w.hashes())
+        ret, yo, freed = ret + out[0], yo + out[1], freed + w.freed
+        for g in groups:                             # slot C: after the native end, before the next summer
+            if g[0] == 'C':
+                f, out = end(g, s, False, leagues[g])
+                ret, yo, freed = ret + out[0], yo + out[1], freed + w.freed
+        row['retired'], row['youth'], row['contracts_ended'] = ret, yo, freed
         rows.append(row)
         if not quiet:
             print(f"s{s:2d} {row['year']} moves {ms:5d}+{mw:4d} fills {row['fills']:4d} q {row['mean_q']:.2f} "

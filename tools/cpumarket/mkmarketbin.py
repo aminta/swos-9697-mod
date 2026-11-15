@@ -31,7 +31,7 @@ import tempfile
 FMT = 1
 MAGIC = b'SMKT'
 HEADER = 32
-BLOB_MAX = 48 * 1024            # swosmarket.h SM_BLOB_MAX
+BLOB_MAX = 50 * 1024            # swosmarket.h SM_BLOB_MAX (48 -> 50 KB with C6, 15/11)
 ABI_AT = 0                      # the entry table: the image's first bytes
 
 SCRIPT = """

@@ -94,6 +94,107 @@ def test_league_driver():
             assert pts == sorted(pts, reverse=True)
 
 
+# ---- C6: the per-country season end (c-calendar-contract.md C6, MC 15/11) on the engine's sample world -------------
+_SW = []
+
+
+def _sample_world():
+    if not _SW:
+        import subprocess
+        import tempfile
+        d = os.path.join(tempfile.mkdtemp(prefix='c6sw'), 'w')
+        subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mksample.py'), d],
+                       check=True, stdout=subprocess.DEVNULL)
+        _SW.append(d)
+    return _SW[0]
+
+
+def _c6_run(seasons, plan, league='float', seed=1, profile='calm', log=False, stop=None):
+    """a run on the sample world; log: ageings counted; stop(w, step): called after every trace step"""
+    from collections import Counter
+    init = O.World.__init__
+
+    def hooked(self, *a, **k):
+        init(self, *a, **k)
+        if log:
+            self.agelog = Counter()
+    O.World.__init__ = hooked
+    try:
+        tr = []
+        res, w = O.run(seasons, seed, profile, world=_sample_world(), quiet=True, trace=tr, league=league, plan=plan)
+    finally:
+        O.World.__init__ = init
+    return res, w, tr
+
+
+def canonical(w):
+    """MC 15/11: the state without pids (pids are the only order-dependent value): every club's tuple and its
+    players in arrival order by (role, born, q, nat, gen, filler, aged, fa_since); the free agents and the retired as
+    sorted multisets"""
+    cp = lambda p: (p.role, p.born, p.q, p.nat, bool(p.gen), bool(p.filler), p.aged, p.fa_since)
+    clubs = [(c.cash, c.income, c.brand, c.streak, c.div, c.level, c.place, c.nplace,
+              tuple(cp(w.players[x]) for x in c.players)) for c in w.clubs]
+    return (w.season, w.drift, tuple(sorted(w.c6.items())), tuple(clubs),
+            tuple(sorted(cp(p) for p in w.players if p.club == O.FA)),
+            tuple(sorted(cp(p) for p in w.players if p.club == O.RETIRED)))
+
+
+def test_c6_one_ageing_per_season():
+    """BBB ends in slot A (before the winter window), AAA at the native end, CCC in slot C (after the native end,
+    MC's calendar-year case): over 20 career seasons every player ages exactly once per career season he lives
+    through - movers both ways included (into a country that already ended / out of it, into the slot-C country)"""
+    plan = {'BBB': 'A', 'CCC': 'C'}
+    res, w, tr = _c6_run(20, plan, log=True)
+    assert max(w.agelog.values()) == 1, 'aged twice in one career season'
+    first = {}                                       # the first career season a player can age in
+    for m in w.moves:
+        if m[1] == 'youth':
+            first[m[3]] = m[0]                       # (made at cs's end, recorded as cs + 1)
+        elif m[1] == 'filler':
+            first[m[3]] = m[0]
+    last = {m[3]: m[0] for m in w.moves if m[1] == 'retire'}
+    missing = 0
+    for p in w.players:
+        f = first.get(p.id, 1)
+        l_ = last.get(p.id, 20)
+        for cs in range(f, l_ + 1):
+            if w.agelog[(p.id, cs)] != 1:
+                missing += 1
+    assert missing == 0, f'{missing} (player, career season) without exactly one ageing'
+    # the movers: a winter move out of BBB (aged at BBB's end) / into BBB (aged at the native end) / into CCC
+    kinds = {cn: {c.idx for c in w.clubs if w.lcountry(c) == cn} for cn in w.countries}
+    win = [m for m in w.moves if m[1] in ('winter', 'winter-free') and m[4] >= 0]
+    out_b = [m for m in win if m[4] in kinds['BBB'] and m[5] not in kinds['BBB']]
+    in_b = [m for m in win if m[5] in kinds['BBB'] and m[4] not in kinds['BBB']]
+    in_c = [m for m in win if m[5] in kinds['CCC'] and m[4] not in kinds['CCC']]
+    assert out_b and in_b and in_c, (len(out_b), len(in_b), len(in_c))
+    ends = [t for t in tr if t[0] in ('season-end', 'country-end')]
+    assert len(ends) == 3 * 20 - 1 or len(ends) == 3 * 20, len(ends)
+    assert w.c6 == {'AAA': 20, 'BBB': 20, 'CCC': 20}
+
+
+def test_c6_all_n_is_one_world_end():
+    """the default plan (every country N): one season end per career season, trace steps as before C6"""
+    res, w, tr = _c6_run(3, None)
+    assert [t[0] for t in tr] == ['init', 'winter', 'season-end', 'summer', 'winter', 'season-end', 'summer',
+                                  'winter', 'season-end']
+
+
+def test_c6_order():
+    """the order test (MC 15/11): end events of one career season permuted where the calendar allows - AAA and BBB
+    as two slot-B groups in either order, and both as one slot-B group - give the same canonical state (the league
+    driver in integers: its draws do not depend on the groups). Not the native end: its groups make their youngsters
+    with the drift of that end (as before C6), a country ending alone with the drift of the last native end. Checked
+    over one career season: later windows break ties by pid (the only order-dependent value), so states may part after
+    a window (seen 15/11: window 18 of 10 seasons; the season ends themselves stayed canonical-equal)"""
+    ref = None
+    for plan in ({'AAA': 'B1', 'BBB': 'B2'}, {'AAA': 'B2', 'BBB': 'B1'}, {'AAA': 'B', 'BBB': 'B'}):
+        _, w, _ = _c6_run(1, plan, league='int')
+        st = canonical(w)
+        assert ref is None or st == ref, f'plan {plan}: a different canonical state'
+        ref = st
+
+
 if __name__ == '__main__':
     if not os.path.isdir(O.WORLD):
         sys.exit(f'SKIP: no World 2026-27 packs at {O.WORLD}')

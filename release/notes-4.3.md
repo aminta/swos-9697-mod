@@ -13,12 +13,19 @@
      [x] wait lines SAVING / LOADING (Davide 14/11) and PREPARING MARKET for a new career (Davide 15/11), 4 languages
      [~] ageing, retirements, youngsters, contract ends of the computer's clubs (rules.py; live with the C6
          season-end hooks)
+     [~] each country's season end on its own date (C6, MC 15/11): ageing, retirements, youngsters, contract ends
+         and money when that country's league ends (calendar-year leagues in December); every player ages exactly
+         once a career season, movers included; free agents and clubs with no league at the end of the career's own
+         season; youth-team level vs the world at the end of the career's season (a country ending on another date:
+         as it was at the last one; giants gate 15/11) (oracle_i C6 + C engine 9ab218d done; hooks to come)
      [ ] your own squad ageing + the ageing option + "retired from your squad" list (planned, mercato-integration.md)
      [x] the big clubs stay big: YOUTH_LEVEL_MIX -0.15 (Davide 15/11); gate tools/cpumarket/giants.py: A 0 giants
          relegated, at most 1 tail case in 12 runs that comes straight back; Brazil <= 3 and Argentina <= 2 a run
          (as in reality, Davide 15/11); B rel. zone <= 5, C bottom third <= 19, D top half >= 90%, E top 4 / median
          1.25-1.31 at season 20
          RC GATE (MC 15/11): giants.py gate PASS on the rc's rules; rerun after every rules.py change
+         C6 rules (15/11): FAIL-pending-ruling on A only (3 tail cases, all French, relegated and straight back;
+         every other check passes); MC 15/11: measure seeds 1-24 under both rule sets, then Davide decides A_TAIL
      [ ] 1996-97 ages from benefactor_r's table (OpenSWOS Career+ fork; measure only, internal/ages9697): credit in
          README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it -->
 ## English
@@ -58,6 +65,15 @@ With the CPU market on, at the end of every season, in the computer's clubs:
   grow over the seasons, and a big club's youth team brings better ones;
 - some players outside a club's best eleven leave on a free when their contract ends (about 1 in 8 a season on
   REALISTIC, 1 in 20 on CALM), and other clubs can sign them.
+
+#### Every country ends its season on its own date
+The computer's clubs of each country do their end of season (older players, retirements, youngsters, contracts that
+end) when that country's league ends: in May for most of Europe, in December for the leagues that follow the
+calendar year (Brazil, Argentina, the Nordic countries, Japan and others). Every player still gets exactly one year
+older each season, also a player who moves to a country whose season has already ended, or not ended yet. Free
+agents, and clubs that play no league, do theirs at the end of your own season. The level of the youngsters a youth
+team brings up is set against the world as it stands at the end of your season; a country whose league ends at
+another time uses the world as it stood at the end of your last season.
 
 #### The big clubs stay big
 Over a long career the big clubs keep their place: their youth teams bring through players that match the club, so a
@@ -116,6 +132,15 @@ Con il mercato CPU attivo, alla fine di ogni stagione, nelle squadre del compute
   crescono con le stagioni, e il vivaio di una grande sforna ragazzi migliori;
 - alcuni giocatori fuori dai migliori undici della squadra se ne vanno a parametro zero a fine contratto (circa 1 su 8
   a stagione con REALISTICO, 1 su 20 con TRANQUILLO) e le altre squadre possono ingaggiarli.
+
+#### Ogni paese chiude la stagione nella sua data
+Le squadre del computer di ogni paese fanno la loro fine stagione (giocatori più vecchi, ritiri, giovani, contratti
+che scadono) quando finisce il campionato di quel paese: a maggio per quasi tutta l'Europa, a dicembre per i
+campionati che seguono l'anno solare (Brasile, Argentina, paesi nordici, Giappone e altri). Ogni giocatore invecchia
+comunque esattamente di un anno a stagione, anche se passa a un paese che ha già chiuso la stagione o non l'ha ancora
+chiusa. Gli svincolati e le squadre senza campionato la fanno alla fine della tua stagione. Il livello dei ragazzi
+che un vivaio promuove si misura sul mondo com'è alla fine della tua stagione; un paese il cui campionato finisce in
+un altro momento usa il mondo com'era alla fine della tua ultima stagione.
 
 #### Le grandi squadre restano grandi
 In una carriera lunga le grandi squadre tengono il loro posto: i loro settori giovanili sfornano giocatori all'altezza

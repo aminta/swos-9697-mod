@@ -35,6 +35,11 @@ TK_NS = 8               # session table entries (friendlies / cups / careers in 
                         # the save item 'TK')
 
 
+TK_CODE_LEN = 906                       # engine (A)'s code, the gate (MC 26/11): 905 B in 43-int (65d2639); 906 since
+                                        # tk_fill uses a team's session entry whoever controls it (b700c63, MC 26/11 option 1:
+                                        # a coach-only ALLENA club's TIRATORI picks are used; host twin tk_fill_twin.py)
+
+
 def on():
     """Linked with the set-piece band (the OPTIONS rows: DIFF_TEST builds and the release)."""
     import setpieces
@@ -187,8 +192,8 @@ tk_kick:                                ; (sp_set's tail: every register and fla
     ret
 
 ; ---- esi -> the kicking team's TeamGeneralInfo, ecx = obj2's base, ebp = TKB -> eax = its side (0 / 1; its 9 picks
-;      in TK_TAB filled now), -1 = none free (TK_W 1 only). A human team (playerNumber / playerCoachNumber) = its
-;      session entry (none: no picks = the original slots), a CPU team = AUTOMATICO: its 3 best SHOOTING outfielders
+;      in TK_TAB filled now), -1 = none free (TK_W 1 only). A team with a session entry (the TIRATORI page) = its picks;
+;      else a human team (playerNumber / playerCoachNumber) = no picks (the original slots), a CPU team = AUTOMATICO: its 3 best SHOOTING outfielders
 ;      on the pitch for free kicks and penalties, PASSING for corners. Every other register kept.
 tk_fill:
     push ebx
@@ -213,21 +218,20 @@ tk_fill:
     mov dword [ebx], -1
     mov dword [ebx + 4], -1
     mov byte [ebx + 8], -1
-    mov ax, [edx + 4]
-    or ax, [edx + 6]
-    jz .cpu
-    lea eax, [ecx + TOPIG_O]            ; the team's file: gameTeam1 = topTeamInGame's, gameTeam2 the other
-    cmp edi, eax
+    push edi                            ; (a team with a session entry - edited on the TIRATORI page - uses it, whoever
+    lea eax, [ecx + TOPIG_O]            ;  controls it: a coach-only ALLENA team plays as the CPU, playerNumber 0)
+    cmp edi, eax                        ; the team's file: gameTeam1 = topTeamInGame's, gameTeam2 the other
     mov eax, [ecx + GT1_O]
     je .gf
     mov eax, [ecx + GT1_O + 4]
 .gf:test eax, eax
-    jz .nx
+    jz .ne
     movzx eax, word [eax + 2]
     inc eax
     call tk_ent
     test edi, edi
-    jz .nx
+    jz .ne
+    add esp, 4
     xor ecx, ecx
 .cp: mov al, [edi + 2 + ecx]
     dec al                              ; (stored + 1: 0 = none -> 0FFh)
@@ -236,6 +240,10 @@ tk_fill:
     cmp ecx, 9
     jb .cp
     jmp .nx
+.ne:pop edi                             ; no entry: a human team = the original slots, a CPU team = AUTOMATICO
+    mov ax, [edx + 4]
+    or ax, [edx + 6]
+    jnz .nx
 .cpu:                                   ; edi -> the in-match team, ebx -> the side's 9 picks
     mov eax, [edx + SPRT]
     mov [ebp + TK_SPR - TKB], eax
@@ -1050,6 +1058,8 @@ def patch(p, lang):
     src = _src(test_list())
     code, fix, rel = nasmcave.assemble_obj(src, at, sym, 4)
     assert not fix and not rel, ('takers: no fixups (obj2 base = [SPB])', fix, rel)
+    assert os.environ.get('TAKERS_LIST') or len(code) == TK_CODE_LEN, ('takers: engine (A) size gate (MC 26/11) - a change of the engine '
+                                                     'needs MC\'s ok and this number re-based', len(code))
     left = swreg.TAKERS_END - at - len(code)
     assert left >= 256, ('takers: band room (floor 256)', left)
     assert p.le.obj(4).npages * 0x1000 >= swreg.TAKERS_END, 'takers: obj4 pages (patch.py)'
@@ -1072,7 +1082,10 @@ def patch(p, lang):
     assert uleft >= 256, ('TKUI: band room up to the playMatchMenu copy (floor 256)', uleft)
     assert p.le.obj(4).npages * 0x1000 >= swreg.TKUI_END, 'TKUI: obj4 pages (patch.py)'
     assert not any(p.get(4, uat, swreg.TKPM_AT - uat)), 'TKUI: band not free'
-    assert ucode[5] == 0xE9, 'TKUI: TKUI_AT + 5 = jmp tk_btn'
+    ulab = nasmcave.labels(usrc, uat, usym)             # (MC 16/11: the select pointer pm_show writes = PM_COPY +
+    assert ucode[5] == 0xE9 and uat + 10 + struct.unpack_from('<i', ucode, 6)[0] == ulab['tk_btn'], \
+        'TKUI: TKUI_AT + 5 = jmp tk_btn'                 #  TK69_FN, same object: TKUI_AT + 5 -> tk_btn)
+    assert kitcolors.INFO['pm_copy'][0] == 4 and kt['mat'] + kt['fn'] == uat + 5, ('TK69_FN', kt)
     p.put(4, uat, ucode)
     lab = {**lab, **{n: v for n, v in nasmcave.labels(usrc, uat, usym).items() if n not in lab}}
     df._hook(p, csite, 10, 10, lab['tk_ctl'])

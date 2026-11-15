@@ -14542,6 +14542,45 @@ def takers_button():
             notes.append('auto: ' + ' | '.join(scr.entries[i][1] for i in range(4, 13)))
             scr = walk(s, 15, 3)                        # INDIETRO: back to the squad screen
             check(len(scr.entries) == 70 and scr.entries[69][1] == want, f'back: {len(scr.entries)} entries', errs)
+            # end-to-end: the match - at the team's first set piece tk_fill copies its session entry (the AUTOMATICO
+            # list, file indexes) into its TK_TAB side; HAMBURG (no entry) keeps 0FFh x 9
+            d = open(os.path.join(b, 'DATA', 'TEAM.014'), 'rb').read()
+            exp = None
+            for i in range((len(d) - 2) // 684):
+                r_ = d[2 + 684 * i:2 + 684 * (i + 1)]
+                if r_[5:22].split(b'\0')[0].decode('latin-1') == os.environ.get('TAKERS_AWAY', 'WERDER BREMEN'):
+                    lu, exp = r_[60:76], []
+                    for role in range(3):
+                        sk = lambda j: (r_[76 + 38 * j + 28] & 7) if role == 2 else ((r_[76 + 38 * j + 29] >> 4) & 7)
+                        got = []
+                        for _ in range(3):
+                            c = [(-sk(lu[q]), q) for q in range(1, 11) if lu[q] < 16 and lu[q] not in got]
+                            got.append(lu[min(c)[1]])
+                        exp += got
+            check(exp is not None, 'end-to-end: team not in TEAM.014', errs)
+            st0 = takers_state(s.result)
+            if st0:                                     # (TK_SES = TK_TAB + 40: 8 x {key word, 9 picks})
+                ses = s.result.read(st0['TAB_AT'] + 40, 88)
+                notes.append('TK_SES ' + ' '.join(f'{struct.unpack_from("<H", ses, 11 * i)[0]}:{list(ses[11 * i + 2:11 * i + 11])}'
+                                                for i in range(8) if ses[11 * i] or ses[11 * i + 1]))
+                notes.append(f'file key {struct.unpack_from("<H", d, 2 + 684 * [i for i in range((len(d) - 2) // 684) if d[2 + 684 * i + 5:2 + 684 * i + 18].startswith(b"WERDER")][0] + 2)[0]}')
+            walk(s, 9, 1)                               # VIS. PARTITA / GIOCA PARTITA
+            s.send('fire:3 ' * 12 + 'dump:2')
+            if st0:                                     # (the page's own team - the squad screen shown first, HAMBURG
+                ent = [ses[11 * i + 2:11 * i + 11] for i in range(8) if ses[11 * i] or ses[11 * i + 1]]   # in a friendly -
+                check(len(ent) == 1, f'TK_SES: {len(ent)} entries (want 1)', errs)              #  its session entry)
+                if len(ent) == 1:
+                    exp = [b - 1 if b else 0xFF for b in ent[0]]
+            st = None
+            for _ in range(40):
+                st = takers_state(s.result)
+                if st and any(st['TAB'][k] != 0xFF for k in range(18)) and list(exp or []) in (list(st['TAB'][:9]), list(st['TAB'][9:])):
+                    break
+                s.send('dump:3')
+            s.shot('takers_match')
+            notes.append(f'match: want {exp}, TAB {list(st["TAB"]) if st else None}, NSW {st and st["NSW"]}')
+            check(st is not None and list(exp or []) in (list(st['TAB'][:9]), list(st['TAB'][9:])),
+                  'end-to-end: the page list not in TK_TAB', errs)
     return not errs, '; '.join(errs + notes)
 
 

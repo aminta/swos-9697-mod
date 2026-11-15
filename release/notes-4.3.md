@@ -179,6 +179,9 @@ a career saved with another version, or in another language of the game, could s
 #### No trial players (career; TRANSFERS > BUY PLAYER)
 the TRIAL button has a tenth value, NONE (AUCUN / KEINE in the French and German games): while it is set no player joins your club on trial; players already on trial stay or leave as before. Saved with the career; a career saved with an older version starts with ANY, as before. The README now also describes the 4.2 TRIAL and QUALITY+ buttons and the YOUTH page (six boys of your club's youth team, one signing a month, no fee), which the 4.2 notes left out.
 
+#### Set-piece takers (in preparation)
+the free-kick, penalty and corner takers you pick also apply when you only coach the team (COACH: the computer plays its matches).
+
 #### Contrasts
 the 4.2 notes said that CPU defenders tackling more often would come in 4.3. That promise is withdrawn: the defenders keep pressing as in 4.2.
 
@@ -342,6 +345,9 @@ una carriera salvata con un'altra versione, o in un'altra lingua del gioco, pote
 
 #### Nessun giocatore in prova (carriera; TRASFERIMENTI > ACQUISTA GIOCATORE)
 il pulsante PROVA ha un decimo valore, NESSUNO: finché è scelto nessun giocatore arriva in prova nella tua squadra; quelli già in prova restano o se ne vanno come prima. Si salva con la carriera; una carriera salvata con una versione precedente parte con QUALSIASI, come prima. Il README ora descrive anche i pulsanti PROVA e QUALITA'+ e la pagina PRIMAVERA della 4.2 (sei ragazzi delle giovanili della tua squadra, uno al mese, senza costo di cartellino), che le note della 4.2 non citavano.
+
+#### Tiratori dei calci piazzati (in preparazione)
+i tiratori di punizioni, rigori e calci d'angolo che scegli valgono anche quando della squadra sei solo l'allenatore (ALLENA: le partite le gioca il computer).
 
 #### Contrasti
 le note della 4.2 dicevano che i difensori CPU sarebbero entrati in contrasto più spesso con la 4.3. La promessa è ritirata: i difensori continuano a pressare come nella 4.2.

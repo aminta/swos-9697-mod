@@ -923,7 +923,7 @@ def button(p, at, lang, area, extra=None):
                 gkbuf=(2, base + off['gkbuf']), lang=lang)       # (4.2 kits.py: the keeper page)
     if tk:                                          # (4.2 takers A2: the TIRATORI page reaches obj1 through the copy's
         INFO['tk'] = dict(show=show_menu, set_exit=set_exit, draw=sym['DRAW_MENU'][1], a6=A0 + 24, pm1=pm1,   # entry 68
-                          km_open=lab['km_open'], sel68=sel_at, mat=mat)   # select pointer (km_open, relocated))
+                          km_open=lab['km_open'], sel68=sel_at, mat=mat, fn=sym['TK69_FN'][1])   # select pointer (km_open, relocated))
     else:
         INFO.pop('tk', None)
     INFO['km_measure'] = lab['km_measure']          # purple.py: jmp pk_sim (purple vs maroon)

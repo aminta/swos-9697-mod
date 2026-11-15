@@ -484,6 +484,15 @@ SCAN = {'fire': 0x1D, 'up': 0x48, 'down': 0x50, 'left': 0x4B, 'right': 0x4D, 'es
         # (punctuation keys by position, 4.0.6 typed names: what they type depends on the exe's layout, keytext)
         'minus': 0x0C, 'equals': 0x0D, 'lbr': 0x1A, 'rbr': 0x1B, 'apos': 0x28, 'grave': 0x29, 'bslash': 0x2B,
         'comma': 0x33, 'period': 0x34, 'slash': 0x35, 'kpminus': 0x4A, 'kpplus': 0x4E, 'lt102': 0x56}
+# (4.2 numpad shirt digits, MC 15/11) A real keyboard sends the grey arrows / PGUP / PGDN E0-prefixed and the numpad's
+# 8 2 4 6 9 3 with the same scan codes unprefixed. The feeder sent every arrow unprefixed - the numpad's keys. Bit 7 of
+# a script byte (a scan code is < 80h) = E0-prefixed: the feeder strips it and sets g_prevScanCode = E0 before that
+# make / break, as Int9KeyboardHandler leaves it after a real arrow (keytext's kt_irq reads it). kp0..kp9: the numpad,
+# unprefixed. SWOSTEST_NOE0=1: the old unprefixed arrows (bisect).
+E0 = 0x80
+if not os.environ.get('SWOSTEST_NOE0'):
+    SCAN.update({k: SCAN[k] | E0 for k in ('up', 'down', 'left', 'right', 'pgup', 'pgdn')})
+SCAN.update({f'kp{d}': sc for d, sc in zip('0123456789', (0x52, 0x4F, 0x50, 0x51, 0x4B, 0x4C, 0x4D, 0x47, 0x48, 0x49))})
 SCAN.update({ch: sc for row, base in (('1234567890', 0x02), ('qwertyuiop', 0x10), ('asdfghjkl', 0x1E),
                                       ('zxcvbnm', 0x2C)) for sc, ch in enumerate(row, base)})
 SCRIPT_MAX = 200                                       # steps a pause can write
@@ -726,12 +735,12 @@ stub:   pushad
         dec word [hold]
         jnz .go
         movzx eax, byte [cur]           ; release after HOLD calls (screens that read the held state)
-        or al, 0x80
+        mov dl, 0x80
         call emu
         movzx eax, byte [cur+1]         ; second key of a combination (fire+right)
         or eax, eax
         jz .go
-        or al, 0x80
+        mov dl, 0x80
         call emu
         jmp .go
 .idle:  cmp word [KEYCOUNT], 0
@@ -749,23 +758,32 @@ stub:   pushad
         mov dword [ptr], script         ; the runner writes the next steps from the start of the script area
         int 3                           ; 'dump' step: the runner's BPINT 3 stops here (EIP in this page); to go
         jmp .go                         ; on, the runner sets EIP past it (and may write new steps)
-.key:   mov [KEYBUF], al                ; latched (menus' last key, text input) ...
+.key:   mov [cur], ax                   ; al = key, ah = second key held with it (0 = none); bit 7 = E0-prefixed
+        mov bl, al
+        and bl, 0x7F
+        mov [KEYBUF], bl                ; latched (menus' last key, text input) ...
         mov word [KEYCOUNT], 1
-        mov [cur], ax                   ; al = key, ah = second key held with it (0 = none)
         push eax
         movzx eax, al
+        xor dl, dl
         call emu                        ; ... and held, like Int9KeyboardHandler
         pop eax
         movzx eax, ah
         or eax, eax
         jz .held
+        xor dl, dl
         call emu
 .held:
         mov ax, [holdn]                 ; (HOLD, or a scenario's poke: kbd2's player 2 keys held longer)
         mov [hold], ax
 .go:    popad
         jmp GETKEY
-emu:    mov bx, [SCANCODE]
+emu:    mov bx, [SCANCODE]              ; eax = script byte (bit 7: E0-prefixed), dl = 80h for the break
+        test al, 0x80
+        jz .p
+        mov bx, 0xE0                    ; (an E0 key: Int9KeyboardHandler's prev scan code is the E0 byte)
+.p:     and al, 0x7F
+        or al, dl
         mov [PREVSCAN], bx
         mov [SCANCODE], ax
         call SETKBD
@@ -1423,6 +1441,7 @@ class Session:
         self.result = None
         self.log = []
         self.ctsd = ctsd_syms(exe_dir)
+        self.scrow = _gp_sym(exe_dir, 'csyms.GP_SCROW') if os.path.isdir(exe_dir) else None   # (4.2 supercups-s1)
         self.ctout = ctout_at(exe_dir)
 
     def __enter__(self):
@@ -1983,10 +2002,10 @@ def lineup_places(s, n=16):
         return None
 
 
-def heal_first16(s):
-    """The career club's first 16 made fit again: the injury bits (cardsInjuries C0h) cleared in every copy of their
-    records (as BENCH_INJ sets them), so a result-dependent injury (a training game's) cannot hide PLAY MATCH. The
-    names healed; [] if none (or unreadable)."""
+def heal_first16(s, mask=0xC0):
+    """The career club's first 16 made fit again: the injury bits (cardsInjuries C0h; practice_car E0h, bit 5 too - a
+    one-match injury, a set piece's) cleared in every copy of their records (as BENCH_INJ sets them), so a
+    result-dependent injury (a training game's) cannot hide PLAY MATCH. The names healed; [] if none (or unreadable)."""
     if lineup_mem(s) is None:               # (caches s.ctsites)
         return []
     _, ct, cmp_ = s.ctsites
@@ -1995,12 +2014,12 @@ def heal_first16(s):
     healed = []
     for q in r.obj2(cmp_, 16):
         slot = ct + (76 + q * 38 if q < 16 else 684 + (q - 16) * 38)
-        if not r.obj2(slot + 27, 1)[0] & 0xC0:
+        if not r.obj2(slot + 27, 1)[0] & mask:
             continue
         nm = r.obj2(slot + 3, 22).split(b'\0')[0]
         for m_ in re.finditer(re.escape(nm) + b'\0', o2):
             h = m_.start() - 3
-            s.poke(r.base2 + h + 27, bytes((o2[h + 27] & 0x3F,)))
+            s.poke(r.base2 + h + 27, bytes((o2[h + 27] & ~mask & 0xFF,)))
         healed.append(nm.decode('latin-1'))
     return healed
 
@@ -2423,6 +2442,18 @@ def force_check(s):
                           f'(CONTI_FORCE / CONTI_FORCE2: added as an extra)')
 
 
+_GP_SYMS = {}
+
+
+def _gp_sym(exe_dir, name):
+    """[obj, offset] of a gplay symbol from the exe dir's ITALIAN.syms.json (scenario builds), or None."""
+    if exe_dir not in _GP_SYMS:
+        p = next((os.path.join(exe_dir, x) for x in ('ITALIAN.syms.json', 'ENGLISH.syms.json')
+                  if os.path.isfile(os.path.join(exe_dir, x))), None)
+        _GP_SYMS[exe_dir] = json.load(open(p)).get('gplay', {}) if p else {}
+    return _GP_SYMS[exe_dir].get(name)
+
+
 def ctsd_syms(exe_dir):
     """4.2 AFC mode (MC 11/11 gate item 4): ctdraw's counters in obj4 -> {'N': off, 'ERR': off, 'HIT': off,
     'force': bool} or None. From the exe dir's ITALIAN.syms.json (a HOSTTEST_SYMS=1 build: scenario builds always),
@@ -2746,8 +2777,12 @@ def label_check(s, step):
                 e = bytes(r.read(cp, 16))
                 cur = struct.unpack('<H', bytes(r.obj2(CAL_CUR_AT, 2)))[0]
                 cw = r.obj2(CAL_AT + cur + 1, 1)[0]
+                sr_ = ''
+                sy_ = getattr(s, 'scrow', None)                                          # (4.2 supercups-s1: gp_scrow's
+                if sy_:                                                                  #  trace, week << 16 | count)
+                    sr_ = f' scrow {struct.unpack("<I", bytes(r.read((r.base2 if sy_[0] == 2 else r.base1) + sy_[1], 4)))[0]:x}'
                 s.log.append(f'[slot4row] step {step} week {e[1]} plays {e[5]} cur {cw} teams '
-                             f'{struct.unpack_from("<H", e, 12)[0]:x} {struct.unpack_from("<H", e, 14)[0]:x} {txt}')
+                             f'{struct.unpack_from("<H", e, 12)[0]:x} {struct.unpack_from("<H", e, 14)[0]:x}{sr_} {txt}')
             except Exception:
                 pass
         bad = None
@@ -4480,6 +4515,8 @@ def world8485():
                         for at, part in zip(rng_sites(os.path.join(exe, 'ITALIAN.EXE')), (v[:3], v[3:6])):   # its
                             s.poke(s.result.base2 + at, part)                       # CareerInitVars draws the
                         s.log.append(f'[rng early] {v.hex()}')                      # fixtures from them)
+                    if k == len(path) - 1:                # (CAREER_TICK: the career's draw pinned before the club's press -
+                        career_tick_pin(s, exe, t)            #  the exe's load time moves it otherwise, notes/harness.md bench_world_top)
                     if all(press(s, s.screen(), x) is None for x in ([t] + [x for x in alts if x != t])) \
                             or s.result.outcome != 'dump':
                         return False, f'new career: {t} not reached ({s.result})'
@@ -5126,16 +5163,24 @@ def shirt_edit():
         if len(ch) == 1:
             k, o, nw = ch[0], before[ch[0]], after[ch[0]]
             used = {before[i] for i in sq if i != k}
-            want = next(x for x in list(range(o + 1, 100)) + list(range(1, o)) if x not in used)
-            check(nw == want, f'UP: {o} -> {nw}, want {want} (next free)', errs)
+            want = o % 99 + 1                          # (4.2 B1, Davide 15/11: the next number, taken or not)
+            check(nw == want, f'UP: {o} -> {nw}, want {want} (B1: the next number)', errs)
             notes.append(f'UP {o} -> {nw}')
+            hb = next((j for j in sq if j != k and after[j] == nw), None)   # (4.2 B1: a taken candidate -> the strip)
+            sb = b1_strip(s)
+            q = s.screen()
+            check((hb is None) == (sb is None), f'team screen UP onto {nw} (holder {hb}): strip {sb}; low entries '
+                  f'{[(i, q.raw_texts[i], q.geom[i], q.entries[i][2]) for i in range(len(q.geom)) if q.geom[i][1] >= 160 and q.raw_texts[i]]}', errs)
+            if sb:
+                s.shot('strip_team')
+                notes.append(f'team screen strip {sb[1]!r} at {sb[2]}')
             # typed '2' '3': 23 (swapped with its holder if any)
             holder = next((i for i in sq if after[i] == 23 and i != k), None)
             s.send('2 3 dump:1')
             s.shot('lit23')
             se_box(s, 'lit23', notes, errs)
             t3 = se_team(s)[1]
-            check(t3[k] == 23 and (holder is None or t3[holder] == nw), f'typed 23: {t3[:16]} (holder {holder})', errs)
+            check(t3[k] == 23 and (holder is None or t3[holder] == o), f'typed 23 (B1: the candidate dropped, the holder gets {o}): {t3[:16]} (holder {holder})', errs)
             s.send('9 9 dump:1')                       # (4.2: the widest number on the box too)
             s.shot('lit99')
             se_box(s, 'lit99', notes, errs)
@@ -5153,6 +5198,7 @@ def shirt_edit():
             check(t5[k] == 7 and (h7 is None or t5[h7] == before[k]), f'typed 7: {t5[:16]} (holder {h7})', errs)
             check(len({t5[i] for i in sq}) == len(sq), f'duplicate numbers {[t5[i] for i in sq]}', errs)
             notes.append(f'typed 7 (holder slot {h7} got {before[k]})')
+            s.shot('swapped')                          # (the number swap alone: the visual tour's 'after the swap' panel)
             pin = se_team(s)[2]
             check(pin & 0x80, f'pin bit not set ({pin:#x})', errs)
             # the cursor moves again (edit over): DOWN goes to row 8
@@ -5244,6 +5290,229 @@ def sq_open(s):
 
 
 @scenario
+def squad_numpad():
+    """4.2 row 32 A (MC 15/11): the numpad's digits in the lit number box (squad screen, JUVEFIX3 career): numpad 2, 3
+    (the feeder's kp2 kp3: unprefixed, as a real numpad) = 23 (its holder swapped), the cursor not moved by them; the
+    grey UP (E0-prefixed) still steps to the next free number; ESC undoes. Outside the box numpad 2 / 8 move the cursor
+    (down / up) and change no number. Off under SWOS++ (not tested here: the harness's SWOS++ path is controls_swospp)."""
+    car = os.path.join(SAVES, 'JUVEFIX3.CAR')
+    errs, notes = [], []
+    with Session('squad_numpad', builds()['it'], {'JUVEFIX3.CAR': car}, 'dump:2', 300) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        s.send('down down down down down fire dump:2')
+        s.send('fire dump:2')
+        if not sq_open(s):
+            return False, f'no squad screen ({s.screen()})'
+        team, n0, pin0, sq = sq_team(s)
+        se_goto(s, 35)
+        s.send('dump:1')
+        s.send('left dump:1')
+        s.shot('lit')
+        se_box(s, 'lit', notes, errs)
+        before = sq_team(s)[1]
+        holder = next((i for i in sq if before[i] == 23), None)
+        s.send('kp2 kp3 dump:1')
+        t1 = sq_team(s)[1]
+        ch = [i for i in range(32) if before[i] != t1[i]]
+        k = next((i for i in ch if t1[i] == 23), None)
+        check(k is not None and (holder is None or holder == k or t1[holder] == before[k]),
+              f'numpad 2 3: {[t1[i] for i in sq]} (changed {ch}, holder {holder})', errs)
+        check(s.screen().selected == 35, f'numpad 2 3 moved the cursor: selected {s.screen().selected}', errs)
+        s.shot('numpad23')
+        notes.append(f'numpad 2 3 -> 23 (holder slot {holder})')
+        if k is not None:
+            used = {t1[i] for i in sq if i != k}
+            want = 24                                  # (B1: the next number, taken or not)
+            s.send('up dump:1')
+            t2 = sq_team(s)[1]
+            check(t2[k] == want, f'grey UP after 23: {t2[k]} (want {want}, the next number)', errs)
+            notes.append(f'grey UP 23 -> {t2[k]}')
+        s.send('esc dump:1')
+        t3 = sq_team(s)[1]
+        check(t3 == before, f'ESC: {[t3[i] for i in sq]} != {[before[i] for i in sq]}', errs)
+        s.send('dump:2')
+        sel0 = s.screen().selected
+        s.send('kp2 dump:1')
+        sel1 = s.screen().selected
+        s.send('kp8 dump:1')
+        sel2 = s.screen().selected
+        t4 = sq_team(s)[1]
+        check(sel1 == sel0 + 1 and sel2 == sel0, f'outside the box: numpad 2 / 8 selected {sel0} -> {sel1} -> {sel2} '
+              f'(want +1, back)', errs)
+        check(t4 == before, f'outside the box: numbers changed {[t4[i] for i in sq]}', errs)
+        notes.append(f'outside the box: numpad 2 / 8 {sel0} -> {sel1} -> {sel2}')
+    return not errs, '; '.join(errs + notes)
+
+
+def b1_short(raw):
+    """shirtedit se_supd's strip name: the record's name (NUL-ended, 22 scanned) -> initial + '. ' + what follows the
+    first space, at most SNMAX characters after the initial; no space (or a leading one): the name's first SNMAX."""
+    import shirtedit
+    nm = raw.split(b'\0')[0][:22].decode('latin-1')
+    k = nm.find(' ')
+    if k > 0:
+        return nm[0] + '. ' + nm[k + 1:][:shirtedit.SNMAX]
+    return nm[:shirtedit.SNMAX]
+
+
+def b1_strip(s):
+    """(the strip entry's index, its text, its geometry) - the coach label entry showing shirtedit's se_sbuf - or None"""
+    import shirtedit
+    q = s.screen()
+    verb = shirtedit.VERB[UI if UI in shirtedit.VERB else 'it']
+    for i, t in enumerate(q.raw_texts):
+        if t.endswith(' ' + verb) and t[:1].isdigit() and q.geom[i][1] >= 160:
+            return i, t, q.geom[i]
+    return None
+
+
+def b1_names(b):
+    """Every player's strip name (b1_short) in the build's team files (DATA/TEAM.*, TMW*.*)."""
+    import glob
+    import mkseason
+    out = set()
+    for f in glob.glob(os.path.join(b, 'DATA', 'TEAM.*')) + glob.glob(os.path.join(b, 'DATA', 'TMW*.*')):
+        d = open(f, 'rb').read()
+        if len(d) < 2:
+            continue
+        n = struct.unpack('>H', d[:2])[0]
+        if 2 + n * mkseason.TEAM_SIZE > len(d):
+            continue
+        for k in range(n):
+            for j in range(16):
+                o = 2 + k * mkseason.TEAM_SIZE + 76 + j * 38 + 3
+                out.add(b1_short(d[o:o + 23]))
+    return out
+
+
+@scenario
+def squad_numbers_b1():
+    """4.2 row 32 B1 (Davide 15/11, MC: every exit but ESC confirms): on the squad screen's lit number box UP / DOWN
+    step through every number 1..99, taken or not. On a taken one the coach line becomes the strip
+    ('N X. HOLDER SCAMBIO', the lit box's colour) and nobody is swapped yet; then
+    - FIRE confirms: the holder gets the number before the stepping, the strip goes, numbers unique;
+    - ESC: both as before, the strip goes;
+    - RIGHT (an exit that is not FIRE / ENTER) confirms as FIRE;
+    - typing after a stepped candidate drops it (the holder keeps his), the typed number swaps as before.
+    The strip's text = the holder's short name (b1_short) + the exe language's verb; its width inside the bar, and the
+    widest such text over every player of the build's team files too (the name cut, never the verb). SWOSTEST_UI on
+    a release dir: the 4 languages."""
+    import shirtedit
+    car = os.path.join(SAVES, 'JUVEFIX3.CAR')
+    errs, notes = [], []
+    verb = shirtedit.VERB[UI if UI in shirtedit.VERB else 'it']
+    b = builds()['it']
+    with Session('squad_numbers_b1', b, {'JUVEFIX3.CAR': car}, 'dump:2', 300) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        s.send('down down down down down fire dump:2')
+        s.send('fire dump:2')
+        if not sq_open(s):
+            return False, f'no squad screen ({s.screen()})'
+        ct = s.result.base2 + se_vars()['CT'][1]
+        name = lambda i: s.result.read(ct + 76 + 38 * i + 3, 23)
+        names = b1_names(b)
+        coach0 = [(i, t) for i, t in enumerate(s.screen().raw_texts) if t and s.screen().geom[i][1] >= 180
+                  and s.screen().geom[i][0] <= 16]
+
+        def open_box():
+            se_goto(s, 35)
+            s.send('dump:1')
+            s.send('left dump:1')
+            return sq_team(s)
+
+        def step_taken(before, sq):
+            """UP until the candidate is another player's: (k, o, n, holder) or None"""
+            k = o = None
+            for _ in range(30):
+                s.send('up dump:1')
+                t = sq_team(s)[1]
+                ch = [i for i in range(32) if before[i] != t[i]]
+                if len(ch) != 1:
+                    errs.append(f'UP: {len(ch)} numbers changed ({[before[i] for i in sq]} -> {[t[i] for i in sq]})')
+                    return None
+                k = ch[0]
+                o = before[k] if o is None else o
+                h = next((i for i in sq if i != k and t[i] == t[k]), None)
+                if h is not None:
+                    return k, o, t[k], h
+            return None
+
+        def unique(tag):
+            t, sq = sq_team(s)[1], sq_team(s)[3]
+            check(len({t[i] for i in sq}) == len(sq), f'{tag}: duplicate numbers {[t[i] for i in sq]}', errs)
+
+        # 1. FIRE confirms
+        _, before, _, sq = open_box()
+        st = step_taken(before, sq)
+        if st is None:
+            return False, '; '.join(errs + ['no taken number reached by UP'])
+        k, o, n, h = st
+        strip = b1_strip(s)
+        want = f'{n} {b1_short(name(h))} {verb}'
+        check(strip is not None and strip[1] == want, f'strip {strip} (want {want!r})', errs)
+        s.shot('strip')
+        if strip is not None:
+            w = nf_width(s.result)                     # (the font read now, in this pause: every character used)
+            w(''.join(sorted(set(''.join(names)) | set(strip[1]) | set('0123456789 ' + verb))))
+            check(w(strip[1]) <= strip[2][2] - 2, f'strip text {w(strip[1])} px in a {strip[2][2]} px bar', errs)
+            ww, wt = max((w(f'99 {x} {verb}'), f'99 {x} {verb}') for x in names) if names else (0, '')
+            check(ww <= strip[2][2] - 2, f'widest strip over the team files {ww} px ({wt!r}) > bar {strip[2][2]} - 2', errs)
+            notes.append(f'strip {strip[1]!r} {w(strip[1])} px in {strip[2][2]}; widest {ww} px {wt!r}')
+        t = sq_team(s)[1]
+        check(t[h] == n, f'stepping swapped already: holder {t[h]} (want {n} until confirm)', errs)
+        s.send('fire dump:1')
+        t = sq_team(s)[1]
+        check(t[k] == n and t[h] == o, f'FIRE: player {t[k]} holder {t[h]} (want {n}, {o})', errs)
+        check(b1_strip(s) is None, f'FIRE: the strip still shown {b1_strip(s)}', errs)
+        c1 = [(i, t_) for i, t_ in enumerate(s.screen().raw_texts) if t_ and s.screen().geom[i][1] >= 180
+              and s.screen().geom[i][0] <= 16]
+        check(c1 == coach0, f'FIRE: the coach line {c1} (want {coach0})', errs)
+        unique('FIRE')
+        notes.append(f'FIRE: {o} -> {n}, holder {n} -> {o}')
+        # 2. ESC restores
+        _, before, _, sq = open_box()
+        st = step_taken(before, sq)
+        if st:
+            k, o, n, h = st
+            s.send('esc dump:1')
+            t = sq_team(s)[1]
+            check(t == before, f'ESC: {[t[i] for i in sq]} != {[before[i] for i in sq]}', errs)
+            check(b1_strip(s) is None, 'ESC: the strip still shown', errs)
+            unique('ESC')
+            notes.append('ESC: as before')
+        # 3. RIGHT confirms (an exit other than FIRE / ENTER)
+        s.send('dump:2')
+        _, before, _, sq = open_box()
+        st = step_taken(before, sq)
+        if st:
+            k, o, n, h = st
+            s.send('right dump:1')
+            t = sq_team(s)[1]
+            check(t[k] == n and t[h] == o, f'RIGHT: player {t[k]} holder {t[h]} (want {n}, {o})', errs)
+            check(b1_strip(s) is None, 'RIGHT: the strip still shown', errs)
+            unique('RIGHT')
+            notes.append(f'RIGHT: {o} -> {n}, holder -> {o}')
+        # 4. typing drops a stepped candidate
+        s.send('dump:2')
+        _, before, _, sq = open_box()
+        st = step_taken(before, sq)
+        if st:
+            k, o, n, h = st
+            free = next(x for x in range(99, 0, -1) if x not in {before[i] for i in sq})
+            s.send(f'{free // 10} {free % 10} dump:2')
+            s.send('enter dump:1')
+            t = sq_team(s)[1]
+            check(t[k] == free and t[h] == n, f'typed {free} after a candidate: player {t[k]} holder {t[h]} '
+                  f'(want {free}, {n})', errs)
+            check(b1_strip(s) is None, 'typed: the strip still shown', errs)
+            unique('typed')
+            notes.append(f'typed {free} after candidate {n}: holder kept {n}')
+    return not errs, '; '.join(errs + notes)
+
+
+@scenario
 def squad_numbers():
     """4.0.6 (Marco) editable shirt numbers on the club's squad screen (squadnum.py: shirtedit's editor there): JUVEFIX3
     career, SQUADRA: LEFT on a row lights the number, UP = next free, typed 23 (its holder swapped), ESC undoes, typed 7
@@ -5281,13 +5550,13 @@ def squad_numbers():
         if len(ch) == 1:
             k, o, nw = ch[0], before[ch[0]], after[ch[0]]
             used = {before[i] for i in sq if i != k}
-            want = next(x for x in list(range(o + 1, 100)) + list(range(1, o)) if x not in used)
-            check(nw == want, f'UP: {o} -> {nw}, want {want} (next free)', errs)
+            want = o % 99 + 1                          # (4.2 B1, Davide 15/11: the next number, taken or not)
+            check(nw == want, f'UP: {o} -> {nw}, want {want} (B1: the next number)', errs)
             notes.append(f'UP {o} -> {nw}')
             holder = next((i for i in sq if after[i] == 23 and i != k), None)
             s.send('2 3 dump:1')
             t3 = sq_team(s)[1]
-            check(t3[k] == 23 and (holder is None or t3[holder] == nw), f'typed 23: {t3[:20]} (holder {holder})', errs)
+            check(t3[k] == 23 and (holder is None or t3[holder] == o), f'typed 23 (B1: the candidate dropped, the holder gets {o}): {t3[:20]} (holder {holder})', errs)
             s.shot('typed23')
             s.send('esc dump:1')
             t4 = sq_team(s)[1]
@@ -5439,6 +5708,78 @@ def et_open(s, team, errs):
     return False
 
 
+JN_UP, JN_DOWN, JN_LEFT, JN_RIGHT, JN_FIRE = 1, 2, 4, 8, 0x20
+
+
+@scenario
+def joy_names():
+    """4.2 (Gianfranco 14/11, Android, joystick only): names with the stick (joyname.py, InputTextKeyLoop's FilterKeys
+    call). A JOYNAME_FAKE build (the stick's flags poked at jn_fake, after its 'JNFAKE' marker in obj3), EDIT CUSTOM
+    TEAMS, 90 MINUTES XI, row 4's name opened with FIRE (the cursor at its end):
+    (1) UP = 'A' appended, UP again = 'B', RIGHT, UP = 'A', DOWN = back to a space, FIRE released: the name + 'B' (the
+        trailing space trimmed);
+    (2) reopened: FIRE + LEFT = the 'B' deleted, UP = 'A', a long FIRE = cancelled: the name + 'B' kept;
+    (3) reopened with no stick: the keyboard's UP arrow appends 'A', ENTER: the name + 'BA';
+    (4) a held UP repeats: 'A', then B, C ... (more than 2 letters after a long hold), ESC: unchanged.
+    The rest of the editor's typing is the game's (edteam_right, keytext scenarios)."""
+    exe = build('joyname' + ('' if UI == 'it' else '_' + UI), env={'JOYNAME_FAKE': '1'}, lang=UI)
+    from le import LE
+    o3 = LE(open(os.path.join(exe, 'ITALIAN.EXE'), 'rb').read()).obj_bytes(3)
+    mk = o3.find(b'JNFAKE')
+    if mk < 0:
+        return False, f'{exe}: no JNFAKE marker (not a JOYNAME_FAKE build)'
+    team, k = '90 MINUTES XI', 4
+    errs, notes = [], []
+    with Session('joy_names', exe, {}, 'dump:3', 400) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        if not et_open(s, team, errs):
+            return False, '; '.join(errs)
+        fk = s.result.base3 + mk + 6
+        stick = lambda f, w=0.2: (s.poke(fk, struct.pack('<H', 0x8000 | f)), s.send(f'dump:{w}'))   # (a tap: shorter
+        # than the repeat's JN_REP1 loops)
+        off = lambda: s.poke(fk, struct.pack('<H', 0))
+        name = lambda: bytes(et_team(s)[1][k][3:25]).split(bytes(1))[0].decode('latin-1')
+        n0 = name()
+
+        def open_():
+            se_goto(s, 39 + k)
+            s.send('fire dump:2')
+            stick(0)                                    # (released: the picker armed)
+        open_()
+        for f in (JN_UP, 0, JN_UP, 0, JN_RIGHT, 0, JN_UP, 0, JN_DOWN, 0, JN_FIRE, 0):
+            stick(f)
+        stick(0, 2)
+        off()
+        n1 = name()
+        check(n1 == n0 + 'B', f'(1) UP, UP, RIGHT, UP, DOWN, FIRE: {n0!r} -> {n1!r} (want {n0 + "B"!r})', errs)
+        s.shot('joy1')
+        open_()
+        for f in (JN_FIRE, JN_FIRE | JN_LEFT, JN_FIRE, 0, JN_UP, 0):
+            stick(f)
+        stick(JN_FIRE, 4)                               # a long FIRE (JN_LONG loops): cancel
+        stick(0, 2)
+        off()
+        n2 = name()
+        check(n2 == n1, f'(2) FIRE + LEFT, UP, long FIRE (cancel): {n1!r} -> {n2!r}', errs)
+        se_goto(s, 39 + k)                              # (3) the keyboard's UP arrow, no stick
+        s.send('fire dump:2')
+        s.send('up dump:1')
+        s.send('enter dump:2')
+        n3 = name()
+        check(n3 == n1 + 'A', f'(3) keyboard UP + ENTER: {n1!r} -> {n3!r} (want {n1 + "A"!r})', errs)
+        open_()                                         # (4) a held UP repeats
+        stick(JN_UP, 8)
+        off()
+        s.send('dump:1')
+        buf = s.screen()
+        s.send('esc dump:2')
+        n4 = name()
+        check(n4 == n3, f'(4) held UP then ESC: {n3!r} -> {n4!r}', errs)
+        notes.append(f'{n0!r} -> {n1!r} (1) -> {n2!r} (2) -> {n3!r} (3); held UP shown {[t for t in buf.texts() if t.startswith(n3)][:1]}')
+    return not errs, '; '.join(errs + notes)
+
+
 @scenario
 def edteam_right():
     """4.0.6 (Davide, RC3 on the MiSTer) EDIT CUSTOM TEAMS: the shirt number is reached the way it is drawn - right of
@@ -5479,6 +5820,183 @@ def edteam_right():
         check(n2 == n1, f'LEFT on the face opened the number box: {n1} -> {n2}', errs)
         s.shot('after')
         notes.append(f'row {k}: {n0[k]} -> {n1[k]} -> {n2[k]}')
+    return not errs, '; '.join(errs + notes)
+
+
+IMP_PATH = ('EUROPA', 'ITALIA', 'SERIE A', 'INTER')   # (screen() reads the list's buttons in Italian in every UI)
+
+
+def imp_world(top):
+    """The import list is World 2026-27's: its title says so, or (DE: the title's umlaut, no text read) its continents
+    in the world's order (SUDAMERICA before NORDAMERICA; the 1996-97 game: NORDAMERICA first)."""
+    if top and '2026-27' in top[0]:
+        return True
+    return 'SUDAMERICA' in top and 'NORDAMERICA' in top and top.index('SUDAMERICA') < top.index('NORDAMERICA')
+
+
+def imp_rec(data, pat, name):
+    """The first 684-byte team record named `name` in the files DATA/<pat> (sorted): (file, record) or (None, None)."""
+    import glob
+    for f in sorted(glob.glob(os.path.join(data, pat))):
+        d = open(f, 'rb').read()
+        for i in range((len(d) - 2) // 684):
+            r = d[2 + 684 * i:2 + 684 * (i + 1)]
+            if r[5:22].split(b'\0')[0] == name.encode():
+                return os.path.basename(f), r
+    return None, None
+
+
+def imp_names(rec):
+    return [bytes(rec[76 + 38 * i + 3:76 + 38 * i + 25]).split(b'\0')[0].decode('latin-1') for i in range(16)]
+
+
+def imp_pick(s, path, errs):
+    """In EDIT CUSTOM TEAMS: the IMPORT entry, the club category, then `path` (the list's own buttons); True when the
+    editor is back. The list's first screen goes to s.imp_top (its texts)."""
+    scr = s.screen()
+    ie = next((i for i, t, inv, _ in scr.entries if t and t.startswith('IMPORT') and not inv), None)
+    if ie is None:
+        errs.append(f'no IMPORT entry in the editor ({scr})')
+        return False
+    press(s, scr, ie, 3)
+    scr = s.screen()                                # the category menu (ChooseTeamsDialog: club / national)
+    ce = next((i for i, t, inv, _ in scr.entries if t and 'CLUB' in t and not inv), None)
+    if ce is None and UI == 'de':                   # (VEREINSMANNSCHAFTEN: no CLUB in it; the first entry with text)
+        ce = next((i for i, t, inv, _ in scr.entries if t and not inv), None)
+    if ce is None:
+        errs.append(f'no club category after IMPORT ({scr})')
+        return False
+    press(s, scr, ce, 3)
+    s.imp_top = s.screen().texts()
+    for t in path:
+        if press(s, s.screen(), t, 3) is None:
+            errs.append(f'{t} not in the import list ({s.screen()})')
+            return False
+    for _ in range(4):
+        if et_editor(s):
+            return True
+        s.send('dump:2')
+    errs.append(f'the editor not back after the import ({s.screen()})')
+    return False
+
+
+@scenario
+def edit_import():
+    """4.2 (Gianfranco 14/11, Android): EDIT CUSTOM TEAMS > IMPORT lists the default world (mainbtn mb_d0 + swe.c
+    swe_car_pre on SELECT TEAM TO IMPORT, club teams). (1) World 2026-27 (the factory default): IMPORT > club teams
+    opens the world's list (the title's world: '- MONDO 2026-27'), EUROPA > ITALIA > SERIE A > INTER over 90 MINUTES XI gives the
+    2026-27 INTER's players (TMW5.* record, not the 1996-97 TEAM.* one), the custom team's own country / league bytes
+    kept; OK + SAVE: CUSTOMS.EDT holds it. (2) A friendly with SQUADRE MODIFICATE: the imported team on the team screen
+    with those names (the base namespace back after the import). (3) MONDO: 1996-97 on the main menu: IMPORT gives the
+    game's 1996-97 INTER. Any SWOSTEST_UI; SWOSTEST_BUILD = a release dir."""
+    b = builds()['it']
+    team, path = '90 MINUTES XI', IMP_PATH
+    data = os.path.join(b, 'DATA')
+    f27, r27 = imp_rec(data, 'TMW5.*', 'INTER')
+    f97, r97 = imp_rec(data, 'TEAM.0*', 'INTER')
+    if not r27 or not r97:
+        return False, f'SETUP-ERROR: INTER not in {data} (2026-27 {f27}, 1996-97 {f97})'
+    n27, n97 = imp_names(r27), imp_names(r97)
+    errs, notes = [], []
+    with Session('edit_import', b, {}, 'dump:3', 400) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        set_world(s, 0)
+        if not et_open(s, team, errs):
+            return False, '; '.join(errs)
+        d0 = et_team(s)[0]
+        if not imp_pick(s, path, errs):
+            return False, '; '.join(errs + [f'top list {s.imp_top[:12]}'])
+        check(imp_world(s.imp_top), f'the import list is not World 2026-27\'s: {s.imp_top[:14]}', errs)
+        d1 = et_team(s)[0]
+        got = imp_names(d1)
+        check(got == n27, f'imported players {got[:4]}.. != 2026-27 INTER ({f27}) {n27[:4]}.. (1996-97: {n97[:4]}..)', errs)
+        check(d1[5:22].split(b'\0')[0] == b'INTER', f'team name {d1[5:22]}', errs)
+        check(d1[0] == d0[0] and d1[0x19] == d0[0x19], f'country / league {d0[0]}/{d0[0x19]} -> {d1[0]}/{d1[0x19]}', errs)
+        notes.append(f'2026-27 INTER from {f27}: {got[0]}, {got[1]}..; top list {s.imp_top[:6]}')
+        s.shot('imported')
+        et_off_face(s)
+        press(s, s.screen(), 21, 3)                   # OK
+        for _ in range(8):                            # the save prompt (as edit_custom_teams)
+            scr = s.screen()
+            t = scr.texts()
+            sv = next((x for x in t if x.startswith(('SALVA', 'SAVE', 'SAUV', 'ENREG', 'SPEICH'))), None)
+            if sv and len(t) < 8:
+                press(s, scr, sv, 3)
+                break
+            if scr.find('ESCI') is not None:
+                press(s, scr, 'ESCI', 2)
+            else:
+                s.send('esc dump:2')
+        else:
+            errs.append(f'no save prompt ({s.screen()})')
+        game = s.result.game
+    cp = os.path.join(game, 'CUSTOMS.EDT')
+    d = open(cp, 'rb').read() if os.path.exists(cp) else b''
+    slot = next((2 + i * 684 for i in range((len(d) - 2) // 684) if d[2 + i * 684 + 5:2 + i * 684 + 22].split(b'\0')[0]
+                 == b'INTER'), None)
+    check(slot is not None and imp_names(d[slot:slot + 684]) == n27, f'CUSTOMS.EDT: INTER {"missing" if slot is None else imp_names(d[slot:slot + 684])[:3]}', errs)
+    if slot is None:
+        return False, '; '.join(errs + notes)
+    keep = os.path.join(WORK, 'saves', f'IMP_CUSTOMS_{UI}.EDT')
+    shutil.copy(cp, keep)
+    # (2) a friendly with the edited list: INTER (custom) on the team screen with the 2026-27 names
+    with Session('edit_import2', b, {'CUSTOMS.EDT': keep}, 'dump:3', 400) as s:
+        s.wait()
+        set_world(s, 0)
+        for t in ('AMICHEVOLE', 'OK'):
+            walk(s, t, 2)
+        scr = s.screen()
+        ch = scr.find('SCEGLI SQUADRE')
+        if ch is None:
+            ch = scr.find({'fr': 'CHOISIR LES EQUIPES', 'de': 'MANNSCHAFTEN W'}.get(UI, 'SCEGLI SQUADRE'))
+        if ch is None and UI == 'de' and scr.find('ESCI', exact=True):
+            ch = scr.find('ESCI', exact=True) - 1
+        if ch is None:
+            return False, '; '.join(errs + notes + [f'no team choice entry ({scr})'])
+        walk(s, ch, 2)
+        lab, scr = et_label('edited'), s.screen()
+        ie = next((i for i, t, inv, _ in scr.entries if lab in t and not inv), None)
+        if ie is None and UI == 'de' and scr.find('ESCI', exact=True):
+            ie = scr.find('ESCI', exact=True) - 1
+        if ie is None or press(s, scr, ie, 3) is None:
+            return False, '; '.join(errs + notes + [f'{lab} not in the team choice ({s.screen()})'])
+        scr = s.screen()                               # (the legend's colour boxes: GIOCA-ALLENA's, as edit_custom_teams)
+        leg = [i for i in range(1, 8) if not scr.entries[i][1]][:3]
+        human = scr.colors[leg[1]] if len(leg) == 3 else None
+        walk(s, 'INTER', 2)
+        for _ in range(4):                             # COMPUTER -> the human: INTER is the team screen's team
+            scr = s.screen()
+            i = scr.find('INTER', exact=True)
+            if i is None or scr.colors[i] == human:
+                break
+            s.send('fire dump:2')
+        check(human is not None and scr.find('INTER', exact=True) is not None and
+              scr.colors[scr.find('INTER', exact=True)] == human, f'INTER not human-controlled ({scr})', errs)
+        walk(s, 'A C ARTISAN', 2)
+        scr = s.screen()
+        if scr.find(FRIENDLY_PLAY) is None:
+            return False, '; '.join(errs + notes + [f'no play button after the team choice ({scr})'])
+        walk(s, FRIENDLY_PLAY, 4)
+        if not se_rows(s):
+            return False, '; '.join(errs + notes + [f'no team screen after the team choice ({s.screen()})'])
+        tm = se_team(s)[0]
+        ts = imp_names(s.result.read(tm, 684))
+        check(set(ts) == set(n27), f'team screen players {ts[:4]}.. != the imported {n27[:4]}..', errs)
+        s.shot('teamscreen')
+        notes.append(f'friendly team screen: {ts[0]}, {ts[1]}..')
+    # (3) MONDO: 1996-97 on the main menu: the game's list, the 1996-97 INTER
+    with Session('edit_import97', b, {}, 'dump:3', 400) as s:
+        s.wait()
+        set_world(s, 1)
+        if not et_open(s, team, errs):
+            return False, '; '.join(errs + notes)
+        if imp_pick(s, path, errs):
+            got = imp_names(et_team(s)[0])
+            check(not imp_world(s.imp_top), f'1996-97 default: the import list is the world\'s {s.imp_top[:8]}', errs)
+            check(got == n97, f'1996-97 default: imported {got[:4]}.. != 1996-97 INTER ({f97}) {n97[:4]}..', errs)
+            notes.append(f'1996-97 default: {got[0]}, {got[1]}.. from {f97}; top {s.imp_top[:6]}')
+            s.shot('imported97')
     return not errs, '; '.join(errs + notes)
 
 
@@ -5977,7 +6495,7 @@ def squad_numgap():
         if go(lbl(0), 'career menu'):
             n, two = numgap_check(s, 'squad', errs, info)
             check(two >= 3, f'squad: {two} two-digit numbers seen (ROMA has 99, 43, 86...)', errs)
-            if go(lbl(1), 'squad screen'):
+            if go(lbl(1), 'squad screen') and practice_pick(s, 0, errs):   # (4.2: the practice page's TRAINING)
                 numgap_check(s, 'team', errs, info)
                 if go({'MOD. TATTICA'}, 'team screen') and go({'UTN A', 'USER_A', 'UTIL A', 'SPIEL A'}, 'tactics menu'):
                     numgap_check(s, 'tactics', errs, info)
@@ -6700,6 +7218,56 @@ def world_uq_nextmatch():
         cup = drop[0].split()[1]
         check(any(cup in t for t in pre), f'the tie after the drop ({drop[0]}) never announced: {seen}', errs)
     return not errs, '; '.join(errs) or f'next-match titles {seen}; ties {ties}'
+
+
+@scenario
+def world_uq_record():
+    """4.2 (Enzo 15/11): the management record's European line follows the contest the club really plays. As world_uq_nextmatch (AJAX,
+    CL Q1 forced, simdraw: it loses CL Q1 and drops into the CONFERENCE LEAGUE Q2): in season 2, once the next fixture is a qualifying
+    tie of another cup than the Champions League, REGISTRO GESTIONE must not name the Champions League qualifying any more (the record's
+    +22h name was set once at the season's start: 'PRELIM. CHAMPIONS LEAGUE' stayed after the drop); reported: the record's texts"""
+    seen, recs, errs = [], [], []
+
+    def hook(s, season, scr):
+        if season != 2 or len(recs) >= 1 or scr is None or scr.find('TRASFERIMENTI') is None:
+            return
+        r = press(s, scr, 'PROSS. PARTITA')
+        if r is None:
+            return
+        nx = s.screen()
+        t = nx.entries[0][1] if nx.entries else '?'
+        seen.append(t)
+        if nx.find('ESCI') is not None:
+            press(s, nx, 'ESCI')
+        if (t.startswith('PRELIM.') or t.startswith('UEFA ')) and 'CHAMPIONS' not in t:
+            m = s.result.mem                                 # (the record screen shows no European line before the season ends: the
+            cs = s.result.base2 + 0x16F8                      #  season record's +22h name pointer, relative to STR_BASE = obj2 + 0x16F8)
+            nm, k, dbg = [], 0, [m[cs:cs + 15]]
+            while True:
+                k = m.find(b'AJAX AMSTERDAM\x00', k + 1)
+                if k < 0:
+                    break
+                r = struct.unpack_from('<I', m, k - 2 + 0x22)[0]
+                dbg.append(hex(r))
+                if 0 < r < 0x100000 and m[cs + r:cs + r + 4].isascii():
+                    nm.append(f'{k - 2 - s.result.base2:x}:' + m[cs + r:cs + r + 40].split(b'\0')[0].decode('latin1'))
+            recs.append((t, nm[-1] if nm else None, nm + [dbg]))
+
+    ok, msg, ties = q27_run(hook)
+    if ok is None:
+        return True, msg
+    check(ok, msg, errs)
+    check(bool(recs), f'no record read after a drop (next-match titles {seen}, ties {ties})', errs)
+    for t, last, allnm in recs:
+        ent = [(int(x.split(':', 1)[0], 16), x.split(':', 1)[1]) for x in allnm[:-1]]
+        chain = [(a, n) for a, n in ent if any(abs(a - b) == 0x6A for b, _ in ent)]       # (the season records: 106 B apart; two arrays:
+        low = [(a, n) for a, n in chain if a < 0x100000 + 0 * len(chain)] or chain         #  the live one in the game's data (obj2 low), and the
+        cur = max(low)[1] if low else None                                                  #  stale file buffer of the last load, higher up: the live
+                                                                                            #  array's last record = the current season's)
+        want = 'EUROPA' if 'EUROPA' in t else 'CONFERENCE'
+        check(cur is not None and want in cur and 'CHAMPIONS' not in cur,
+              f'after the drop ({t}) the current season record names {cur!r} (chain {chain})', errs)
+    return not errs, '; '.join(errs) or f'record names after the drop: {recs}'
 
 
 @scenario
@@ -8108,7 +8676,6 @@ def wrap_reach(q, row1):
     to row 12 instead)."""
     r17 = row1 + 16
     t = q.path(r17)
-    nxt = None
     if t is not None:
         links, skips = q.nav[r17]
         nxt, alt = links[3], skips[3]
@@ -8404,6 +8971,31 @@ def bench_et(s, o, gmax, bx, errs, info, mark):
           f'extra time: want extraTimeState -1 and {g0 + 1} substitutions, seen {seen}', errs)
 
 
+def r17_px(s, tag, box):
+    """4.2 row-17 hint (r17.py): the yellow pixels of the paused frame's region box (x0, y0, x1, y1), from shots/<tag>.png."""
+    from PIL import Image
+    path = os.path.join(s.box.run, 'shots', tag + '.png')
+    if not os.path.exists(path):
+        return None
+    im = Image.open(path).convert('RGB')
+    return sum(1 for y in range(box[1], box[3]) for x in range(box[0], box[2])
+               if im.getpixel((x, y))[0] > 200 and im.getpixel((x, y))[1] > 200 and im.getpixel((x, y))[2] < 100)
+
+
+R17_BOX = {'pm': (166, 154, 186, 170), 'sq': (150, 188, 176, 200), 'et': (118, 162, 138, 176)}     # (where r17.py draws "+N")
+
+
+def r17_check(s, tag, which, want, errs):
+    """want True: the "+N" is drawn (>= 8 yellow pixels in its region: a squad of more than 16); False: nothing there."""
+    n = r17_px(s, tag, R17_BOX[which])
+    if n is None:
+        return
+    if want and n < 8:
+        errs.append(f'r17 hint ({which}, {tag}): {n} yellow pixels in {R17_BOX[which]}, want the "+N" drawn')
+    if not want and n:
+        errs.append(f'r17 hint ({which}, {tag}): {n} yellow pixels in {R17_BOX[which]}, want none')
+
+
 def bench_oppo(s, scr, bx, wants, errs, info, mark):
     """(4.0.6, Davide's PANpt4 photo: VIEW OPPONENT showed a CPU club's 11 + 5 only) the pre-match screen's AVVERSARI:
     with a bench over 5 the CPU opponent's places 12.. (16 + its XTRA block's players, at most 11 + bench) in a window of 6
@@ -8421,6 +9013,7 @@ def bench_oppo(s, scr, bx, wants, errs, info, mark):
     rows = lambda q_: [q_.entries[k][1] for k in range(24, 30)]
     mark(f'oppo {name}: {n} places, sel {q.selected}, row 17 inv {q.entries[29][2]}, rows {rows(q)}')
     s.shot('oppo_win00')
+    r17_check(s, 'oppo_win00', 'pm', False, errs)         # (VIEW OPPONENT: the hint is the own team's)
     if n <= 16:
         info.append(f'oppo {name}: 16 places, no window')
         check(q.entries[29][2], f'oppo {name}: row 17 shown with 16 places', errs)
@@ -8465,6 +9058,7 @@ def bench_tactics(s, scr, squad, errs, info, mark):
             break
         s.send('fire:0.3 dump:0.6')
     s.shot('tactics')
+    r17_check(s, 'tactics', 'et', True, errs)             # (30 players: "+14" at the pitch's edge)
     bench_squad(s, q, *squad['args'], errs, info, mark, woff=8, box=28, row1=11, tag='tactics')
     for _ in range(4):
         q = s.screen()
@@ -9136,6 +9730,8 @@ def bench_play(s, gmax, top, bot, wants, errs, info, mark, sub=None, icons=None,
                 texts = scr.texts()
             s.shot(f'squad{step:02d}')
             if squad and not squad.get('done') and ('GIOCA PARTITA' in texts or UI != 'it' and 'GIOCA :' in texts):
+                r17_check(s, f'squad{step:02d}', 'pm', True, errs)      # (the own pre-match screen, 30 players)
+            if squad and not squad.get('done') and ('GIOCA PARTITA' in texts or UI != 'it' and 'GIOCA :' in texts):
                                             # (EN / FR / DE: the play button reads PARTITA, the player-coach 'GIOCA :')
                 squad['done'] = True
                 if 'AVVERSARI' not in texts:   # (4.0.6) the CPU opponent's window first
@@ -9596,6 +10192,7 @@ def bench_world():
             else:
                 q = s.screen()
                 s.shot('squadra')
+                r17_check(s, 'squadra', 'sq', True, errs)
                 mark('squadra: sel %s ' % q.selected + ', '.join(f'{e[0]}:{e[1]}' for e in q.entries if e[1])[:300])
                 bench_squad(s, q, bx, cmp, cnp, errs, info, mark, woff=2, box=45, row1=28, tag='squadra')
                 for _ in range(4):
@@ -9688,11 +10285,39 @@ def train_start(s, path, errs):
         if t is None or press(s, scr, t, 3) is None:
             errs.append(f'{where}: {TRAIN_TXT[UI][k]} not reached ({s.result})')
             return None
+    if not practice_pick(s, 0, errs):           # (4.2: TRAINING opens the practice page - its first row, the game)
+        return None
     scr = s.screen()
     if not {TRAIN_TXT[UI][2], TRAIN_TXT['it'][2]} & set(scr.texts()):
         errs.append('training: no pre-match screen (' + ', '.join(scr.texts())[:120] + ')')
         return None
     return scr
+
+
+def practice_rows():
+    """4.2 set-piece practice: the page's texts in the exe's language (practice.py: title, TRAINING, FREE KICK,
+    PENALTY, CORNER, ATTACK, DEFENCE, BACK)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import practice
+    return practice.texts(UI if UI in practice.ROWS else 'it')
+
+
+def practice_pick(s, row, errs):
+    """On the practice page (TRAINING pressed): press row (0 TRAINING .. 3 CORNER, 4 the switch, 5 BACK). A build
+    without the page (no row text shown): True, nothing pressed, when row is 0 (the game was started)."""
+    t = practice_rows()
+    scr = s.screen()
+    on = scr.find(t[1], exact=True) is not None
+    if not on:
+        if row == 0:
+            return True
+        errs.append(f'practice page not shown ({", ".join(scr.texts())[:120]})')
+        return False
+    lab = t[1 + row] if row < 4 else (t[5] if t[5] in scr.texts() else t[6]) if row == 4 else t[7]
+    if press(s, scr, lab, 3) is None:
+        errs.append(f'practice page: {lab} not reached ({s.result})')
+        return False
+    return True
 
 
 def train_kickoff(s, top, bot, both, steps=25):
@@ -10613,6 +11238,662 @@ def bench_kick_panel_world():
             os.environ.pop('BENCH_KICKSUB', None)
         else:
             os.environ['BENCH_KICKSUB'] = keep
+
+
+@scenario
+def practice_menu():
+    """4.2 set-piece practice, step 1 (MC 14/11): a World 2026-27 career (PRACTICE_BUILD / BENCH_BUILD: a release dir;
+    TRAIN_PATH), SQUADRA -> TRAINING opens the practice page: its title and six rows in the exe's language (SWOSTEST_UI),
+    the cursor on TRAINING; BACK -> the squad screen, the cursor on TRAINING again; the switch ATTACK <-> DEFENCE (the
+    page shown again on that row, the other text); TRAINING (the first row) -> the training game's pre-match screen
+    (entry 6's old target: SelectTraining)."""
+    b = os.environ.get('PRACTICE_BUILD') or os.environ.get('BENCH_BUILD')
+    if not b or not os.path.isdir(b):
+        return True, 'SKIP: PRACTICE_BUILD not set'
+    b = ui_build(os.path.realpath(b))                   # (SWOSTEST_UI=en/fr/de: that language's exe as ITALIAN.EXE)
+    path = os.environ.get('TRAIN_PATH', 'EUROPA,ITALIA,SERIE A,ROMA').split(',')
+    t = practice_rows()
+    errs, info = [], []
+    with Session('practice_menu', b, {}, 'dump:2', 900) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        for x in ('CARRIERA', 'SCEGLI SQUADRA', 'CARR. STORICHE', 'MONDO 2026-27'):
+            if press(s, s.screen(), x) is None:
+                return False, f'new career: {x} not reached ({s.result})'
+        if not pick_career(s, path):
+            return False, f'new career: {path} not reached ({s.result})'
+        s.send('fire dump:2')
+
+        def to_label(k, where):
+            scr = s.screen()
+            lab = next((x for x in {TRAIN_TXT[UI][k], TRAIN_TXT['it'][k]} if scr.find(x, exact=True) is not None), None)
+            if lab is None or press(s, scr, lab, 3) is None:
+                errs.append(f'{where}: {TRAIN_TXT[UI][k]} not reached ({s.result})')
+                return None
+            return lab
+        if to_label(0, 'career menu') is None:
+            return False, '; '.join(errs)
+
+        def open_page(n):
+            if to_label(1, f'squad screen ({n})') is None:
+                return None
+            scr = s.screen()
+            tx = scr.texts()
+            miss = [x for x in (t[0],) + t[1:5] + (t[7],) if x not in tx] + ([] if {t[5], t[6]} & set(tx) else ['switch'])
+            check(not miss, f'page ({n}): missing {miss} ({", ".join(tx)[:140]})', errs)
+            return scr
+        scr = open_page(1)
+        if scr is None:
+            return False, '; '.join(errs)
+        s.shot('practice_page')
+        check(scr.selected == 1, f'page: the cursor on entry {scr.selected} (want 1, TRAINING)', errs)
+        check(t[5] in scr.texts(), f'page: the switch shows {t[6]!r}, want {t[5]!r} (ATTACK first)', errs)
+        if not practice_pick(s, 5, errs):                   # BACK
+            return False, '; '.join(errs)
+        q = s.screen()
+        tl = next((x for x in {TRAIN_TXT[UI][1], TRAIN_TXT['it'][1]} if q.find(x, exact=True) is not None), None)
+        check(tl is not None and q.selected == q.find(tl, exact=True),
+              f'BACK: squad screen cursor on {q.selected} (TRAINING = {tl and q.find(tl, exact=True)})', errs)
+        info.append('BACK -> squad screen, cursor on TRAINING')
+        if open_page(2) is None:
+            return False, '; '.join(errs)
+        for k, want in ((1, t[6]), (2, t[5])):
+            if not practice_pick(s, 4, errs):
+                return False, '; '.join(errs)
+            q = s.screen()
+            check(want in q.texts() and q.selected == 5,
+                  f'switch {k}: shows {[x for x in (t[5], t[6]) if x in q.texts()]}, cursor {q.selected} (want {want!r}, 5)', errs)
+            if k == 1:
+                s.shot('practice_defence')
+        info.append('switch ATTACK -> DEFENCE -> ATTACK on its row')
+        if not practice_pick(s, 0, errs):
+            return False, '; '.join(errs)
+        q = s.screen()
+        check({TRAIN_TXT[UI][2], TRAIN_TXT['it'][2]} & set(q.texts()),
+              f'TRAINING: no pre-match screen ({", ".join(q.texts())[:120]})', errs)
+        info.append('TRAINING -> the training pre-match screen')
+    return not errs, '; '.join(errs) or f'UI {UI}: ' + '; '.join(info)
+
+
+PR_KINDS = {'fk': (1, 'free kicks', 6, set(range(6, 14))), 'pen': (2, 'penalties', 4, {14}),
+            'corner': (3, 'corners', 4, {4, 5})}   # (row / PR_KIND, name, attempts wanted, the states awarded)
+
+
+def practice_work_at(r):
+    """PR_WORK's linear address (the 'PRWK' tag in obj4's PRACTICE band, then the pointer), or None."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import practice
+    import swreg
+    if r.base4 is None:
+        return None
+    band = r.read(r.base4 + swreg.PRACTICE_AT, swreg.PRACTICE_END - swreg.PRACTICE_AT)
+    k = band.find(practice.TAG.encode())
+    return struct.unpack_from('<I', band, k + 4)[0] if k >= 0 else None
+
+
+def practice_work(r):
+    """4.2 practice step 2: PR_WORK (practice.WK fields) found by the 'PRWK' tag in obj4's PRACTICE band, or None."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import practice
+    import swreg
+    a = practice_work_at(r)
+    if a is None:
+        return None
+    w = r.read(a, practice.WORK_SZ)
+    f = {}
+    for n, o in practice.WK.items():
+        if n == 'END':
+            continue
+        size = 4 if n == 'NFR' else 2 if n in ('TMR', 'NT', 'NG', 'NFAIL', 'PG', 'RST', 'MAXR') else 1
+        f[n] = int.from_bytes(w[o:o + size], 'little')
+    return f
+
+
+def practice_play(kind, side, esc_at=None, again=False):
+    """4.2 set-piece practice, step 2 (the engine, MC 14/11): a World 2026-27 career (PRACTICE_BUILD / BENCH_BUILD: a
+    release dir; TRAIN_PATH), SQUADRA -> TRAINING -> (DEFENCE: the switch) -> the kind's row -> the training game:
+    the engine forces the set piece again and again (fire pressed throughout: the human takes its own kicks). Gates:
+    PR_KIND / PR_DEF as chosen, the game over by itself after exactly PR_N (10) attempts (esc_at: ESC after that many),
+    no forcing failed (NFAIL 0), every state
+    awarded of the kind (free kick 6..13 / penalty 14 / corner 4, 5), the attacking side = the human team (ATTACK) or
+    the CPU one (DEFENCE) and the ball before the kick on that goal's half, the cycle index moving on, the longest
+    restart after the first kick <= 8 s (560 frames); then the result page (the kind, TIRI n, GOL m, OK on OK), OK:
+    back on the squad screen with PR_KIND 0, the counters kept, and the league match after
+    it: its kick-off reached with the engine idle (PR_WORK's frame count unchanged)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import practice
+    b = os.environ.get('PRACTICE_BUILD') or os.environ.get('BENCH_BUILD')
+    if not b or not os.path.isdir(b):
+        return True, 'SKIP: PRACTICE_BUILD not set'
+    b = ui_build(os.path.realpath(b))
+    b = nop_league_int3(f'practice_{kind}_{side}_' + os.path.basename(RUNS.rstrip('/')), b)
+    path = os.environ.get('TRAIN_PATH', 'EUROPA,ITALIA,SERIE A,ROMA').split(',')
+    club = path[-1]
+    row, name, _, states = PR_KINDS[kind]
+    want = esc_at or practice.PR_N                     # (Davide 14/11, A + B: the game ends by itself after PR_N; ESC)
+    lang = UI if UI in practice.RES else 'it'
+    tx = practice_rows()
+    p = lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE'))
+    m = re.search(rb'(?:\xc7\x05.{8}){4}\x66\xc7\x05.{4}\xa7\x06', p.le.obj_bytes(1), re.S)
+    top, bot = p.target(1, m.start() + 6)[1], p.target(1, m.start() + 26)[1]
+    g = practice_game()
+    errs, info = [], []
+    tag = f'practice_{kind}_{side}' + ('_esc' if esc_at else '')
+    with Session(tag, b, {}, 'dump:2', 1500, match=True) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        for x in ('CARRIERA', 'SCEGLI SQUADRA', 'CARR. STORICHE', 'MONDO 2026-27'):
+            if press(s, s.screen(), x) is None:
+                return False, f'new career: {x} not reached ({s.result})'
+        if not pick_career(s, path):
+            return False, f'new career: {path} not reached ({s.result})'
+        s.send('fire dump:2')
+        for k, where in ((0, 'career menu'), (1, 'squad screen')):
+            scr = s.screen()
+            t = next((x for x in {TRAIN_TXT[UI][k], TRAIN_TXT['it'][k]} if scr.find(x, exact=True) is not None), None)
+            if t is None or press(s, scr, t, 3) is None:
+                return False, f'{where}: {TRAIN_TXT[UI][k]} not reached ({s.result})'
+        if side == 'def' and not practice_pick(s, 4, errs):
+            return False, '; '.join(errs)
+        if not practice_pick(s, row, errs):
+            return False, '; '.join(errs)
+        e = practice_no_prematch(s)
+        if e:
+            return False, e
+        r = train_kickoff(s, top, bot, True)
+        if r is None:
+            return False, f'training: no kick-off ({s.result}; names {getattr(s, "kick_names", None)})'
+        w = practice_work(s.result)
+        if w is None:
+            return False, 'PR_WORK not found (no PRWK tag in the PRACTICE band)'
+        if 'STS' in practice.WK:                # (bug 4, Davide 15/11: no stadium / teams / line-ups before a practice)
+            check(w['STS'] == 1 and w['STN'] == 0, f'kick-off: the presentation skipped {w["STS"]}, shown {w["STN"]} '
+                  '(want 1 / 0)', errs)
+        check(w['KIND'] == row and w['DEF'] == (side == 'def'), f'kick-off: PR_KIND {w["KIND"]} PR_DEF {w["DEF"]} '
+              f'(want {row}, {int(side == "def")})', errs)
+        awards, shots, clock, ko = {}, 0, 0, 0
+        bar, bar_gs = 0, {}                     # (Davide 15/11: no score bar on a practice restart - resultTimer != 0
+        hang = 0                                # (item 5, Davide 15/11: after the whistle no ball left in the air)
+        for it in range(int(os.environ.get('PRACTICE_STEPS', '160'))):
+            r = s.send('fire:1 dump:1')
+            if r.outcome != 'dump':
+                errs.append(f'step {it}: {r}')
+                break
+            w = practice_work(r)
+            gs = struct.unpack('<h', r.obj2(g['GS_O'], 2))[0]
+            clock += struct.unpack('<h', r.obj2(g['TVIS_O'], 2))[0] != 0
+            if (w['NT'] or w['ST']) and struct.unpack('<h', r.obj2(g['RTIM_O'], 2))[0] != 0:
+                bar += 1                        #  from the first forcing on; by gameState: a restart or a goal's)
+                bar_gs[gs] = bar_gs.get(gs, 0) + 1
+                if bar == 1:
+                    s.shot(f'{tag}_scorebar')
+            ko += gs == 0 and w['NT'] == 0      # (ST_PLAYERS_TO_INITIAL_POSITIONS before the first attempt: a kick-off)
+            if w['ST'] == 2 and kind in ('fk', 'pen') and 6 <= gs <= 14:
+                bz = struct.unpack('<i', r.obj2(g['BALL_O'] + 0x26, 4))[0] >> 16
+                gsp = struct.unpack('<h', r.obj2(g['GSP_O'], 2))[0]
+                if bz > 1 and gsp in (101, 102):    # (the restart not taken yet: a kicked ball may fly)
+                    hang += 1
+                    if hang == 1:
+                        s.shot(f'{tag}_hang')
+            if w['ST'] == 2 and gs != 100:      # (an award before its kick: the last sample = the ball placed; gameState
+                prev = awards.get(w['NT'])      # (the ball's y once placed: gameStatePl 102, waiting on the taker)
+                by = struct.unpack('<i', r.obj2(g['BALL_O'] + 0x22, 4))[0] >> 16 \
+                    if struct.unpack('<h', r.obj2(g['GSP_O'], 2))[0] == 102 else prev[2] if prev else None
+                pn = [struct.unpack('<H', r.obj2(g[t] + 4, 2))[0] for t in ('TOPT_O', 'BOTT_O')]
+                awards[w['NT']] = (w['NT'], gs, by, w['ATK'], w['HUM'], pn, w['CY'])
+                if shots < 3 and len(awards) > shots:
+                    s.shot(f'practice_{kind}_{side}_{shots}')
+                    shots += 1
+            if w['NT'] >= want and (esc_at or w['ST'] in (0, 1, 3, 4)):
+                break
+        awards = list(awards.values())
+        if kind in ('fk', 'pen') and 'BRS' in practice.WK:
+            check(hang == 0 and w['BRS'] >= 1, f'{name}: the ball in the air after the whistle in {hang} samples, '
+                  f'balls reset {w["BRS"]} (want 0 / >= 1)', errs)
+        if w['NT'] < want and not esc_at:       # (a stalled attempt: who stands where - the post-mortem)
+            r = s.result
+            sp = lambda i, o, n=2: struct.unpack('<h' if n == 2 else '<b', r.obj2(g['SPR0_O'] + i * 0x6E + o, n))[0]
+            rows = [f'{i}:t{sp(i, 0)}o{sp(i, 2)}@{sp(i, 0x20)},{sp(i, 0x24)}s{r.obj2(g["SPR0_O"] + i * 0x6E + 12, 1)[0]}'
+                    f'd{r.obj2(g["SPR0_O"] + i * 0x6E + 13, 1)[0]}c{sp(i, 102)}i{sp(i, 104)}x{sp(i, 108)}'
+                    f'm{sp(i, 94)}r{sp(i, 100)}' for i in range(22)]
+            gsp = struct.unpack('<h', r.obj2(g['GSP_O'], 2))[0]
+            spi = lambda a: (a - r.base2 - g['SPR0_O']) // 0x6E if a else None
+            tm = [(spi(struct.unpack('<I', r.obj2(g[t] + 0x20, 4))[0]), spi(struct.unpack('<I', r.obj2(g[t] + 0x24, 4))[0]))
+                  for t in ('TOPT_O', 'BOTT_O')]
+            info.append(f'breakCameraMode {struct.unpack("<h", r.obj2(g["BCM_O"], 2))[0]}, (controlled, passTo) '
+                        f'top {tm[0]} bottom {tm[1]}')
+            info.append(f'STALL ST {w["ST"]} TMR {w["TMR"]} gameStatePl {gsp} gameState '
+                        f'{struct.unpack("<h", r.obj2(g["GS_O"], 2))[0]} ball '
+                        f'{sp(22, 0x20)},{sp(22, 0x24)}; sprites {" ".join(rows)}')
+            s.shot(f'{tag}_stall')
+        fpa = w['NFR'] // max(w['NT'], 1)       # (frames per attempt: the live play <= ATTF + the restart, now at once)
+        info.append(f'{name}: attempts {w["NT"]} goals {w["NG"]} fails {w["NFAIL"]} cycle {w["CY"]}, {w["NFR"]} '
+                    f'frames ({fpa} an attempt); awards (n, state, ball y, ATK, HUM, playerNumbers, CY) '
+                    f'{awards[:6]}')
+        check(w['NFAIL'] == 0, f'{name}: {w["NFAIL"]} forcings not awarded', errs)
+        check(not clock, f'{name}: the match clock shown in {clock} samples (want none)', errs)
+        if os.environ.get('PRACTICE_BAR_CONTROL'):   # (the control: a build without pr_rbar shows the bar)
+            check(bar > 0, f'{name}: CONTROL: no score bar in any sample (want some: a build without pr_rbar)', errs)
+        else:
+            check(not bar, f'{name}: the score bar (resultTimer != 0) in {bar} samples, by gameState {bar_gs} '
+                  f'(want none)', errs)
+        info.append(f'score bar samples {bar} {bar_gs}')
+        check(not ko, f'{name}: a kick-off before the first attempt ({ko} samples in gameState 0)', errs)
+        check(fpa <= practice.ATTF + 240, f'{name}: {fpa} frames an attempt (> ATTF + 240: a slow restart)', errs)
+        check(w['CY'] >= min(w['NT'], want) - 1, f'{name}: the cycle index {w["CY"]} after {w["NT"]} attempts', errs)
+        for n_, gs, by, atk, hum, pn, cy in awards:
+            check(gs in states, f'{name} #{n_}: state {gs} awarded (want {sorted(states)})', errs)
+            human_top = pn[0] != 0
+            check(hum == (0 if human_top else 1), f'{name} #{n_}: HUM {hum} with playerNumbers {pn}', errs)
+            att_top = human_top if side == 'att' else not human_top
+            check(atk == int(att_top), f'{name} #{n_}: ATK {atk} (the {"top" if att_top else "bottom"} team attacks)', errs)
+            if gs in states and by is not None:   # (the top team attacks the bottom goal, y 769)
+                check((by > 449) == att_top, f'{name} #{n_}: the ball at y {by} at the award (attacked goal '
+                      f'{"bottom" if att_top else "top"})', errs)
+        if kind == 'fk':
+            xs = {cy % 3 for *_, cy in awards}
+            check(len(xs) >= min(3, len(awards)), f'{name}: the cycle covered x bands {sorted(xs)}', errs)
+        nt_esc = w['NT']
+        if esc_at:                              # (ESC before PR_N: MainKeysCheck's playGame 0, the result page; the
+            s.send('esc:0.5 dump:2')            #  attempt in flight may still count: nt_esc or nt_esc + 1)
+        res, scr = None, None
+        for _ in range(40):                     # (the match over: by itself at PR_N, or ESC - then the result page)
+            try:
+                scr = s.screen()
+                t = scr.texts()
+            except Exception:                   # (still in the match: no menu)
+                t = []
+            if practice.RES[lang][2] in t and tx[1 + row] in t:
+                res = t
+                break
+            s.send('dump:1')
+        w = practice_work(s.result)
+        nt, ng = w['NT'], w['NG']
+        if esc_at:
+            check(want <= nt_esc and nt in (nt_esc, nt_esc + 1) and nt < practice.PR_N,
+                  f'{name}: ESC at {nt_esc} attempts, the game ended after {nt} (want {nt_esc} or +1, < {practice.PR_N})',
+                  errs)
+        else:
+            check(nt == want, f'{name}: the game ended after {nt} attempts (want exactly {want})', errs)
+        if res is None:
+            s.shot(f'{tag}_nores')
+            return False, '; '.join(errs + info + ['no result page (' + ', '.join(t)[:120] + ')'])
+        s.shot(f'{tag}_result')
+        want_t = [tx[1 + row], f'{practice.RES[lang][0]}{nt}', f'{practice.RES[lang][1]}{ng}', practice.RES[lang][2]]
+        check(all(x in res for x in want_t), f'result page {res} (want {want_t})', errs)
+        check(scr.selected == 3, f'result page: the cursor on entry {scr.selected} (want 3, OK)', errs)
+        info.append(f'result page {res}' + (' (after ESC)' if esc_at else ' (by itself)'))
+        check(practice.RES[lang][3] in res, f'result page: no {practice.RES[lang][3]} button ({res})', errs)
+        if again:                               # (item 6, Davide 15/11: RIPROVA - the same drill and side again,
+            if press(s, scr, practice.RES[lang][3], 3) is None:     #  the counters from zero; ESC before an attempt:
+                return False, '; '.join(errs + info + [f'result page: {practice.RES[lang][3]} not pressed'])
+            e = practice_no_prematch(s)         #  no result page, the practice page)
+            if e:
+                errs.append('RIPROVA: ' + e)
+            if train_kickoff(s, top, bot, True) is None:
+                return False, '; '.join(errs + info + [f'RIPROVA: no kick-off ({s.result})'])
+            w = practice_work(s.result)
+            check(w['KIND'] == row and w['DEF'] == (side == 'def') and w['NT'] == 0 and w['STS'] == 1,
+                  f'RIPROVA kick-off: PR_KIND {w["KIND"]} DEF {w["DEF"]} NT {w["NT"]} presentation skipped {w["STS"]} '
+                  f'(want {row} / {int(side == "def")} / 0 / 1)', errs)
+            info.append('RIPROVA: the same drill again')
+            s.shot(f'{tag}_again')
+            s.send('esc:0.5 dump:2')
+            for _ in range(20):
+                try:
+                    if s.screen().find(practice_rows()[1], exact=True) is not None:
+                        break
+                except Exception:
+                    pass
+                s.send('dump:1')
+            nt = ng = 0
+        elif press(s, scr, practice.RES[lang][2], 3) is None:
+            return False, '; '.join(errs + info + [f'result page: OK not pressed ({s.result})'])
+        q = s.screen()
+        t = practice_rows()                     # (bug 3, Davide 15/11: OK -> the PRACTICE page, the cursor on its row)
+        if q.find(t[1], exact=True) is not None:
+            check(q.selected == 1 + row, f'after OK: the practice page, cursor on entry {q.selected} (want {1 + row})',
+                  errs)
+            info.append('after OK: the practice page')
+            if not practice_pick(s, 5, errs):   # (BACK: the squad screen)
+                return False, '; '.join(errs + info)
+            q = s.screen()
+        else:
+            errs.append(f'after OK: not the practice page ({", ".join(q.texts())[:120]})')
+        check({TRAIN_TXT[UI][1], TRAIN_TXT['it'][1]} & set(q.texts()),
+              f'after BACK: not the squad screen ({", ".join(q.texts())[:120]})', errs)
+        s.healed = heal_first16(s)              # (as train_out: a training injury would hide the league's play button)
+        w = practice_work(s.result)
+        check(w['KIND'] == 0, f'after the training game: PR_KIND {w["KIND"]} (want 0)', errs)
+        check(w['NT'] == nt and w['NG'] == ng, f'after the training game: the counters {nt}/{ng} -> {w["NT"]}/{w["NG"]}',
+              errs)
+        nfr = w['NFR']
+        r = to_league(s, top, bot, club, errs)
+        if r is not None:
+            s.send('dump:3')
+            w = practice_work(s.result)
+            if 'STN' in practice.WK:            # (the positive control: the league match keeps its presentation)
+                check(w['STN'] >= 1, f'league match: the presentation shown {w["STN"]} times (want >= 1)', errs)
+            check(w['KIND'] == 0 and w['NFR'] == nfr, f'league match: PR_KIND {w["KIND"]}, engine frames {nfr} -> '
+                  f'{w["NFR"]} (want idle)', errs)
+            info.append('league match after it: engine idle')
+    return not errs, '; '.join(errs + info)
+
+
+def practice_car_save(s, name, errs, load=False):
+    """practice_play(car=True): ESCI back to the main menu, SALVA CARRIERA as `name`; load: CARICA VECCHIA COMPETIZIONE
+    > `name` and on to the career menu again (the first fire after a load is ignored: CONTINUA / fire until it)."""
+    for _ in range(5):
+        scr = s.screen()
+        if scr.find('SALVA CARRIERA', exact=True) is not None:
+            break
+        if press(s, scr, 'ESCI', 3) is None:
+            s.send('esc:0.5 dump:2')
+    if press(s, s.screen(), 'SALVA CARRIERA') is None:
+        errs.append(f'{name}: no SALVA CARRIERA ({", ".join(s.screen().texts())[:120]})')
+        return False
+    s.send(name_entry(name) + ' dump:3')
+    if not os.path.exists(os.path.join(s.run, 'SWOS', name + '.CAR')):
+        errs.append(f'{name}.CAR not written ({s.result})')
+        return False
+    if not load:
+        return True
+    press(s, s.screen(), 'CARICA VECCHIA COMPETIZIONE', 2)
+    if s.screen().find(name, exact=False) is None:      # (a career in memory: the game asks first - CONTINUA)
+        press(s, s.screen(), 'CONTINUA', 3)
+    if press(s, s.screen(), name, 3, exact=False) is None:
+        errs.append(f'{name} not listed ({", ".join(s.screen().texts())[:120]})')
+        return False
+    for _ in range(8):
+        if s.screen().find(TRAIN_TXT['it'][0], exact=True) is not None:
+            return True
+        press(s, s.screen(), 'CONTINUA', 3) or s.send('fire dump:2')
+    errs.append(f'{name} loaded: no career menu ({", ".join(s.screen().texts())[:120]})')
+    return False
+
+
+def practice_car_run(mode, errs, info):
+    """practice_car's half: a World 2026-27 career at ROMA saved (PRA0) and loaded again, SQUADRA -> TRAINING ->
+    mode 'ctrl': the plain training game (row 0), ESC after PRACTICE_CTRL_STEPS (default 120) steps of ~1 s;
+    mode 'fk': the free-kick practice to its result page (10 attempts by itself), OK;
+    then heal_first16 (a training injury), ESCI, saved again (PRA1). ({offset: (before, after)} of the .CAR, PRA1 bytes), or None."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import practice
+    b = ui_build(os.path.realpath(os.environ.get('PRACTICE_BUILD') or os.environ.get('BENCH_BUILD')))
+    b = nop_league_int3(f'practice_car_{mode}_' + os.path.basename(RUNS.rstrip('/')), b)
+    p = lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE'))
+    m = re.search(rb'(?:\xc7\x05.{8}){4}\x66\xc7\x05.{4}\xa7\x06', p.le.obj_bytes(1), re.S)
+    top, bot = p.target(1, m.start() + 6)[1], p.target(1, m.start() + 26)[1]
+    tx = practice_rows()
+    with Session(f'practice_car_{mode}', b, {}, 'dump:2', 1500, match=True) as s:
+        if os.environ.get('PRACTICE_CAR_RNG', '1') != '0':     # (MC 15/11: both random generators pinned at every
+            s.rng_at, s.rng_pin = rng_sites(os.path.join(b, 'ITALIAN.EXE')), 'practice_car'   # pause, the same
+        if s.wait().outcome != 'dump':                         # seed sequence in both halves)
+            errs.append(f'{mode}: no first pause ({s.result})')
+            return None
+        for x in ('CARRIERA', 'SCEGLI SQUADRA', 'CARR. STORICHE', 'MONDO 2026-27'):
+            if press(s, s.screen(), x) is None:
+                errs.append(f'{mode}: new career: {x} not reached ({s.result})')
+                return None
+        if not pick_career(s, os.environ.get('TRAIN_PATH', 'EUROPA,ITALIA,SERIE A,ROMA').split(',')):
+            errs.append(f'{mode}: new career not reached ({s.result})')
+            return None
+        s.send('fire dump:2')
+        if not practice_car_save(s, 'PRA0', errs, load=True):
+            return None
+        for k in (0, 1):
+            if press(s, s.screen(), TRAIN_TXT['it'][k], 3) is None:
+                errs.append(f'{mode}: {TRAIN_TXT["it"][k]} not reached ({s.result})')
+                return None
+        if not practice_pick(s, 0 if mode == 'ctrl' else PR_KINDS[mode][0], errs):
+            return None
+        if mode == 'ctrl':                      # (the plain training game keeps its pre-match screen)
+            press(s, s.screen(), TRAIN_TXT['it'][2], 3)
+        if train_kickoff(s, top, bot, True) is None:
+            errs.append(f'{mode}: no kick-off ({s.result})')
+            return None
+        if mode == 'ctrl':
+            for _ in range(int(os.environ.get('PRACTICE_CTRL_STEPS', '120'))):
+                s.send('fire:1 dump:1')
+            s.send('esc:0.5 dump:2')
+        else:
+            for _ in range(int(os.environ.get('PRACTICE_STEPS', '160'))):
+                w = practice_work(s.send('fire:1 dump:1'))
+                if w is None or w['NT'] >= practice.PR_N and w['ST'] in (0, 1, 3, 4):
+                    break
+        for _ in range(40):                     # (the squad screen again, or the result page first: OK)
+            try:
+                t = s.screen().texts()
+            except Exception:
+                t = []
+            if practice.RES['it'][2] in t and tx[1 + PR_KINDS.get(mode, (0,))[0]] in t:
+                w = practice_work(s.result)
+                info.append(f'{mode}: result page {t[:4]}, attempts {w["NT"]}')
+                press(s, s.screen(), practice.RES['it'][2], 3)
+                continue
+            if tx[1] in t and tx[7] in t:       # (bug 3, Davide 15/11: OK -> the practice page; BACK -> the squad screen)
+                press(s, s.screen(), tx[7], 3)
+                continue
+            if TRAIN_TXT['it'][1] in t:
+                break
+            if mode == 'ctrl' and not t and _ % 8 == 7:   # (q10 15/11, load 20: the ESC missed twice - still in the
+                s.send('esc:0.5 dump:2')                  # match, no menu text; q7 / q8 took it: ESC again)
+                info.append(f'{mode}: ESC again (pause {_})')
+                continue
+            s.send('dump:1')
+        else:
+            errs.append(f'{mode}: no squad screen after the training game ({", ".join(t)[:120]})')
+            return None
+        healed = heal_first16(s, 0xE0)          # (q7 15/11: SANTIAGO CASTRO 0x20 from the fk practice, missed by C0h)
+        if healed:
+            info.append(f'{mode}: healed {healed}')
+        if not practice_car_save(s, 'PRA1', errs):
+            return None
+        d0, d1 = (open(os.path.join(s.run, 'SWOS', n + '.CAR'), 'rb').read() for n in ('PRA0', 'PRA1'))
+        if len(d0) != len(d1):
+            errs.append(f'{mode}: .CAR size {len(d0)} -> {len(d1)}')
+        return {i: (d0[i], d1[i]) for i in range(min(len(d0), len(d1))) if d0[i] != d1[i]}, d1
+
+
+@scenario
+def practice_car():
+    """(MC 14/11 gate 4: the practice never touches the career save beyond what a training game does) Two careers at
+    ROMA, each saved (PRA0) and loaded before SQUADRA -> TRAINING, saved again after it (PRA1): the plain training
+    game ended by ESC (the control), and the free-kick practice to its result page. A training game itself writes the
+    career team's record, the team cache, the week's figures: the bytes the practice changes must be a subset of the
+    control's (their values may differ: minutes, the line-up); and both saves the same size."""
+    if not (os.environ.get('PRACTICE_BUILD') or os.environ.get('BENCH_BUILD')):
+        return True, 'SKIP: PRACTICE_BUILD not set'
+    errs, info = [], []
+    ctrl = practice_car_run('ctrl', errs, info)
+    pr = practice_car_run('fk', errs, info)
+    if ctrl is None or pr is None:
+        return False, '; '.join(errs + info)
+    ctrl, ctrl1 = ctrl
+    pr, pr1 = pr
+    # (MC 15/11) A practice-only byte passes only inside a named field the control changed too (carfields: a player
+    # name one byte longer - 'DRAMEH' / 'PULISIC' -, a line-up order array); anything else fails.
+    import carfields
+    extra, named = carfields.classify(ctrl, pr, ctrl1, pr1)
+    if named:
+        info.append('practice-only bytes inside fields the control writes too: '
+                    + ', '.join(f'{i:#x} {pr[i][0]:02x}->{pr[i][1]:02x} {fld}' for i, fld in named[:16]))
+    same = sum(1 for i in pr if i in ctrl and pr[i][1] == ctrl[i][1])
+    info.append(f'.CAR bytes changed: plain training {len(ctrl)}, practice {len(pr)}, practice only {len(extra)}; '
+                f'both {len(set(pr) & set(ctrl))}, of them the same value {same}'
+                + (' (RNG pinned)' if os.environ.get('PRACTICE_CAR_RNG', '1') != '0' else ''))
+    check(not extra, 'practice-only .CAR bytes: ' + ', '.join(f'{i:#x} {pr[i][0]:02x}->{pr[i][1]:02x}'
+                                                              for i in extra[:16]), errs)
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+def practice_tour():
+    """Visual tour for Davide (SWOSTEST_UI: it / en / fr / de; PRACTICE_BUILD): shots only, few gates - the TRAINING page
+    (tour_page), the switch on DEFENCE (tour_defence), then per kind (ATTACK) the set piece placed before its kick
+    (tour_<kind>: fire kept up once the engine forces, so the human's kick waits) and the result page after ESC
+    (tour_<kind>_result), OK back to the squad screen."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import practice
+    b = os.environ.get('PRACTICE_BUILD') or os.environ.get('BENCH_BUILD')
+    if not b or not os.path.isdir(b):
+        return True, 'SKIP: PRACTICE_BUILD not set'
+    b = ui_build(os.path.realpath(b))
+    b = nop_league_int3('practice_tour_' + os.path.basename(RUNS.rstrip('/')), b)
+    lang = UI if UI in practice.RES else 'it'
+    tx = practice_rows()
+    p = lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE'))
+    m = re.search(rb'(?:\xc7\x05.{8}){4}\x66\xc7\x05.{4}\xa7\x06', p.le.obj_bytes(1), re.S)
+    top, bot = p.target(1, m.start() + 6)[1], p.target(1, m.start() + 26)[1]
+    g = practice_game()
+    errs, info = [], []
+    tt = lambda k: {TRAIN_TXT[UI][k], TRAIN_TXT['it'][k]}
+    with Session('practice_tour', b, {}, 'dump:2', 1500, match=True) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        for x in ('CARRIERA', 'SCEGLI SQUADRA', 'CARR. STORICHE', 'MONDO 2026-27'):
+            if press(s, s.screen(), x) is None:
+                return False, f'new career: {x} not reached ({s.result})'
+        if not pick_career(s, os.environ.get('TRAIN_PATH', 'EUROPA,ITALIA,SERIE A,ROMA').split(',')):
+            return False, f'new career not reached ({s.result})'
+        s.send('fire dump:2')
+        for k in (0, 1):
+            scr = s.screen()
+            t = next((x for x in tt(k) if scr.find(x, exact=True) is not None), None)
+            if t is None or press(s, scr, t, 3) is None:
+                return False, f'{TRAIN_TXT[UI][k]} not reached ({s.result})'
+        s.shot('tour_page')
+        if not practice_pick(s, 4, errs):
+            return False, '; '.join(errs)
+        s.shot('tour_defence')
+        if not practice_pick(s, 4, errs):
+            return False, '; '.join(errs)
+        for kind in os.environ.get('PRACTICE_TOUR_KINDS', 'fk,pen,corner').split(','):
+            row = PR_KINDS[kind][0]
+            if s.screen().find(tx[1], exact=True) is None:   # (back on the squad screen: TRAINING again)
+                scr = s.screen()
+                t = next((x for x in tt(1) if scr.find(x, exact=True) is not None), None)
+                if t is None or press(s, scr, t, 3) is None:
+                    errs.append(f'{kind}: TRAINING not reached again ({", ".join(scr.texts())[:100]})')
+                    break
+            if not practice_pick(s, row, errs):
+                break
+            s.shot(f'tour_{kind}_enter')            # (the first frame after the row: no pre-match screen)
+            e = practice_no_prematch(s)
+            if e:
+                errs.append(f'{kind}: {e}')
+            if train_kickoff(s, top, bot, True) is None:
+                errs.append(f'{kind}: no kick-off ({s.result})')
+                break
+            s.shot(f'tour_{kind}_kickoff')
+            placed, key, sh = 0, 'fire:1 dump:1', 0
+            for _ in range(90):
+                r = s.send(key)
+                if sh < 4 and os.environ.get('PRACTICE_TOUR_SEQ'):
+                    s.shot(f'tour_{kind}_seq{sh}')
+                    sh += 1
+                w = practice_work(r)
+                if w['ST'] >= 1:
+                    key = 'dump:0.3'            # (the engine forcing: fire up, the human's kick waits)
+                gs = struct.unpack('<h', r.obj2(g['GS_O'], 2))[0]
+                if w['ST'] == 2 and gs != 100:
+                    placed += 1
+                    if placed == (18 if kind == 'pen' else 6):   # (a penalty's walk to the spot is longer)
+                        s.shot(f'tour_{kind}')
+                        break
+            else:
+                errs.append(f'{kind}: the set piece not seen placed (ST {w["ST"]}, gameState {gs})')
+            for _ in range(20):                 # (the kick taken: an attempt counted - ESC with none skips the page)
+                if practice_work(s.send('fire:1 dump:1'))['NT'] >= 1:
+                    break
+            s.send('esc:0.5 dump:2')
+            for _ in range(40):
+                try:
+                    t = s.screen().texts()
+                except Exception:
+                    t = []
+                if practice.RES[lang][2] in t and tx[1 + row] in t:
+                    s.shot(f'tour_{kind}_result')
+                    info.append(f'{kind}: {t[:4]}')
+                    press(s, s.screen(), practice.RES[lang][2], 3)
+                    s.send('dump:1')
+                    s.shot(f'tour_{kind}_back')     # (item 3: OK -> the practice page)
+                    break
+                s.send('dump:1')
+            else:
+                errs.append(f'{kind}: no result page after ESC ({", ".join(t)[:100]})')
+                break
+            heal_first16(s)
+    return not errs, '; '.join(errs + info)
+
+
+def practice_no_prematch(s):
+    """After a practice row: the game goes straight to the match (Davide 15/11) - the pre-match screen's texts (its
+    play button) must not show. An error text, or None."""
+    for _ in range(3):
+        try:
+            t = s.screen().texts()
+        except Exception:                       # (no menu: the match) 
+            return None
+        if {TRAIN_TXT[UI][2], TRAIN_TXT['it'][2]} & set(t):
+            return 'the pre-match screen shown (' + ', '.join(t)[:100] + ')'
+        s.send('dump:0.5')
+    return None
+
+
+def practice_game(p=None):
+    """practice.find_game's obj2 offsets (gameState, ball, top / bottom TeamGeneralInfo) - on the original exe of the
+    UI language (the mod never moves obj2's variables; bteam's sites are the original's)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import bteam
+    import lepatch
+    import practice
+    p = lepatch.LEPatch(os.path.join(MAIN, 'orig', ORIG_EXE.get(UI, 'ITALIAN.EXE')))
+    u = bteam.ui_sites(p)
+    g = practice.find_game(p, u['a6'], practice_ptg(p))
+    d = p.le.obj_bytes(1)                   # (TestFoul: mov gameState, ST_PENALTY / mov breakCameraMode, -1 - diagnostics)
+    bc = [x.start() for x in re.finditer(rb'\x66\xc7\x05....\x0e\x00\x66\xc7\x05....\xff\xff', d, re.S)]
+    bc = [o for o in bc if p.target(1, o + 3) == (2, g['GS_O'])]
+    return dict(g, TVIS_O=practice.time_site(p)[1], BCM_O=p.target(1, bc[0] + 12)[1], RTIM_O=practice.rbar_site(p)[1])
+
+
+def practice_ptg(p):
+    """PlayTrainingGame's offset in a built exe (mov word [g_trainingGame], 1; mov [A0], offset careerTeam; mov word
+    [D0], 1; mov word [D1], 2)."""
+    d1 = p.le.obj_bytes(1)
+    m = [x.start() for x in re.finditer(rb'\x66\xc7\x05....\x01\x00\xc7\x05........\x66\xc7\x05....\x01\x00\x66\xc7\x05'
+                                        rb'....\x02\x00\xe8', d1, re.S)]
+    assert len(m) == 1, ('PlayTrainingGame', m)
+    return m[0]
+
+
+for _k in PR_KINDS:
+    for _sd in ('att', 'def'):
+        def _mk(k=_k, sd=_sd):
+            def f():
+                return practice_play(k, sd)
+            f.__name__ = f'practice_{k}_{sd}'
+            f.__doc__ = f'practice_play({k!r}, {sd!r}): ' + (practice_play.__doc__ or '').split('\n')[0]
+            return f
+        scenario(_mk())
+
+
+@scenario
+def practice_pen_again():
+    """practice_play('pen', 'att', esc_at=2, again=True): item 6 (Davide 15/11): the result page's RIPROVA starts the same
+    drill again (PR_KIND / DEF kept, the counters from zero, no presentation); ESC before an attempt -> the practice
+    page, BACK -> the squad screen, the league match after it."""
+    return practice_play('pen', 'att', esc_at=2, again=True)
+
+
+@scenario
+def practice_fk_esc():
+    """practice_play('fk', 'att', esc_at=3): ESC after 3 attempts (before PR_N) ends the practice: the result page shows
+    3 attempts, OK -> the squad screen, the league match after it."""
+    return practice_play('fk', 'att', esc_at=int(os.environ.get('PRACTICE_ESC_AT', '3')))
 
 
 @scenario
@@ -18563,6 +19844,465 @@ def gp_ko(b):
 
 
 @scenario
+def world_s3_b(force='5', team='EUROPA,ITALIA,SERIE B,MODENA'):
+    """4.2 S3 glue step 1: the career club's Serie B play-off (force 3..8) or play-out (16 / 17) played through gplay's
+    ko_playoffs (b_po / b_pout of internal/world2526/world5tm-s3b, the index 24 / 25 of the Italian league's spec), NOT
+    dplay (DP_NOB): the world built with GPLAY_FORCE (the club takes that place of Serie B at the league end); a season at
+    MODENA: the contest is built in slot 4 and played to its end (the session log's GP_ST / GP_LOG: the 6 clubs, the club's
+    place among them / the 2 of the play-out), every tie decided, the winner among the clubs, and the season end moves the
+    winner up (play-off) / the loser down (play-out). No dplay state of Serie B exists (dplay.c's B code is dormant)"""
+    src = (os.environ.get('W2627S3_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-s3b')).rstrip('/')
+    if not os.path.isdir(src):
+        return True, f'SKIP: private data {src} missing'
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'GPLAY_FORCE': force}
+    exe = os.environ.get('GPLAY_BUILD') or build('world_s3_b_' + force, env=env, lang=UI)
+    ptrs = gp_ptrs(exe)
+    if not ptrs:
+        return False, 'no GPLOGPTR block in the exe'
+    log_at, st_at, log_n, st_n = ptrs
+    keep = {k: os.environ.get(k) for k in ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K',
+                                            'W8485_NOSACK', 'W8485_HEX', 'W2627REL_DATA')}
+    os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM=team, W8485_WNUM='5', W8485_K='108+',
+                      W8485_NOSACK='1', W8485_HEX=f'{log_at:x}:{log_n},{st_at:x}:{st_n}',
+                      W2627REL_DATA=src)               # (the contest-name check reads b_po / b_pout's names from the data built)
+    try:
+        ok, msg = world8485()
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    hexes = {}
+    for ln in open(os.path.join(RUNS, w84_tag() + '_1', 'session.log'), errors='replace'):
+        p = ln.split()
+        if len(p) == 3 and p[0] == 'HEX':
+            hexes.setdefault(int(p[1], 16), []).append(bytes.fromhex(p[2]))
+    errs = []
+    check(ok, msg, errs)
+    sts = [b for b in hexes.get(st_at, []) if b[:2] == b'GK']
+    if not sts:
+        return False, f'{msg}; the play-off never ran (no GP_ST seen)'
+    logs = [b for b in hexes.get(log_at, []) if b[:4] == b'GPLG']
+    if not logs:
+        return False, f'{msg}; no season-end log (GP_LOG)'
+    lg = logs[-1]
+    ko = gp_ko(lg[8:])
+    nmv = lg[682]
+    mv = [struct.unpack_from('<HHb', lg, 686 + 8 * i) for i in range(min(nmv, 32))]
+    out = force in ('16', '17')
+    check(ko['pi'] == (25 if out else 24), f"played play-off index {ko['pi']} (b_po 24 / b_pout 25)", errs)
+    check(ko['magic'] == 0x4B47 and ko['n'] == (2 if out else 6) and 1 * GP_GT + int(force) - 1 in ko['code'],
+          f"contest n {ko['n']} codes {ko['code']}", errs)
+    check(all(x != 255 for x in ko['tw'][:ko['ntie']]), f"ties {ko['ntie']} winners {ko['tw']}", errs)
+    win = ko['team'][ko['tw'][ko['ntie'] - 1]] if ko['ntie'] and ko['tw'][ko['ntie'] - 1] < ko['n'] else None
+    if win is None:
+        errs.append('no final winner')
+    elif out:
+        lose = [t for t in ko['team'][:2] if t != win][0]
+        check(any(t == lose and dl == 1 for _, t, dl in mv), f'play-out loser {lose:#x} not moved down: {mv}', errs)
+    else:
+        check(any(t == win and dl == -1 for _, t, dl in mv), f'play-off winner {win:#x} not moved up: {mv}', errs)
+    return not errs, '; '.join(errs) or (f"{msg}; contest clubs {[hex(t) for t in ko['team'][:ko['n']]]} codes "
+                                         f"{ko['code'][:ko['n']]}, winner {win:#x}, moves {mv}")
+
+
+def _s3c_exact(case):
+    """4.2 S3 step 2 (M3): the EXACT cup place (C.U. 209/A) in the career club's Serie C play-off on dplay (DP_NOC: the rule is
+    cuprule.c's, through DP_RULEP): RENATE (Serie C group A, forced 5th) with the cup winner / finalist forced (DPLAY_CUPW = the
+    winner's place in the career group, DPLAY_CUPF = group * 100 + place of the other finalist); the contest state (the season
+    log DPLG in W84A.CAR) lists, per group, the places of its R1 clubs (after the scroll), the cup seat's club and the R2 seats."""
+    cases = {   # case: (cupw, cupf, R1 places of groups A / B / C, the cup seat (group, place idx), R2 seat places A / B / C)
+        'finalist': ('1', 208, ([4, 9, 5, 8, 6, 7], [4, 10, 5, 9, 6, 8], [4, 9, 5, 8, 6, 7]), (2, 7), (3, 3, 3)),
+        'own': ('6', 0, ([4, 10, 6, 9, 7, 8], [4, 9, 5, 8, 6, 7], [4, 9, 5, 8, 6, 7]), (1, 5), (3, 3, 3)),
+        'fourth': ('1', 202, ([5, 10, 6, 9, 7, 8], [4, 9, 5, 8, 6, 7], [4, 9, 5, 8, 6, 7]), (1, 3), (4, 3, 3)),
+    }
+    cupw, cupf, r1, cup, r2 = cases[case]
+    src = (os.environ.get('W2627S3C_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-s3c')).rstrip('/')
+    if not os.path.isdir(src):
+        return True, f'SKIP: private data {src} missing'
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'DPLAY_FORCE': '105',
+           'DPLAY_CUPW': cupw}
+    if cupf:
+        env['DPLAY_CUPF'] = str(cupf)
+    exe = build('world_s3c_x_' + case, env=env, lang=UI)
+    team = 'EUROPA,ITALIA,SERIE C GIRONE A,' + serie_c_mid(exe)
+    import simdraw
+    from le import LE
+    at = LE(open(os.path.join(exe, 'ITALIAN.EXE'), 'rb').read()).obj_bytes(2).find(simdraw.table())
+    if at < 0:
+        return False, 'simdraw table not found in obj2'
+    keep = {k: os.environ.get(k) for k in ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK',
+                                            'W8485_HEX', 'W8485_FILL', 'W2627REL_DATA')}
+    os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM=team, W8485_WNUM='5', W8485_K='108+',
+                      W8485_NOSACK='1', W8485_FILL=f'{at:x}:30:3072', W2627REL_DATA=src)
+    try:
+        ok, msg = world8485()
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    car = os.path.join(RUNS, w84_tag() + '_1', 'SWOS', 'W84A.CAR')
+    if not os.path.exists(car):
+        return False, f'no season-1 save: {msg}'
+    d = open(car, 'rb').read()
+    k = d.find(b'DPLG')
+    if k < 0:
+        return False, f'{msg}; no dplay log (the C play-off never ran)'
+    magic, res, kind, n = struct.unpack_from('<HHBB', d, k + 4)
+    places = list(d[k + 4 + 120:k + 4 + 148])
+    groups = list(d[k + 4 + 148:k + 4 + 176])
+    errs = []
+    check(ok, msg, errs)
+    check(magic == 0x5044 and (kind, n) == (3, 28), f'state magic {magic:#x} kind {kind} n {n}', errs)
+    for g in range(3):
+        got = places[6 * g:6 * g + 6]
+        check(got == r1[g] and groups[6 * g:6 * g + 6] == [g + 1] * 6, f'group {g + 1} R1 places {got} (want {r1[g]}) groups {groups[6 * g:6 * g + 6]}', errs)
+    check(places[18:21] == list(r2) and groups[18:21] == [1, 2, 3], f'R2 seats {places[18:21]} (want {list(r2)})', errs)
+    check(places[21:24] == [2, 2, 2], f'thirds {places[21:24]}', errs)
+    check((groups[24], places[24]) == cup, f'cup seat group {groups[24]} place {places[24]} (want {cup})', errs)
+    check(places[25:28] == [1, 1, 1], f'seconds {places[25:28]}', errs)
+    return not errs, '; '.join(errs) or f'{msg}; {case}: R1 {[places[6 * g:6 * g + 6] for g in range(3)]}, cup seat {cup}, R2 seats {places[18:21]}'
+
+
+@scenario
+def world_s3_c_exact_finalist():
+    """the cup winner 1st (precluded) -> the other finalist (group B, 8th) takes the cup seat; group B scrolls from its 8th"""
+    return _s3c_exact('finalist')
+
+
+@scenario
+def world_s3_c_exact_own():
+    """the cup winner 6th of the career group -> his own place (the cup seat), group A scrolls from the 6th (no finalist needed)"""
+    return _s3c_exact('own')
+
+
+@scenario
+def world_s3_c_exact_fourth():
+    """winner 1st and finalist 2nd (both precluded) -> the 4th of the winner's group takes the cup seat, group A scrolls from the 4th:
+    the old 5th (the career club) takes the R2 seat, R1 = 6v11, 7v10, 8v9"""
+    return _s3c_exact('fourth')
+
+
+@scenario
+def world_s3_c_ai(force='10'):
+    """4.2 S3 glue step 2 (M1): c_po in ko_playoffs (internal/world2526/world5tm-s3c = s3b + the Serie C play-off, engine ita_s3.json),
+    the career club in neither Serie B play-off nor a C group's (MODENA forced 10th of Serie B): dplay does NOT simulate Serie C
+    (DP_NOC: no kind-3 state, DP_CHOLD 0), gplay simulates c_po at the season end (the season completes, the season-end log has
+    a play-off winner moving up from a Serie C group: a move of -1 by a club of a division >= 2 of the log's moves)"""
+    src = (os.environ.get('W2627S3C_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-s3c')).rstrip('/')
+    if not os.path.isdir(src):
+        return True, f'SKIP: private data {src} missing'
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'GPLAY_FORCE': force}
+    exe = os.environ.get('GPLAY_BUILD') or build('world_s3_c_ai_' + force, env=env, lang=UI)
+    ptrs = gp_ptrs(exe)
+    if not ptrs:
+        return False, 'no GPLOGPTR block in the exe'
+    log_at, st_at, log_n, st_n = ptrs
+    keep = {k: os.environ.get(k) for k in ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K',
+                                            'W8485_NOSACK', 'W8485_HEX', 'W2627REL_DATA')}
+    os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM='EUROPA,ITALIA,SERIE B,MODENA', W8485_WNUM='5',
+                      W8485_K='108+', W8485_NOSACK='1', W8485_HEX=f'{log_at:x}:{log_n}', W2627REL_DATA=src)
+
+
+def nt_fixture_build(tag='ntfx'):
+    """5.0 NT piece 2: an exe of the World 2026-27 (the h3p data) + the SYNTHETIC 211-NT national pack of tools/hosttest/ntfixture
+    (explicit bases 2409.., physical files 200..205 for 80..85): (exe dir, the data dir, the fixture pack)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'hosttest'))
+    import ntfixture
+    src = (os.environ.get('W2627NT_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-h3p')).rstrip('/')
+    if not os.path.isdir(src):
+        return None, src, None
+    w = os.path.join(WORK, tag)
+    shutil.rmtree(w, ignore_errors=True)
+    pk = ntfixture.make(os.path.join(w, 'national'), players=True)
+    order = [os.path.join(src, ln.split()[0].lower()) for ln in open(src + '.txt') if ' file ' in ln]
+    env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + order + [os.path.join(w, 'national')]), 'HOSTTEST_SYMS': '1'}   # (the tables' offsets)
+    return build(tag, env=env, lang=UI), src, pk
+
+
+@scenario
+def nt_fixture_season():
+    """5.0 NT piece 2 (MC 15/11, tests 3 / 4 at the harness level): a World 2026-27 CLUB career on the exe WITH the NT tables (the synthetic
+    211-NT fixture: tcn[80..86] = 2409 .. 2620, someLeaguesTable / leaguesTableCopy of 2624 B in the obj2 tail) - MODENA, two seasons
+    (the second from the first's save: bt_save / bt_load, the sum-check loops over LIMIT_CLUBS, SetLeagueNumbers' reads at the NT
+    globals on any NT team file the career loads): no calendar / field violation, the game's own checks as every season scenario"""
+    exe, src, pk = nt_fixture_build('ntfx')
+    if exe is None:
+        return True, f'SKIP: private data {src} missing'
+    lab = json.load(open(os.path.join(exe, 'ITALIAN.syms.json')))['bigtables']
+    t_some, t_copy = lab['SOME'][1], lab['COPY'][1]
+    assert lab['LIMIT_ALL'][1] == 2620 and lab['LIMIT_CLUBS'][1] == 2409, lab
+    n = 2620 - 2409 + 4                                   # (bytes 2409..2623: the NT globals + the table's 4 spare bytes)
+    hx = f'{t_some + 2409:x}:{n},{t_copy + 2409:x}:{n}'
+    keep = {k: os.environ.get(k) for k in ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK',
+                                            'W2627REL_DATA', 'W8485_HEX')}
+    os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM='EUROPA,ITALIA,SERIE B,MODENA', W8485_WNUM='5',
+                      W8485_K='108+', W8485_NOSACK='1', W2627REL_DATA=src, W8485_HEX=hx)
+    try:
+        ok, msg = world8485()
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    logs = []
+    for ln in open(os.path.join(RUNS, w84_tag() + '_1', 'session.log'), errors='replace'):
+        p = ln.split()
+        if len(p) == 3 and p[0] == 'HEX' and int(p[1], 16) == log_at and bytes.fromhex(p[2])[:4] == b'GPLG':
+            logs.append(bytes.fromhex(p[2]))
+    errs = []
+    check(ok, msg, errs)
+    if not logs:
+        return False, f'{msg}; no season-end log (GP_LOG)'
+    lg = logs[-1]
+    mv = [struct.unpack_from('<HHb', lg, 686 + 8 * i) for i in range(min(lg[682], 32))]
+    check(any(dl == -1 for _, _, dl in mv), f'no promotion move in the season-end log: {mv}', errs)
+    return not errs, '; '.join(errs) or f'{msg}; moves {mv}'
+
+
+    errs = []
+    check(ok, msg, errs)
+    seen = {t_some + 2409: [], t_copy + 2409: []}
+    for sfx in ('_1', '_2'):                              # (the two seasons' sessions: the second one loads the first's save)
+        lp = os.path.join(RUNS, w84_tag() + sfx, 'session.log')
+        for ln in (open(lp, errors='replace') if os.path.exists(lp) else []):
+            q = ln.split()
+            if len(q) == 3 and q[0] == 'HEX' and int(q[1], 16) in seen:
+                seen[int(q[1], 16)].append(bytes.fromhex(q[2]))
+    for off, vals in seen.items():
+        check(len(vals) >= 2, f'table bytes 2409..2623 at obj2+{off - 2409:#x}: read {len(vals)} times (want one per session)', errs)
+        check(all(not any(v) for v in vals), f'table bytes 2409..2623 at obj2+{off - 2409:#x} not all zero: a write past LIMIT_CLUBS', errs)
+    return not errs, '; '.join(errs) or f'{msg}; both tables\' bytes 2409..2623 read {sum(len(v) for v in seen.values())} times, all zero'
+
+
+@scenario
+def nt_fixture_smoke():
+    """5.0 NT piece 2: the fixture world builds (no assert: bases, tail claims, the per-file global assert)"""
+    exe, src, pk = nt_fixture_build()
+    if exe is None:
+        return True, f'SKIP: private data {src} missing'
+    return True, f'built {exe}'
+
+
+@scenario
+def world_s3_b_out():
+    """world_s3_b with the career club forced 16th: the Serie B play-out through gplay (b_pout, index 25)"""
+    return world_s3_b('16')
+
+
+@scenario
+def world_s3_oldsave():
+    """4.2 S3 glue, MC's old-save gate: a career saved INSIDE the Serie B play-off on an exe where dplay plays Serie B (the
+    42-int behaviour: world5tm-h2, DPLAY_FORCE=5, MODENA 5th; the save once dplay's state says kind 1 for two dumps) and
+    loaded on the S3 exe (world5tm-s3b: b_po / b_pout in ko_playoffs, DP_NOB): the Serie B play-off goes on on dplay to its
+    end - exactly ONE Serie B play-off (dplay's log: kind 1, 6 clubs, a winner among them; the winner moved up once) and
+    gplay's S3 does NOT run its own that season end (its season-end log: no play-off 24 / 25 played, no move of a club of
+    the six up besides dplay's)"""
+    before = os.environ.get('S3OLD_PHASE') == 'before'     # saved BEFORE the phase (dplay's state still empty)
+    h2 = world_data().rstrip('/')
+    s3b = (os.environ.get('W2627S3_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-s3b')).rstrip('/')
+    for d in (h2, s3b):
+        if not os.path.isdir(d):
+            return True, f'SKIP: private data {d} missing'
+
+    def packs(d):
+        return ','.join(['ddr-1988-89'] + [os.path.join(d, ln.split()[0].lower()) for ln in open(d + '.txt') if ' file ' in ln])
+    old = os.environ.get('W2627REL_DATA')
+    old_exe = build('world_s3_old_h2', env={'SEASON_PACKS': packs(h2), 'DPLAY_FORCE': '5'}, lang=UI)
+    new_exe = build('world_s3_new_s3b', env={'SEASON_PACKS': packs(s3b), 'DPLAY_FORCE': '5', 'GPLAY_FORCE': '5'}, lang=UI)
+    log_at, st_at, log_n, st_n = gp_ptrs(new_exe)
+    keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_HEX',
+            'W8485_ONE', 'W8485_MIDSAVE', 'W8485_FROM', 'W2627REL_DATA')
+    keep = {k: os.environ.get(k) for k in keys}
+    base = dict(W8485_WORLD='MONDO 2026-27', W8485_TEAM='EUROPA,ITALIA,SERIE B,MODENA', W8485_WNUM='5', W8485_K='108+',
+                W8485_NOSACK='1')
+    try:
+        for k in keys:
+            os.environ.pop(k, None)
+        dpst = json.load(open(os.path.join(old_exe, 'ITALIAN.syms.json')))['dplay']['DP_ST'][1]   # obj2 offset of DP_ST
+        os.environ.update(base, W8485_BUILD=old_exe, W8485_ONE='1', W8485_HEX=f'{dpst:x}:16',
+                          W8485_MIDSAVE=f'{dpst + 4:x}:{0 if before else 1}:{4 if before else 2}', W2627REL_DATA=h2)   # (the running state's kind byte)
+        ok, msg = world8485()
+        if not ok:
+            return False, f'first session (42-int behaviour): {msg}'
+        path = msg.split(': ', 1)[1]
+        for k in ('W8485_MIDSAVE', 'W8485_ONE'):
+            os.environ.pop(k, None)
+        os.environ.update(base, W8485_BUILD=new_exe, W8485_FROM=path, W2627REL_DATA=s3b,
+                          W8485_HEX=f'{log_at:x}:{log_n},{st_at:x}:{st_n}')
+        ok2, msg2 = world8485()
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    errs = []
+    check(ok2, msg2, errs)
+    run2 = os.path.join(RUNS, w84_tag() + '_2')
+    lines = open(os.path.join(run2, 'session.log'), errors='replace').read().splitlines()
+    car = os.path.join(run2, 'SWOS', 'W84B.CAR')
+    d = open(car, 'rb').read() if os.path.exists(car) else b''
+    k = d.find(b'DPLG')
+    if k < 0 and not before:
+        return False, f'{msg2}; no dplay log (DPLG) in the reloaded season end'
+    if k < 0:
+        magic = res = kind = n = 0
+        teams, mv = (), []
+    else:
+        magic, res, kind, n = struct.unpack_from('<HHBB', d, k + 4)
+        teams = struct.unpack_from('<28H', d, k + 4 + 8)
+        nmv = d[k + 4 + 912]
+        mv = [struct.unpack_from('<HHb', d, k + 4 + 912 + 4 + 8 * i) for i in range(min(nmv, 8))]
+    if before:     # nothing was started on dplay: the S3 exe's gplay plays the B play-off itself
+        logs0 = [bytes.fromhex(ln.split()[2]) for ln in lines if ln.startswith(f'HEX {log_at:x} ')]
+        played = [b[6] for b in logs0 if b[:4] == b'GPLG']
+        check(not (magic == 0x5044 and kind == 1), f'dplay played the B play-off (kind {kind}) in a before-phase save', errs)
+        check(25 in played, f'gplay did not play its Serie B play-off 24 (log play-off ids {played})', errs)
+        return not errs, '; '.join(errs) or f'{msg2}; before-phase save: gplay played the B play-off, dplay did not'
+    check(magic == 0x5044 and (kind, n) == (1, 6), f'dplay state magic {magic:#x} kind {kind} n {n} (the B play-off of the old save)', errs)
+    check(res in teams[:6], f'dplay winner {res:#x} not among {[hex(t) for t in teams[:6]]}', errs)
+    ups = [t for _, t, dl in mv if dl == -1 and t in teams[:6]]
+    check(ups == [res], f'Serie B promotions among the six: {[hex(t) for t in ups]} (exactly dplay winner {res:#x}); moves {mv}', errs)
+    logs = [bytes.fromhex(ln.split()[2]) for ln in lines if ln.startswith(f'HEX {log_at:x} ')]
+    logs = [b for b in logs if b[:4] == b'GPLG']
+    if logs:
+        lg = logs[-1]
+        gm = [struct.unpack_from('<HHb', lg, 686 + 8 * i) for i in range(min(lg[682], 32))]
+        check(lg[6] not in (25, 26), f'gplay played play-off {lg[6]} (index + 1): its Serie B 24 / 25 must be skipped', errs)
+        check(not any(t in teams[:6] and dl == -1 for _, t, dl in gm), f'gplay moved a club of the B play-off up: {gm}', errs)
+    nxt = None
+    nxt = None
+    if not before and ok2:        # the NEXT season end, on the S3 exe from the season-end save: GP_SKIPPO is 0 again at its
+        sk = json.load(open(os.path.join(new_exe, 'ITALIAN.syms.json')))['gplay']['csyms.GP_SKIPPO'][1]   # start and gplay
+        saved2 = os.path.join(RUNS, 'S3OLD_W84B.CAR')                                       # plays its B play-off itself
+        shutil.copy(os.path.join(run2, 'SWOS', 'W84B.CAR'), saved2)
+        try:
+            os.environ.update(base, W8485_BUILD=new_exe, W8485_FROM=saved2, W2627REL_DATA=s3b,
+                              W8485_HEX=f'{sk:x}:4,{log_at:x}:{log_n}')
+            ok3, msg3 = world8485()
+        finally:
+            for k, v in keep.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        run3 = os.path.join(RUNS, w84_tag() + '_2')        # (a FROM run is always the '_2' directory)
+        l3 = open(os.path.join(run3, 'session.log'), errors='replace').read().splitlines()
+        skv = [ln.split()[2] for ln in l3 if ln.startswith(f'HEX {sk:x} ')]
+        pl3 = [bytes.fromhex(ln.split()[2])[6] for ln in l3 if ln.startswith(f'HEX {log_at:x} ')
+               if bytes.fromhex(ln.split()[2])[:4] == b'GPLG']
+        check(ok3, f'next season: {msg3}', errs)
+        check(skv and skv[0] == '00000000' and skv[-1] == '00000000', f'GP_SKIPPO not 0 at the next season start / end: {skv}', errs)
+        check(25 in pl3, f'next season: gplay did not play its Serie B play-off 24 (ids {pl3})', errs)
+        nxt = f'next season: GP_SKIPPO {skv}, gplay play-offs {pl3}'
+    return not errs, '; '.join(errs) or f'{msg2}; one B play-off, dplay winner {res:#x}, moves {mv}; {nxt}'
+
+
+@scenario
+def world_s3_oldsave_c():
+    """4.2 S3 step 2, the old-save gate for Serie C: a career saved INSIDE the Serie C play-off on an exe without c_po (the 42-int
+    behaviour, world5tm-h2: dplay plays Serie C, DPLAY_FORCE=105 at RENATE; the save once dplay's state says kind 3) and loaded on
+    the step-2 exe (world5tm-s3c: c_po in ko_playoffs, DP_NOC): the play-off goes on on dplay with its SAVED clubs to its end -
+    ONE Serie C play-off (dplay's log: kind 3, 28 clubs, a winner among them, moved up once), gplay's c_po skipped that season end
+    (its log: no club of the 28 moved up by gplay); the next season end: GP_SKIPPO is 0 at its start and end"""
+    h2 = world_data().rstrip('/')
+    s3c = (os.environ.get('W2627S3C_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-s3c')).rstrip('/')
+    for d in (h2, s3c):
+        if not os.path.isdir(d):
+            return True, f'SKIP: private data {d} missing'
+
+    def packs(d):
+        return ','.join(['ddr-1988-89'] + [os.path.join(d, ln.split()[0].lower()) for ln in open(d + '.txt') if ' file ' in ln])
+
+    def fill(exe):
+        import simdraw
+        from le import LE
+        at = LE(open(os.path.join(exe, 'ITALIAN.EXE'), 'rb').read()).obj_bytes(2).find(simdraw.table())
+        return f'{at:x}:30:3072'
+    old_exe = build('world_s3c_old_h2', env={'SEASON_PACKS': packs(h2), 'DPLAY_FORCE': '105'}, lang=UI)
+    new_exe = build('world_s3c_new_s3c', env={'SEASON_PACKS': packs(s3c), 'DPLAY_FORCE': '105'}, lang=UI)
+    log_at, st_at, log_n, st_n = gp_ptrs(new_exe)
+    team = 'EUROPA,ITALIA,SERIE C GIRONE A,' + serie_c_mid(old_exe)
+    keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_HEX', 'W8485_ONE',
+            'W8485_MIDSAVE', 'W8485_FROM', 'W2627REL_DATA', 'W8485_FILL')
+    keep = {k: os.environ.get(k) for k in keys}
+    base = dict(W8485_WORLD='MONDO 2026-27', W8485_TEAM=team, W8485_WNUM='5', W8485_K='108+', W8485_NOSACK='1')
+    try:
+        for k in keys:
+            os.environ.pop(k, None)
+        dpst = json.load(open(os.path.join(old_exe, 'ITALIAN.syms.json')))['dplay']['DP_ST'][1]
+        os.environ.update(base, W8485_BUILD=old_exe, W8485_ONE='1', W8485_HEX=f'{dpst:x}:16', W8485_FILL=fill(old_exe),
+                          W8485_MIDSAVE=f'{dpst + 4:x}:3:2', W2627REL_DATA=h2)
+        ok, msg = world8485()
+        if not ok:
+            return False, f'first session (42-int behaviour): {msg}'
+        path = msg.split(': ', 1)[1]
+        for k in ('W8485_MIDSAVE', 'W8485_ONE'):
+            os.environ.pop(k, None)
+        os.environ.update(base, W8485_BUILD=new_exe, W8485_FROM=path, W2627REL_DATA=s3c, W8485_FILL=fill(new_exe),
+                          W8485_HEX=f'{log_at:x}:{log_n},{st_at:x}:{st_n}')
+        ok2, msg2 = world8485()
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    errs = []
+    check(ok2, msg2, errs)
+    run2 = os.path.join(RUNS, w84_tag() + '_2')
+    lines = open(os.path.join(run2, 'session.log'), errors='replace').read().splitlines()
+    car = os.path.join(run2, 'SWOS', 'W84B.CAR')
+    d = open(car, 'rb').read() if os.path.exists(car) else b''
+    k = d.find(b'DPLG')
+    if k < 0:
+        return False, f'{msg2}; no dplay log (DPLG) in the reloaded season end'
+    magic, res, kind, n = struct.unpack_from('<HHBB', d, k + 4)
+    teams = struct.unpack_from('<28H', d, k + 4 + 8)
+    nmv = d[k + 4 + 912]
+    mv = [struct.unpack_from('<HHb', d, k + 4 + 912 + 4 + 8 * i) for i in range(min(nmv, 8))]
+    check(magic == 0x5044 and (kind, n) == (3, 28), f'dplay state magic {magic:#x} kind {kind} n {n} (the C play-off of the old save)', errs)
+    check(res in teams, f'dplay winner {res:#x} not among the 28 {[hex(t) for t in teams]}', errs)
+    ups = [t for _, t, dl in mv if dl == -1 and t in teams]
+    check(ups == [res], f'Serie C promotions among the 28: {[hex(t) for t in ups]} (exactly dplay winner {res:#x}); moves {mv}', errs)
+    logs = [bytes.fromhex(ln.split()[2]) for ln in lines if ln.startswith(f'HEX {log_at:x} ')]
+    logs = [b for b in logs if b[:4] == b'GPLG']
+    if logs:
+        lg = logs[-1]
+        gm = [struct.unpack_from('<HHb', lg, 686 + 8 * i) for i in range(min(lg[682], 32))]
+        check(not any(t in teams and dl == -1 for _, t, dl in gm), f'gplay moved a club of the C play-off up (c_po not skipped): {gm}', errs)
+    nxt = ''
+    if ok2:
+        sk = json.load(open(os.path.join(new_exe, 'ITALIAN.syms.json')))['gplay']['csyms.GP_SKIPPO'][1]
+        saved2 = os.path.join(RUNS, 'S3OLDC_W84B.CAR')
+        shutil.copy(os.path.join(run2, 'SWOS', 'W84B.CAR'), saved2)
+        try:
+            os.environ.update(base, W8485_BUILD=new_exe, W8485_FROM=saved2, W2627REL_DATA=s3c, W8485_FILL=fill(new_exe),
+                              W8485_HEX=f'{sk:x}:4,{log_at:x}:{log_n}')
+            ok3, msg3 = world8485()
+        finally:
+            for k, v in keep.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        l3 = open(os.path.join(RUNS, w84_tag() + '_2', 'session.log'), errors='replace').read().splitlines()
+        skv = [ln.split()[2] for ln in l3 if ln.startswith(f'HEX {sk:x} ')]
+        check(ok3, f'next season: {msg3}', errs)
+        check(skv and skv[0] == '00000000' and skv[-1] == '00000000', f'GP_SKIPPO not 0 at the next season start / end: {skv}', errs)
+        nxt = f'; next season GP_SKIPPO {skv}'
+    return not errs, '; '.join(errs) or f'{msg2}; one C play-off, dplay winner {res:#x}, moves {mv}{nxt}'
+
+
+@scenario
 def world_gplay_play(force='2', team='EUROPA,SCOZIA,SCOTTISH LEAGUE TWO,CLYDE', div=3):
     """The career club's knockout play-off, played (gplay, the playable step): the world 2026-27 with Scotland's
     play-offs (GPLAY_SCO) built with GPLAY_FORCE=2 (at the league end the career club takes 2nd place of League
@@ -19774,14 +21514,20 @@ def world_recopa_late():
 def world_conti_guest():
     """Guest clubs of the continental cups (guests.py, the integrator's option b): two guests built from a sample
     caf.guests.json (orig TEAM.064's first two clubs) into TEAM.191 on alias global numbers (guests.alloc), in
-    INDEPENDIENTE's Libertadores group in place of two group-mates (conti CONTI_GUEST, a test-build switch). A season
+    the career club's Libertadores group in place of two group-mates (conti CONTI_GUEST, a test-build switch). A season
     saved after the first match against a guest (W8485_MIDTEXT) and reloaded (W8485_FROM): the guests' matches with
     their names before and after the reload, the season's record (REGISTRO GESTIONE) with the Libertadores line;
-    then its end save reloaded for a second season"""
+    then its end save reloaded for a second season.
+    (MC 15/11, backlog-42 row 41: the club's season-1 Libertadores place is FORCED - CONTI_GUEST ':force', the first
+    Argentine club in no season-1 CONMEBOL cup - so the path never depends on the data's entrants: on 403c19
+    INDEPENDIENTE had none and the mid-save never came. GUEST_FORCE=0, the control: the same club unforced, no guest
+    match, 'no mid-season save'.)"""
     src = world_data()                                  # (root fix F: the line's data; rel40-names no longer builds on 4.2)
-    team, ckey = pick_club('arg', 0, need=conti_in_s1('conmebol', 'lib', 'groups'), src=src,
-                           why='a season-1 Libertadores group for the guests')
-    club = team.rsplit(',', 1)[1]                       # (INDEPENDIENTE on the old data: no season-1 Libertadores on 403c19)
+    force = os.environ.get('GUEST_FORCE', '1') != '0'
+    team, ckey = pick_club('arg', 0, need=conti_free_s1('conmebol'), src=src,
+                           why='no season-1 CONMEBOL cup: ' + ('its Libertadores place forced by CONTI_GUEST :force'
+                                                               if force else 'unforced (GUEST_FORCE=0, the control)'))
+    club = team.rsplit(',', 1)[1]
     if not os.path.isdir(src):
         return True, f'SKIP: private data {src} missing'
     order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
@@ -19799,7 +21545,8 @@ def world_conti_guest():
     else:
         os.environ['SEASON_PACKS'] = old
     exe = os.environ.get('GUEST_BUILD') or build('world_conti_guest', env={
-        'SEASON_PACKS': packs, 'GUESTS_DATA': sample, 'CONTI_GUEST': f"lib:{','.join('%04x' % w for w in gw)}:{ind:04x}"})
+        'SEASON_PACKS': packs, 'GUESTS_DATA': sample,
+        'CONTI_GUEST': f"lib:{','.join('%04x' % w for w in gw)}:{ind:04x}" + (':force' if force else '')})
     keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_ONE',
             'W8485_MIDTEXT', 'W8485_FROM', 'W8485_RECSHOT')
     keep = {k: os.environ.get(k) for k in keys}
@@ -19811,6 +21558,9 @@ def world_conti_guest():
         logs['a'] = open(os.path.join(RUNS, w84_tag() + '_1', 'session.log'), errors='replace').read()
         if not ok:
             return False, f'first session (to the mid-season save): {msg}'
+        if ': ' not in msg or not os.path.isfile(msg.split(': ', 1)[1]):   # (W8485_MIDTEXT never met: the session ran
+            return False, (f'no mid-season save: no match against a guest {names} in the first session '   # to its end)
+                           f'({"forced" if force else "unforced, GUEST_FORCE=0"}): {msg[:160]}')
         mid = cache_path('guests_mid_squads.CAR', exe)   # (root fix E: per build)
         shutil.copy(msg.split(': ', 1)[1], mid)
         for k in ('W8485_ONE', 'W8485_MIDTEXT'):
@@ -21717,10 +23467,11 @@ def world_sc_esp():
 @scenario
 def world_sc_eng():
     """4.0.5 supercups, a summer one: an ARSENAL career on a GPLAY_FORCE=1 test build (the career club 1st of its
-    division at the league end: the champion). Season 1: no FA COMMUNITY SHIELD (already played before the world's
-    first season); season 2 (from season 1's save): the FA COMMUNITY SHIELD FINALE played once in August, v the FA
-    CUP winner (or, after a double, the league's 2nd), before the league's later match days; both seasons end"""
-    return sc_from2('EUROPA,INGHILTERRA,PREMIER LEAGUE,ARSENAL', 'COMMUNITY', 'eng')
+    division at the league end: the champion). Season 1 (4.2 supercups-s1, Davide 15/11): the FA COMMUNITY SHIELD
+    FINALE once v MANCHESTER CITY (the real 2026 edition); season 2 (from season 1's save): the FA COMMUNITY SHIELD
+    FINALE played once in August, v the FA CUP winner (or, after a double, the league's 2nd), before the league's later
+    match days; every slot-4 row COMM. SHIELD; both seasons end"""
+    return sc_from2('EUROPA,INGHILTERRA,PREMIER LEAGUE,ARSENAL', 'COMMUNITY', 'eng', s1='MANCHESTER CITY', week=59)
 
 
 @scenario
@@ -22159,7 +23910,7 @@ def world_sc_bra_sud():
     return not errs, '; '.join(errs + [f'Sudamericana played {played}'])
 
 
-def sc_from2(team, word, tag):
+def sc_from2(team, word, tag, s1=None, week=None):
     """world_sc_eng / world_sc_bra: a supercup from the world's second season - none in season 1, its FINALE once in
     season 2 (season 1's save loaded) - on a GPLAY_FORCE=1 build (the career club the champion)."""
     src = world_data()
@@ -22182,9 +23933,16 @@ def sc_from2(team, word, tag):
     m1, m2 = shield(l1), shield(l2)
     errs = []
     check(ok2, f'season 2: {msg2}', errs)
-    check(not m1, f'season 1 played {m1}', errs)
+    if s1:                                      # (4.2 supercups-s1: season 1 plays the real 2026 edition)
+        o1 = [ln for ln in l1 if ln.startswith('[') and word in ln.split('|')[0] and '- PARTITA -' in ln
+              and '>- RISULTATO -' in ln]
+        check(len(m1) == 1 and 'FINAL' in m1[0] and o1 and s1 in o1[0], f'season 1 supercup matches {m1} (v {s1})', errs)
+        for sn, ll in ((1, l1), (2, l2)):
+            errs += [f'season {sn}: {e}' for e in slot4_label_errs(ll, {week: sc_short(tag)})]
+    else:
+        check(not m1, f'season 1 played {m1}', errs)
     check(len(m2) == 1 and 'FINAL' in m2[0], f'season 2 supercup matches {m2}', errs)   # (FINALE; EN FINAL)
-    return not errs, '; '.join(errs) or f'season 1: none; season 2: {m2}; {msg2[:80]}'
+    return not errs, '; '.join(errs) or f'season 1: {m1 or "none"}{" v " + s1 if s1 else ""}; season 2: {m2}; {msg2[:80]}'
 
 
 
@@ -22193,7 +23951,7 @@ def sc_from2(team, word, tag):
 def world_usc():
     """4.0.6 the UEFA Super Cup in game (gplay.c usc_step, internal/handoff/csup.md): an ARSENAL career on a test build
     with USC_FORCE=1 (the career club last season's Champions League holder) and GPLAY_FORCE=1 (the league's champion:
-    the FA COMMUNITY SHIELD too). Season 1: no SUPERCOPPA UEFA (played before the world); its end's snapshot of the
+    the FA COMMUNITY SHIELD too). Season 1: no SUPERCOPPA UEFA (4.2: the real 2026 pair, ARSENAL not in it); its end's snapshot of the
     game's three holders in SC_ST's last entry (season byte, CL / EL / UECL words: none FFFFh, three clubs, reported by
     name; the save reloaded); season 2 (from season 1's save): the SUPERCOPPA UEFA FINALE played once v the Europa
     League holder of the snapshot, THEN the FA COMMUNITY SHIELD (its week after: slot 4 one at a time); the season ends"""
@@ -22238,8 +23996,113 @@ def world_usc():
         errs.append(e)                          # shows there, as the COMMUNITY SHIELD: the calendar's rows instead)
     rows = [ln.split() for ln in l2 if ln.startswith('[slot4row] ') and ln.endswith(' SUPERC. UEFA')]
     check(rows and all(r[4] == '58' for r in rows), f"the calendar's SUPERC. UEFA row (week 58): {rows[:2]}", errs)
+    errs += [f'season 1: {e}' for e in slot4_label_errs(l1, {59: sc_short('eng')})]   # (4.2 supercups-s1, MC 15/11:
+    errs += [f'season 2: {e}' for e in slot4_label_errs(l2, {58: sc_short('uefa'), 59: sc_short('eng')})]   # every row)
     return not errs, '; '.join(errs) or (f'holders CL {names[0]}, EL {names[1]}, UECL {names[2]} (season {u[3]}); '
                                          f'season 2: {u2[0][1]}, then {sh[0][1]}; {msg2[:60]}')
+
+def sc_short(key, lang=None):
+    """A supercup's short name (the fixture list's label) in lang (default SWOSTEST_UI), tools/supercups2627.json."""
+    d = json.load(open(os.path.join(ROOT, 'tools', 'supercups2627.json')))[key]['names']
+    return (d.get(lang or UI) or d['en'])[1]
+
+
+def slot4_rows(lines):
+    """The fixture list's slot-4 rows of a session log ([slot4row], label_check): [(step, week, team words, label)]."""
+    out = []
+    for ln in lines:
+        m = re.match(r'\[slot4row\] step (\d+) week (\d+) plays \d+ cur \d+ teams (\w+) (\w+)(?: scrow (\w+))? (.*)$', ln)
+        if m:
+            out.append((int(m.group(1)), int(m.group(2)), (m.group(3), m.group(4)), m.group(6), int(m.group(5) or '0', 16)))
+    return out
+
+
+def slot4_label_errs(lines, want):
+    """4.2 supercups-s1 (MC 15/11, finding B): EVERY slot-4 row of the fixture list carries its own contest's label -
+    want {week: label}. A row's label is the slot's header label ([slot4row], label_check), unless gplay's gp_scrow
+    relabelled it as drawn: the header differing from want is accepted only for the UEFA Super Cup's row when
+    gp_scrow's trace (GP_SCROW: week << 16 | draws) shows that week relabelled since the step before (the drawn rows
+    reuse one set of menu entries, so the texts cannot be read back; the screenshot tour shows them). A row of another
+    week is an error. Returns the errors."""
+    rows, errs, prev = slot4_rows(lines), [], 0
+    uw, ul = next(((w, lb) for w, lb in want.items() if lb == sc_short('uefa')), (None, None))
+    bad = []
+    for st in sorted({r[0] for r in rows}):
+        rs = [r for r in rows if r[0] == st]
+        sr = max(r[4] for r in rs)
+        for _, w, t, lb, _ in rs:
+            if w not in want:
+                bad.append((st, w, t, lb, 'week'))
+            elif lb != want[w] and not (w == uw and sr >> 16 == w and (sr & 0xFFFF) != (prev & 0xFFFF)):
+                bad.append((st, w, t, lb, f'scrow {sr:x}'))
+        prev = sr or prev
+    if bad:
+        errs.append(f'slot-4 rows with a wrong label (step, week, teams, label; want {want}): {bad[:4]}')
+    return errs
+
+
+def sc_s1(team, plays, absent=(), tag='s1'):
+    """4.2 supercups-s1 (Davide 15/11): a World 2026-27 career at team, season 1 (release data, no test switch): the
+    supercups of plays [(json key, week, opponent)] each played once in that order (their FINALE screens), none of
+    absent; every slot-4 row of the fixture list with its own label (slot4_label_errs); the season ends."""
+    src = world_data()
+    if not os.path.isdir(src):
+        return True, f'SKIP: private data {src} missing'
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    exe = os.environ.get('SC_S1_BUILD') or build('world_sc_s1', env={
+        'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order])}, lang=UI)
+    ok, msg, l1 = sc_season(team, dict(W8485_BUILD=exe))
+    errs, info = [], []
+    check(ok, f'season 1: {msg}', errs)
+    d = json.load(open(os.path.join(ROOT, 'tools', 'supercups2627.json')))
+    longs = lambda k: (d[k]['names'].get(UI) or d[k]['names']['en'])[0]
+    scr = [(i, ln) for i, ln in enumerate(l1) if ln.startswith('[') and '- PARTITA -' in ln and '>- RISULTATO -' in ln]
+    seen = []
+    for k, wk, opp in plays:
+        m = [(i, ln) for i, ln in scr if longs(k) in ln.split('|')[0] or sc_short(k) in ln.split('|')[0]]
+        check(len(m) == 1, f'{longs(k)}: {len(m)} match screens (want 1)', errs)
+        if m:
+            check(opp in m[0][1] and 'FINAL' in m[0][1].split('|')[0], f'{longs(k)}: not the FINALE v {opp}: '
+                  f'{m[0][1][:120]}', errs)
+            seen.append((m[0][0], k))
+    check([k for _, k in sorted(seen)] == [k for k, _, _ in plays], f'order {sorted(seen)} != {[k for k, _, _ in plays]}', errs)
+    for k in absent:
+        m = [ln for _, ln in scr if longs(k) in ln.split('|')[0] or sc_short(k) in ln.split('|')[0]]
+        check(not m, f'{longs(k)} played in season 1: {m[:1]}', errs)
+    want = {wk: sc_short(k) for k, wk, _ in plays}
+    rows = slot4_rows(l1)
+    check(rows, 'no slot-4 row in the fixture list', errs)
+    errs += slot4_label_errs(l1, want)
+    for k, wk, opp in plays:
+        check(any(w == wk and lb == want[wk] for _, w, _, lb, _ in rows), f'no {want[wk]} row at week {wk}', errs)
+    info.append(', '.join(f'{longs(k)} v {opp} (week {wk})' for k, wk, opp in plays) + ' played in that order'
+                + (f'; none of {", ".join(longs(k) for k in absent)}' if absent else '')
+                + f'; {len(rows)} slot-4 rows, labels {sorted({(w, lb) for _, w, _, lb, _ in rows})}; relabelled draws {max([r[4] & 0xFFFF for r in rows] or [0])}')
+    return not errs, '; '.join(errs) or '; '.join(info) + f'; {msg[:60]}'
+
+
+@scenario
+def world_sc_uefa_s1():
+    """4.2 supercups-s1 (Davide 15/11, backlog-42 row 33): a PARIS-SG career, season 1 - the SUPERCOPPA UEFA FINALE v
+    ASTON VILLA (the real 2026 edition, week 58), THEN the TROPHEE DES CHAMPIONS FINALE v LENS (week 59), each once;
+    every slot-4 row of the fixture list with its own name (the played UEFA row keeps SUPERC. UEFA after slot 4 holds
+    the Trophee: gp_scrow); the season ends"""
+    return sc_s1('EUROPA,FRANCIA,LIGUE 1,PARIS-SG', [('uefa', 58, 'ASTON VILLA'), ('fra', 59, 'LENS')])
+
+
+@scenario
+def world_sc_villa_s1():
+    """4.2 supercups-s1, the control: an ASTON VILLA career, season 1 - the SUPERCOPPA UEFA FINALE v PARIS-SG (week 58)
+    once, no FA COMMUNITY SHIELD (Villa is not in it: ARSENAL v MANCHESTER CITY); slot-4 rows SUPERC. UEFA only"""
+    return sc_s1('EUROPA,INGHILTERRA,PREMIER LEAGUE,ASTON VILLA', [('uefa', 58, 'PARIS-SG')], absent=('eng',))
+
+
+@scenario
+def world_sc_ger_s1():
+    """4.2 supercups-s1: a BAYERN career, season 1 - the German supercup FINALE v DORTMUND (the real 2026 edition,
+    week 61) once, no SUPERCOPPA UEFA (Bayern is not in it); slot-4 rows its own label only"""
+    return sc_s1('EUROPA,GERMANIA,BUNDESLIGA,BAYERN', [('ger', 61, 'DORTMUND')], absent=('uefa',))
+
 
 # the game's extra-time simulation (cseg_2C0D3): the stronger side's margin per |rating difference| (32 rows x 4,
 # picked by Rand2 & 3) - zeroed by world_sc_tur so a level tie stays level after extra time and goes to penalties
@@ -25727,6 +27590,41 @@ def world_sc_oldsave():
     return not errs, '; '.join(errs) or f'old save season 2 played, no supercup; {msg[:80]}'
 
 
+@scenario
+def world_sc_oldsave_s1():
+    """4.2 supercups-s1 on an older career (supercups-s1.md Q4): a PARIS-SG career saved at its first screen (week 56,
+    season 1) by the 4.1.2 release exe (SC_OLD, default c/REL412c/SWOS: summer supercups from season 2), loaded by this
+    build and season 1 played: the UEFA SUPER CUP and the TROPHEE DES CHAMPIONS each played at most once (built late,
+    or no edition that season - both documented), every slot-4 row with its own label, no hang, the season ends"""
+    src = world_data()
+    old = os.environ.get('SC_OLD') or os.path.join(MAIN, 'c', 'REL412c', 'SWOS')
+    if not os.path.isdir(src) or not os.path.isdir(old):
+        return True, f'SKIP: private data {src} or old release {old} missing'
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    exe = os.environ.get('SC_S1_BUILD') or build('world_sc_s1', env={
+        'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order])}, lang=UI)
+    team = 'EUROPA,FRANCIA,LIGUE 1,PARIS-SG'
+    ok, msg, _ = sc_season(team, dict(W8485_BUILD=old, W8485_MIDSAVE=f'{CAL_CUR_AT:x}:0:1'))   # (the cursor 0: week 56)
+    car = os.path.join(RUNS, w84_tag() + '_1', 'SWOS', 'W84A.CAR')
+    if not ok or not os.path.exists(car):
+        return False, f'old exe, the save at week 56: {msg}'
+    old_car = os.path.join(RUNS, 'sc_oldsave_s1.CAR')
+    shutil.copy(car, old_car)
+    ok, msg, l1 = sc_season(team, dict(W8485_BUILD=exe, W8485_FROM=old_car), 2)
+    errs = []
+    check(ok, f'season 1 on this build: {msg}', errs)
+    d = json.load(open(os.path.join(ROOT, 'tools', 'supercups2627.json')))
+    got = {}
+    for k in ('uefa', 'fra'):
+        lo, sh = (d[k]['names'].get(UI) or d[k]['names']['en'])
+        got[k] = [ln for ln in l1 if ln.startswith('[') and (lo in ln.split('|')[0] or sh in ln.split('|')[0])
+                  and '- PARTITA -' in ln and '>- RISULTATO -' in ln]
+        check(len(got[k]) <= 1, f'{lo} played {len(got[k])} times', errs)
+    errs += slot4_label_errs(l1, {58: sc_short('uefa'), 59: sc_short('fra')})
+    out = ', '.join(f'{k} {"played once" if got[k] else "no edition"}' for k in got)
+    return not errs, '; '.join(errs) or f'4.1.2 save at week 56 loaded: {out}; {msg[:80]}'
+
+
 def sc_mexdata(src):
     """A private copy of the World 2026-27 data src for the MEX supercup tests: every pack linked, 'mex' copied with its
     season-end Campeon de Campeones (play-off mex_cdc) flagged "supercup": true - the flag Dati coppe's data takes after
@@ -26314,6 +28212,184 @@ def world_title_mlt_out():
     return world_title('mlt', '1', kof='2', chf='1', fill=os.environ.get('MLTOUT_NATURAL') != '1')
 
 
+
+def title_ita(tie, kof='2'):
+    """4.2 world_title_ita (MC 15/11, backlog-42 row 25): Italy's SPAREGGIO SCUDETTO (a_title: 1st v 2nd, one match at
+    the better placed's, played only if they finish level - gap 1) on the 42-int release data (W2627REL_DATA, default
+    world5tm-h3p), a Serie A career (TITLEITA_TEAM, default BOLOGNA) built with GPLAY_FORCE=2 + GPLAY_KOFORCE=2 (the
+    career club 2nd at the league end, winning its knockout ties: force, don't retry). Every simulated match 1-1
+    (W8485_FILL: simdraw's table 0x11) and, one match day before the end, the league's own table (competitionFileBuffer)
+    poked to distinct points in its order (MC 15/11: only the two at the top may be level) - tie: 1st and 2nd on P,
+    the k-th (k >= 3) on P - 3k; control: the k-th on P - 3k (the leader 3 clear). The last day's draws keep it, so
+    the final order is known: the poke order with the career club swapped into 2nd (gp_forcecfb swaps the clubs, not
+    the figures' places). Then Italy's qualifiers' top-9 list must be exactly: tie - the spareggio's winner, its
+    loser, then 3rd..9th; control - 1st..9th (after the Poule -> CL fix, 4950c80: the POULE SCUDETTO SERIE D's
+    champion never listed - every listed club in Serie A / B after the season); SPAREGGIO SCUDETTO on screen only
+    when played."""
+    global W84_HOOK
+    import json
+    src = os.environ.get('W2627REL_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-h3p')
+    if not os.path.isdir(src):
+        return True, f'SKIP: private data {src} missing'
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'GPLAY_FORCE': '2',
+           'GPLAY_KOFORCE': kof}                         # (kof '1': the career club loses its ties - world_title_ita_lose)
+    benv = 'TITLEITA_BUILD' + ('' if kof == '2' else kof)
+    exe = os.environ.get(benv) or build('world_title_ita' + ('' if kof == '2' else '_k' + kof), env=env)
+    os.environ[benv] = exe                               # (the control reuses it)
+    log_at, st_at, log_n, st_n = gp_ptrs(exe)
+    gsym = json.load(open(os.path.join(exe, 'ITALIAN.syms.json')))['gplay']
+    cfb, ctm = gsym['CFB'][1], gsym['CAREERTEAM'][1]     # (competitionFileBuffer; the career club's team word)
+    gcfb = gsym['csyms.GP_CFB'][1]                       # (gp_lend sets it right before gp_forcecfb: 0 = not run yet)
+    team = os.environ.get('TITLEITA_TEAM', 'EUROPA,ITALIA,SERIE A,BOLOGNA')
+    seen = {}
+
+    def table(r):                                        # the league's rows in table order: (row offset, team word,
+        d = r.obj2(cfb, 0x2B3 + 18 * 24)                 # played, points)
+        n = struct.unpack_from('<H', d, 0x31)[0]
+        if not 2 <= n <= 24:
+            return []
+        out = []
+        for i in range(n):
+            off = struct.unpack_from('<H', d, 0x6D + 2 * i)[0]
+            if off % 18 or off // 18 >= n:
+                return []
+            w = struct.unpack_from('<7H', d, 0x2B3 + off + 4)   # (played?, won, drawn, lost, gf, ga, pts)
+            out.append((off, struct.unpack_from('<H', d, 0x12D + 2 * (off // 18))[0], w[1] + w[2] + w[3], w[6], w[1],
+                        w[3], w[4] - w[5]))
+        return out
+
+    def hook(s, season, scr):
+        t = table(s.result)
+        if t and all(x[2] == 2 * (len(t) - 1) for x in t):   # (the final table, every step after the last day: kept,
+            seen['final'] = t                                # with whether gp_forcecfb has run - MC 15/11: one order)
+            seen['forced'] = struct.unpack('<I', s.result.obj2(gcfb, 4))[0] != 0
+        if not t or seen.get('poked'):
+            return
+        n = len(t)
+        if any(x[2] != 2 * (n - 1) - 1 for x in t):      # (one match day to go: every club on 2(n-1) - 1 played)
+            return
+        P = 3 * n + 60
+        pk = [(x[0], P if tie and k == 1 else P - 3 * k) for k, x in enumerate(t)]   # (distinct but the top two (tie))
+        for off, v in pk:
+            s.poke(s.result.base2 + cfb + 0x2B3 + off + 16, struct.pack('<H', v))
+        car = struct.unpack('<H', s.result.obj2(ctm, 2))[0]
+        fin = [x[1] for x in t]                          # (the final order: draws keep it; the career club into 2nd)
+        if car in fin:
+            i = fin.index(car)
+            fin[i], fin[1] = fin[1], fin[i]
+        seen.update(poked=1, car=car, fin=fin, pre=[x[1] for x in t])
+        s.log.append(f'TITLEITA poked {[v for _, v in pk]} (before: ' + ' '.join(f'{x[1]:#x}/{x[2]}/{x[3]}' for x in t)
+                     + f'); career {car:#x}, final order expected ' + ' '.join(f'{w:#x}' for w in fin))
+
+    import simdraw
+    from le import LE
+    at = LE(open(os.path.join(exe, 'ITALIAN.EXE'), 'rb').read()).obj_bytes(2).find(simdraw.table())
+    if at < 0:
+        return False, 'simdraw table not found in obj2'
+    keep = {k: os.environ.get(k) for k in ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K',
+                                            'W8485_NOSACK', 'W8485_HEX', 'W8485_ONE', 'W2627REL_DATA', 'W8485_FILL')}
+    os.environ.update(W8485_FILL=f'{at:x}:11:3072', W2627REL_DATA=src, W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM=team, W8485_WNUM='5', W8485_K='108+',
+                      W8485_NOSACK='1', W8485_HEX=f'{log_at:x}:{log_n},{st_at:x}:{st_n}', W8485_ONE='1')
+    W84_HOOK = hook
+    try:
+        ok, msg = world8485()
+    finally:
+        W84_HOOK = None
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    run = os.path.join(RUNS, w84_tag() + '_1')
+    lines = open(os.path.join(run, 'session.log'), errors='replace').read().splitlines()
+    errs = []
+    check(ok, msg, errs)
+    check(seen.get('poked'), 'the table never reached one match day to go (no poke)', errs)
+    ft = seen.get('final', [])                           # (MC 15/11: the final table's top 10 in the info; every match
+    ftab = 'final table ' + ' '.join(f'{x[1]:#x} {x[3]}p {x[6]:+d}' for x in ft[:10])   # drawn - the career club's own
+    check(ft and all(x[4] == 0 and x[5] == 0 for x in ft), f'not every match drawn: {[(hex(x[1]), x[4], x[5]) for x in ft if x[4] or x[5]]}', errs)   # too
+    exp = seen.get('fin' if seen.get('forced') else 'pre', [])   # (after gp_forcecfb: the career club in 2nd; before:
+    check(ft and [x[1] for x in ft] == exp if seen.get('forced') else ft and [x[1] for x in ft][2:] == exp[2:],   # the
+          f"final table order {[hex(x[1]) for x in ft[:9]]} != the expected {[hex(w) for w in exp[:9]]} "   # poke order;
+          f"({'after' if seen.get('forced') else 'before'} gp_forcecfb)", errs)   # 1st / 2nd level: tiebreak free)
+    ftab += f" (seen {'after' if seen.get('forced') else 'before'} gp_forcecfb)"
+    hexes = {}
+    for ln in lines:
+        q = ln.split()
+        if len(q) == 3 and q[0] == 'HEX':
+            hexes.setdefault(int(q[1], 16), []).append(bytes.fromhex(q[2]))
+    sts = [b for b in hexes.get(st_at, []) if b[:2] == b'GK' and gp_ko(b[GP_STKO:])['kind'] == 5]
+    logs = [b for b in hexes.get(log_at, []) if b[:4] == b'GPLG']
+    if not logs:
+        return False, f'{msg}; no season-end log (GP_LOG)'
+    lg = logs[-1]
+    top = title_top(lg)
+    shown = [ln for ln in lines if ln.startswith('[') and 'SPAREGGIO' in ln]
+    car = os.path.join(run, 'SWOS', 'W84A.CAR')
+    dv = club_divisions(car, src, 'ita', set(top or [])) if os.path.exists(car) and top else {}
+    check(top and dv and all(dv.get(w, 9) <= 1 for w in top),
+          f"top-9 list {[hex(w) for w in top or []]}: divisions after the season {dv} (a Serie C / D club = the Poule's "
+          "champion listed: 4950c80)", errs)
+    if tie:
+        if not sts:
+            return False, f'{msg}; the spareggio never ran (no title GP_ST seen); {" ".join(errs)}'
+        ko = gp_ko(lg[8:])
+        check(ko['kind'] == 5 and ko['n'] == 2 and sorted(ko['code']) == [0, 1] and ko['ntie'] == 1
+              and ko['tw'][0] < 2, f"spareggio kind {ko['kind']} n {ko['n']} codes {ko['code']} ties {ko['ntie']} "
+              f"winner {ko['tw']}", errs)
+        pts = struct.unpack_from('<2H', lg, 8 + GP_KO['team'] + 2 * 24)   # (gp_ko pts[KN] after team[KN], KN 24)
+        check(pts[0] == pts[1], f'the two clubs not level: points {pts}', errs)
+        win = ko['team'][ko['tw'][0]] if ko['tw'] and ko['tw'][0] < 2 else None
+        mine = ko['team'][ko['code'].index(1)] if 1 in ko['code'] else None
+        first = ko['team'][ko['code'].index(0)] if 0 in ko['code'] else None
+        want = mine if kof == '2' else first             # (KOFORCE 2: the career club wins; 1: it loses - the 1st)
+        check(win is not None and win == want, f'winner {win and hex(win)} is not the '
+              f"{'career club (2nd' if kof == '2' else '1st (the career club loses'}, GPLAY_KOFORCE={kof}) "
+              f'{want and hex(want)}', errs)
+        fin = seen.get('fin', [])
+        check(sorted(ko['team']) == sorted(fin[:2]), f"spareggio clubs {[hex(t) for t in ko['team']]} are not the final "
+              f"1st / 2nd {[hex(t) for t in fin[:2]]}", errs)
+        lose = next((t for t in fin[:2] if t != win), None)
+        want = [win, lose] + fin[2:9]                    # (the Italian order: the champion (the spareggio's winner),
+        check(top == want, f'top-9 list {[hex(w) for w in top or []]} != {[hex(w) for w in want]} (winner, loser, '   # the
+              'then 3rd..9th)', errs)                    # runner-up, then the table)
+        check(shown, 'SPAREGGIO SCUDETTO never on screen', errs)
+        return not errs, '; '.join(errs) or (
+            f"{msg}; spareggio {[hex(t) for t in ko['team']]} (1st, 2nd = the career club) level on points {pts}, "
+            f"won by {'the career club' if kof == '2' else 'the 1st (the career club lost)'} {win:#x}; top-9 list "
+            f"{[hex(w) for w in top]} = winner, loser, 3rd..9th of the final table; all in Serie A / B after the season; "
+            f"on screen: {shown[0][:120]}; {ftab}")
+    check(not sts, f'a spareggio ran with the leader 3 points clear: {[gp_ko(b[GP_STKO:]) for b in sts[:1]]}', errs)
+    check(not shown, f'SPAREGGIO on screen with no spareggio: {shown[:1]}', errs)
+    want = seen.get('fin', [])[:9]
+    check(top == want, f'top-9 list {[hex(w) for w in top or []]} != the final table\'s 1st..9th {[hex(w) for w in want]}',
+          errs)
+    return not errs, '; '.join(errs) or (
+        f"{msg}; no spareggio (the leader 3 points clear), the top-9 list {[hex(w) for w in top]} = 1st..9th of the "
+        f"final table, all in Serie A / B after the season, SPAREGGIO never on screen; {ftab}")
+
+
+@scenario
+def world_title_ita():
+    """4.2 (MC 15/11): Italy's spareggio scudetto played - 1st and 2nd level on points (poked one day before the end),
+    the career club 2nd wins it -> first of the qualifiers' top-9 list (title_ita)"""
+    return title_ita(True)
+
+
+@scenario
+def world_title_ita_lose():
+    """world_title_ita with the career club (2nd) LOSING the spareggio (GPLAY_KOFORCE=1, MC 15/11): the 1st wins it and
+    is first of the top-9 list - the list follows the spareggio's winner, whoever it is"""
+    return title_ita(True, kof='1')
+
+
+@scenario
+def world_title_ita_ctl():
+    """world_title_ita's control: the leader 3 points clear -> no spareggio (none built, never on screen), the leader
+    first of the top-9 list"""
+    return title_ita(False)
+
 def gplay_host(test, src='gplay.c'):
     """A C test that #includes tools/gplay.c (or src; %s: its path) compiled and run on the host (cc): (ok, stdout or
     the compiler's error); the exe's externs it never uses get stubs in a unit of their own."""
@@ -26321,6 +28397,8 @@ def gplay_host(test, src='gplay.c'):
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         open(os.path.join(d, 't.c'), 'w').write(test % os.path.join(ROOT, 'tools', src))
+        if os.environ.get('GPLAY_HOST_KEEP'):                   # (debugging: the generated test source)
+            open(os.environ['GPLAY_HOST_KEEP'], 'w').write(test % os.path.join(ROOT, 'tools', src))
         stub = ''
         for _ in range(2):
             open(os.path.join(d, 's.c'), 'w').write(stub)
@@ -26721,6 +28799,351 @@ int main(void) {
     want = 'ACB AAA AAAA ABBA AEBA ABEF ABCE ACBA'
     ok, got = gplay_host(test)
     return ok and got == want, f'seeds {got} (expected {want})'
+
+
+@scenario
+def gplay_s3_diff():
+    """4.2 S3 glue (MC 14/11): gplay.c built with GP_S3SKIP 0 / 1 on the host - the career-club path (playable, gap_done,
+    ko_build: pairs / legs / round bytes / the whole struct gp_ko hashed) for every ko_playoffs spec of the world data
+    (world5tm-s3b: h2 + the Serie B play-off b_po / b_pout) with the first 3 entrants of each play-off as the career
+    club: only the S3 Serie B play-offs (the Italian league's index 24 / 25) may differ. Control: one non-extension
+    spec's first round at level 6 (better_pts) must differ (the S3 build refuses it, the old code maps it to e.t. + pens),
+    so the test bites"""
+    src = (os.environ.get('W2627S3_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-s3b')).rstrip('/')
+    if not os.path.isdir(src):
+        return True, f'SKIP: private data {src} missing'
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    old = os.environ.get('SEASON_PACKS')
+    os.environ['SEASON_PACKS'] = packs_font_safe(','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]))
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    try:
+        mk = mkseason_now()
+        tabs = [t for pk in mk.packs() for t in pk.gplay() or []]
+    finally:
+        if old is None:
+            os.environ.pop('SEASON_PACKS', None)
+        else:
+            os.environ['SEASON_PACKS'] = old
+    specs = [bytes(t[2]) for t in tabs]
+    ctl = None
+    for i, sp in enumerate(specs):          # the control: the first non-extension play-off with a round (ntie >= 1)
+        o = 0
+        while o < len(sp) and sp[o] and ctl is None:
+            ext = bool(sp[o] & 0x40)
+            n, nr = sp[o + 1], sp[o + 2]
+            r = o + 6 + (1 + sp[o + 6] if ext else 0) + 4 * n
+            if not ext and nr >= 1 and sp[r + 1] in (1, 2):
+                ctl = (i, r + 3)
+            for _ in range(nr):
+                r += 6 + 2 * sp[r]
+            o = r
+        if ctl:
+            break
+    if ctl is None:
+        return False, 'no control spec found'
+    specs.append(bytearray(specs[ctl[0]]))
+    specs[-1][ctl[1]] = 6                   # (level 6 = better_pts, a non-extension spec)
+    arr = ''.join('static const u8 SP%d[] = {%s, 0};\n' % (i, ','.join(str(b) for b in sp)) for i, sp in enumerate(specs))
+    arr += 'static const u8 *SPS[] = {%s};\nenum { NSP = %d };\n' % (','.join('SP%d' % i for i in range(len(specs))), len(specs))
+    test = r"""
+#define GP_S3SKIP @FLAG@
+#include "%s"
+#include <stdio.h>
+@ARR@
+static unsigned long long fnv(const void *p, int n) { const u8 *b = p; unsigned long long h = 1469598103934665603ULL; while (n--) h = (h ^ *b++) * 1099511628211ULL; return h; }
+int main(void) {
+    static u32 NMB[3 * 64];
+    GP_NM = NMB;
+    GP_IN.nd = GD;
+    for (int d = 0; d < GD; d++) {
+        GP_IN.n[d] = 20;
+        for (int p = 0; p < 20; p++) {
+            struct gp_row *w = &GP_IN.t[d][p];
+            w->team = (u16)(0x100 * (d + 1) + p + 1); w->glob = (u16)(d * 40 + p); w->won = 30 - p; w->gf = 60 - p; w->ga = 30 + p;
+            w->pts = (u16)(90 - 3 * p + (d %% 2) + (p == 3 ? 4 : 0));
+        }
+    }
+    GP_IN.week = 30; GP_IN.gtype = 0;
+    for (int i = 0; i < NSP; i++) {
+        GP_IN.spec = SPS[i];
+        for (int pi = 0; po_at(pi); pi++) {
+            const u8 *s = po_at(pi);
+            int pl = playable(s), gd = pl ? gap_done(s) : -1;
+            for (int j = 0; j < 3 && j < s[1]; j++) {
+                const u8 *e = ENTS(s);
+                int c = ent_club(e + 4 * j, KIND(s)), bd = -1;
+                unsigned long long hh = 0;
+                if (c >= 0) {
+                    struct gp_ko k;
+                    for (unsigned q = 0; q < sizeof k; q++) ((u8 *)&k)[q] = 0;
+                    GP_IN.mgr = row(c)->team; GP_IN.mdiv = DV(c);
+                    if (pl && !gd) { bd = ko_build(&k, pi, 4, 0xFE); hh = fnv(&k, sizeof k); }
+                }
+                printf("%%d %%d %%d: %%d %%d %%d %%llx\n", i, pi, j, pl, gd, bd, hh);
+            }
+        }
+    }
+    return 0;
+}
+""".replace('@ARR@', arr.replace('%', '%%'))
+    res = []
+    for flag in (0, 1):
+        ok, out = gplay_host(test.replace('@FLAG@', str(flag)))
+        if not ok:
+            return False, out
+        res.append(out.splitlines())
+    a, b = res
+    if len(a) != len(b):
+        return False, f'{len(a)} v {len(b)} lines'
+    nspec = len(specs) - 1                  # (the last is the control)
+
+    def count(sp):                          # play-offs in a spec blob
+        o = n = 0
+        while o < len(sp) and sp[o]:
+            ext = bool(sp[o] & 0x40)
+            r = o + 6 + (1 + sp[o + 6] if ext else 0) + 4 * sp[o + 1]
+            for _ in range(sp[o + 2]):
+                r += 6 + 2 * sp[r]
+            o, n = r, n + 1
+        return n
+    ital = [i for i in range(nspec) if count(specs[i]) >= 26]
+    if len(ital) != 1:
+        return False, f'the Italian spec not found ({ital})'
+    ital = ital[0]
+    diff = [(x, y) for x, y in zip(a, b) if x != y]
+    key = lambda ln: tuple(int(v) for v in ln.split(':')[0].split())
+    allowed = lambda k: (k[0] == ital and k[1] in (24, 25)) or k[0] == nspec
+    bad = [x for x, _ in diff if not allowed(key(x))]
+    ctl_d = [x for x, _ in diff if key(x)[0] == nspec]
+    s3b = [x for x, _ in diff if key(x)[0] == ital]
+    errs = []
+    check(not bad, f'{len(bad)} cases differ outside the S3 Serie B spec: {bad[:3]}', errs)
+    check(ctl_d, 'the control (a non-extension spec at level 6) did not differ: the test does not bite: %s | %s' % (
+        [x for x in a if key(x)[0] == nspec][:3], [x for x in b if key(x)[0] == nspec][:3]), errs)
+    return not errs, '; '.join(errs) or f'{len(a)} cases, {len(diff)} differ: {len(s3b)} in the S3 Serie B play-offs, {len(ctl_d)} in the control, none elsewhere'
+
+
+@scenario
+def gplay_s3_rules():
+    """4.2 S3 glue step 1 (host, GP_S3SKIP=1): the Serie B play-off / play-out of world5tm-s3b (the Italian spec's b_po /
+    b_pout, index 24 / 25) on tables built point by point: the 3rd leads the 4th by 15 -> gap_done (nothing to play, the 3rd
+    goes up), by 14 -> played; the 16th leads the 17th by 5 -> not played (the 17th goes down), by 4 -> played; the play-out
+    / the final level on points -> e.t. + penalties in the round byte (0x14), not level -> the better placed (0); the
+    contest of the club 5th (6 clubs, 3 rounds, byes) and of the 17th (2 clubs) is built, the final's pair 3rd v 4th"""
+    src = (os.environ.get('W2627S3_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-s3b')).rstrip('/')
+    if not os.path.isdir(src):
+        return True, f'SKIP: private data {src} missing'
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    old = os.environ.get('SEASON_PACKS')
+    os.environ['SEASON_PACKS'] = packs_font_safe(','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]))
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    try:
+        mk = mkseason_now()
+        tabs = [t for pk in mk.packs() for t in pk.gplay() or []]
+    finally:
+        if old is None:
+            os.environ.pop('SEASON_PACKS', None)
+        else:
+            os.environ['SEASON_PACKS'] = old
+
+    def count(sp):
+        o = n = 0
+        while o < len(sp) and sp[o]:
+            ext = bool(sp[o] & 0x40)
+            r = o + 6 + (1 + sp[o + 6] if ext else 0) + 4 * sp[o + 1]
+            for _ in range(sp[o + 2]):
+                r += 6 + 2 * sp[r]
+            o, n = r, n + 1
+        return n
+    ital = [bytes(t[2]) for t in tabs if count(bytes(t[2])) >= 26]
+    if len(ital) != 1:
+        return False, f'the Italian spec not found ({len(ital)})'
+    arr = 'static const u8 SP[] = {%s, 0};' % ','.join(str(b) for b in ital[0])
+    test = r"""
+#define GP_S3SKIP 1
+#include "%s"
+#include <stdio.h>
+@ARR@
+static void tab(int d3, int d16, int lvl) {   /* Serie B = division 1; the 3rd-4th gap d3, the 16th-17th gap d16 */
+    static u32 NMB[3 * 64];
+    GP_NM = NMB;
+    GP_IN.nd = GD; GP_IN.spec = SP; GP_IN.week = 30; GP_IN.gtype = 0;
+    for (int d = 0; d < GD; d++) {
+        GP_IN.n[d] = 20;
+        for (int p = 0; p < 20; p++) {
+            struct gp_row *w = &GP_IN.t[d][p];
+            w->team = (u16)(0x100 * (d + 1) + p + 1); w->glob = (u16)(d * 40 + p); w->won = 30 - p; w->gf = 60 - p; w->ga = 30 + p;
+            w->pts = (u16)(90 - 3 * p);
+        }
+    }
+    struct gp_row *b = GP_IN.t[1];
+    b[3].pts = b[2].pts - d3;                       /* the 3rd leads the 4th by d3 */
+    if (lvl) b[3].pts = b[2].pts;                   /* (level on points: 3rd = 4th) */
+    b[16].pts = b[15].pts - d16;                    /* the 16th leads the 17th by d16 (0 = level on points) */
+}
+int main(void) {
+    tab(15, 5, 0);
+    int pl0 = playable(po_at(24)), pl1 = playable(po_at(25));
+    printf("playable %%d %%d; gap15 %%d; gap5 %%d\n", pl0, pl1, gap_done(po_at(24)), gap_done(po_at(25)));
+    tab(14, 4, 0);
+    printf("gap14 %%d; gap4 %%d\n", gap_done(po_at(24)), gap_done(po_at(25)));
+    struct gp_ko k;
+    tab(14, 0, 0);                                  /* the play-out between clubs level on points */
+    for (unsigned q = 0; q < sizeof k; q++) ((u8 *)&k)[q] = 0;
+    GP_IN.mgr = GP_IN.t[1][16].team; GP_IN.mdiv = 1;
+    int bo = ko_build(&k, 25, 4, 0xFE);
+    printf("out level: built %%d n %%d rb0 %%02x\n", bo, k.n, k.rb[0]);
+    tab(14, 3, 0);
+    for (unsigned q = 0; q < sizeof k; q++) ((u8 *)&k)[q] = 0;
+    bo = ko_build(&k, 25, 4, 0xFE);
+    printf("out not level: built %%d n %%d rb0 %%02x\n", bo, k.n, k.rb[0]);
+    for (int lvl = 1; lvl >= 0; lvl--) {            /* the play-off: club 5th; the final 3rd v 4th, level on points or not */
+        tab(lvl ? 0 : 6, 0, lvl);
+        for (unsigned q = 0; q < sizeof k; q++) ((u8 *)&k)[q] = 0;
+        GP_IN.mgr = GP_IN.t[1][4].team; GP_IN.mdiv = 1;
+        bo = ko_build(&k, 24, 4, 0xFE);
+        int nt = k.ntie;
+        k.tw[0] = 0; k.tl[0] = 1; k.tw[1] = 2; k.tl[1] = 3;       /* the prelims: 5th and 6th win (list: 5th 8th 6th 7th 3rd 4th) */
+        k.tw[2] = 4; k.tl[2] = 2; k.tw[3] = 5; k.tl[3] = 0;       /* the semis: the 3rd and the 4th win */
+        k.gcur = 1;
+        int c = build_game(&k, 2);
+        printf("play-off lvl %%d: built %%d n %%d ties %%d rounds %%d; final pairs %%d (%%d v %%d) rb %%02x\n", lvl, bo, k.n, nt,
+               k.ngr, c, c ? k.pa[k.gp0[2]] : -1, c ? k.pb[k.gp0[2]] : -1, k.rb[2]);
+    }
+    return 0;
+}
+""".replace('@ARR@', arr.replace('%', '%%'))
+    ok, out = gplay_host(test)
+    if not ok:
+        return False, out
+    want = ['playable 1 1; gap15 1; gap5 1', 'gap14 0; gap4 0',
+            'out level: built 1 n 2 rb0 94', 'out not level: built 1 n 2 rb0 80']
+    got = out.splitlines()
+    errs = []
+    for w in want:
+        check(w in got, f'missing line "{w}" in {got}', errs)
+    fin = [ln for ln in got if ln.startswith('play-off lvl')]
+    check(len(fin) == 2 and fin[0].endswith('rb 94') and fin[1].endswith('rb 80'),
+          f'the final (level on points: 94 = 2 legs + e.t. + pens; not level: 80): {fin}', errs)
+    return not errs, '; '.join(errs) or ' | '.join(got)
+
+
+@scenario
+def gplay_cuprule():
+    """4.2 S3 step 2 (M3 groundwork, MC 15/11): gplay.c cup_rule - the ONE implementation of the Serie C play-off's cup place,
+    FIGC C.U. 209/A II.1 / II.2 (internal/handoff/serie-c-cu209a.md) - compiled on the host over synthetic 20-club groups:
+    winner free (11th..) -> his place; winner precluded (1st-3rd, relegated, in a held play-out) -> the other finalist unless
+    precluded, else the 4th of the winner's group; winner / substitute 4th-10th -> his own place with a scroll of his group from
+    there; the not-held play-out pair: the higher club free, the lower one precluded (each side, both gap cases); the same-group
+    finalist 4th-10th; the Mod rule (real 0) and an unknown winner; (renouncing is not modelled)"""
+    test = r"""
+#define GP_S3SKIP 1
+#define GP_RULE_INLINE 1
+#include "%s"
+#include <stdio.h>
+static struct gp_row T[3][20];
+static int run(int real, int w, int f, int gap, int *sg, int *sf) {
+    struct cup_view v;
+    v.ng = 3; v.gap = gap; v.real = real; v.w = w; v.f = f;
+    for (int g = 0; g < 3; g++) { v.t[g] = (const struct cv_row *)T[g]; v.n[g] = 20; }
+    int r = cup_rule(&v);
+    *sg = v.sg; *sf = v.sfrom;
+    return r;
+}
+#define TM(g, k) (0x100 * ((g) + 1) + (k) + 1)
+int main(void) {
+    int bad = 0, sg, sf, r;
+    for (int g = 0; g < 3; g++)
+        for (int k = 0; k < 20; k++) {            /* points fall with the place: 80 .. 42 */
+            T[g][k].team = TM(g, k); T[g][k].glob = TM(g, k); T[g][k].pts = 80 - 2 * k - g; T[g][k].won = 20 - k; T[g][k].gf = 50 - k;
+        }
+#define CHK(name, real, w, f, gap, eg, ek, esg, esf) \
+    r = run(real, w, f, gap, &sg, &sf); \
+    if (r != (eg) * 32 + (ek) || sg != (esg) || sf != (esf)) { printf("FAIL %%s: got place %%d/%%d scroll %%d from %%d, want %%d/%%d scroll %%d from %%d\n", name, r >> 5, r & 31, sg, sf, eg, ek, esg, esf); bad++; }
+    /* real rule, gap 8: places by k from 0 (20 clubs: n - 5 = 15, n - 4 = 16, n - 3 = 17 ...) */
+    CHK("winner 11th takes his place", 1, TM(1, 10), TM(0, 11), 8, 1, 10, 0, 0)
+    CHK("winner 14th takes his place", 1, TM(2, 13), TM(0, 11), 8, 2, 13, 0, 0)
+    CHK("winner 1st -> finalist 12th", 1, TM(1, 0), TM(2, 11), 8, 2, 11, 0, 0)
+    CHK("winner 3rd -> finalist 15th (n-5, gap 2 pts apart ... see held)", 1, TM(0, 2), TM(2, 5), 8, 2, 5, 2, 6)
+    CHK("winner 6th -> his own place, group scrolls from 6", 1, TM(1, 5), TM(0, 11), 8, 1, 5, 1, 6)
+    CHK("winner 4th (k3) -> his own place, scroll from 4", 1, TM(2, 3), TM(0, 11), 8, 2, 3, 2, 4)
+    CHK("winner 10th (k9) -> scroll from 10", 1, TM(0, 9), TM(1, 11), 8, 0, 9, 0, 10)
+    CHK("winner 2nd, finalist 1st -> 4th of the winner's group", 1, TM(1, 1), TM(2, 0), 8, 1, 3, 1, 4)
+    CHK("winner relegated (last), finalist 8th -> finalist, scroll in his group", 1, TM(0, 19), TM(2, 7), 8, 2, 7, 2, 8)
+    CHK("winner 3rd, finalist relegated -> the 4th of the winner's group", 1, TM(2, 2), TM(0, 18), 8, 2, 3, 2, 4)
+    /* same group: winner 1st, finalist 6th of the same group (the substitute): scroll in that group */
+    CHK("same group, finalist 6th", 1, TM(1, 0), TM(1, 5), 8, 1, 5, 1, 6)
+    /* a held play-out vs not held: n - 5 = k 15 (pair with k 18), n - 4 = k 16 (pair with k 17). T[g][k].pts = 80 - 2k - g */
+    CHK("k15 higher club, pair 15 v 18 apart by 6 (< 8): held, precluded", 1, TM(0, 15), TM(0, 11), 8, 0, 11, 0, 0)
+    CHK("k16 higher club of the 16 v 17 pair 2 apart: held, precluded", 1, TM(0, 16), TM(0, 11), 8, 0, 11, 0, 0)
+    CHK("k17 lower club of 16 v 17: always precluded", 1, TM(0, 17), TM(0, 11), 8, 0, 11, 0, 0)
+    CHK("gap 3: k15 v k18 6 apart: NOT held, the higher club free", 1, TM(0, 15), TM(0, 11), 3, 0, 15, 0, 0)
+    CHK("gap 3: k16 v k17 2 apart: held, precluded", 1, TM(0, 16), TM(0, 11), 3, 0, 11, 0, 0)
+    CHK("gap 1: k16 v k17 2 apart: NOT held, the higher club free", 1, TM(0, 16), TM(0, 11), 1, 0, 16, 0, 0)
+    CHK("gap 1: k17 (lower club, relegated directly)", 1, TM(0, 17), TM(0, 11), 1, 0, 11, 0, 0)
+    /* the Mod rule (real 0) */
+    CHK("finalist unknown (old save), winner 1st -> the 4th of the winner's group", 1, TM(1, 0), 0, 8, 1, 3, 1, 4)
+    CHK("finalist word invalid (no such club), winner relegated -> the 4th of the winner's group", 1, TM(2, 19), 0x7777, 8, 2, 3, 2, 4)
+    CHK("finalist unknown, winner 11th -> his place", 1, TM(1, 10), 0, 8, 1, 10, 0, 0)
+    CHK("finalist unknown, winner 6th -> his own place with the scroll", 1, TM(1, 5), 0, 8, 1, 5, 1, 6)
+    CHK("Mod: winner 6th -> the 11th", 0, TM(1, 5), 0, 8, 1, 10, 0, 0)
+    CHK("Mod: winner 13th -> his place", 0, TM(2, 12), 0, 8, 2, 12, 0, 0)
+    CHK("Mod: unknown winner -> the best 11th (group 0)", 0, 0, 0, 8, 0, 10, 0, 0)
+    printf("%%s\n", bad ? "FAILED" : "OK 24 cases");
+    return bad;
+}
+"""
+    ok, out = gplay_host(test)
+    return ok and out.rstrip().endswith('OK 24 cases'), out[-500:]
+
+
+@scenario
+def gplay_s3_guard():
+    """4.2 S3 step 1 (MC 14/11): levels better_pts / second are accepted only for the play-offs b_po / b_pout of the Italian
+    world pack (pack id AND key): another pack with a b_po key, or the Italian pack with another key, or level 'second' in
+    another pack, is refused by gplay.check_s3_levels (mkseason.Pack.gplay: the message names the pack and the key)"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import gplay
+
+    def po(key, level):
+        return {'key': key, 'rounds': [{'level': level, 'ties': [[0, 1]]}]}
+    cases = [('world-2026-27-ita', 'b_po', 'better_pts', True), ('world-2026-27-ita', 'b_pout', 'better_pts', True),
+             ('world-2026-27-esp', 'b_po', 'better_pts', False), ('world-2026-27-ita', 'x', 'better_pts', False),
+             ('world-2026-27-ita', 'b_po', 'second', True), ('world-2026-27-esp', 'b_pout', 'second', False),
+             ('world-2026-27-esp', 'x', 'et_pens', True), ('world-2026-27-ita', 'x', 'better', True),
+             ('world-2026-27-ita', 'c_po', 'second', True), ('world-2026-27-esp', 'c_po', 'second', False)]
+    errs = []
+    for pid, key, lvl, ok in cases:
+        msg = ''
+        try:
+            gplay.check_s3_levels(pid, [po(key, lvl)])
+            got = True
+        except ValueError as e:
+            got = False
+            msg = str(e)
+        check(got == ok, f'{pid} {key} {lvl}: accepted {got}, expected {ok}', errs)
+        if not got:
+            check(pid in msg and key in msg, f'the refusal does not name the pack and the key: {msg}', errs)
+    import copy
+    ok_po = gplay.c_po_canonical(2, 1, 2)       # c_po's shape (MC 15/11, condition 1): the canonical one passes, a drifted one is refused
+    ok_po['entrants'].append({'cup_place': {'div': 2, 'groups': 3, 'playout_gap': 8}})
+    bads = []
+    b = copy.deepcopy(ok_po); b['rounds'][0]['clubs'] = [3, 4, 5, 6, 7, 9]; bads.append(('group R1 clubs', b))
+    b = copy.deepcopy(ok_po); b['rounds'][6]['level'] = 'et_pens'; bads.append(('seeded level', b))
+    b = copy.deepcopy(ok_po); b['entrants'].pop(0); bads.append(('entrant missing', b))
+    b = copy.deepcopy(ok_po); b['rounds'].pop(); bads.append(('final missing', b))
+    b = copy.deepcopy(ok_po); b['entrants'][-1]['cup_place']['groups'] = 2; bads.append(('cup groups', b))
+    try:
+        gplay.check_c_po_shape(ok_po)
+    except ValueError as e:
+        errs.append(f'the canonical c_po is refused: {e}')
+    for nm, b in bads:
+        try:
+            gplay.check_c_po_shape(b)
+            errs.append(f'drifted c_po accepted: {nm}')
+        except ValueError:
+            pass
+    return not errs, '; '.join(errs) or f'{len(cases)} cases + c_po shape ({len(bads)} drifts refused)'
 
 
 @scenario
@@ -30701,6 +33124,8 @@ def world_full_uefa():
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+    require(not msg.startswith('SKIP'), f'world_full_uefa needs the full 2026-27 build: set W2627FULL (+ W2627FULL_DATA) '
+            f'({msg})')                                # (MC 15/11: a SETUP, never a false FAIL, when no full build is given)
     errs = []
     check(ok, msg, errs)
     car = os.path.join(RUNS, w84_tag() + '_1', 'SWOS', 'W84A.CAR')
@@ -33691,6 +36116,816 @@ def statespec_test():
         check(all(x[6] == 3 * x[1] + x[2] for x in rows), f'day {d}: points 3W + D', errs)
 
     return not errs, '; '.join(errs + [f'{msg}; snapshots {sorted(snaps)}, last {snaps.get(max(snaps)) if snaps else None}'])
+
+# ---- 42-diff: selectable difficulty (tools/difficulty.py; internal/handoff/difficulty-plan.md) ----------------------
+DIFF_OFF = dict(W=4, ACT=6, KICKS=8, SEED=12, CTL=18, FRAMES=20, HASH=24, DR=28, DACT=30, SV=31, NOSL=32, PENS=38, CK=40)
+DIFF_CKN, DIFF_CKF = 8, 1 << int(os.environ.get('DIFF_CKSH', '11'))   # ring size, frames between two (build: DIFF_CKSH)
+
+
+def diff_block(r):
+    """The linear address of difficulty's data block (its 'DIFF' tag in obj4's DIFF page), or None."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import swreg
+    b4 = r.base4
+    if b4 is None:
+        return None
+    pg = r.read(b4 + swreg.DIFF_AT, 0x1000)
+    k = pg.find(b'DIFF')
+    while k >= 0 and k % 4:
+        k = pg.find(b'DIFF', k + 1)
+    return b4 + swreg.DIFF_AT + k if k >= 0 else None
+
+
+def diff_bu_block(r):
+    """buildup.py's counter block (its 'BUP1' tag at swreg.BU_AT's page), or None."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import swreg
+    if r.base4 is None:
+        return None
+    at = swreg.BU_AT & ~0xFFF
+    pg = r.read(r.base4 + at, 0x1000)
+    k = pg.find(b'BUP1')
+    while k >= 0 and k % 4:
+        k = pg.find(b'BUP1', k + 1)
+    return r.base4 + at + k if k >= 0 else None
+
+
+def diff_match(name, build, home, away, ctl, seed, level_w=0, frames=13000, polls=120, drib=0, dpk=None):
+    """One deterministic friendly (a DIFF_TRACE build): main menu -> AMICHEVOLE home v away (1996-97 1. LIGA) -> the
+    pre-match screen; DF_SEED / DF_CTL / DF_W poked into the DIFF block; PLAY MATCH; no key after the kick-off
+    (DF_KICKS > 0); played until DF_FRAMES >= frames. Returns dict(frames, hash, ck, act, goals, stats, errs)."""
+    errs, out = [], {}
+    with Session(name, build, {}, 'dump:3', 900, match=True) as s:
+        s.wait()
+        scr = friendly_prematch(s, home, away)
+        r = s.result
+        blk = diff_block(r)
+        if blk is None:
+            return dict(errs=['no DIFF block in obj4 (not a DIFF_TRACE build?)'])
+        s.poke(blk + DIFF_OFF['SEED'], seed + bytes(ctl))
+        s.poke(blk + DIFF_OFF['W'], bytes([level_w, 0]))
+        s.poke(blk + DIFF_OFF['DR'], bytes([drib, 0]))
+        if dpk is not None:                             # (PERSONALIZZATO's steps: DP_K in page 15, found by its defaults)
+            import difficulty as dfm
+            pg15 = r.read(r.base4 + __import__('swreg').DIFF_AT, 0x1000)
+            k = pg15.find(struct.pack(f'<{len(dfm.DP_ROWS)}H', *dfm.DP_DEFAULT) + bytes(len(x[4]) for x in dfm.DP_ROWS))
+            if k < 0:
+                return dict(errs=['DP_K not found'])
+            s.poke(r.base4 + __import__('swreg').DIFF_AT + k, struct.pack(f'<{len(dpk)}H', *dpk))
+        for _ in range(22):
+            s.send('down dump:0.5')
+            if s.screen().selected == 9:
+                break
+        r = s.send('fire dump:2')
+        for _ in range(40):                     # to the kick-off: fire only while no kick-off was seen
+            if r.outcome != 'dump':
+                break
+            if struct.unpack('<I', r.read(blk + DIFF_OFF['KICKS'], 4))[0]:
+                break
+            r = s.send('fire dump:2')
+        last, same = -1, 0
+        for _ in range(polls):
+            if r.outcome == 'trap' and os.environ.get('DIFF_STOPF'):   # (the hunt: halted at DIFF_STOPF, obj2 saved)
+                n2 = 213 * 0x1000
+                with open(os.path.join(s.run, 'obj2_stop.bin'), 'wb') as f:
+                    f.write(r.obj2(0, n2))
+                return dict(errs=[], stop=os.path.join(s.run, 'obj2_stop.bin'))
+            if r.outcome != 'dump':
+                errs.append(f'match: {r}')
+                break
+            f = struct.unpack('<I', r.read(blk + DIFF_OFF['FRAMES'], 4))[0]
+            if f >= frames:
+                break
+            same = same + 1 if f == last else 0
+            if same >= 6:
+                if 'REPLAY' in s.screen().texts():      # (drp_setp: the friendly over - the post-match menu)
+                    out['ended'] = f
+                else:
+                    errs.append(f'frames stuck at {f}')
+                break
+            last = f
+            r = s.send('dump:5')
+        if r.outcome == 'dump':
+            b = r.read(blk, DIFF_OFF['CK'] + 4 * DIFF_CKN)
+            out = dict(out, frames=struct.unpack_from('<I', b, 20)[0], hash=struct.unpack_from('<I', b, 24)[0],
+                       ck=list(struct.unpack_from(f'<{DIFF_CKN}I', b, DIFF_OFF['CK'])), act=b[6], dact=b[30],
+                       kicks=struct.unpack_from('<I', b, 8)[0],
+                       top=r.obj2(0x20a8c, 8).split(b'\0')[0].decode('latin1'))   # (IT: the first team record's name:
+            s.shot(f'{name}_end')                                                  #  the team order, 13/11 cc hunt)
+    out['errs'] = errs
+    return out
+
+
+def diff_ck_compare(a, b):
+    """(equal, first differing checkpoint (every DIFF_CKF frames), checkpoints compared) over the frames both reached."""
+    n = min(a['frames'], b['frames']) // DIFF_CKF
+    n = min(n, DIFF_CKN - 1)
+    for k in range(1, n + 1):
+        if a['ck'][k % DIFF_CKN] != b['ck'][k % DIFF_CKN]:
+            return False, k, n
+    return True, None, n
+
+
+@scenario
+def diff_trace():
+    """42-diff: NORMAL is today's game, frame by frame. Two DIFF_TRACE builds - REF = the kick-off hook only (no
+    knob site), NEW = every knob site with the level at NORMAL (DIFF_TEST=3) - play the same friendly HAMBURG v
+    SCHALKE with both generators pinned at the kick-off (DIFF_SEED, 6 bytes hex), every frame = 1 tick, no key after the
+    kick-off. Pairings (DIFF_PAIRS, default hc,cc,hh): hc = human v computer (teamControls 2 / 1), cc = computer v
+    computer, hh = two humans; on NEW at NORMAL + CLASSIC, and for cc / hh also EASY + NEW (DF_W 1, DF_DR 1), which
+    must equal it. PASS = every 2048-frame checkpoint of the hash (23 sprites' x / y / z + both RNG states) equal over the whole match (>= DIFF_FRAMES,
+    default 13000 frames). SWOSTEST_UI picks the language (the friendly walk: IT / EN)."""
+    lang = os.environ.get('SWOSTEST_UI', 'it')
+    sh = {'DIFF_CKSH': os.environ['DIFF_CKSH']} if os.environ.get('DIFF_CKSH') else {}
+    sh['DIFF_SKIP'] = os.environ.get('DIFF_SKIP', 'BUFRAME')   # (NEW only. BUFRAME: the build-up's per-frame
+    # counters are trace-only code whose CPU cost alone shifts a still timer-driven part of the match: 13/11 bisection)
+    ref = build('diff_ref', {'DIFF_TRACE': '1', 'DIFF_DELAY': '', **{k: v for k, v in sh.items() if k != 'DIFF_SKIP'}},
+                lang=lang)   # (DIFF_DELAY '': difficulty.py reads the process env - REF stays delay-free)
+    new = build('diff_new', {'DIFF_TRACE': '1', 'DIFF_TEST': '3', **sh}, lang=lang)
+    base = os.environ.get('DIFF_BASE')                  # (42-drp: REF = NEW's recipe built from that git ref, e.g.
+    if base:                                            #  42-diff = the 0da9536 line; compared at DIFF_BASE_DR, default
+        ref = os.environ.get('DIFF_BASE_BUILD') or \
+            build('diff_base', {'DIFF_TRACE': '1', 'DIFF_TEST': '3', **sh}, branch=base, lang=lang)   # 0,1; a ready
+        #  build dir in DIFF_BASE_BUILD: the server has no git - built here, synced by remote_run)
+    padc = os.environ.get('DIFF_PAD')                   # (MC 13/11: REF+PAD = REF with a nop band of NEW's obj4 sizes
+    if padc:                                            #  'code,buildup'; NORMAL then = REF+PAD, no EASY run)
+        new = build('diff_refpad', {'DIFF_TRACE': '1', 'DIFF_PAD': padc,
+                                    **{k: v for k, v in sh.items() if k != 'DIFF_SKIP'}}, lang=lang)
+    delc = os.environ.get('DIFF_DELAY')                 # (MC 14/11: REF+DELAY = REF + a pure per-frame loop of n
+    if delc:                                            #  iterations; NORMAL then = REF+DELAY, no EASY run)
+        new = build('diff_refdel', {'DIFF_TRACE': '1', 'DIFF_DELAY': delc,
+                                    **{k: v for k, v in sh.items() if k != 'DIFF_SKIP'}}, lang=lang)
+    seed = bytes.fromhex(os.environ.get('DIFF_SEED', '0102030405a6'))
+    frames = int(os.environ.get('DIFF_FRAMES', '13000'))
+    ctls = dict(hc=(2, 1), cc=(1, 1), hh=(2, 2))
+    errs, info = [], []
+    for pr in os.environ.get('DIFF_PAIRS', 'hc,cc,hh').split(','):
+        if os.environ.get('DIFF_SELF') == 'easy':       # (MC 13/11: EASY+NEW judged by its own stability, NEW twice)
+            a = diff_match(f'diff_trace_{pr}_easy', new, 'HAMBURG', 'SCHALKE', ctls[pr], seed, 1, frames, drib=1)
+            runs = [('EASY+NEW again', diff_match(f'diff_trace_{pr}_easy2', new, 'HAMBURG', 'SCHALKE', ctls[pr],
+                                                  seed, 1, frames, drib=1))]
+        elif os.environ.get('DIFF_SELF'):               # (the harness's own determinism: REF twice)
+            a = diff_match(f'diff_trace_{pr}_ref', ref, 'HAMBURG', 'SCHALKE', ctls[pr], seed, 0, frames)
+            runs = [('REF again', diff_match(f'diff_trace_{pr}_ref2', ref, 'HAMBURG', 'SCHALKE', ctls[pr], seed, 0,
+                                             frames))]
+        elif base:                                      # (the same DRIBBLING value on both builds: one pair per value)
+            for dr in (int(x) for x in os.environ.get('DIFF_BASE_DR', '0,1').split(',')):
+                a = diff_match(f'diff_trace_{pr}_base{dr}', ref, 'HAMBURG', 'SCHALKE', ctls[pr], seed, 0, frames, drib=dr)
+                b = diff_match(f'diff_trace_{pr}_new{dr}', new, 'HAMBURG', 'SCHALKE', ctls[pr], seed, 0, frames, drib=dr)
+                if a['errs'] or b['errs'] or 'ck' not in a or 'ck' not in b:
+                    errs.append(f'{pr} DR {dr}: {a["errs"]} / {b["errs"]}')
+                    continue
+                eq, k, n = diff_ck_compare(a, b)
+                same = a.get('top') == b.get('top')     # (the team order: another order = another match, not counted)
+                check(eq or not same, f'{pr} DR {dr} base / new: differs at checkpoint {k} at the same order', errs)
+                info.append(f'{pr} DR {dr} base / new: equal {eq} (frames {a["frames"]} / {b["frames"]}, order '
+                            f'{a.get("top")} / {b.get("top")}{"" if same else ": not comparable"})')
+            continue
+        else:
+            a = diff_match(f'diff_trace_{pr}_ref', ref, 'HAMBURG', 'SCHALKE', ctls[pr], seed, 0, frames)
+            runs = [('NORMAL', diff_match(f'diff_trace_{pr}_new', new, 'HAMBURG', 'SCHALKE', ctls[pr], seed, 0,
+                                          frames))]
+        if pr in ('cc', 'hh') and not os.environ.get('DIFF_SELF') and not padc and not delc:
+            runs.append(('EASY+NEW', diff_match(f'diff_trace_{pr}_easy', new, 'HAMBURG', 'SCHALKE', ctls[pr], seed,
+                                                1, frames, drib=1)))
+        if a.get('stop'):                               # (DIFF_STOPF: obj2 at that frame, the differing words)
+            for tag, b in runs:
+                if not b.get('stop'):
+                    errs.append(f'{pr} {tag}: no stop {b.get("errs")}')
+                    continue
+                x, y = open(a['stop'], 'rb').read(), open(b['stop'], 'rb').read()
+                d = [o for o in range(0, min(len(x), len(y)), 2) if x[o:o + 2] != y[o:o + 2]]
+                nm = [z[0x20a8c:0x20a94].split(b'\0')[0].decode('latin1') for z in (x, y)]   # (the team order)
+                info.append(f'{pr} {tag} @{os.environ["DIFF_STOPF"]} order {nm[0]}/{nm[1]}: {len(d)} obj2 words differ: '
+                            + ' '.join(f'{o:x}:{x[o:o + 2].hex()}/{y[o:o + 2].hex()}' for o in d[:60]))
+                errs.append('stop') if d else None
+            continue
+        if a['errs'] or 'ck' not in a:
+            errs.append(f'{pr} REF: {a["errs"]}')
+            continue
+        for tag, b in runs:
+            if b['errs'] or 'ck' not in b:
+                errs.append(f'{pr} {tag}: {b["errs"]}')
+                continue
+            eq, k, n = diff_ck_compare(a, b)
+            check(eq and n * DIFF_CKF >= min(frames, (DIFF_CKN - 1) * DIFF_CKF) - DIFF_CKF, f'{pr} {tag}: differs at checkpoint {k} (frame {k * DIFF_CKF if k else "-"})'
+                  f' of {n}; frames {a["frames"]} / {b["frames"]}', errs)
+            info.append(f'{pr} {tag}: {n} checkpoints compared, equal {eq} (frames {a["frames"]} / {b["frames"]}, act {b["act"]}'
+                        f', order {a.get("top")} / {b.get("top")})')
+    return not errs, '; '.join(errs + info)
+
+
+
+@scenario
+def drp_setp():
+    """14/11 (Davide's MiSTer, drp5: a human corner never taken, DIFENSORI CPU ASPETTANO, DRIBBLING PERSONALIZZATO at
+    max): human v computer friendlies (teamControls 2 / 1), no key after the kick-off - the human side's restarts are
+    taken by the game's own timer - with PERSONALIZZATO at every value row's max, AREA on and W1 = each of DRP_W1
+    (default 1,2). PASS = every match reaches DRP_FRAMES live frames (default 19500, a whole friendly ~19900; a restart nobody takes stops the
+    live-frame count: 'frames stuck'). DRP_SEEDS seeds (default 4, md5('drp:k')); DRP_BRANCH = build from that ref."""
+    import difficulty as dfm
+    br = os.environ.get('DRP_BRANCH') or None
+    b = build('drp_setp', {'DIFF_TRACE': '1', 'DIFF_TEST': '3'}, branch=br)
+    frames = int(os.environ.get('DRP_FRAMES', '19500'))
+    errs, info = [], []
+    for w in (int(x) for x in os.environ.get('DRP_W1', '1,2').split(',')):
+        dpk = tuple(len(r[4]) - 1 for r in dfm.DP_ROWS[:dfm.DP_NNUM]) + (1, w, 0)
+        k0 = int(os.environ.get('DRP_SEED0', '0'))
+        for k in range(k0, k0 + int(os.environ.get('DRP_SEEDS', '4'))):
+            seed = __import__('hashlib').md5(f'drp:{k}'.encode()).digest()[:6]
+            for home, away in (('HAMBURG', 'SCHALKE'), ('SCHALKE', 'HAMBURG')):
+                m = diff_match(f'drp_setp_w{w}_{k}_{home[:3]}', b, home, away, (2, 1), seed, 0, frames, polls=400,
+                               drib=2, dpk=dpk)
+                tag = f'W1 {w} seed {k} {home[:3]}'
+                check(not m['errs'] and (m.get('frames', 0) >= frames or m.get('ended', 0) >= 15000),
+                      f'{tag}: {m["errs"]} frames {m.get("frames")}', errs)
+                info.append(f'{tag}: frames {m.get("frames")}{" (match over)" if m.get("ended") else ""} dact {m.get("dact")}')
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+def diff_menu():
+    """42-diff: the OPTIONS rows DIFFICULTY (entries NB / NB+1) and DRIBBLING (NB+2 / NB+3) under the bottom row (NB = 26:
+    gkinj's, MATCH SPEED out since 13/11; 28 with slow) (difficulty.py, DIFF_TEST build): NB+6 entries (CALCI PIAZZATI NB+4 / NB+5: sp_menu), the NROWS rows at PITCH from y TOP, HEIGHT high, the last ending above
+    EXIT TO DOS; labels and values in their boxes, font characters; fire on NB+1: NORMAL -> HARD -> EASY -> NORMAL
+    (DF_W 2, 1, 0); fire on NB+3: CLASSIC -> NEW -> CLASSIC (DF_DR 1, 0); the save byte DF_SV follows both.
+    Shots options_diff_<n> (the visual tour / the geometry probe). SWOSTEST_UI it / en / fr / de."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import difficulty as dfm
+    NB = dfm.NB
+    from complist import px, SMALL_W
+    errs, notes = [], []
+    b = build(f'diff_menu_{UI}', {'DIFF_TEST': '3', 'MODVER_TAG': 'DRIBBLING TEST', 'DIFF_MARGIN_BETA': '384'}, lang=UI)   # (42-drp: the beta's page-15 floor, MC 13/11)
+    label = dfm.LABEL[UI]
+    with Session(f'diff_menu_{UI}', b, {}, 'dump:3', 300) as s:
+        s.wait()
+        scr = walk(s, 'OPZIONI', 2)
+        blk = diff_block(s.result)
+        rdw = lambda: struct.unpack('<H', s.result.read(blk + DIFF_OFF['W'], 2))[0]
+        lab = scr.find(label, exact=True)
+        rdr = lambda: struct.unpack('<H', s.result.read(blk + DIFF_OFF['DR'], 2))[0]
+        rsv = lambda: s.result.read(blk + DIFF_OFF['SV'], 1)[0]
+        lab2 = scr.find(dfm.DRLABEL[UI], exact=True)
+        check(lab2 == NB + 2, f'OPTIONS: {dfm.DRLABEL[UI]} at {lab2}', errs)
+        check(lab == NB and scr.n == NB + 6 and blk is not None and rdw() == 0,   # (+ CALCI PIAZZATI NB+4 / NB+5: sp_menu)
+              f'OPTIONS: {label} at {lab}, {scr.n} entries, DF_W {rdw() if blk else None}', errs)
+        if lab == NB:
+            g = {e[0]: scr.geom[j] for j, e in enumerate(scr.entries)}
+            rows = sorted({g[k][1] for k in g if g[k][2] == 140 and dfm.TOP <= g[k][1] <= 160})
+            quit_y = min(g[k][1] for k in g if g[k][1] > rows[-1] and k not in range(NB, NB + 6))
+            check(rows == [dfm.TOP + dfm.PITCH * k for k in range(dfm.NROWS)] and g[NB][1] == rows[-3] and g[NB + 1][1] == rows[-3]
+                  and g[NB + 2][1] == rows[-2] and g[NB + 3][1] == rows[-2]
+                  and all(g[k][3] == dfm.HEIGHT for k in g if g[k][2] == 140 and g[k][1] in rows)
+                  and rows[-1] + dfm.HEIGHT < quit_y, f'OPTIONS rows {rows}, {NB} {g[NB]}, {NB + 1} {g[NB + 1]}, below {quit_y}', errs)
+            for t in (label, dfm.DRLABEL[UI]) + dfm.VALUES[UI] + dfm.DRVALUES[UI]:
+                check(px(t) <= g[NB][2] - 2 and set(t) <= set(SMALL_W) | {' '}, f'{t!r}: {px(t)} px in {g[NB][2]}', errs)
+            notes.append(f'rows {rows[0]}..{rows[-1]} (+{dfm.HEIGHT}), EXIT TO DOS at {quit_y}')
+        s.shot('options_diff_0')
+        w = []
+        for n in range(3):
+            walk(s, NB + 1, 2)
+            w.append(rdw())
+            s.shot(f'options_diff_{n + 1}')
+        check(w == [2, 1, 0], f'toggles (DF_W): {w} (want 2, 1, 0 = HARD, EASY, NORMAL)', errs)
+        walk(s, NB + 1, 2)                                  # HARD, then DRIBBLING NEW: the save byte 0x12
+        dr = []
+        walk(s, NB + 3, 2)
+        dr.append((rdr(), rsv()))
+        s.shot('options_drib_1')
+        pg = walk(s, NB + 3, 2)                             # CUSTOM (0x22): the PERSONALIZZATO page opens
+        dr.append((rdr(), rsv()))
+        check(dr == [(1, 0x12), (2, 0x22)], f'DRIBBLING toggles (DF_DR, DF_SV): {dr} (want (1, 0x12), (2, 0x22))', errs)
+        notes.append(diff_dp_page(s, pg, blk, errs))
+        sc = s.screen()
+        check(sc.n == NB + 6 and rdr() == 2, f'back in OPTIONS: {sc.n} entries, DF_DR {rdr()}', errs)   # (the reader
+        # leaves string-table entries' texts empty: the values are checked in memory, the texts on the shots)
+        s.shot('options_drib_2')
+        walk(s, NB + 3, 2)
+        dr.append((rdr(), rsv()))
+        check(dr[-1] == (0, 0x02), f'DRIBBLING CUSTOM -> CLASSIC: {dr[-1]} (want (0, 0x02))', errs)
+        walk(s, NB + 3, 2)                                  # NEW, CUSTOM again: the page keeps the session's values
+        pg = walk(s, NB + 3, 2)                             # (row 0 one step on; dp_fall wrote the texts at the open)
+        nr = len(dfm.DP_ROWS)
+        stx = lambda i, st: f'{st}/{len(dfm.DP_ROWS[i][4]) - 1}'
+        want0 = stx(0, dfm.DP_DEFAULT[0] + 1)
+        check(pg.n == 2 * nr + 4 and pg.entries[nr + 1][1] == want0 and
+              all(pg.entries[nr + 1 + i][1] == stx(i, dfm.DP_DEFAULT[i]) for i in range(1, dfm.DP_NNUM)),
+              f'page reopened: {[e[1] for e in pg.entries[nr + 1:nr + 1 + dfm.DP_NNUM]]} (row 0 {want0!r})', errs)
+        s.shot('drp_page_3')
+        walk(s, 2 * nr + 1, 2)
+        walk(s, NB + 3, 2)
+        dr.append((rdr(), rsv()))
+        check(dr[-1] == (0, 0x02), f'DRIBBLING back to CLASSIC: {dr[-1]}', errs)
+        notes.append(f'toggles {w}, dribbling {dr}')
+    return not errs, '; '.join(errs + notes)
+
+
+@scenario
+def sp_menu():
+    """4.2 set pieces (setpieces.py, M2): the OPTIONS row CALCI PIAZZATI / SET PIECES (entries NB+4 / NB+5) under
+    DRIBBLING (DIFF_TEST=3 SP_TEST=0 build): NB+6 entries, 14 rows at 9 px from y TOP, 8 high, the last above EXIT TO
+    DOS; DIFFICULTY / DRIBBLING / CALCI PIAZZATI on the last three rows; texts in their boxes, font characters. Fire on
+    NB+5: CLASSICI -> REALISTICI -> ARCADE -> CLASSICI (SP_W 1, 2, 0); the save byte DF_SV's bits 6-7 follow, and DIFFICULTY's toggle
+    keeps it (df_pack, moved to the band). Shots options_sp_<n>. SWOSTEST_UI it / en / fr / de."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import difficulty as dfm
+    import setpieces as spm
+    import swreg
+    NB = dfm.NB
+    PITCH, HEIGHT, NROWS = dfm.PITCH, dfm.HEIGHT, dfm.NROWS
+    assert (PITCH, HEIGHT, NROWS) == (9, 8, 14), 'difficulty.SP_ROW\'s layout'
+    from complist import px, SMALL_W
+    errs, notes = [], []
+    b = build(f'sp_menu_{UI}', {'DIFF_TEST': '3'}, lang=UI)
+    with Session(f'sp_menu_{UI}', b, {}, 'dump:3', 300) as s:
+        s.wait()
+        scr = walk(s, 'OPZIONI', 2)
+        r = s.result
+        blk = diff_block(r)
+        pg = r.read(r.base4 + swreg.SETPIECE_AT, 0x100) if r.base4 is not None else b''
+        k = pg.find(b'SETP')                           # (SPB = the tag - 4: O2BASE, 'SETP', SP_W)
+        spb = r.base4 + swreg.SETPIECE_AT + k - 4 if k >= 4 else None
+        check(spb is not None and blk is not None, f'SETP / DIFF blocks {spb} {blk}', errs)
+        if spb is None or blk is None:
+            return False, '; '.join(errs)
+        rsp = lambda: struct.unpack('<H', s.result.read(spb + 8, 2))[0]
+        rsv = lambda: s.result.read(blk + DIFF_OFF['SV'], 1)[0]
+        rdw = lambda: struct.unpack('<H', s.result.read(blk + DIFF_OFF['W'], 2))[0]
+        lab = scr.find(spm.LABEL[UI], exact=True)
+        check(lab == NB + 4 and scr.n == NB + 6 and rsp() == 0 and scr.find(dfm.DRLABEL[UI], exact=True) == NB + 2,
+              f'OPTIONS: {spm.LABEL[UI]} at {lab}, {scr.n} entries, SP_W {rsp()}', errs)
+        if lab == NB + 4:
+            g = {e[0]: scr.geom[j] for j, e in enumerate(scr.entries)}
+            rows = sorted({g[k][1] for k in g if g[k][2] == 140 and dfm.TOP <= g[k][1] <= 160})
+            quit_y = min(g[k][1] for k in g if g[k][1] > rows[-1] and k not in range(NB, NB + 6))
+            check(rows == [dfm.TOP + PITCH * k for k in range(NROWS)]
+                  and [g[NB + i][1] for i in range(6)] == [rows[-3]] * 2 + [rows[-2]] * 2 + [rows[-1]] * 2
+                  and all(g[k][3] == HEIGHT for k in g if g[k][2] == 140 and g[k][1] in rows)
+                  and rows[-1] + HEIGHT < quit_y, f'OPTIONS rows {rows}, {[g[NB + i] for i in range(6)]}, below {quit_y}',
+                  errs)
+            for t in (spm.LABEL[UI],) + spm.VALUES[UI]:
+                check(px(t) <= g[NB + 4][2] - 2 and set(t) <= set(SMALL_W) | {' '}, f'{t!r}: {px(t)} px in {g[NB + 4][2]}',
+                      errs)
+            notes.append(f'rows {rows[0]}..{rows[-1]} (+{HEIGHT}), EXIT TO DOS at {quit_y}')
+        s.shot('options_sp_0')
+        seen = []
+        walk(s, NB + 5, 2)
+        seen.append((rsp(), rsv()))
+        s.shot('options_sp_1')
+        walk(s, NB + 1, 2)                              # DIFFICULTY -> HARD: bit 6 kept (df_pack)
+        seen.append((rdw(), rsv()))
+        walk(s, NB + 1, 2)
+        walk(s, NB + 1, 2)                              # (EASY, NORMAL)
+        walk(s, NB + 5, 2)                              # (REALISTICI -> ARCADE: bits 6-7 = 2)
+        seen.append((rsp(), rsv()))
+        s.shot('options_sp_arcade')
+        walk(s, NB + 5, 2)                              # (ARCADE -> CLASSICI)
+        seen.append((rsp(), rsv()))
+        check(seen == [(1, 0x40), (2, 0x42), (2, 0x80), (0, 0x00)], f'CALCI PIAZZATI toggles (SP_W / DF_W, DF_SV): '
+              f'{seen} (want (1, 0x40), (2, 0x42), (2, 0x80), (0, 0x00))', errs)
+        s.shot('options_sp_2')
+        notes.append(f'toggles {seen}')
+    return not errs, '; '.join(errs + notes)
+
+
+def diff_dp_page(s, pg, blk, errs):
+    """42-drp: the DRIBBLING PERSONALIZZATO page just opened (pg its screen): 2n + 4 entries (title, n labels, n values,
+    INDIETRO, PREDEFINITI, the legend), the texts in the exe's language and in their boxes (font characters), every
+    value at its default (DRIBBLING NEW's step as 'k/max', 0 = CLASSICO; switches at their first string). Each value row:
+    fire = the next step, RIGHT past the last stays there, LEFT past the first stays at 0, fire from the last wraps
+    to 0 - DP_K follows and the text is 'step/max'; each switch: fire / LEFT / RIGHT. Every row back at its default;
+    then rows changed and PREDEFINITI: every row back to NEW (DP_K and the texts); row 0 one on (kept for the session),
+    INDIETRO leaves. Returns a note."""
+    import difficulty as dfm
+    from complist import px, SMALL_W
+    li = ('it', 'en', 'fr', 'de').index(UI)
+    n = len(dfm.DP_ROWS)
+    v0, bk, rs, lg = n + 1, 2 * n + 1, 2 * n + 2, 2 * n + 3
+    r = s.result
+    pg15 = r.read(r.base4 + __import__('swreg').DIFF_AT, 0x1000)
+    pat = struct.pack(f'<{n}H', *dfm.DP_DEFAULT) + bytes(len(x[4]) for x in dfm.DP_ROWS)
+    k = pg15.find(pat)
+    check(k >= 0, 'DP_K (defaults + DP_N) not found in page 15', errs)
+    if k < 0:
+        return 'no DP_K'
+    dpk = r.base4 + __import__('swreg').DIFF_AT + k
+    rdk = lambda: list(struct.unpack(f'<{n}H', s.result.read(dpk, 2 * n)))
+    check(pg.n == 2 * n + 4 and pg.entries[0][1] == dfm.DP_TITLE[UI], f'page: {pg.n} entries, title '
+          f'{pg.entries[0][1]!r}', errs)
+    if pg.n != 2 * n + 4:
+        return 'page not opened'
+    txt = lambda i, st: f'{st}/{len(dfm.DP_ROWS[i][4]) - 1}' if i < dfm.DP_NNUM else ''
+    from complist import font_odd                       # (FONT, not SMALL_W: the width table has '=' too - a box glyph)
+    fit = lambda t, j: check(px(t) <= pg.geom[j][2] - 2 and not font_odd(t),
+                             f'{t!r}: {px(t)} px in {pg.geom[j][2]}, odd {font_odd(t)}', errs)
+    for j, t in ((0, dfm.DP_TITLE[UI]), (bk, dfm.DP_BACK[UI]), (rs, dfm.DP_RESET[UI]), (lg, dfm.DP_LEG[UI])):
+        check(pg.entries[j][1] == t, f'entry {j}: {pg.entries[j][1]!r} (want {t!r})', errs)
+        fit(t, j)
+    for i, row in enumerate(dfm.DP_ROWS):
+        check(pg.entries[1 + i][1] == row[0][li], f'label {i}: {pg.entries[1 + i][1]!r}', errs)
+        fit(row[0][li], 1 + i)
+        for t in dfm.DP_SW.get(i, {}).get(UI, ()):
+            fit(t, v0 + i)
+        check(pg.entries[v0 + i][1] == txt(i, dfm.DP_DEFAULT[i]), f'value {i}: {pg.entries[v0 + i][1]!r}', errs)
+    check(rdk() == list(dfm.DP_DEFAULT), f'DP_K at open {rdk()}', errs)
+    s.shot('drp_page_0')
+    notes = []
+
+    def keys(i, key, times, want, what):
+        s.send(' '.join([f'{key}:0.3'] * times) + ' dump:1')
+        sc = s.screen()
+        st = rdk()[i]
+        check(st == want and (i >= dfm.DP_NNUM or sc.entries[v0 + i][1] == txt(i, want)),
+              f'row {i} {what}: step {st} {sc.entries[v0 + i][1]!r} (want {want} {txt(i, want)!r})', errs)
+        return st
+    for i, row in enumerate(dfm.DP_ROWS):
+        m, d = len(row[4]), dfm.DP_DEFAULT[i]
+        walk(s, v0 + i, 2)                              # (fire: the next step)
+        seen = [rdk()[i]]
+        check(seen[0] == (d + 1) % m, f'row {i} fire: step {seen[0]} (want {(d + 1) % m})', errs)
+        seen.append(keys(i, 'right', m, m - 1, 'RIGHT x m (clamped)'))
+        seen.append(keys(i, 'fire', 1, 0, 'fire at the last (wraps)'))
+        seen.append(keys(i, 'left', 1, 0, 'LEFT at 0 (clamped)'))
+        seen.append(keys(i, 'right', m - 1, m - 1, 'RIGHT x (m - 1)'))
+        seen.append(keys(i, 'left', m - 1 - d, d, 'LEFT back to the default'))
+        notes.append(seen)
+        if i == 1:
+            s.shot('drp_page_1')
+    check(rdk() == list(dfm.DP_DEFAULT), f'DP_K after the rows {rdk()}', errs)
+    walk(s, v0, 2)                                      # (PREDEFINITI: rows 0, 3 and W1 changed first)
+    walk(s, v0 + 3, 2)
+    walk(s, v0 + 7, 2)
+    ch = rdk()
+    s.shot('drp_page_4')
+    sc = walk(s, rs, 2)
+    check(ch != list(dfm.DP_DEFAULT) and rdk() == list(dfm.DP_DEFAULT) and
+          all(sc.entries[v0 + i][1] == txt(i, dfm.DP_DEFAULT[i]) for i in range(n)),
+          f'PREDEFINITI: DP_K {ch} -> {rdk()}, texts {[e[1] for e in sc.entries[v0:v0 + dfm.DP_NNUM]]}', errs)
+    s.shot('drp_page_5')
+    walk(s, v0, 2)                                      # (row 0 one step on by fire, kept for the session)
+    check(rdk() == [dfm.DP_DEFAULT[0] + 1] + list(dfm.DP_DEFAULT[1:]), f'row 0 one on: DP_K {rdk()}', errs)
+    s.shot('drp_page_2')
+    walk(s, bk, 2)                                      # INDIETRO
+    return f'page OK: {pg.n} entries, steps {notes}, PREDEFINITI from {ch}, DP_K at exit {rdk()}'
+
+
+@scenario
+def diff_beta():
+    """42-diff beta check (MC 13/11) on a ready build (SWOSTEST_BUILD = c/REL42diff/SWOS, DIFF_TEST=3 + MODVER_TAG, no
+    trace switch): OPTIONS has DIFFICULTY at NB and DRIBBLING at NB+2 (NB+6 entries with CALCI PIAZZATI; NB 26 without MATCH SPEED), starting at NORMAL + CLASSIC (DF_W 0,
+    DF_DR 0); then a friendly HAMBURG v SCHALKE played for DIFF_POLLS x 5 s of game time with no key after the
+    kick-off: the kick-off hook ran (DF_KICKS > 0, DF_ACT 0, DF_DACT 0) and the match never hangs (topTeamData keeps
+    changing, every poll a dump). SWOSTEST_UI it / en / fr / de."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import difficulty as dfm
+    errs, notes = [], []
+    b = builds()['it']
+    g1, g2, top = diff_score_sites(b)
+    with Session(f'diff_beta_{UI}', b, {}, 'dump:3', 300) as s:
+        s.wait()
+        scr = walk(s, 'OPZIONI', 2)
+        blk = diff_block(s.result)
+        check(blk is not None, 'DIFF block in obj4', errs)
+        if blk is None:
+            return False, '; '.join(errs)
+        bb = s.result.read(blk, 32)
+        check(scr.find(dfm.LABEL[UI], exact=True) == dfm.NB and scr.find(dfm.DRLABEL[UI], exact=True) == dfm.NB + 2
+              and scr.n == dfm.NB + 6,
+              f'OPTIONS: {dfm.LABEL[UI]} / {dfm.DRLABEL[UI]} at {scr.find(dfm.LABEL[UI], exact=True)} / '
+              f'{scr.find(dfm.DRLABEL[UI], exact=True)}, {scr.n} entries', errs)
+        check(bb[DIFF_OFF['W']] == 0 and bb[DIFF_OFF['DR']] == 0, f'start DF_W {bb[4]} DF_DR {bb[28]} (want 0 0)', errs)
+        s.shot('beta_options')
+    with Session(f'diff_beta_m_{UI}', b, {}, 'dump:3', 900, match=True) as s:
+        s.wait()
+        friendly_prematch(s, 'HAMBURG', 'SCHALKE')
+        blk = diff_block(s.result)
+        for _ in range(22):
+            s.send('down dump:0.5')
+            if s.screen().selected == 9:
+                break
+        r = s.send('fire dump:2')
+        for _ in range(40):
+            if r.outcome != 'dump' or struct.unpack('<I', r.read(blk + DIFF_OFF['KICKS'], 4))[0]:
+                break
+            r = s.send('fire dump:2')
+        last, same, n = None, 0, 0
+        for n in range(int(os.environ.get('DIFF_POLLS', '30'))):
+            if r.outcome != 'dump':
+                errs.append(f'match poll {n}: {r}')
+                break
+            t = r.obj2(top, 0x91 * 2)
+            same = same + 1 if t == last else 0
+            if same >= 4:
+                errs.append(f'match stuck at poll {n} (topTeamData unchanged x4)')
+                break
+            last = t
+            r = s.send('dump:5')
+        if r.outcome == 'dump':
+            bb = r.read(blk, 32)
+            k = struct.unpack_from('<I', bb, DIFF_OFF['KICKS'])[0]
+            goals = struct.unpack('<2H', r.obj2(g1, 2) + r.obj2(g2, 2))
+            check(k > 0 and bb[DIFF_OFF['ACT']] == 0 and bb[DIFF_OFF['DACT']] == 0,
+                  f'kick-offs {k}, DF_ACT {bb[6]}, DF_DACT {bb[30]} (want > 0, 0, 0)', errs)
+            notes.append(f'{n + 1} polls played, kick-offs {k}, score {goals[0]}-{goals[1]}')
+            s.shot('beta_match')
+    return not errs, '; '.join(errs + notes)
+
+
+
+def diff_score_sites(exe_dir):
+    """(statsTeam1Goals, statsTeam2Goals, topTeamData) obj2 offsets of a build's exe (the 'equalizer' test; the A6 =
+    offset topTeamData / bottomTeamData pair, 0x91 apart)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import collections
+    import lepatch
+    p = lepatch.LEPatch(os.path.join(exe_dir, 'ITALIAN.EXE'))
+    d = p.le.obj_bytes(1)
+    m = []
+    for x in re.finditer(rb'\x66\xa1....\x66\x2b\x05....', d, re.S):   # (goal difference, then goal sum:
+        o = x.start()                                             #  mov ax, g1 / sub ax, g2 ... mov dx, g1 / add dx, g2)
+        try:
+            g1, g2 = p.target(1, o + 2), p.target(1, o + 9)
+        except AssertionError:
+            continue
+        y = re.compile(rb'\x66\x8b\x15....\x66\x03\x15....', re.S).search(d, o + 13, o + 0x40)
+        try:
+            if y and p.target(1, y.start() + 3) == g1 and p.target(1, y.start() + 10) == g2:
+                m.append((g1[1], g2[1]))
+        except AssertionError:
+            pass
+    assert len(set(m)) == 1, ('statsTeamGoals', m)
+    g1, g2 = m[0]
+    c = collections.Counter()
+    a6 = None
+    for x in re.finditer(rb'\xc7\x05', d):
+        try:
+            t, v = p.target(1, x.start() + 2), p.target(1, x.start() + 6)
+        except AssertionError:
+            continue
+        c[(t, v)] += 1
+    tops = [(k, n) for k, n in c.items() if k[1][0] == 2 and ((k[0], (2, k[1][1] + 0x91)) in c)]
+    tops.sort(key=lambda kn: -kn[1])
+    assert tops, 'topTeamData'
+    return g1, g2, tops[0][0][1][1]
+
+
+DIFF_PAIRINGS = {'sw': ('BAYERN MUNICH', 'ST. PAULI'), 'eq': ('HAMBURG', 'SCHALKE'), 'ws': ('ST. PAULI', 'BAYERN MUNICH')}
+
+
+def _dp_model(dfm, k):
+    """DP_K -> (BLK_CU, BLK_CO) bytes (= test_drp.model)."""
+    cu, co = bytearray(dfm._blk(dfm.USER)), bytearray(dfm._blk(dfm.OPP))
+    for i, (_, blk, field, size, vals) in enumerate(dfm.DP_ROWS):
+        if blk:
+            struct.pack_into('<I' if size == 4 else '<H', cu if blk == 'U' else co, field, vals[k[i]])
+    return bytes(cu), bytes(co)
+
+
+@scenario
+def diff_ab():
+    """42-diff proxy matches (difficulty-plan.md §5, Q1 Q3 Q4 Q8): a DIFF_TEST + DIFF_TRACE + DIFF_FORCE build; friendlies
+    in which team 1 is a coach team (teamControls 3: computer-played, counted as the human by DIFF_FORCE) and team 2 the
+    computer (1), both generators pinned at the kick-off per match (DIFF_SEEDS: n seeds from md5('diff:k')), every frame
+    = 1 tick, no key after the kick-off: each (pairing, level, seed) is one deterministic match - forced, never re-run.
+    Pairings (DIFF_PAIRINGS, default sw,eq,ws): sw BAYERN MUNICH v ST. PAULI, eq HAMBURG v SCHALKE, ws ST. PAULI v BAYERN
+    MUNICH. Levels (DIFF_LEVELS, default 1,3,5 = DF_W 1, 0, 2). Per match: the score, both teams' TeamStatisticsData,
+    frames. DIFF_N (default 4) seeds; DIFF_FRAMES (13000). Results appended to DIFF_AB_OUT (json lines; default the
+    run dir). PASS = every match played to DIFF_FRAMES; the numbers are the measurement (no threshold here)."""
+    lang = os.environ.get('SWOSTEST_UI', 'it')
+    tc = {'DIFF_TC': '1'} if os.environ.get('DIFF_TC') else {}     # (42-drp: per-site effect counters, DF_TC)
+    recipe = os.environ.get('DIFF_AB_RECIPE', 'new')    # (outcome gate, MC 14/11: ref = the trace recipe without knobs,
+    knob = recipe == 'new'                              #  cal = ref + DIFF_DELAY 4000; new = the knob build, levels by
+    if knob:                                            #  DIFF_LEVELS. 42-diff-outcome-gate.md)
+        b = build('diff_ab' + ('_tc' if tc else ''), {'DIFF_TEST': '3', 'DIFF_TRACE': '1', 'DIFF_FORCE': '1', 'DIFF_DELAY': '',
+                                                      **tc}, lang=lang)
+    else:
+        b = build('diff_ab' + recipe, {'DIFF_TRACE': '1', 'DIFF_DELAY': '4000' if recipe == 'cal' else ''}, lang=lang)
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import difficulty as dfm
+    import swreg
+    dpk = [int(x) for x in os.environ['DIFF_DPK'].split(',')] if os.environ.get('DIFF_DPK') else None   # (DRIBBLING 2's
+    #  page values poked into DP_K before the kick-off, e.g. Davide's 13/11 max 4,10,12,15,15,0,0,0)
+    dribs = [int(x) for x in os.environ.get('DIFF_DRIBS', '0').split(',')]
+    g1, g2, top = diff_score_sites(b)
+    n = int(os.environ.get('DIFF_N', '4'))
+    frames = int(os.environ.get('DIFF_FRAMES', '13000'))
+    w_of = {1: 1, 2: 3, 3: 0, 4: 4, 5: 2}
+    seeds = [hashlib.md5(f'diff:{k}'.encode()).digest()[:6] for k in range(n)]
+    if os.environ.get('DIFF_AB_SEEDS'):                 # (the outcome gate's 8 fixed seeds, hex)
+        seeds = [bytes.fromhex(x) for x in os.environ['DIFF_AB_SEEDS'].split(',')]
+    out = os.environ.get('DIFF_AB_OUT') or os.path.join(RUNS, 'diff_ab.jsonl')
+    errs, rows = [], []
+    for pr in os.environ.get('DIFF_PAIRINGS', 'sw,eq,ws').split(','):
+        home, away = DIFF_PAIRINGS[pr]
+        for lv, dr in ((int(x), d) for x in os.environ.get('DIFF_LEVELS', '1,3,5').split(',') for d in dribs):
+            for k, seed in enumerate(seeds):
+                tag = f'diff_ab_{pr}_L{lv}_D{dr}_{k}'
+                res = {}
+                with Session(tag, b, {}, 'dump:3', 900, match=True) as s:
+                    s.wait()
+                    friendly_prematch(s, home, away)
+                    blk = diff_block(s.result)
+                    s.poke(blk + DIFF_OFF['SEED'], seed + bytes((2 if os.environ.get('DIFF_HUMAN') else 3, 1)))
+                    if knob:
+                        s.poke(blk + DIFF_OFF['W'], bytes([w_of[lv], 0]))
+                        s.poke(blk + DIFF_OFF['DR'], bytes([dr, 0]))
+                    nr = len(dfm.DP_ROWS)
+                    lo = s.result.base4 + (swreg.DIFF_AT & ~0xFFF) - 0x2000
+                    area = s.result.read(lo, 0x5000)
+                    kk = area.find(struct.pack(f'<{nr}H', *dfm.DP_DEFAULT) + bytes(len(x[4]) for x in dfm.DP_ROWS))
+                    kb = area.find(dfm._blk(dfm.NORM) + dfm._blk(dfm.USER) + dfm._blk(dfm.OPP))
+                    if dr == 2 and dpk:
+                        check(kk >= 0, f'{tag}: DP_K not found', errs)
+                        s.poke(lo + kk, struct.pack(f'<{nr}H', *dpk))
+                    for _ in range(22):
+                        s.send('down dump:0.5')
+                        if s.screen().selected == 9:
+                            break
+                    r = s.send('fire dump:2')
+                    for _ in range(40):
+                        if r.outcome != 'dump' or struct.unpack('<I', r.read(blk + DIFF_OFF['KICKS'], 4))[0]:
+                            break
+                        r = s.send('fire dump:2')
+                    if r.outcome == 'dump' and kb >= 0 and dr == 2:     # (the kick-off's dp_build: CU / CO = the page)
+                        got = r.read(lo + kb + 96, 64)
+                        k8 = list(struct.unpack(f'<{nr}H', r.read(lo + kk, 2 * nr))) if kk >= 0 else None
+                        want = b''.join(_dp_model(dfm, k8 or list(dfm.DP_DEFAULT)))
+                        check(got == want, f'{tag}: BLK_CU/CO {got.hex()} want {want.hex()} (DP_K {k8})', errs)
+                        blkck = f'DP_K {k8} -> CU/CO = page values {got == want}'
+                    else:
+                        blkck = None
+                    last, same = -1, 0
+                    for _ in range(150):
+                        if r.outcome != 'dump':
+                            break
+                        f = struct.unpack('<I', r.read(blk + DIFF_OFF['FRAMES'], 4))[0]
+                        if f >= frames:
+                            break
+                        same = same + 1 if f == last else 0
+                        if same >= 6:
+                            break
+                        last = f
+                        r = s.send('dump:5')
+                    if r.outcome == 'dump':
+                        f = struct.unpack('<I', r.read(blk + DIFF_OFF['FRAMES'], 4))[0]
+                        act = r.read(blk + DIFF_OFF['ACT'], 1)[0]
+                        goals = struct.unpack('<2H', r.obj2(g1, 2) + r.obj2(g2, 2))
+                        st = []
+                        for t in (top, top + 0x91):
+                            sp = struct.unpack('<I', r.obj2(t + 0x0E, 4))[0]
+                            st.append(list(struct.unpack('<7H', r.read(sp, 14))))
+                        bb = r.read(blk, DIFF_OFF['CK'])
+                        res = dict(recipe=recipe, pairing=pr, level=lv, drib=dr, seed=seed.hex(), frames=f, act=act, dact=bb[30],
+                                   top=r.obj2(0x20a8c, 8).split(b'\0')[0].decode('latin1'),   # (IT: the first team record)
+                                   topctl=list(struct.unpack('<3H', r.obj2(top + 4, 6))),   # (topTeamData playerNumber /
+                                   #  playerCoachNumber / isPlCoach: non-zero coach number = stats[0] is the coach side)
+                                   goals=goals, stats=st, pens=struct.unpack_from('<H', bb, DIFF_OFF['PENS'])[0],
+                                   noslide=struct.unpack_from('<I', bb, DIFF_OFF['NOSL'])[0], blk=blkck)
+                        if tc:                          # [slide, hold] x [N, U, O, CU, CO]; press / tsl [zone][front, side, behind]
+                            t25 = struct.unpack('<10I', r.read(blk + 72, 40))
+                            res['tc'] = [list(t25[5 * j:5 * j + 5]) for j in range(2)]
+                            t19 = struct.unpack('<19I', r.read(blk + 112, 76))
+                            res['press'], res['tsl'], res['tf'] = list(t19[:9]), list(t19[9:18]), t19[18]
+                            t24 = struct.unpack('<24I', r.read(blk + 188, 96))     # (the cover role, 14/11)
+                            res['eng'] = [list(t24[4 * z:4 * z + 4]) for z in range(3)]   # [zone][0, 1, 2, 3+]
+                            res['poss'] = [list(t24[12 + 4 * d:16 + 4 * d]) for d in range(3)]   # [distinct][most]
+                            pb = r.read(r.base4 + swreg.DRIB1V1_AT, 0x400)    # (42-drp W1's acts: its 'W1TC' block)
+                            kw = pb.find(b'W1TC')
+                            if kw >= 0:
+                                res['w1'] = list(struct.unpack_from('<5I', pb, kw + 4))
+                            pc = r.read(r.base4 + swreg.DIFF2_AT, 0x800)       # (the cover role's calls: 'W1CV')
+                            kc = pc.find(b'W1CV')
+                            if kc >= 0:
+                                res['cov'] = list(struct.unpack_from('<5I', pc, kc + 4))
+                                res['cov2'] = list(struct.unpack_from('<3I', pc, kc + 24))
+                            pt = r.read(r.base4 + dfm.TCX_AT, 0x1000)   # (the duels: 'TCDU')
+                            kt = pt.find(b'TCDU')
+                            if kt >= 0:
+                                du = struct.unpack_from('<16I', pt, kt + 4)
+                                res['duel'], res['dk'], res['dd'] = list(du[:6]), list(du[6:10]), list(du[10:12])
+                                res['dw'] = list(du[12:16])
+                        bu = diff_bu_block(r)
+                        if bu is not None:              # build-up v1: G1 / H1 / P1 + [team][pass, kick, gk pass, gk kick]
+                            bb = r.read(bu, 68)
+                            res['budbg'] = list(struct.unpack_from('<8I', bb, 36))
+                            res['bu'] = list(struct.unpack_from('<3I', bb, 4))
+                            res['rel'] = [list(struct.unpack_from('<4H', bb, 16 + 8 * t)) for t in (0, 1)]
+                    else:
+                        res = dict(pairing=pr, level=lv, drib=dr, seed=seed.hex(), error=str(r))
+                rows.append(res)
+                open(out, 'a').write(json.dumps(res) + '\n')
+                check('error' not in res and res['frames'] >= frames and (not knob or res['act'] == (0 if lv == 3 else lv)
+                      and res['dact'] == dr),
+                      f'{tag}: {res}', errs)
+    summ = collections.defaultdict(list)
+    for r in rows:
+        if 'goals' in r:
+            summ[(r['pairing'], r['level'], r['drib'])].append((r['goals'][0] - r['goals'][1], r['stats'][0][2],
+                                                               r['stats'][1][2], r['pens'],
+                                                               r.get('rel', [[0] * 4] * 2)[1]))
+    info = [f'{k[0]} L{k[1]} D{k[2]}: goal diff {[x[0] for x in v]} mean {sum(x[0] for x in v) / len(v):+.2f}, fouls '
+            f'{sum(x[1] for x in v)}/{sum(x[2] for x in v)}, penalties {sum(x[3] for x in v)}, CPU passes/kicks/gk '
+            f'{[sum(x[4][j] for x in v) for j in range(4)]}'
+            for k, v in sorted(summ.items())]
+    return not errs, '; '.join(errs[:6] + info + [f'rows in {out}'])
+
+
+
+def sp_meter_block(r):
+    """(the linear address of spmeter's block - its 'SPMT' tag in obj4 - , the log's linear address) or (None, None)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import spmeter
+    pg = r.read(r.base4 + spmeter.SPM_AT, spmeter.LOG_AT)
+    k = pg.find(spmeter.TAG)
+    while k >= 0 and k % 4:
+        k = pg.find(spmeter.TAG, k + 1)
+    if k < 0:
+        return None, None
+    return r.base4 + spmeter.SPM_AT + k, r.base4 + spmeter.SPM_AT + spmeter.LOG_AT
+
+
+@scenario
+def sp_corners():
+    """4.2 set pieces M3 (MC GO 14/11; setpieces-wingplay-design.md section 6): the corner measure. A DIFF_TEST=3 +
+    DIFF_TRACE + SP_METER build with SP_TEST = SPC_SP (0 CLASSICI, 1 NUOVI; SPC_ENV = extra build switches, e.g.
+    SP_JZ=-0x1000); friendlies at NORMALE, both sides computer-played (DF_CTL 3 / 1), both generators pinned per seed
+    (SPC_SEEDS hex list, else SPC_N seeds md5('spc:k')), no key after the kick-off: one deterministic match each, played
+    to SPC_FRAMES (13000). The meter forces a corner through the game's own path every SP_METER_GAP frames of play
+    and logs SP_METER_WIN frames after it (spmeter.py); its block + log go to SPC_OUT (json lines; default the run dir)
+    and tools/sp_corners.py classifies them. Pairings SPC_PAIRINGS (default eq,sw). PASS = every match played to
+    SPC_FRAMES with corners awarded, none failed to force, no log entry dropped; the numbers are the measurement."""
+    lang = os.environ.get('SWOSTEST_UI', 'it')
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import spmeter
+    sp = os.environ.get('SPC_SP', '0')
+    extra = dict(x.split('=', 1) for x in os.environ.get('SPC_ENV', '').split(',') if x)
+    env = {'DIFF_TEST': '3', 'DIFF_TRACE': '1', 'DIFF_DELAY': '', 'SP_TEST': sp, 'SP_METER': '1', **extra}
+    b = build('sp_corners', env, lang=lang)
+    n = int(os.environ.get('SPC_N', '4'))
+    frames = int(os.environ.get('SPC_FRAMES', '13000'))
+    seeds = [hashlib.md5(f'spc:{k}'.encode()).digest()[:6] for k in range(n)]
+    if os.environ.get('SPC_SEEDS'):
+        seeds = [bytes.fromhex(x) for x in os.environ['SPC_SEEDS'].split(',')]
+    out = os.environ.get('SPC_OUT') or os.path.join(RUNS, 'sp_corners.jsonl')
+    tagv = os.environ.get('SPC_TAG') or f'sp{sp}' + ''.join(f'_{k}{v}' for k, v in extra.items())
+    errs, info = [], []
+    for pr in os.environ.get('SPC_PAIRINGS', 'eq,sw').split(','):
+        home, away = DIFF_PAIRINGS[pr]
+        for k, seed in enumerate(seeds):
+            tag = f'sp_corners_{pr}_{k}'
+            res = dict(variant=tagv, sp=int(sp), env=extra, pairing=pr, seed=seed.hex())
+            with Session(tag, b, {}, 'dump:3', 900, match=True) as s:
+                s.wait()
+                friendly_prematch(s, home, away)
+                blk = diff_block(s.result)
+                mb, lg = sp_meter_block(s.result)
+                if blk is None or mb is None:
+                    errs.append(f'{tag}: no DIFF / SPMT block')
+                    continue
+                s.poke(blk + DIFF_OFF['SEED'], seed + bytes((3, 1)))
+                s.poke(blk + DIFF_OFF['W'], bytes([0, 0]))
+                for _ in range(22):
+                    s.send('down dump:0.5')
+                    if s.screen().selected == 9:
+                        break
+                r = s.send('fire dump:2')
+                for _ in range(40):
+                    if r.outcome != 'dump' or struct.unpack('<I', r.read(blk + DIFF_OFF['KICKS'], 4))[0]:
+                        break
+                    r = s.send('fire dump:2')
+                last, same = -1, 0
+                for _ in range(200):
+                    if r.outcome != 'dump':
+                        break
+                    f = struct.unpack('<I', r.read(blk + DIFF_OFF['FRAMES'], 4))[0]
+                    if f >= frames:
+                        break
+                    same = same + 1 if f == last else 0
+                    if same >= 6:
+                        break
+                    last = f
+                    r = s.send('dump:5')
+                if r.outcome == 'dump':
+                    o = spmeter.OFF
+                    m = r.read(mb, 40)
+                    w = lambda k: struct.unpack_from('<H', m, o[k])[0]
+                    d = lambda k: struct.unpack_from('<I', m, o[k])[0]
+                    ln = d('LN')
+                    raw = r.read(lg, 16 * min(ln, spmeter.LOGMAX))
+                    res.update(frames=struct.unpack('<I', r.read(blk + DIFF_OFF['FRAMES'], 4))[0], nc=w('NC'),
+                               nf=w('NF'), nfail=w('NFAIL'), ln=ln, drop=d('LDROP'), log=raw.hex())
+                    s.shot(f'{tag}_end')
+                else:
+                    res['error'] = str(r)
+            open(out, 'a').write(json.dumps(res) + '\n')
+            check('error' not in res and res['frames'] >= frames and res['nc'] > 0 and not res['nfail']
+                  and not res['drop'], f'{tag}: ' + json.dumps({k: v for k, v in res.items() if k != 'log'}), errs)
+            info.append(f"{pr}/{k}: corners {res.get('nc')} (forced {res.get('nf')}, failed {res.get('nfail')}), "
+                        f"log {res.get('ln')}")
+    return not errs, '; '.join(errs[:6] + info + [f'rows in {out}'])
+
+
+
 
 def main(argv):
     if not argv or argv[0] == 'list':
@@ -39669,6 +42904,7 @@ def sell_offers():
 
 __import__('zonetest').register(sys.modules[__name__])   # 4.1.2 zone positions (tools/zonetest.py)
 __import__('fpgate').register(sys.modules[__name__])   # 4.2 fixture port P2 gate (tools/fpgate.py, Motore)
+__import__('tacgate').register(sys.modules[__name__])   # 4.2 club tactics + real Serie A/B line-ups (tools/tacgate.py, Motore)
 
 
 @scenario
@@ -39687,6 +42923,9 @@ def world_s7cross_winners_x():
     return s7winners(1, True)
 
 
+S7W_TICK = '1234'                       # (CAREER_TICK default of the S7 winners scenarios)
+
+
 def s7winners(force, crossed):
     """The WINNERS page's last season after an S7 crossing (world5tm-h2 + the S7 test pack): season 1 is played with the
     career club (LIGORNA, Serie D girone A) forced to place `force` of its group, saved at season 2's start and loaded in
@@ -39700,6 +42939,7 @@ def s7winners(force, crossed):
     wn_disk left native."""
     import glob
     import json
+    os.environ.setdefault('CAREER_TICK', S7W_TICK)      # (the draw pinned: 1234 = the draw whose Serie D winner left the contest - wn_disk read his name past the file; 15/11)
     env = s7_env(dict({'GPLAY_FORCE': str(force)}, **({'S7_WNOFF': '1'} if os.environ.get('S7_WNOFF') else {})))
     if env is None:
         return True, 'SKIP: S7_PACK (the shaped Italy pack) or internal world5tm-h2 missing'
@@ -39781,6 +43021,142 @@ def s7winners(force, crossed):
 
 
 @scenario
+def world_s7cross_winners_same():
+    """S7 (4.2, MC 14/11, cf-st-s7.md gate): an S7 career that does NOT cross keeps the VINCITORI last-season page byte-identical to
+    today. INTER (Serie A, file 102; S7W_TEAM overrides: 'EUROPA,ITALIA,SERIE C GIRONE A,UNION BRESCIA' shows NO last-season page in either path) forced 10th: no crossing (S7_LOG: the club stays in file 102). Season 1 played, saved
+    at season 2's start, loaded; the last-season page read with the career club's winner word as written (CN_ST.pad[2] = 'W', the S7
+    path) and again with the marker poked to 0 (the old CF_ST path = today's page): the two pages' lines must be identical, and the
+    page must exist (VINCITORI ..., a winner block). Control: the page's winner blocks name clubs of the Serie C file."""
+    import json
+    os.environ.setdefault('CAREER_TICK', S7W_TICK)
+    env = s7_env({'GPLAY_FORCE': '10'})
+    if env is None:
+        return True, 'SKIP: S7_PACK (the shaped Italy pack) or internal world5tm-h2 missing'
+    exe = os.environ.get('S7_BUILD') or build('s7cross_wnsame', env=env)
+    sy = json.load(open(os.path.join(exe, 'ITALIAN.syms.json')))
+    s7 = sy.get('s7swap', {})
+    if 'S7_CLOG' not in s7 or 'CN_ST' not in sy.get('gplay', {}):
+        return False, f'{exe}: no S7 swap builder / CN_ST label'
+    if 'cf_cap' not in sy.get('gplay', {}):             # (15/11: this scenario needs the CF code - gplay links it only when a league pack has cup_d: s7pack-REAL/ita
+        return False, (f'SETUP: {exe} carries no CF code (gplay cf_cap: the Italy pack has no cup_d, so CN_ST is never written) - run with '    # has it, s7pack-shaved/ita
+                       f'S7_PACK=internal/s7pack-real/ita (notes/harness.md)')                                                                      # has not)
+    keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_RENEW', 'W8485_ONE', 'W8485_HEX')
+    keep = {k: os.environ.get(k) for k in keys}
+    sel = s7['S7_SELTEAM'][1]
+    try:
+        os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM=os.environ.get('S7W_TEAM', 'EUROPA,ITALIA,SERIE A,INTER'),
+                          W8485_WNUM='5', W8485_K='108+', W8485_NOSACK='1', W8485_RENEW='1', W8485_ONE='1',
+                          W8485_HEX=f'o4/{s7["S7_LOG"][1]:x}:8,o4/{s7["S7_CLOG"][1]:x}:6,{sel:x}:8,'
+                          f'{sy["gplay"]["CN_ST"][1]:x}:12,{sy["gplay"]["CF_ST"][1]:x}:8,{sy["gplay"]["GP_MGR"][1]:x}:2,'
+                          f'{sy["careerworld"]["sites.slt"][1] + 1845:x}:2')
+        ok, msg = world8485()
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    errs, info = [], []
+    check(ok, msg[:300], errs)
+    f1 = os.path.join(RUNS, w84_tag() + '_1', 'session.log')
+    hx = [(ln.split()[1], bytes.fromhex(ln.split()[2])) for ln in (open(f1, errors='replace').read().splitlines()
+                                                                    if os.path.exists(f1) else [])
+          if ln.startswith('HEX ') and len(ln.split()) > 2]
+    cl = [struct.unpack('<HHh', b) for o, b in hx if o == f'o4/{s7["S7_CLOG"][1]:x}']
+    sl = [struct.unpack('<HHHH', b)[0] for o, b in hx if o == f'{sel:x}']
+    if [c for c in cl if c[1]] or not sl or sl[-1] & 0xFF != 102:
+        return False, f'SETUP (not the situation under test): the career club crossed {[(hex(a), hex(b)) for a, b, _ in cl if b]} / selTeamNumber {[hex(x) for x in sl[-2:]]} (want none, file 102) [{msg[:100]}]'
+    car = os.path.join(RUNS, w84_tag() + '_1', 'SWOS', 'W84A.CAR')
+    if not (ok and os.path.exists(car)):
+        return False, f'no W84A.CAR: {msg[:200]}'
+    cn = sy['gplay']['CN_ST']
+    with Session('world_s7cross_winners_same', exe, {'W84A.CAR': car}, 'dump:2', 300) as s:
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        pad2 = s.result.read(s.result.base2 + cn[1] + 3, 1)[0] if cn[0] == 2 else None
+        info.append(f'CN_ST.pad[2] after the load: {pad2!r}')
+        check(pad2 == ord('W'), f'CN_ST.pad[2] = {pad2!r} after the load (want 87 = W: the S7 winner word is stored)', errs)
+        more1 = []
+        winners_page(s, more1)
+        s.poke(s.result.base2 + cn[1] + 3, b'\x00')            # (the marker off: cf_last1 takes the old CF_ST path = today's page)
+        for _ in range(8):                                     # back to the career menu, then the page again
+            if 'PROSS. PARTITA' in s.screen().texts():
+                break
+            press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+        more2 = []
+        winners_page(s, more2)
+    l1 = [[x.strip() for x in m] for m in more1]
+    l2 = [[x.strip() for x in m] for m in more2]
+    check(bool(l1) and l1[0] and l1[0][0].startswith('VINCITORI '), f'S7 page: no last-season page {l1[:1]}', errs)
+    check(l1 == l2, f'the last-season page differs: S7 path {l1[:1]} vs CF path {l2[:1]}', errs)
+    info.append(f'last-season page {l1[:1]}')
+    return not errs, '; '.join(errs + info)[:900]
+
+
+WN_CASES = (                                # (world menu name, world byte, team path, the world's team-file stem)
+    ('MONDO 2026-27', '5', 'EUROPA,ITALIA,SERIE B,PALERMO', 'TMW5'),                  # (Serie B: the winner is promoted: it left the contest)
+    ('MONDO 2026-27', '5', 'EUROPA,ITALIA,SERIE C GIRONE A,UNION BRESCIA', 'TMW5'),   # (Serie C: row 41 of file 102 - no such row in the old TEAM.102)
+    ('EUROPA 1984-85', '4', 'INGHILTERRA,FOURTH DIVISION,DARLINGTON', 'TEAM'),        # (the base world: its files are TEAM.nnn; it has NO
+)                                           # last-season page, by design - checked on c/REL42-glv3, without the fix: the case guards 'still none')
+WN_NONE = ('4',)                            # (world bytes whose VINCITORI page has no last-season page: asserted as it is)
+
+
+@scenario
+def world_winners_names():
+    """4.2 (MC 14/11, winners.py wn_disk): the last-season page names a winner who left the contest from the WORLD's own team file: one
+    career per shipped career world (WN_CASE = index into WN_CASES, default all; SWOSTEST_BUILD = a release build): a season played, the career
+    saved and loaded; the VINCITORI last-season page must exist, and every winner it names must be a club of the world's team files (the stem's
+    files of the build's DATA) - for 2026-27 never a name of the old data/team.nnn only (Serie B 'BERWICK RANGERS', Serie C: no page)."""
+    exe = builds()['it']
+    sel = os.environ.get('WN_CASE')
+    cases = [WN_CASES[int(sel)]] if sel not in (None, '') else list(WN_CASES)
+    keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_RENEW', 'W8485_ONE')
+    out, errs = [], []
+    for world, wnum, team, stem in cases:
+        keep = {k: os.environ.get(k) for k in keys}
+        try:
+            os.environ.update(W8485_BUILD=exe, W8485_WORLD=world, W8485_WNUM=wnum, W8485_K='108+', W8485_NOSACK='1', W8485_RENEW='1',
+                              W8485_ONE='1', W8485_TEAM=team)
+            ok, msg = world8485()
+        finally:
+            for k, v in keep.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        car = os.path.join(RUNS, w84_tag() + '_1', 'SWOS', 'W84A.CAR')
+        if not (ok and os.path.exists(car)):
+            errs.append(f'{team}: no W84A.CAR: {msg[:160]}')
+            continue
+        with Session('world_winners_names', exe, {'W84A.CAR': car}, 'dump:2', 300) as s:
+            s.wait()
+            s.send(LOAD1 + ' dump:3')
+            more = []
+            winners_page(s, more)
+        names, old = set(), set()
+        for fn in glob.glob(os.path.join(exe, 'DATA', f'{stem}.[0-9][0-9][0-9]')):
+            b = open(fn, 'rb').read()
+            names |= {b[7 + 684 * o:24 + 684 * o].split(bytes(1))[0].decode('latin-1').strip() for o in range((len(b) - 2) // 684)}
+        for fn in glob.glob(os.path.join(exe, 'DATA', 'TEAM.[0-9][0-9][0-9]')):
+            b = open(fn, 'rb').read()
+            old |= {b[7 + 684 * o:24 + 684 * o].split(bytes(1))[0].decode('latin-1').strip() for o in range((len(b) - 2) // 684)}
+        last = [x.strip() for m in more for x in m]
+        blk = winner_blocks(last)
+        vals = [v for k, v in blk.items() if v and v not in ('DA GIOCARE', 'IN CORSO') and not k.startswith('VINCITORI')]
+        if wnum in WN_NONE:                    # (the base world: the page stays as it was - only the current season's)
+            if last:
+                errs.append(f'{team}: a last-season page appeared where the world has none {last[:6]}')
+        elif not (last and last[0].startswith('VINCITORI ') and vals):
+            errs.append(f'{team}: no last-season page {last[:6]}')
+        else:
+            bad = [v for v in vals if v not in names]
+            if bad:
+                errs.append(f'{team}: winners {bad} are not clubs of {stem} files (blocks {blk})')
+        out.append(f'{team}: {blk}')
+    return not errs, '; '.join(errs + out)[:1500]
+
+
+@scenario
 def gk_gloves_dark():
     """4.2 gloves gate item (Regia 14/11): a World 2026-27 friendly whose HUMAN club has a dark-skinned goalkeeper (default MILAN, MIKE
     MAIGNAN, face 2): at the kick-off every keeper sprite's hand pixels are white (kits_check, w27) whatever the skin, and the home keeper's
@@ -39834,74 +43210,7 @@ def gk_gloves_dark():
     return not errs, '; '.join(errs + info)
 
 
-@scenario
-def world_s7cross_winners_same():
-    """S7 (4.2, MC 14/11, cf-st-s7.md gate): an S7 career that does NOT cross keeps the VINCITORI last-season page byte-identical to
-    today. INTER (Serie A, file 102; S7W_TEAM overrides: 'EUROPA,ITALIA,SERIE C GIRONE A,UNION BRESCIA' shows NO last-season page in either path) forced 10th: no crossing (S7_LOG: the club stays in file 102). Season 1 played, saved
-    at season 2's start, loaded; the last-season page read with the career club's winner word as written (CN_ST.pad[2] = 'W', the S7
-    path) and again with the marker poked to 0 (the old CF_ST path = today's page): the two pages' lines must be identical, and the
-    page must exist (VINCITORI ..., a winner block). Control: the page's winner blocks name clubs of the Serie C file."""
-    import json
-    env = s7_env({'GPLAY_FORCE': '10'})
-    if env is None:
-        return True, 'SKIP: S7_PACK (the shaped Italy pack) or internal world5tm-h2 missing'
-    exe = os.environ.get('S7_BUILD') or build('s7cross_wnsame', env=env)
-    sy = json.load(open(os.path.join(exe, 'ITALIAN.syms.json')))
-    s7 = sy.get('s7swap', {})
-    if 'S7_CLOG' not in s7 or 'CN_ST' not in sy.get('gplay', {}):
-        return False, f'{exe}: no S7 swap builder / CN_ST label'
-    keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_RENEW', 'W8485_ONE', 'W8485_HEX')
-    keep = {k: os.environ.get(k) for k in keys}
-    sel = s7['S7_SELTEAM'][1]
-    try:
-        os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM=os.environ.get('S7W_TEAM', 'EUROPA,ITALIA,SERIE A,INTER'),
-                          W8485_WNUM='5', W8485_K='108+', W8485_NOSACK='1', W8485_RENEW='1', W8485_ONE='1',
-                          W8485_HEX=f'o4/{s7["S7_LOG"][1]:x}:8,o4/{s7["S7_CLOG"][1]:x}:6,{sel:x}:8')
-        ok, msg = world8485()
-    finally:
-        for k, v in keep.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
-    errs, info = [], []
-    check(ok, msg[:300], errs)
-    f1 = os.path.join(RUNS, w84_tag() + '_1', 'session.log')
-    hx = [(ln.split()[1], bytes.fromhex(ln.split()[2])) for ln in (open(f1, errors='replace').read().splitlines()
-                                                                    if os.path.exists(f1) else [])
-          if ln.startswith('HEX ') and len(ln.split()) > 2]
-    cl = [struct.unpack('<HHh', b) for o, b in hx if o == f'o4/{s7["S7_CLOG"][1]:x}']
-    sl = [struct.unpack('<HHHH', b)[0] for o, b in hx if o == f'{sel:x}']
-    if [c for c in cl if c[1]] or not sl or sl[-1] & 0xFF != 102:
-        return False, f'SETUP (not the situation under test): the career club crossed {[(hex(a), hex(b)) for a, b, _ in cl if b]} / selTeamNumber {[hex(x) for x in sl[-2:]]} (want none, file 102) [{msg[:100]}]'
-    car = os.path.join(RUNS, w84_tag() + '_1', 'SWOS', 'W84A.CAR')
-    if not (ok and os.path.exists(car)):
-        return False, f'no W84A.CAR: {msg[:200]}'
-    cn = sy['gplay']['CN_ST']
-    with Session('world_s7cross_winners_same', exe, {'W84A.CAR': car}, 'dump:2', 300) as s:
-        s.wait()
-        s.send(LOAD1 + ' dump:3')
-        pad2 = s.result.read(s.result.base2 + cn[1] + 3, 1)[0] if cn[0] == 2 else None
-        info.append(f'CN_ST.pad[2] after the load: {pad2!r}')
-        check(pad2 == ord('W'), f'CN_ST.pad[2] = {pad2!r} after the load (want 87 = W: the S7 winner word is stored)', errs)
-        more1 = []
-        winners_page(s, more1)
-        s.poke(s.result.base2 + cn[1] + 3, b'\x00')            # (the marker off: cf_last1 takes the old CF_ST path = today's page)
-        for _ in range(8):                                     # back to the career menu, then the page again
-            if 'PROSS. PARTITA' in s.screen().texts():
-                break
-            press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
-        more2 = []
-        winners_page(s, more2)
-    l1 = [[x.strip() for x in m] for m in more1]
-    l2 = [[x.strip() for x in m] for m in more2]
-    check(bool(l1) and l1[0] and l1[0][0].startswith('VINCITORI '), f'S7 page: no last-season page {l1[:1]}', errs)
-    check(l1 == l2, f'the last-season page differs: S7 path {l1[:1]} vs CF path {l2[:1]}', errs)
-    info.append(f'last-season page {l1[:1]}')
-    return not errs, '; '.join(errs + info)[:900]
 __import__('pidprobe').register(sys.modules[__name__])   # 4.3 pid: slot-write probe (tools/pidprobe.py)
-
-
 if __name__ == '__main__':
     sys.exit(main(sys.argv[1:]))
 

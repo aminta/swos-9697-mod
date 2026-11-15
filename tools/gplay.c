@@ -43,6 +43,17 @@ enum { PO_EXT = 0x40 };                 /* (4.2 s3shape: kind | 0x40 - an extens
                                            members i .. j-1 first) */
 enum { E_DIRECT = 1, E_LEVEL, E_SEEDED, E_BEST };
 static const u8 *ents_of(const u8 *s) { return s + 6 + (s[0] & PO_EXT ? 1 + s[6] : 0); }
+/* 4.2 S3 glue (MC 14/11): the career-club path (playable / gap_done / gp_need / ko_build / build_game / rbyte) is shared with
+   every shipped ko_playoffs country, so its S3 changes sit under GP_S3SKIP (the S3 builds: a pack with the Serie B play-off
+   in ko_playoffs): KIND / ENTS expand to the old expressions otherwise, the other additions are compiled out - the
+   non-S3 exes stay byte-identical to 42-int. */
+#if GP_S3SKIP
+#define KIND(s) ((s)[0] & 0x3F)
+#define ENTS(s) ents_of(s)
+#else
+#define KIND(s) ((s)[0])
+#define ENTS(s) ((s) + 6)
+#endif
 enum { K_TITLE = 5, K_CONT = 6, K_PROM = 7, K_STAGE = 8, GS = 2, BEST_LOSER = 0x3F };
 enum { PO_SUPER = 4, PO_SKIP2 = 0x80 };                  /* (a play-off spec's flag, pack 'supercup': not played at the season end) */
 enum { PO_DECIDER = 1 };                /* (4.2, Serie D Art. 51 c.6: flag bit 0 - 'skip_qualified' of the europe kind,
@@ -66,6 +77,7 @@ struct gp_in {
                                            group contest's (the Poule): pl_w[0] / [1] = its champion / runner-up */
     u8 pi[2], sim[SDX];                 /* gp_need: the play-offs to play (spec index, 0xFF), divisions simulated early */
     u16 pl_w[KT];                       /* gp_end: the played play-off's tie winners (team words, 0 = not played) */
+    u16 pl_fw, pl_fl;                   /* 4.2: its final's winner, loser (a title play-off's champion, runner-up) */
 };
 struct gp_mv { u16 glob, team; s8 delta; u8 pad[3]; };
 struct gp_res { u8 kind, div; u16 team[2], glob[2]; };     /* title: [0] the champion; continental: winner, loser */
@@ -1118,7 +1130,12 @@ static void wn_add(int type, int idx, u16 team) {
    tables kept) and rewrites WN_ST as the last season. */
 enum { WN_PRE = 'p' };
 u8 GP_PRE;
-__attribute__((minsize)) static u32 wn_find(int ty, int ix, int pre) {   /* the last season's entry (before a marker), or (pre) this
+#if GP_GPLX
+#define GP_XS                           /* (4.2 GPLX: gplx.c in obj4 calls it) */
+#else
+#define GP_XS static
+#endif
+__attribute__((minsize)) GP_XS u32 wn_find(int ty, int ix, int pre) {   /* the last season's entry (before a marker), or (pre) this
                                            season's previewed one (after its marker) */
     int i = 0;
     if (pre) {
@@ -1151,6 +1168,32 @@ static void pot_perm(const u8 *s, int *pm) {
    finalist (the same preclusions); both precluded, the 4th of the winner's group; the club taking it from 4th-10th
    leaves its group's play-off and that group scrolls (the places below move up one, the 11th comes in). */
 u16 GP_CUPW, GP_CUPF;                   /* (the glue: the cup's winner and other finalist, team words; 0 unknown) */
+#if GP_S3SKIP
+/* The cup place: cuprule.c's cup_rule - the ONE implementation (MC 15/11, FIGC C.U. 209/A), a leaf TU in obj4's S3C band that
+   gplay's cup_code (the season-end play-off, GP_IN's tables) and dplay's career contest (DP_IN's tables) both call on a view
+   (cupview.h) of the groups' final tables, the cup's winner and finalist, the play-out gap and the rule (real: C.U. 209/A
+   II.1-II.2; else the Mod's 4.1 rule). Its result: the place g * 32 + k (k from 0), and the scroll: the club of group sg
+   leaves its play-off from place sfrom (1-based; 0 none). The host tests include it (GP_RULE_INLINE). */
+#include "cupview.h"
+#ifdef GP_RULE_INLINE
+#include "cuprule.c"
+#else
+extern int cup_rule(struct cup_view *v);
+#endif
+static int cup_code(const u8 *e) {
+    struct cup_view v;
+    int d0 = e[1], ng = e[2], r;
+    v.ng = ng < 4 ? ng : 4; v.gap = e[3] & 0x7F; v.real = e[3] >> 7; v.w = GP_CUPW; v.f = GP_CUPF;
+    for (int g = 0; g < v.ng; g++) {
+        int d = d0 + g;
+        v.t[g] = (const struct cv_row *)(d < GP_IN.nd ? GP_IN.t[d] : GP_IN.t[0]);
+        v.n[g] = d < GP_IN.nd ? GP_IN.n[d] : 0;
+    }
+    if ((r = cup_rule(&v)) < 0) return -1;
+    if (v.sfrom) { x_sdiv = d0 + v.sg; x_sfrom = v.sfrom; }
+    return (d0 + (r >> 5)) * GT + (r & 31);
+}
+#else
 static int cup_out(int d, int k, int gap) {     /* place k (from 0) precluded */
     const struct gp_row *t = GP_IN.t[d];
     int n = GP_IN.n[d];
@@ -1181,10 +1224,20 @@ static int cup_code(const u8 *e) {
         if (GP_IN.n[d] > 10 && (b < 0 || better(d * GT + 10, b))) b = d * GT + 10;
     return b;
 }
+#endif
 static void draw(int *c, int n) {       /* a draw: c[0 .. n) shuffled */
     for (int i = n - 1; i > 0; i--) { int j = below(i + 1), x = c[i]; c[i] = c[j]; c[j] = x; }
 }
 
+#ifndef GP_S3SKIP
+#define GP_S3SKIP 0
+#endif
+#if GP_S3SKIP
+/* (4.2 S3 glue, MC's guard: bit i = play-off i of the country's spec is not run THIS season end - dplay finished the Serie B
+   phase of an old save (gplay.py gp_end sets it from dplay's DP_BHOLD, only then). Transient: gp_season clears it at its end;
+   never saved; 0 when nothing holds. Compiled in S3 builds only.) */
+u32 GP_SKIPPO;
+#endif
 GP_KOSIZE void gp_season(void) {
     const u8 *s = GP_IN.spec;
     u32 h = 0;
@@ -1240,6 +1293,13 @@ GP_KOSIZE void gp_season(void) {
             s = r;
             continue;
         }
+#if GP_S3SKIP
+        if (GP_SKIPPO >> (pidx & 31) & 1) {     /* (S3 guard: dplay's B phase finished this one; its moves are dplay's) */
+            for (int k = nr; k; k--) r += 6 + 2 * r[0];
+            s = r;
+            continue;
+        }
+#endif
         int club[GN], ok = kind == 1 || kind == 4 || kind == K_TITLE || kind == K_CONT || kind == K_STAGE;
         const struct gp_dec *dec = kind == K_STAGE ? stage_dec(wdiv) : 0;   /* (decided mid-season) */
         if (dec) ok = 0;
@@ -1386,6 +1446,7 @@ GP_KOSIZE void gp_season(void) {
             r = m + 2 * ties;
         }
         if (ldiv == RESERVE) ldiv = GP_IN.nd;   /* (the reserve: out of every division) */
+        const int pfin = kind == K_TITLE && !GP_IN.pl_t2 && GP_IN.pl_pi == pidx + 1 && team_club(GP_IN.pl_fw) >= 0;
         if (kind == K_STAGE) {                  /* a stage title: its champion / runner-up, no move, no league title */
             struct gp_res *x = (wdiv & 3) < 3 ? &sres_of(wdiv >> 2)[wdiv & 3] : 0;
             if (x && dec) {
@@ -1399,6 +1460,9 @@ GP_KOSIZE void gp_season(void) {
             }
         } else if (kind == K_TITLE && GP_IN.pl_t2 && GP_IN.pl_pi == pidx + 1 && team_club(GP_IN.pl_w[0]) >= 0) {
             result(kind, team_club(GP_IN.pl_w[0]), team_club(GP_IN.pl_w[1]));   /* (played: a group contest's final) */
+        } else if (pfin) {                      /* 4.2: played: the contest's own final, not the re-run's (its seeds may
+                                                   differ from the league end's: RC3 world_title_mlt) */
+            result(kind, team_club(GP_IN.pl_fw), GP_IN.pl_fl ? team_club(GP_IN.pl_fl) : -1);
         } else if (ok && (kind == K_TITLE || kind == K_CONT) && glast >= 0 && !kog) {   /* a final group: its 1st (2nd) */
             result(kind, P[glast], np - glast > 1 ? P[glast + 1] : -1);
         } else if (ok && (kind == K_TITLE || kind == K_CONT) && last >= 0) {   /* the last tie's winner (loser) */
@@ -1428,6 +1492,8 @@ GP_KOSIZE void gp_season(void) {
                                                                                 : 0xFFFF);
         else if (kind == K_TITLE && GP_IN.pl_t2 && GP_IN.pl_pi == pidx + 1)
             wn_add('K', pidx, GP_IN.pl_w[0] ? GP_IN.pl_w[0] : 0xFFFF);
+        else if (pfin)
+            wn_add('K', pidx, GP_IN.pl_fw);
         else if (ok && kind != 4 && (glast >= 0 || last >= 0))
             wn_add('K', pidx, row(glast >= 0 && !(kog && last >= 0) ? P[glast] : W[last])->team);
         if (ok && kind == K_TITLE && glast < 0)  /* (a title play-off's last three ties: the MLS conference finals) */
@@ -1441,6 +1507,9 @@ GP_KOSIZE void gp_season(void) {
         }
         s = r;
     }
+#if GP_S3SKIP
+    GP_SKIPPO = 0;                              /* (transient: this season end's only) */
+#endif
     wn_on = 0;
     x_sfrom = 0; x_lvl = 0;                     /* (4.2: this season end's only - a contest reads the places as they are) */
     if (ss_used && !GP_PRE) SSB->fresh = 0;   /* (this league's stage tables used: next season's are new ones) */
@@ -1548,8 +1617,14 @@ static int ent_club(const u8 *e, int kind) {    /* an entrant -> its club (divis
 static int playable(const u8 *s) {      /* knockouts only (promotion, placement, playout, title, continental), entrants [div, place]
                                            or stage places, members entrants / W / L */
     int n = s[1], nr = s[2], nt = 0;
-    const u8 *e = s + 6, *r = e + 4 * n;
-    if ((s[0] < 1 || (s[0] > 6 && s[0] != K_STAGE) || s[0] == 2) || n > KN || nr > KR || nr < 1) return 0;   /* (not 'europe': uefaq's) */
+    const u8 *e = ENTS(s), *r = e + 4 * n;
+    if ((KIND(s) < 1 || (KIND(s) > 6 && KIND(s) != K_STAGE) || KIND(s) == 2) || n > KN || nr > KR || nr < 1) return 0;   /* (not 'europe': uefaq's) */
+#if GP_S3SKIP
+    if (s[0] & PO_EXT)                  /* (S3 step 1: the Serie B play-off's direct_gap only - rank 'level', seeded rounds and
+                                           best_first are Serie C's, step 2, not played yet) */
+        for (const u8 *x = s + 7; x < s + 7 + s[6]; x += x[0] == E_LEVEL ? 1 : x[0] == E_BEST ? 4 : 2)
+            if (x[0] != E_DIRECT) return 0;
+#endif
     if (s[5] & PO_SUPER) return 0;      /* (4.0.5: played as the next season's national supercup, sc_step_c) */
     for (int i = 0; i < n; i++)
         if (e[4 * i] != 0 && e[4 * i] != 3 && e[4 * i] != 5 && e[4 * i] != 6) return 0;   /* (5: the Trofeo, built by then_build; 6: Malta's split seeds) */
@@ -1557,6 +1632,11 @@ static int playable(const u8 *s) {      /* knockouts only (promotion, placement,
         if (r[1] < 1 || r[1] > 3 || (r[1] == 3 && k == nr - 1)) return 0;   /* (no group round; a series: not last) */
         for (int i = 0; i < 2 * r[0]; i++)
             if ((r[6 + i] >= BEST_LOSER && r[6 + i] < 0x80) || (k == 0 && r[6 + i] >= 0x80)) return 0;
+#if GP_S3SKIP
+        if (r[3] == LV_BETTER_PTS && r[0] != 1) return 0;   /* (decided by the two clubs' points: one tie a round; no shipped
+                                           spec has levels 6 / 7 - the Serie B play-out has this level without an extension) */
+        if (r[3] == LV_SECOND) return 0;    /* (a seeded round's: step 2) */
+#endif
         nt += r[0];
         r += 6 + 2 * r[0];
     }
@@ -1697,12 +1777,20 @@ void t2_pre(const u8 *con, u8 *diy, u32 sel) {
 
 static int gap_done(const u8 *s) {      /* 4.2: a one-round play-off whose ties are all decided by its gap on the final
                                            table (no tie to play: gp_season's 'too far apart') - not the club's contest */
-    const u8 *e = s + 6, *r = e + 4 * s[1];
+    const u8 *e = ENTS(s), *r = e + 4 * s[1];
+#if GP_S3SKIP
+    if (s[0] & PO_EXT)                  /* (S3: direct_gap - entrant 0 wins, nothing to play, if g+ points ahead of entrant 1) */
+        for (const u8 *x = s + 7; x < s + 7 + s[6]; x += x[0] == E_LEVEL ? 1 : x[0] == E_BEST ? 4 : 2)
+            if (x[0] == E_DIRECT) {
+                int a = ent_club(e, KIND(s)), b = ent_club(e + 4, KIND(s));
+                if (a >= 0 && b >= 0 && (int)row(a)->pts - (int)row(b)->pts >= x[1]) return 1;
+            }
+#endif
     if (s[2] != 1 || !r[5] || (r[1] & 0x80)) return 0;
     for (int i = 0; i < r[0]; i++) {
         int a = r[6 + 2 * i], b = r[7 + 2 * i];
         if (a >= s[1] || b >= s[1]) return 0;
-        a = ent_club(e + 4 * a, s[0]); b = ent_club(e + 4 * b, s[0]);
+        a = ent_club(e + 4 * a, KIND(s)); b = ent_club(e + 4 * b, KIND(s));
         if (a < 0 || b < 0) return 0;
         int d = (int)row(a)->pts - (int)row(b)->pts;
         if (d < r[5] && -d < r[5]) return 0;
@@ -1720,13 +1808,13 @@ u32 gp_need(void) {
     if (GP_FORCE) { int f = gp_force(); if (f >= 0) m = f; }
     if (GP_IN.gtype == 4 && m < 0) return 0;
     for (int pi = 0; cnt < (GP_IN.gtype == 4 ? 1 : 2); pi++) {
-        const u8 *s = po_at(pi), *e = s ? s + 6 : 0;
+        const u8 *s = po_at(pi), *e = s ? ENTS(s) : 0;
         if (!s) break;
-        if ((!playable(s) && !(GP_IN.gtype == 4 && t2_shape(s, 0))) || s[0] == K_STAGE || gap_done(s)) continue;
+        if ((!playable(s) && !(GP_IN.gtype == 4 && t2_shape(s, 0))) || KIND(s) == K_STAGE || gap_done(s)) continue;
                                                     /* (stage titles: gp_build, mid-season; a group contest: careers) */
         int in = 0, all = 1;
         for (int i = 0; i < s[1]; i++) {
-            int c = ent_club(e + 4 * i, s[0]);
+            int c = ent_club(e + 4 * i, KIND(s));
             if (c == d0 * GT + m) in = 1;
             if (e[4 * i + 1] != d0) all = 0;
         }
@@ -1873,6 +1961,13 @@ static int build_game(struct gp_ko *k, int g) {
         if (np >= KP) break;
         k->pa[np] = a; k->pb[np] = b; k->pw[np] = NOC; k->ptie[np++] = t;
     }
+#if GP_S3SKIP
+    if (k->rs[r][3] == LV_BETTER_PTS && np > k->gp0[g]) {   /* (S3: level -> the better placed, unless the two are level on
+                                           points: then e.t. + penalties - the round byte; one tie a round, extension specs) */
+        int pa = k->pa[k->gp0[g]], pb = k->pb[k->gp0[g]];
+        k->rb[g] = (u8)((k->rb[g] & ~0x14) | (k->pts[pa] == k->pts[pb] ? LV_BITS_ET_PENS : 0));
+    }
+#endif
     k->gp0[g + 1] = np;
     return np - k->gp0[g];
 }
@@ -1880,7 +1975,12 @@ static int build_game(struct gp_ko *k, int g) {
 static u8 rbyte(int legs, int level) {  /* (away goals: the contest's header, gp_lend_c) */
     static const u8 lv[6] = { LV_BITS_BETTER, LV_BITS_ET_PENS, LV_BITS_ET, LV_BITS_PENS, LV_BITS_ET_PENS,
                               LV_BITS_BETTER };
+#if GP_S3SKIP
+    return (legs == 2 ? 0x80 : 0x01) | (level >= 6 ? LV_BITS_BETTER : lv[level]);   /* (S3: better_pts / second: the better
+                                           placed; build_game adds e.t. + penalties when level on points) */
+#else
     return (legs == 2 ? 0x80 : 0x01) | lv[level < 6 ? level : 1];
+#endif
 }
 
 /* a group contest (t2_shape) as the game's type 2 in slot 3: the entrants in group order, the Champions Cup's header
@@ -1961,14 +2061,14 @@ static int ko_t2(struct gp_ko *k, const u8 *s, int pi, int cid, const struct t2s
 
 /* a contest for play-off pi in slot `slot` (id cid): k filled, 1 if there is something to play */
 static int ko_build(struct gp_ko *k, int pi, int slot, int cid) {
-    const u8 *s = po_at(pi), *e = s + 6, *r = e + 4 * s[1];
+    const u8 *s = po_at(pi), *e = ENTS(s), *r = e + 4 * s[1];
     int n = s[1];
     struct t2s x;
     by_rec = s[5] & 2;
     if (GP_IN.gtype == 4 && t2_shape(s, &x)) return ko_t2(k, s, pi, 0xFE, &x);   /* (career: slot 3, id FE) */
     k->bye[5] = k->bye[6] = k->bye[7] = 0;              /* (KT2: a knockout) */
     k->magic = 0;
-    k->slot = slot; k->cid = cid; k->pi = pi; k->kind = s[0]; k->n = n; k->nrs = s[2]; k->ldiv = s[4];
+    k->slot = slot; k->cid = cid; k->pi = pi; k->kind = KIND(s); k->n = n; k->nrs = s[2]; k->ldiv = s[4];
     k->ntie = 0; k->ngr = 0; k->gcur = 0;
     for (int i = 0; i < KT; i++) k->tw[i] = k->tl[i] = NOC;
     for (int j = 0; j < k->nrs; j++) {
@@ -1988,7 +2088,7 @@ static int ko_build(struct gp_ko *k, int pi, int slot, int cid) {
     int pm[GN];
     pot_perm(s, pm);                        /* (4.0.1: a drawn pot; else the identity) */
     for (int i = 0; i < n; i++) {
-        int c = ent_club(e + 4 * pm[i], s[0]);
+        int c = ent_club(e + 4 * pm[i], KIND(s));
         if (c < 0) return 0;
         k->ient[i] = i; k->code[i] = c;
         k->prio[i] = e[4 * pm[i]] == 3 ? e[4 * pm[i] + 2] - 1 : c > 255 ? 255 : c;   /* (stage entrants: the stage place) */
@@ -3107,6 +3207,7 @@ void gp_played_c(void) {
     struct gp_ko *k = &GP_ST.ko[0];
     GP_IN.pl_pi = 0;
     GP_IN.pl_t2 = 0;
+    GP_IN.pl_fw = GP_IN.pl_fl = 0;
     if (k->kind == K_CUPD) return;      /* (a Coppa Italia Serie D tie: not a play-off of the spec) */
     if (GP_ST.magic != MAGIC || GP_ST.season != GP_SEAS || k->magic != MAGIC || k->season != GP_SEAS) return;
     GP_IN.pl_pi = k->pi + 1;
@@ -3119,6 +3220,11 @@ void gp_played_c(void) {
     }
     resolve(k);
     for (int t = 0; t < KT; t++) GP_IN.pl_w[t] = t < k->ntie && k->tw[t] != NOC ? k->team[k->tw[t]] : 0;
+    int f = k->ntie - 1;                /* (4.2: its final - gp_season's title play-off result) */
+    if (f >= 0 && f < KT && k->tw[f] != NOC) {
+        GP_IN.pl_fw = k->team[k->tw[f]];
+        GP_IN.pl_fl = k->tl[f] != NOC && k->tl[f] != k->tw[f] ? k->team[k->tl[f]] : 0;
+    }
 }
 
 #ifndef GP_GSON
@@ -4428,17 +4534,21 @@ enum { CN_N = 32 };
 struct cn_state { u8 season, pad[3]; u8 name[CN_N]; };
 struct cn_state CN_ST;                  /* 4.0.5: the career club's division at the last season end (its name) */
 const u32 CN_SIZE = sizeof(struct cn_state);
-static u32 cf_last1(void) {              /* 4.0.5 (gp_wn_c 'E', last season): the 1st of the career club's level */
-#if GP_S7
-    if (CN_ST.pad[2] == 'W' && (u8)(CN_ST.season + 1) == GP_SEAS)    /* (4.2 S7: the career club's OWN last season, kept
-                                           as a word by cf_cap_c - a club that crossed files since is still its old division's) */
+static u32 cf_last1(void) {              /* 4.0.5 (gp_wn_c 'E', last season): the 1st of the career club's division */
+    if (CN_ST.pad[2] == 'W' && (u8)(CN_ST.season + 1) == GP_SEAS)    /* (the career club's OWN last division's 1st, kept
+                                           as a word by cf_cap_c - every build since 4.2 (MC 15/11; S7 4.2 before): a club
+                                           that crossed files since (S7, WSITES row 'CN') is still its old division's) */
         return (u32)(CN_ST.pad[0] | CN_ST.pad[1] << 8);
-#endif
     if (CF_ST.magic != 0x4643 || (u8)(CF_ST.season + 1) != GP_SEAS || (GP_MGR & 0xFF) != CF_ST.file) return 0xFFFE;
-    int lv = CF_ST.rank[GP_MGR >> 8] >> 5;
+    int lv = CF_ST.rank[GP_MGR >> 8] >> 5, hit = -1;    /* (no 'W': a save from before it, the first season end after
+                                           loading - CF_ST's places have no group: the 1st of the level only when the level
+                                           has ONE, else unknown, no line - was the lowest ordinal of every group's 1st) */
     for (int i = 0; i < 256; i++)
-        if (CF_ST.rank[i] == (1 | lv << 5)) return (u32)CF_ST.file | (u32)i << 8;
-    return 0xFFFE;
+        if (CF_ST.rank[i] == (1 | lv << 5)) {
+            if (hit >= 0) return 0xFFFE;
+            hit = i;
+        }
+    return hit < 0 ? 0xFFFE : (u32)CF_ST.file | (u32)hit << 8;
 }
 #ifndef CF_SEED
 #define CF_SEED 0
@@ -4471,15 +4581,15 @@ void cf_cap_c(u32 dv, const u8 *diy, u32 season) {     /* a division's final tab
             int i = 0;
             for (; i < CN_N - 1 && diy[4 + i]; i++) CN_ST.name[i] = diy[4 + i];
             CN_ST.name[i] = 0;
-#if GP_S7
-            {                           /* (4.2 S7, cf-st-s7.md: the 1st of this division, as the career club's own last
-                                           season: its WORD (walked by WSITES row 'CN' +1: a winner that crosses at a
-                                           later swap keeps its identity); pad[2] = 'W' marks it - word 0 is a real club) */
+            {                           /* (cf-st-s7.md: the 1st of this division, as the career club's own last
+                                           season: its WORD (S7: walked by WSITES row 'CN' +1: a winner that crosses at a
+                                           later swap keeps its identity); pad[2] = 'W' marks it - word 0 is a real club.
+                                           Every build since 4.2 (MC 15/11): cf_last1's group-blind fallback picked
+                                           another group's 1st on a level of 2+ groups; S7 builds only before) */
                 int r0 = (diy[0x6D] | diy[0x6E] << 8) / 0x12;
                 u16 w0 = (u16)(diy[0x12D + 2 * r0] | diy[0x12E + 2 * r0] << 8);
                 CN_ST.pad[0] = (u8)w0; CN_ST.pad[1] = (u8)(w0 >> 8); CN_ST.pad[2] = 'W';
             }
-#endif
         }
         if ((w & 0xFF) != CF_ST.file) continue;
         const u8 *dt = cf_dt(CF_ST.file);
@@ -4570,43 +4680,20 @@ u32 GP_SCFIRST;                         /* (the glue: the career's first season 
 u32 SC_TRACE;                           /* (the harness: 1 built, 2 final built, 0x81 summer skipped in season 1, 0x82
                                            entrants unknown, 0x84 career club not in it, | 0x40 decided) */
 
-static u16 sc_place(int file, int place) {     /* last season's top-division club at place (CF_ST), 0 = unknown */
-    if (CF_ST.magic != CF_MAGIC || CF_ST.file != file) return 0;
-    for (int i = 0; i < 256; i++) if (CF_ST.rank[i] == place) return (u16)(file | i << 8);   /* (level 0 << 5) */
-    return 0;
-}
 static int sc_rank(u16 w) {                    /* last season's place (top division), 9 = none */
     if (CF_ST.magic != CF_MAGIC || CF_ST.file != (w & 0xFF)) return 9;
     int r = CF_ST.rank[w >> 8];
     return r && r < 32 ? r : 9;
 }
-static u16 sc_cup(int id, int fin) {           /* the stored cup winner (fin 0) / finalist (1), 0 = unknown */
-    if ((SC_ST[0] | SC_ST[1] << 8) != 0x4353) return 0;
-    for (int i = 0; i < SC_ST[2] && i < SC_NE; i++) {
-        const u8 *e = SC_ST + SC_H + 12 * i;
-        if (e[1] == id) return (u16)(fin ? e[8] | e[9] << 8 : e[4] | e[5] << 8);
-    }
-    return 0;
-}
-static u16 sc_rule(const u8 *e, int r) {
-    switch (r & 15) {
-    case SCR_CHAMP: return sc_place(e[0], 1);
-    case SCR_SECOND: return sc_place(e[0], 2);
-    case SCR_CUPW: return sc_cup(e[1], 0);
-    case SCR_CUPF: return sc_cup(e[1], 1);
-    case SCR_THIRD: return sc_place(e[0], 3);
-    case SCR_FOURTH: return sc_place(e[0], 4);
-    case SCR_UCL: case SCR_UEL: case SCR_UECL: {   /* (4.0.6: last season's snapshot, SC_U +6) */
-        int i = (r & 15) - SCR_UCL;
-        u16 w = (u16)(SC_U[6 + 2 * i] | SC_U[7 + 2 * i] << 8);
-        return (u8)(SC_U[3] + 1) == GP_SEAS && w != 0xFFFF ? w : 0;
-    }
-    case SCR_TITLE0: case SCR_TITLE1:   /* (4.0.5 MEX: last season's stage-title winner, play-off e[30] / e[31]: WN_ST) */
-        if (WN_ST.magic != WN_MAGIC || (u8)(WN_ST.season + 1) != GP_SEAS) return 0;
-        { u32 w = wn_find('K', e[30 + (r & 15) - SCR_TITLE0], 0); return w == 0xFFFE ? 0 : w; }
-    }
-    return 0;
-}
+/* 4.2 GPLX (MC 15/11: gplay was 16 B free in the S3 release shape, h3s): the supercup entrants' rule (sc_rule, with
+   sc_place / sc_cup) lives in tools/gplx.c, linked into obj4's GPLX band (swreg.GPLX_AT) in builds with worlds
+   (GP_GPLX); the other builds and the host tests include it here. */
+#if GP_GPLX
+u16 sc_rule(const u8 *e, int r);
+#else
+#define GP_GPLX_INLINE 1
+#include "gplx.c"
+#endif
 static void sc_ko(struct gp_ko *k, const u8 *e, u16 home, u16 away, int final) {
     int w = final ? e[7] : e[3];
     ko_one(k, home, away, w, w + 1, e[4], K_SC, e[5], e[0], e + 20);
@@ -4631,6 +4718,17 @@ static const u8 *usc_entry(void) {     /* 4.0.6 the UEFA Super Cup's GP_SCT entr
 static int usc_live(void) {             /* 4.0.6: slot 4's supercup tie this season is the UEFA Super Cup's */
     return SC_U[0] == GP_SEAS && SC_U[1] == 1;
 }
+u32 GP_SCROW;                            /* (4.2 supercups-s1: gp_scrow_c's trace - week << 16 | count) */
+u32 gp_scrow_c(const u8 *row) {        /* 4.2 supercups-s1 (MC 15/11): the fixture list's slot-4 row of this season's
+                                           played UEFA Super Cup (its week, the career club's tie decided: SC_U +4 the
+                                           winner) - its short name (STR_BASE-relative), not the label of the national
+                                           supercup slot 4 holds now; 0 = the slot's label */
+    const u8 *e = usc_entry();
+    if (!e || !row || row[0] != 4 || row[1] != e[3]) return 0;
+    if (SC_U[0] != GP_SEAS || SC_U[1] != 3 || !(SC_U[4] | SC_U[5])) return 0;
+    GP_SCROW = (u32)row[1] << 16 | ((GP_SCROW + 1) & 0xFFFF);   /* (the harness: the row's week, draws relabelled) */
+    return (u32)(e[24] | e[25] << 8 | e[26] << 16 | (u32)e[27] << 24);
+}
 static int usc_step(void) {             /* 4.0.6 the UEFA Super Cup at the advance: 1 = the career club's tie built,
                                            -1 = its tie pending (slot 4 held), 0 = nothing (the national one next) */
     const u8 *e = usc_entry();
@@ -4640,12 +4738,19 @@ static int usc_step(void) {             /* 4.0.6 the UEFA Super Cup at the advan
     SC_U[0] = GP_SEAS; SC_U[1] = 3; SC_U[2] = 0; SC_U[4] = SC_U[5] = 0;
     if (GP_SCFIRST && (e[2] & 0x7F) > 1) { SC_TRACE = 0x91; return 0; }   /* (played before the world's first season) */
     u16 c[2];
-    c[0] = sc_rule(e, e[8]);
-    c[1] = sc_rule(e, e[9]);
+    if (GP_SCFIRST) {                   /* (4.2 supercups-s1, Davide 15/11: the world's first season plays the real 2026
+                                           edition - the entry's first_entrants words, the same field as the national
+                                           ones (MC); no season end has set the holders yet) */
+        c[0] = (u16)(e[12] | e[13] << 8);
+        c[1] = (u16)(e[14] | e[15] << 8);
+    } else {
+        c[0] = sc_rule(e, e[8]);
+        c[1] = sc_rule(e, e[9]);
 #if GP_USCFORCE
-    if (c[1] != GP_MGR) c[0] = GP_MGR;  /* (test builds, USC_FORCE=1: the career club the Champions League holder) */
+        if (c[1] != GP_MGR) c[0] = GP_MGR;   /* (test builds, USC_FORCE=1: the career club the Champions League holder) */
 #endif
-    if (c[1] && c[1] == c[0]) c[1] = sc_rule(e, e[9] >> 4);   /* (one club holds both: the Conference League's) */
+        if (c[1] && c[1] == c[0]) c[1] = sc_rule(e, e[9] >> 4);   /* (one club holds both: the Conference League's) */
+    }
     if (!c[0] || !c[1] || c[0] == c[1]) { SC_TRACE = 0x92; return 0; }
     if (c[0] != GP_MGR && c[1] != GP_MGR) { SC_TRACE = 0x94; return 0; }
     sc_ko(&GP_ST.ko[0], e, c[0], c[1], 1);

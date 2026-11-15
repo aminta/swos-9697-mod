@@ -169,7 +169,7 @@ def m2_sites(p, site):
     if mainbtn.CHOOSE[0]:                           # after mb_d0 (a build with the main menu's world switch)
         ch = mainbtn.CHOOSE[0]
         assert p.get(1, ch['site'], 1) == b'\xe8', ('ChooseTeamsDialog picker call', hex(ch['site']))
-        ext['MB_HDR'], ext['MB_STR'] = ch['HDR'], ch['STR']
+        ext['MB_HDR'], ext['MB_STR'], ext['MB_ISTR'] = ch['HDR'], ch['STR'], ch['ISTR']
         ext['MB_OMM'] = mainbtn.OMM[0]              # (4.1: the patcher's 'Original main menu' byte, set_w)
         calls.append((ch['site'], 'swe_car_tramp'))
         nat = careerworld.SITES.get('nat')
@@ -324,7 +324,7 @@ def patch(p):
         flags += (f'-DCDKN_WORK_SZ={cdkn.WORK_SZ}',)
     import fpad
     if fpad.on():                                   # 4.2 fixture port P2: fpad.c's state (FP_PORT, FP_ST) in .bss
-        flags += (f'-DFPORT_ON={fpad.PORT_SIZE}', f'-DFP_ST_SZ={fpad.ST_SIZE}')
+        flags += (f'-DFPORT_ON={fpad.PORT_SIZE}', f'-DFP_ST_SZ={fpad.ST_SIZE}', f'-DFP_SAVE_SZ={fpad.SAVE_SIZE}')
     if os.environ.get('SWEFILE_TEST') == '1':         # 4.2: the file layer's self-test buffers + SWEF_HOOK (swefile.py)
         flags += ('-DSWEFILE_TEST',)
     if imp:

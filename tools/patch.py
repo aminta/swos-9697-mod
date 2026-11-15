@@ -35,6 +35,7 @@ import menunum
 import avgprice
 import opsign
 import subcard
+import dribble
 import joyfix
 import fmtpage
 import menumusic
@@ -122,6 +123,8 @@ SHORT = {sacups.LIB_ID: b'COPA LIB.', sacups.SUP_ID: b'SUPERCOPA', sacups.CON_ID
 SHORT_INT = {'it': b'COPPA INTERC.', 'en': b'INTERC. CUP', 'fr': b'COUPE INTERC.', 'de': None}   # WELTPOKAL is short
 
 
+
+
 def short_names(p, area, lang):
     """Second name dword of the SA, CAF, CONCACAF and Asian cups -> a short name in the new obj2 page."""
     short = dict(SHORT)
@@ -204,6 +207,7 @@ def cave_pages():
 
 LT_SPACE = []
 OBJ1MV_ON = [False]                             # 4.2: modules moved out of obj1 to obj4 swreg.OBJ1MV_AT (MC 13/11)
+R17_ON = [False]                                 # 4.2 row-17 hint (r17.py): career-world builds
 OBJ1MV_NEXT = [None]                            # (the band's next free offset)
 LR_ROOM = []                                    # 4.0.5 lpreal: [start, end] after simdraw on the coefficients page
 LG_ROOM = []                                    # 4.0.5 lgreal: [start, end] after longtable / mainbtn
@@ -266,6 +270,11 @@ def patch_exe(src, dst, remap, lang='it'):
     engine.save_item('GI', 2)                    # 4.0.6 the OPTIONS row 'goalkeeper injuries' (gkinj.py: 0 = ON; the session's
     engine.after_load('gk_load')                 # value kept by a load / a new career)
     engine.after_new('gk_new')
+    import difficulty
+    if difficulty.knobs():                       # 42-diff: the OPTIONS row DIFFICULTY (difficulty.py: DF_W's low byte, 0 =
+        engine.save_item('DF', 1)                # NORMAL; a save without it loads NORMAL; the session's level kept by a
+        engine.after_load('df_load')             # load / a new career as cpucards)
+        engine.after_new('df_new')
     import swe
     import sreg                                  # 4.2 N7: SWC1 + the club registry's section 'IT' (0 dormant: no
     swe.SWC1_SIZE = swe.SWC1_BASE + sreg.section_bytes()   # registry shape, 32 B as before; the trailer's room sums it)
@@ -370,13 +379,27 @@ def patch_exe(src, dst, remap, lang='it'):
         if lr_tabs or ct_pg else swe.OBJ4_BASE  # (4.2 AFC mode: + LR_TAB's own page, the 11th - MC 11/11 option b;
                                                 # P7: conti linked = lrank's band too, even with no tie-breaker list)
     import swreg
-    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, swreg.BOX_END // 0x1000)   # 4.2 shirtbox: se_unsh at the 13th page's top
-    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, swreg.SLOW_END // 0x1000)   # 4.2 slow (MC 12/11, 23bis exception): page 13
-    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, swreg.KITS_END // 0x1000)   # 4.2 kits (MC 12/11): page 16 + KEEPKIT's 17th
+    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.BOX_END + 0xFFF) // 0x1000)   # 4.2 shirtbox: se_unsh at the 13th page's top
+    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.SLOW_END + 0xFFF) // 0x1000)   # 4.2 slow (MC 12/11, 23bis exception): page 13
+    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.KITS_END + 0xFFF) // 0x1000)   # 4.2 kits (MC 12/11): page 16 + KEEPKIT's 17th
+    if os.environ.get('DIFF_TC') and os.environ.get('DIFF_TRACE'):    # (DIFF_TC test builds: the counters' page)
+        import difficulty as _df
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, _df.TCX_AT // 0x1000 + 1)
     swe.SWEFILE = True                                 # (4.2 KEEPKIT.DAT, kits.py: the engine's file layer, page 18)
     if xtra_on:                                        # 4.2.y T3 PRIMAVERA (MC 12/11, 23bis): its own page, the 14th
                                                        # (the pages between stay zero)
-        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, swreg.T3_END // 0x1000)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.T3_END + 0xFFF) // 0x1000)
+    import difficulty
+    if difficulty.on():                                # 42-diff: difficulty's 2 KB on page 15 (MC 12/11)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.DIFF_END + 0xFFF) // 0x1000)
+    if difficulty.knobs():                             # 4.2 DIFF2 (MC 14/11): the OPTIONS rows' overflow band
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.DIFF2_END + 0xFFF) // 0x1000)
+    import setpieces
+    if setpieces.on():                                 # 4.2 set pieces (MC 14/11): the SETPIECE band, page 0x16 (no new page)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.SETPIECE_END + 0xFFF) // 0x1000, (swreg.SPX_END + 0xFFF) // 0x1000)
+    import spmeter
+    if spmeter.on():                                   # 4.2 set pieces M3: the corner meter, test builds only (SP_METER)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, spmeter.SPM_END // 0x1000)
     import s7swap
     if s7swap.on():                                    # 4.2 S7: s7_load reads the two league files (the file layer)
         swe.SWEFILE = True
@@ -397,10 +420,24 @@ def patch_exe(src, dst, remap, lang='it'):
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.FPORT_END + 0xFFF) // 0x1000)   # band; explicit init (MC 14/11):
         engine.after_new('fp_new')                     # a new career and a load arm it, the next calendar step inits
         engine.after_process('fp_load')
+        engine.save_item('FP', fpad.SAVE_SIZE, world_only=True)   # P5 (MC option A): the port's queue + the tie in
+        engine.before_save('fp_save')                  # progress with the career (fpsave.c fp_save / fpad.c fresh's load)
+        careerworld.SEL_N = careerworld.SEL_N_FP       # (its room: a big world's save budgets 155 teams, not 159)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.FPORT2_END + 0xFFF) // 0x1000)   # (P5: fpsave.c's band, MC 15/11)
     OBJ1MV_ON[0] = bool(mkseason.worlds())             # 4.2 OBJ1MV (MC 13/11): every build with worlds (shirtedit +
     if OBJ1MV_ON[0]:                                   # instcheck; the SEASON WINNERS page when fmtpage has it)
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.OBJ1MV_END + 0xFFF) // 0x1000)   # (its band's pages, out of obj1)
-    swe.OBJ4_PAGES = sreg.obj4_pages(swe.OBJ4_PAGES)   # (4.2 N7: + the old-save import's 12th page, SREG2_AT)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.SESTRIP_END + 0xFFF) // 0x1000)   # (4.2 B1: shirtedit's strip band, MC 15/11)
+    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.PRACTICE_END // 0x1000))   # 4.2 set-piece practice (MC 14/11: the last band)
+    import dplay as _dps
+    if _dps.s3_b_mask() or _dps.s3_c_mask():                 # 4.2 S3 step 2: cuprule.c's band (S3 builds only)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.S3C_END + 0xFFF) // 0x1000)
+    if gplay.gplx_on():                                # 4.2 GPLX (MC 15/11): gplx.c's band (builds with worlds)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.GPLX_END // 0x1000))
+    R17_ON[0] = bool(mkseason.worlds())                  # 4.2 row-17 hint (r17.py, MC 15/11: a release band): only with career worlds
+    if R17_ON[0]:                                        # (long benches: the lists have more than 16 places)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.R17_END // 0x1000))
+    swe.OBJ4_PAGES = sreg.obj4_pages(swe.OBJ4_PAGES)   # (4.2 N7 / 42-s7import: + the old-save import's band, SREG2)
     if lr_tabs:                                        # (the career league's head-to-head block)
         engine.save_item('LR', lrank.LR_SIZE, world_only=True)
         import swreg                                   # 4.2: a groups stage's state (engine ST, sr_stled.c; A1's room)
@@ -466,7 +503,11 @@ def patch_exe(src, dst, remap, lang='it'):
     os.remove(grown)
     o2 = p.le.obj(2)
     obj2_free = (o2.npages - o2pages) * p.le.page_size  # the free pages: above the stack top (ESP = old vsize)
-    careerworld.BSS[0] = obj2_free + o2pages * p.le.page_size if bigw else None
+    import obj2tail                        # 5.0 NT piece 2 (MC 15/11): the tail's first bytes are named claims (bigtables' NT tables),
+    obj2tail.reset()                       # the BSS chain starts after them; no claim (every 4.x build) = no shift
+    tail0 = obj2_free + o2pages * p.le.page_size
+    nt_pre = obj2tail.plan(bigtables.tail_sizes())
+    careerworld.BSS[0] = tail0 + nt_pre if bigw else None
     assert o2.vsize <= obj2_free and p.le.esp_obj == 2 and p.le.esp <= obj2_free
     if bigw:
         careerworld.big_team_buffer(p)     # world 2025-26: countries above 93 clubs (Italy A + B + C)
@@ -495,7 +536,7 @@ def patch_exe(src, dst, remap, lang='it'):
     area = countries.Obj2Area(p, obj2_free, obj2_free + o2pages * p.le.page_size)
     if bigtables.ON[0]:
         assert bigw, 'a world numbering clubs 2000+ is a big world (careerworld.big)'
-        bigtables.retarget(p, area)             # before every user of someLeaguesTable / leaguesTableCopy
+        bigtables.retarget(p, area, tail0)             # before every user of someLeaguesTable / leaguesTableCopy
     menutab.patch(p, area)                      # 4.0: the team-choice list of > 10 competitions (Italy 2026-27: 14)
     world, caf = cafcups.structs(p, area, WORLD_CAVE)
     world = countries.patch(p, lang, area, world, cafcups.continents(caf))
@@ -555,9 +596,10 @@ def patch_exe(src, dst, remap, lang='it'):
         import shirtedit                          # 4.0.2: editable shirt numbers on the team screen (pins the team
         import instcheck                          # through benchnum's hooks); 4.0.1 instcheck: a world's missing files
         assert OBJ1MV_ON[0], 'OBJ1MV: worlds without the band (patch.py OBJ1MV_ON)'   # -> a message, not DOS. 4.2
-        cc = shirtedit.patch(p, swreg.OBJ1MV_CC, obj=4)                   # (MC 13/11): both in obj4's OBJ1MV band
+        cc = shirtedit.patch(p, swreg.OBJ1MV_CC, obj=4, lang=lang)                   # (MC 13/11): both in obj4's OBJ1MV band
         cc = instcheck.place(p, cc, lang, obj=4)                          # (the career cave overflowed with S7)
         print(f'exe: OBJ1MV career-cave modules obj4+{swreg.OBJ1MV_CC:#x}..{cc:#x} ({swreg.OBJ1MV_END - cc} B left to {swreg.OBJ1MV_END:#x})')
+        assert swreg.OBJ1MV_END - cc >= 256, ('OBJ1MV: under 256 B left (MC 15/11 floor)', swreg.OBJ1MV_END - cc)
         import fillfix
         end = fillfix.patch(p, end, nasmcave)     # 4.0.5: the menu texture reloaded after a job-offer letter
         assert end <= CAREER_CAVE + mkseason.CAREER_CAVE_SIZE, hex(end)
@@ -647,7 +689,7 @@ def patch_exe(src, dst, remap, lang='it'):
     print(f'exe: world cave end {world:#x}: {NZ_CAVE - world} B left (to {NZ_CAVE:#x})')
     assert arg_end <= ARG_FROZEN, (f'arg cave frozen at {ARG_FROZEN:#x} (MC 13/11): new obj1 code goes to obj4 OBJ1MV '
                                    f'(swreg.OBJ1MV_AT) or a ledgered region (internal/handoff/obj1-room.md)', hex(arg_end))
-    num_bss = obj2_free + o2pages * p.le.page_size + (careerworld.BSS_SIZE if bigw else 0)
+    num_bss = tail0 + nt_pre + (careerworld.BSS_SIZE if bigw else 0)
     if CAREER_END[0] is not None:                # 4.0.1: with worlds, in the career cave (the world cave is full)
         CAREER_END[0] = shirtnum.patch(p, (CAREER_END[0] + 3) & ~3, num_bss)
         assert CAREER_END[0] <= CAREER_CAVE + mkseason.CAREER_CAVE_SIZE, hex(CAREER_END[0])
@@ -674,6 +716,7 @@ def patch_exe(src, dst, remap, lang='it'):
     cos = avgprice.patch(p, cos)                 # 3.3.4: average player price >= 1 (divide error, 1984-85 Iceland)
     opsign.patch(p)                              # 4.2: the season-end opinion's ratio signed (cdq)
     subcard.patch(p)                             # 4.2 (Marco): a booked player on a carried yellow can be substituted
+    dribble.patch(p)                             # 4.2 DRIBBLING test (DRIBBLE_TEST=1 only; calm-match-study.md)
     import devname                               # 4.0.2: DOS device names (CON, PRN, AUX ...) refused as save names
     devname.patch(p, lang)
     joyfix.patch(p)                              # 4.0.1: ReadSetupDat -> VerifyJoypadControls (no pad + controls != 1 = frozen menus)
@@ -894,6 +937,9 @@ def patch_exe(src, dst, remap, lang='it'):
     import keytext                               # 4.0.6 (Marco): - . / ' ? + ( ) : , in typed names (the exe language's
     kb_end = keytext.patch(p, (kb_end + 15) & ~15, lang)     # keyboard, SHIFT layer, arrows move the cursor), obj3
     assert kb_end <= LT3_AT, hex(kb_end)                     # after kbfirst (chained onto kbd2's kb_set)
+    import joyname                               # 4.2 (Gianfranco 14/11): names with the joystick only (UP / DOWN cycle
+    kb_end = joyname.patch(p, (kb_end + 15) & ~15, lang)     # the letter, FIRE confirms), obj3 after keytext
+    assert kb_end <= LT3_AT, hex(kb_end)
     import stoppage                              # 4.0.6 (Davide + Marco): stoppage time, the clock's "+N", 45+2 goals;
     st_end = stoppage.patch(p, (kb_end + 15) & ~15, lang,    # in obj3 after kbd2 (bteam between them when merged)
                             stoppage.career_worlds(), stoppage.pack_files())
@@ -926,6 +972,16 @@ def patch_exe(src, dst, remap, lang='it'):
         slow.assert_off(p)
     import namefit                               # 4.2 names-fit (Marco (b) step 2): menu names cut by pixels, obj4 page 13
     namefit.patch(p)
+    import practice                              # 4.2 set-piece practice: squadMenu's sites before bteam copies it
+    practice.sites(p)
+    import difficulty                            # 42-diff: selectable difficulty + DRIBBLING (DIFF_TEST only for now)
+    difficulty.patch(p, lang)
+    import setpieces                             # 4.2 set pieces 1+2 (SP_TEST only until the OPTIONS row)
+    setpieces.patch(p, lang)
+    import spmeter                               # (M3 corner meter: SP_METER test builds only, after difficulty's df_frame)
+    spmeter.patch(p, lang)
+    assert not difficulty.LABELS.get('df_add') or setpieces.LABELS.get('sp_add'), \
+        'the OPTIONS rows need the SETPIECE band linked (MC 14/11)'
     if ct_pg:                                    # 4.0.6 B2: the season-1 edition's block (conti.c CT_S1 -> it)
         st_end = conti.s1_patch(p, (st_end + 15) & ~15)
     assert st_end <= LT3_AT, hex(st_end)
@@ -979,10 +1035,13 @@ def patch_exe(src, dst, remap, lang='it'):
     tail = (careerworld.BSS_SIZE if bigw else 0) + shirtnum.BSS_SIZE + blond.BSS_SIZE + menunum.BSS_SIZE + fmtpage.BSS_SIZE \
         + teamstab.BSS_SIZE + blond.BSS2_SIZE + (lgreal_bss() if LG_ROOM else 0)   # obj2 tail (4.0.3: the second
                                                 # pair of variant sets; 4.0.5 lgreal's LGB last)
-    p.set_vsize(2, obj2_free + o2pages * p.le.page_size + tail, bss=tail)
+    p.set_vsize(2, tail0 + nt_pre + tail, bss=tail + nt_pre)
     p.set_base_after(3)                          # (obj3's header base above obj2's final end)
     swe.LANG[0] = lang
     s4_end = swe.patch(p)                        # (obj4: the engine, its base above obj3's)
+    practice.patch(p, lang)                      # (obj4 PRACTICE band: needs swe.c's PR_WORK)
+    if setpieces.on():                           # (the practice gate: PR_WORK's place, known only after swe.patch)
+        setpieces.late(p)
     import ctview
     if ctview.CR_PTRS.get('usok'):               # 4.1 S2a: STAT > RIEPILOGO of a world's UEFA cup, obj4 after swe.c
         import uesum
@@ -1021,6 +1080,7 @@ def patch_exe(src, dst, remap, lang='it'):
             assert swreg.ST_AT + swreg.ST_SIZE <= lrank.LR_AT, ('ST', hex(swreg.ST_AT), hex(lrank.LR_AT))
             p.put(4, swreg.ST_AT, bytes(swreg.ST_SIZE))
             engine.ITEM_AT['ST'] = (4, swreg.ST_AT)
+            print(f'exe: engine item ST (live state, {swreg.ST_SIZE} B) obj4+{swreg.ST_AT:#x}..{swreg.ST_AT + swreg.ST_SIZE:#x}')   # (obj4check: its page is used, MC 15/11)
             assert swreg.ST_AT + swreg.ST_SIZE <= swreg.SREG_AT, ('ST / SREG', hex(swreg.ST_AT), hex(swreg.SREG_AT))
     assert not conti.LABELS.get('syms') or 'ct_place' in lrank.LABELS, ('4.2 P7: conti linked without ct_place (lrank\'s '
                                                      'band): every group draw would be refused')
@@ -1031,6 +1091,7 @@ def patch_exe(src, dst, remap, lang='it'):
         import ripool
         import swefile
         s7swap.patch(p, swe.LABELS, sreg.LABELS, gplay.LABELS, pgroups.LABELS, swefile.LABELS, ripool.LABELS)
+        sreg.patch_import(p, swe.LABELS, s7swap.LABELS)  # 42-s7import: the old-save import (SREG2, SREG_FN[4])
     import fpad                                  # 4.2 fixture port P2: fpad.c at obj4+FPORT_AT (dormant: nothing)
     import gplay
     fpad.patch(p, swe.LABELS, gplay.LABELS)
@@ -1042,7 +1103,11 @@ def patch_exe(src, dst, remap, lang='it'):
     benchx.link_w27(p)                           # (4.0.6 step 2.5: the friendlies' long bench by SWE_W27)
     import kits                                  # 4.2 K2 keepers + R1 referee (after swe: swe_match_w27)
     kits.patch(p)
-    tailzero.patch(p, tz_at, obj2_free + o2pages * p.le.page_size, (tail + 3) & ~3, nasmcave,   # (DOS/4GW: not zeroed;
+    if R17_ON[0]:
+        import r17                               # 4.2 the row-17 hint ("+13"), after benchx (its counts) and kits
+        r17.patch(p)
+    practice.link_kits(p)                        # (4.2 practice: pr_pmm's kg_cancel site, after kits.py)
+    tailzero.patch(p, tz_at, tail0, (tail + nt_pre + 3) & ~3, nasmcave,   # (DOS/4GW: not zeroed;
                    0x1000 * OBJ3_PAGES, (cg_bss + 3) & ~3)                  # 4.0.6: obj3's tail too)
     o1n, o2n = p.le.obj(1).npages, p.le.obj(2).npages
     print(f'exe: object pages: obj1 {o1n} (SWOS++ limit 237 with the harness page in obj1, CONVENTIONS 22), obj2 {o2n}, '
@@ -1169,11 +1234,12 @@ def write_new_teams(src_dir, dst_dir):
     for g in (careerworld.WORLD_BYTE, careerworld.WORLD_BYTE + 1):   # career packs: world byte + balance
         taken[g] = 'world'
     hist = historic.build_teams(src_dir)
+    ntf = {f for f, _, _ in bigtables.nt_files()}      # (5.0: the NT files' globals are 2409.. - up to LIMIT_ALL; every club file's below LIMIT_CLUBS)
     for n, data in list(files.items()) + list(hist.items()):
         k = struct.unpack('>H', data[:2])[0]
         base = tcn.get(n) or hist_base(n)
         for g in range(base, base + k):
-            assert g < (bigtables.LIMIT if mkseason.worlds() and bigtables.needed() else 2000) and \
+            assert g < (bigtables.limit_all() if n in ntf else bigtables.LIMIT_CLUBS if mkseason.worlds() and bigtables.needed() else 2000) and \
                 (mkseason.shares_base(n) or mkseason.career_file(n) or g not in taken), (n, g, taken.get(g))
             assert not (mkseason.career_file(n) and sacups.SAVED_GLOBAL <= g <= sacups.MARK3_GLOBAL + 2), \
                 (n, g, f'world clubs must skip the reserved global numbers {sacups.SAVED_GLOBAL}..{sacups.MARK3_GLOBAL + 2} '

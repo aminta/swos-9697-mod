@@ -81,11 +81,58 @@ HOSTS = {'listed': 0, 'better': 1, 'drawn': 2, 'neutral': 3}
 LEVELS = {'better': 0, 'et_pens': 1, 'et_better': 2, 'pens': 3, 'away_pens': 4, 'away_better': 5,
           'better_pts': 6, 'second': 7}    # (4.2 s3shape: the better placed unless level on points, then e.t. + pens;
                                            # the listed second - a seeded round's seed)
+S3_ONLY_LEVELS = ('better_pts', 'second')   # (4.2 S3 step 1: the levels only the Serie B play-off / play-out use)
+S3_KEYS = ('b_po', 'b_pout', 'c_po',     # (the Italian pack's keys; c_po: the Serie C play-off of engine ita_s3.json, level 'second') and the
+           'ita.b.playoff', 'ita.b.playout', 'ita.c-po')   # keys the engine's swc_gplay.bridge gives them (its rules-check compiles them)
+S3_PACKS = ('world-2026-27-ita',)            # (the pack id of the one league with the S3 Serie B play-off, ita_s3.json)
+
+
+def check_s3_levels(pack_id, pos):
+    """4.2 S3 step 1 (MC 14/11): levels better_pts / second only in the play-offs b_po / b_pout of the Italian world pack
+    (pack id AND key), so no other pack - nor another pack's b_po key - picks them up before step 2 makes them general."""
+    for po in pos:
+        for rd in po.get('rounds') or []:
+            if rd.get('level') in S3_ONLY_LEVELS and not (po.get('key') in S3_KEYS and pack_id in S3_PACKS):
+                raise ValueError(f"{pack_id}: play-off '{po.get('key')}' level '{rd['level']}': only {sorted(S3_KEYS)} of the pack "
+                                 f"{list(S3_PACKS)} (4.2 S3 step 1: gplay.c GP_S3SKIP); other specs wait for step 2")
 PO_EXT = 0x40                   # 4.2 s3shape: kind | 0x40 = an extension block after the header (gplay.c ents_of)
 E_DIRECT, E_LEVEL, E_SEEDED, E_BEST = 1, 2, 3, 4
 SKIP_SAME = 0x80                # host byte bit 7: a tie of one club with itself is not played (4.0 package 6)
 UEFA_FINAL = 0x40               # bit 6 (4.2 S1.3, FIGC C.U. 244/A (iv)): not played when a club is in a UEFA final
 BEST_LOSER = 0x3F               # member 'BL': the best placed loser of the previous round (entrants are 0..62)
+
+
+def c_po_canonical(d0, wdiv, ldiv):
+    """The Serie C play-off shape ko_c supports (engine ita_s3.json 'c_po', C.U. 209/A II-V), without names: 27 places 2nd-10th of
+    the 3 groups d0..d0+2 + the cup place, 3 + 3 one-leg group rounds, two seeded national rounds, a drawn Final Four, the final."""
+    ents = [[d0 + g, p] for g in range(3) for p in range(2, 11)]
+    grp = lambda cl: {"legs": 1, "host": "better", "level": "better", "pairing": "best_worst", "clubs": cl}
+    r = [grp([3, 4, 5, 6, 7, 8]), grp([12, 13, 14, 15, 16, 17]), grp([21, 22, 23, 24, 25, 26]),
+         grp([2, "W0", "W1", "W2"]), grp([11, "W3", "W4", "W5"]), grp([20, "W6", "W7", "W8"])]
+    r.append({"legs": 2, "host": "listed", "level": "second", "seeds": [1, 10, 19, 27, "W9"],
+              "drawn": ["W10", "W11", "W12", "W13", "W14"], "best_first": [4, 10]})
+    r.append({"legs": 2, "host": "listed", "level": "second", "seeds": [0, 9, 18, "W15"],
+              "drawn": ["W16", "W17", "W18", "W19"], "best_first": [3, 8]})
+    r.append({"legs": 2, "host": "listed", "level": "et_pens", "pairing": "draw", "clubs": ["W20", "W21", "W22", "W23"]})
+    r.append({"legs": 2, "host": "listed", "level": "et_pens", "ties": [["W24", "W25"]]})
+    return {"key": "c_po", "kind": "promotion", "entrants": ents, "winner_div": wdiv, "loser_div": ldiv, "rank": "level",
+            "rounds": r}
+
+
+def check_c_po_shape(po):
+    """MC 15/11 (condition 1): ko_c supports exactly this shape, never a drifted one - a clear error otherwise."""
+    ents = [e for e in po.get('entrants', []) if not isinstance(e, dict)]
+    cup = [e for e in po.get('entrants', []) if isinstance(e, dict)]
+    if not ents or not (isinstance(ents[0], list) and len(ents[0]) == 2) or len(cup) != 1 or 'cup_place' not in cup[0]:
+        raise ValueError("c_po: 27 [division, place] entrants (2nd-10th of 3 groups) + one cup_place (ko_c supports only that shape)")
+    want = c_po_canonical(ents[0][0], po.get('winner_div'), po.get('loser_div'))
+    got = {k: v for k, v in po.items() if k not in ('names', 'flags')}
+    got['entrants'] = ents
+    cp = cup[0]['cup_place']
+    if want != got or cp.get('div') != ents[0][0] or cp.get('groups') != 3:
+        raise ValueError("c_po: the play-off differs from the shape ko_c supports (28 entrants, 3 groups, group rounds 5v10 / 6v9 / 7v8 + "
+                         "the 4th, seeded national rounds, drawn Final Four, final; engine ita_s3.json) - refused, not played "
+                         f"differently: expected {want}, got {got}")
 
 
 def compile_spec(pos, ndiv, league_names=None):
@@ -95,6 +142,8 @@ def compile_spec(pos, ndiv, league_names=None):
     out = bytearray()
     for po in pos:
         key = po.get('key', '?')
+        if key == 'c_po':
+            check_c_po_shape(po)
         kind = KINDS.get(po.get('kind'))
         if not kind:
             raise ValueError(f'{key}: kind {" / ".join(KINDS)}')
@@ -235,6 +284,9 @@ def compile_spec(pos, ndiv, league_names=None):
                 legs = 3
             if legs not in (1, 2, 3) or rd.get('host', 'listed') not in HOSTS or rd.get('level', 'et_pens') not in LEVELS:
                 raise ValueError(f'{key}: legs 1 / 2, host {sorted(HOSTS)}, level {sorted(LEVELS)}')
+            if rd.get('level') in S3_ONLY_LEVELS and key not in S3_KEYS:      # (MC 14/11: no pack picks levels 6 / 7 up silently)
+                raise ValueError(f"{key}: level '{rd['level']}' is only for the Serie B / C play-offs {sorted(S3_KEYS)} "
+                                 "(4.2 S3 step 1: gplay.c GP_S3SKIP); other specs wait for step 2 to make it general")
             gap = rd.get('gap', 0)
             if not (isinstance(gap, int) and 0 <= gap < 256):
                 raise ValueError(f'{key}: gap 0..255 points')
@@ -326,6 +378,27 @@ def compile_spec(pos, ndiv, league_names=None):
 
 
 PLAY_ASM = '''
+%if SC_ON
+gp_scrow:                               ; 4.2 supercups-s1 (MC 15/11, finding B): replaces CareerGameListCommon's cup row
+    mov word [esi + 4], 0               ; `mov word [esi + 4], 0` (its first line, the label already in [esi + 38]): a
+    pushad                              ; slot-4 row of the played UEFA Super Cup keeps its own name after slot 4 holds
+    push es                             ; the national supercup (gp_scrow_c: 0 = the slot's label stays)
+    push ds
+    pop es
+    cld
+    push dword [A6R]                    ; (the row: [0] its slot, [1] its week)
+    call gp_scrow_c
+    add esp, 4
+    pop es
+    test eax, eax
+    jz .x
+    add eax, STR_BASE_
+    mov esi, [esp + 4]
+    mov [esi + 38], eax
+.x: popad
+    ret
+%endif
+
 %if STG_ON
 gp_cal:                                 ; 4.0: replaces the career calendar's league row `mov word [esi + 4], 1` (its
     mov word [esi + 4], 1               ; second line hidden): the league day's stage / group short title as its first
@@ -884,6 +957,9 @@ gp_lend:                                ; replaces `call cseg_8ECAE` (the career
     call gp_c
     mov [GP_BUILT], eax
     push eax
+%if S3SKIP
+    call gp_s3pre                       ; (4.2 S3: the preview skips the play-offs dplay runs this season)
+%endif
     mov eax, gp_pre_c                   ; (rc19: the other play-offs previewed - the club's own are its contests)
     call gp_c
     pop eax
@@ -956,6 +1032,9 @@ gp_pre:                                 ; rc19 (Davide): the career league over,
     test eax, eax
     jz .x
     call gp_sims
+%if S3SKIP
+    call gp_s3pre
+%endif
     mov eax, gp_pre_c
     call gp_c
 .x:
@@ -1620,6 +1699,35 @@ gp_find:                                ; edx = a league struct -> esi = its GP_
     xor esi, esi
     ret
 
+%if S3SKIP
+gp_s3pre:                               ; (4.2 S3, MC 15/11: the VINCITORI preview runs gp_season before dplay's dp_end has set DP_BHOLD / DP_CHOLD: the
+    push eax                            ; skip mask comes from dplay's saved state itself - a Serie B (kind 1, 2) / Serie C (kind 3) play-off that
+    push ecx                            ; dplay runs THIS season is dplay's: the preview lists no gplay line for it. gp_season clears the mask)
+    xor ecx, ecx
+    cmp word [DPSAVE], 5044h
+    jne .w
+    mov al, [SEASONPLAYING]
+    cmp al, [DPSAVE + 6]
+    jne .w
+    mov al, [DPSAVE + 4]
+%if S3MB
+    cmp al, 3
+    jae .c
+    mov ecx, S3MB
+    jmp .w
+.c:
+%endif
+%if S3MC
+    cmp al, 3
+    jne .w
+    mov ecx, S3MC
+%endif
+.w: mov [GP_SKIPPO], ecx
+    pop ecx
+    pop eax
+    ret
+%endif
+
 gp_cap:                                 ; replaces `call cseg_9221F` (after dplay's dp_cap) in cseg_91D4D
     call GP_CAP_NEXT
     pushad
@@ -1719,6 +1827,28 @@ gp_end:                                 ; replaces `call cseg_9228D` (after dpla
     mov [GP_SEAS], al
     mov eax, gp_played_c                ; the career club's played play-off: its results
     call gp_c
+%if S3SKIP
+    xor eax, eax                        ; (4.2 S3: the play-offs dplay finished this season end - a Serie B phase of an old save,
+%if S3MB                                ; the career club's Serie C play-off: gp_season skips them once - transient, gp_season
+    cmp byte [DP_BHOLD], 0              ; clears it)
+    je .nsk
+    or eax, S3MB
+.nsk:
+%endif
+%if S3MC
+    cmp byte [DP_CHOLD], 0
+    je .nsc
+    or eax, S3MC
+.nsc:
+%endif
+    mov [GP_SKIPPO], eax
+%if S3MC
+    mov ax, [DPIN_CUPW]                 ; (the Coppa Italia Serie C's winner and finalist for c_po's cup place, the dplay-captured ones)
+    mov [GP_CUPW], ax
+    mov ax, [DPIN_CUPF]
+    mov [GP_CUPF], ax
+%endif
+%endif
     mov eax, gp_season
     call gp_c
     mov eax, gp_champ                   ; a title play-off's winner = the champion in the qualifiers' top-9 list
@@ -2748,6 +2878,55 @@ def s7_flags():
     return [f'-DS7_FA={fs[0]}', f'-DS7_FB={fs[1]}', '-DS7_DIRS=' + ','.join('{%d,%d,%d,%d}' % x for x in dirs)]
 
 
+
+GPLX_ROOTS = ['sc_rule']                             # (gplx.c's entry points gplay.c calls)
+GPLX_EXT = ('GP_SEAS', 'SC_ST', 'CF_ST', 'WN_ST', 'wn_find')   # (gplay.c's symbols gplx.c reads)
+
+
+def gplx_on():
+    """4.2 GPLX (MC 15/11, obj1-room.md): gplx.c in obj4's GPLX band - every build with worlds (the supercups' code);
+    the others include it into gplay.c"""
+    import mkseason
+    return bool(mkseason.worlds())
+
+
+def gplx_dry():
+    """(object, {gplx.c entry point: (4, offset)}, end): gplx.c laid out at GPLX_AT, its externs not resolved yet - the
+    same layout as the real link's (every reference a 32-bit field)"""
+    import swefile
+    import cobj
+    import swreg
+
+    class _Any(dict):
+        def __contains__(self, k):
+            return True
+
+        def __bool__(self):                          # (cobj.link: `externs or {}`)
+            return True
+
+        def __missing__(self, k):
+            return (2, 0)
+    obj_x = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gplx.c'), ['-Oz'], sections=True)
+    xs, end, xbss = cobj.link(swefile._Rec(), obj_x, swreg.GPLX_AT, (4, swreg.GPLX_END), externs=_Any(),
+                              limit=swreg.GPLX_END, text_obj=4, roots=GPLX_ROOTS)
+    assert xbss == 0, 'gplx.c holds no state: no .bss (its state stays gplay.c\'s)'
+    return obj_x, {k: xs[k] for k in GPLX_ROOTS}, end
+
+
+def gplx_link(p, gx, syms):
+    """gplx.c into obj4's GPLX band against gplay.c's symbols; floor 256 B"""
+    import cobj
+    import swreg
+    obj_x, want, dry_end = gx
+    assert p.le.obj(4).npages * 0x1000 >= swreg.GPLX_END, 'gplx: obj4 pages (patch.py)'
+    assert not any(p.get(4, swreg.GPLX_AT, swreg.GPLX_END - swreg.GPLX_AT)), 'gplx: obj4 band not free'
+    xs, end, _ = cobj.link(p, obj_x, swreg.GPLX_AT, (4, swreg.GPLX_END), externs={k: syms[k] for k in GPLX_EXT},
+                           limit=swreg.GPLX_END - 256, text_obj=4, roots=GPLX_ROOTS)
+    assert end == dry_end and all(xs[k] == want[k] for k in want), ('gplx: the dry layout moved', xs, want)
+    LABELS['GPLX'] = (swreg.GPLX_AT, end)
+    print(f'exe: gplay overflow (gplx.c) obj4+{swreg.GPLX_AT:#x}..{end:#x} ({end - swreg.GPLX_AT} B of '
+          f'{swreg.GPLX_END - swreg.GPLX_AT}, {swreg.GPLX_END - end} B left, floor 256)')
+
 def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
     """tables: mkseason.gplay_tables(). C + glue + specs in obj1 at..limit, the C .bss at obj2 bss_at (BSS_SIZE).
     area: the contest names' string area (the playable play-offs). Returns the end."""
@@ -2793,6 +2972,8 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
         assert not any(p.get(1, at, len(ssf)))
         p.put(1, at, ssf)
         ssf_at, at = at, (at + len(ssf) + 15) & ~15
+    import bigtables as _bt
+    assert _bt.limit_all() <= 4096, 'gplay.c pg_pend (4096 bits, by global number): LIMIT_ALL must stay <= 4096'
     obj = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gplay.c'), (gp_cflags := [f'-DSS_NB={nb}', f'-DGP_FORCE={force}', f'-DGP_SPST={split.ST}', f"-DGP_SPGRP={split.OFF['grp']}", f"-DGP_SPPRE={split.OFF['pre']}", f'-DGP_SPMAGIC={split.MAGIC}', f"-DSEC_FORCE={int(os.environ.get('SEC_FORCE') or 0)}",
                                 f"-DSEC_FORCE_B={int(os.environ.get('SEC_FORCE_B') or 0xFFFF)}",
                                 f"-DGP_RLFORCE={int(os.environ.get('GPLAY_RLFORCE') or 0)}",
@@ -2809,6 +2990,8 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
                                 f"-DGP_GSON={int(GS_ON[0])}",
                                 f"-DCF_SEED={__import__('cupsf').SEED}",
                                 f"-DGP_S7={gp_s7()}",
+                                f"-DGP_S3SKIP={int(bool(__import__('dplay').s3_b_mask() or __import__('dplay').s3_c_mask()))}",   # (4.2 S3: gplay.c GP_SKIPPO)
+                                f"-DGP_GPLX={int(gplx_on())}",   # (4.2 GPLX: gplx.c in obj4, builds with worlds)
                                 *s7_flags(),
                                 f"-DSM_LANG={['it', 'en', 'fr', 'de'].index(lang)}"]   # (gp_strmap_c's STRMAP41 section)
                                + (['-DHDR_TEST'] if os.environ.get('HDR_TEST') else [])   # (test builds: GROUP n headers)
@@ -2824,7 +3007,21 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
     import zones
     hlt = area.add(zones.header_labels(lang, [e if os.sep in e else os.path.join(mkseason.PACKS, e)
                                               for e in mkseason.ENABLED]))
-    syms, cend, bss = cobj.link(p, obj, at, (2, bss_at), externs={'GP_PROM_TAB': (1, prom_at), 'SEC_TAB': (1, sec_at),
+    s3_ext = {}
+    import dplay as _dpc
+    if _dpc.s3_b_mask() or _dpc.s3_c_mask():       # 4.2 S3 step 2: cuprule.c (the cup rule, ONE implementation) in obj4's S3C band
+        import swreg
+        assert p.le.obj(4).npages * 0x1000 >= swreg.S3C_END, 'cuprule: obj4 pages (patch.py)'
+        assert not any(p.get(4, swreg.S3C_AT, swreg.S3C_END - swreg.S3C_AT)), 'cuprule: obj4 band not free'
+        cobj_rule = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cuprule.c'), ['-Oz'])
+        rsyms, rend, rbss = cobj.link(p, cobj_rule, swreg.S3C_AT, (4, swreg.S3C_END), limit=swreg.S3C_END - 256, text_obj=4)
+        assert rbss == 0, 'cuprule.c is state-free: no .bss'
+        s3_ext['cup_rule'] = rsyms['cup_rule']
+        print(f'exe: cup rule (cuprule.c) obj4+{swreg.S3C_AT:#x}..{rend:#x} ({rend - swreg.S3C_AT} B of {swreg.S3C_END - swreg.S3C_AT}, '
+              f'{swreg.S3C_END - rend} B left, floor 256)')
+        LABELS['S3C_RULE'] = rsyms['cup_rule']
+    gx = gplx_dry() if gplx_on() else None           # 4.2 GPLX (MC 15/11): gplx.c's addresses first (a dry link)
+    syms, cend, bss = cobj.link(p, obj, at, (2, bss_at), externs={**s3_ext, **(gx[1] if gx else {}), 'GP_PROM_TAB': (1, prom_at), 'SEC_TAB': (1, sec_at),
                                                                    **({'GP_SSF': (1, ssf_at),
                                                                        'GP_CAREERW': (2, sacups.SEL_ADDR[0])}
                                                                       if ssf_at else {}),
@@ -2833,6 +3030,8 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
                                                                    'SEC_COPY': careerworld.SITES['sltcopy'],
                                                                    'GP_HLT': (2, hlt), 'GP_SEASP': uesum.season_var(p)},
                                 limit=limit)
+    if gx:
+        gplx_link(p, gx, syms)
     global GP_BSS                                    # 4.2 class B (MC 12/11, Motore option a): the room = the measured
     GP_BSS = (bss + 0x200 + 0xFFF) & ~0xFFF          # .bss + 0x200, page-rounded (was 0x6000 + the stage banks' rounding
                                                      # / 0x7000 in patch.py: too small in scenario builds); patch.py adds
@@ -2865,6 +3064,22 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
     symbols = {k: (0, v) for k, v in lay.items()}
     symbols.update(tab_syms)
     symbols.update({k: syms[k] for k in ('GP_EXT', 'S7X') if k in syms})   # (S7: shaped builds only, GP_S7)
+    import dplay as _dp
+    _mb, _mc = _dp.s3_b_mask(), _dp.s3_c_mask()           # (4.2 S3 glue: b_po + b_pout / c_po in ko_playoffs)
+    symbols['S3SKIP'] = (0, int(bool(_mb or _mc)))
+    symbols['S3MB'] = (0, _mb)
+    symbols['S3MC'] = (0, _mc)
+    if _mb:
+        symbols['DP_BHOLD'] = _dp.LABELS['DP_BHOLD']
+    if _mc:
+        symbols['DP_CHOLD'] = _dp.LABELS['DP_CHOLD']
+        _din, _lay = _dp.LABELS['DP_IN'], _dp.LABELS['layout']
+        symbols['DPIN_CUPW'] = (_din[0], _din[1] + _lay['O_CUPW'])
+        symbols['DPIN_CUPF'] = (_din[0], _din[1] + _lay['O_CUPF'])
+        symbols['GP_CUPW'], symbols['GP_CUPF'] = syms['GP_CUPW'], syms['GP_CUPF']
+    if _mb or _mc:
+        symbols['GP_SKIPPO'] = syms['GP_SKIPPO']
+        symbols['DPSAVE'] = (2, _dp.LABELS['save'])
     symbols.update({k: syms[k] for k in ('GP_SSB', 'GP_IN', 'GP_OUT', 'gp_season', 'gp_champ', 'gp_keep', 'GP_ST', 'GP_LOG', 'GP_NM', 'GP_DIYP', 'GP_K',
                                          'GP_W', 'GP_SKIP', 'GP_RB', 'GP_ALIVE', 'GP_LAST', 'GP_A', 'GP_B', 'GP_CID', 'GP_SEAS', 'GP_DIV',
                                          'GP_PT', 'GP_PL', 'gp_need', 'gp_simkeep', 'gp_need_pre', 'gp_simkeep_pre', 'gp_pre_c', 'GP_PRE', 'gp_restore', 'gp_lend_c', 'gp_ours_c',
@@ -2889,7 +3104,7 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
                     'F846': (2, ps['f846']), 'SAVESEL': (1, ps['savesel']), 'RESTSEL': (1, ps['restsel']),
                     'C3ABB2': (1, ps['c3abb2']), 'NC_T': (1, lib97.LABELS['NC_T']), 'SDX_N': (0, 9),
                     'SEASONPLAYING': (2, s['season']),
-                    'BAL': (0, pgroups.BALANCE), 'GAMETYPE': split.sites(p)['GAMETYPE'], 'NSUM': (0, bigtables.LIMIT if bigtables.ON[0] else 2000)})
+                    'BAL': (0, pgroups.BALANCE), 'GAMETYPE': split.sites(p)['GAMETYPE'], 'NSUM': (0, bigtables.LIMIT_CLUBS if bigtables.ON[0] else 2000)})
     sk = _sack_sites(p)
     adv, adv_calls = _adv_sites(p)
     symbols['C8EA82'] = (1, adv)
@@ -2909,7 +3124,7 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
     symbols['ADDJOB'] = (1, addjob)
     symbols.update({k: syms[k] for k in ('GP_CFB', 'GP_LG', 'GP_RST', 'GP_RIT', 'GP_SEL', 'GP_MGR', 'GP_WORLD', 'GP_SLT',
                                          'gp_sack_c', 'gp_forcecfb', 'gp_pwin_c', 'gp_rlines_c', 'GP_RLN', 'GP_RLC', 'GP_RLPOULE', 'GP_REC', 'GP_CMB', 'gp_adv_c', 'GP_ADVWK', 'GP_WK', 'GP_TH', 'GP_RN',
-                                         'gp_defer_c', 't2_force', 'gf_step_c', 'gf_drop_c', 'gf_place_c', 'gf_hide_c', 'gf_unhide_c', 'gf_anchor_c', 'GP_S3', 'GP_S3B', 'GP_GFT', 'cd_step_c', 'sc_step_c', 'sc_rlines_c', 'GP_SCT', 'GP_SCFIRST', 'SC_ST', 'SC_TRACE', 'cd_fixload_c', 'gp_scal_c', 'gp_repoint_c', 'gp_fixload_c', 'gp_strmap_c', 'CD_ST', 'GP_CDT', 'GP_CDNM', 'GP_CDD',
+                                         'gp_defer_c', 't2_force', 'gf_step_c', 'gf_drop_c', 'gf_place_c', 'gf_hide_c', 'gf_unhide_c', 'gf_anchor_c', 'GP_S3', 'GP_S3B', 'GP_GFT', 'cd_step_c', 'sc_step_c', 'gp_scrow_c', 'sc_rlines_c', 'GP_SCT', 'GP_SCFIRST', 'SC_ST', 'SC_TRACE', 'cd_fixload_c', 'gp_scal_c', 'gp_repoint_c', 'gp_fixload_c', 'gp_strmap_c', 'CD_ST', 'GP_CDT', 'GP_CDNM', 'GP_CDD',
                                          'GP_CDFIRST')})
     symbols['CD_MEMBER'] = syms['cd_member_c']
     symbols['GP_CDS1'] = syms['GP_CDS1']
@@ -2990,6 +3205,13 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
     sct = supercup.table(lang, (lambda x: _sadd(area, x) - sacups.STR_BASE) if area else (lambda x: 0)) \
         if mkseason.worlds() else None
     symbols['SC_ON'] = (0, int(bool(sct)))
+    scrow_sites = []
+    if sct:                                                   # (4.2 supercups-s1: CareerGameListCommon's two cup-row
+        d1 = p.le.obj_bytes(1)                                #  `mov word [esi + 4], 0` after `add D3, 16; add D4, 8;
+        scrow_sites = [m.start() + 22 for m in re.finditer(   #  mov esi, A5` - gp_scrow)
+            rb'\x66\x83\x05.{4}\x10\x66\x83\x05.{4}\x08\x8b\x35' + re.escape(struct.pack('<I', r['A0'] + 20))
+            + rb'\x66\xc7\x46\x04\x00\x00', d1, re.S)]
+        assert len(scrow_sites) == 2 and all(cgl <= x < cgl + 0x1100 for x in scrow_sites), ('cup rows', scrow_sites, cgl)
     if sct:
         import careerworld as cw_
         symbols['W_REC'] = (1, cw_.LABELS['w_rec'])
@@ -3109,6 +3331,9 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
         p.add_ptr(1, dpp, 1, lab['gp_perm'])
         p.add_ptr(1, lab['GP_PNEXT'], *nxt)
         p.add_ptr(1, lib97.LABELS['NC_BYEP'], 1, lab['gp_bye'])   # (bye_find: our contest's byes, its rounds)
+        import dplay as _dpx
+        if _dpx.s3_c_mask():                                 # (4.2 S3 step 2: dplay's career contest calls the ONE cup rule)
+            p.add_ptr(1, _dpx.LABELS['DP_RULEP'][1], *LABELS['S3C_RULE'])
         import rnames
         if 'gp_rname' in lab and rnames.LABELS.get('RN_CDP'):   # (the Coppa D's and the packs' round names)
             p.add_ptr(1, rnames.LABELS['RN_CDP'], 1, lab['gp_rname'])
@@ -3128,6 +3353,9 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
         p.put(1, mrec + 1, struct.pack('<i', lab['gp_mrec'] - (mrec + 5)))   # (REGISTRO GESTIONE: our lines again)
         assert p.get(1, sk['site'], 5) == p.le.obj_bytes(1)[sk['site']:sk['site'] + 5], 'the season-end call is hooked'
         p.put(1, sk['site'] + 1, struct.pack('<i', lab['gp_sack'] - (sk['site'] + 5)))   # (the reserve: sacked)
+    for cs in scrow_sites:                                    # (4.2 supercups-s1: 6 bytes, no address)
+        assert bytes(p.get(1, cs, 6)) == b'\x66\xc7\x46\x04\x00\x00'
+        p.put(1, cs, b'\xe8' + struct.pack('<i', lab['gp_scrow'] - (cs + 5)) + b'\x90')
     for cs in cal_site or []:                                 # (6 bytes, no address: no fixup)
         assert bytes(p.get(1, cs, 6)) == b'\x66\xc7\x46\x04\x01\x00'
         p.put(1, cs, b'\xe8' + struct.pack('<i', lab['gp_cal'] - (cs + 5)) + b'\x90')

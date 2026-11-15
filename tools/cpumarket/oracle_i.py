@@ -752,8 +752,7 @@ class World:
                     if p.id in listed:
                         price = self.val(p) * I.PRICE_LISTED256 >> 8
                     elif s.sold_starters < self.prof['sell_starters'] and \
-                            (s.income < c.income or s.streak >= I.EXODUS_STREAK) and \
-                            not (I.R2_REPLACE and self.frozen and self.replacements(s, role, p.q, wno) <= s.sold_starters):
+                            (s.income < c.income or s.streak >= I.EXODUS_STREAK):
                         price = self.val(p) * I.PRICE_UNLISTED256 >> 8
                     else:
                         continue
@@ -768,11 +767,6 @@ class World:
             if best:
                 return best[rng.below(len(best))]
         return None, 0
-
-    def replacements(self, s, role, q, wno):
-        """R2C: the players who joined club s in window wno (moved_w; the C module's SM_F_MOVED), of this role, q >= q"""
-        return sum(1 for x in s.players if self.players[x].moved_w == wno and self.players[x].role == role
-                   and self.players[x].q >= q)
 
     def transfer(self, p, c, price, kind, why, wno, listed):
         if p.club == FA:

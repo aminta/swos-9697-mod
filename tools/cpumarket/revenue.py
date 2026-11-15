@@ -6,7 +6,9 @@ switches to revenue when >= COVERAGE of its clubs in the world have a figure; ev
 club with no figure, keep the squad-value brand0 (oracle_i.World.brand0).
 
 A switched league: m = the median revenue (the upper one, as oracle_i's medians) of the clubs with a figure;
-b = oracle_i.World.brand0(rev, m) (the largest b with m e^(b/256) <= rev, clamped to +-BRAND_MAX); then one integer
+b = the mean (floor) of oracle_i.World.brand0(rev, m) (the largest b with m e^(b/256) <= rev, clamped to +-BRAND_MAX)
+and the club's squad-value brand0 - (a), MC 15/11: half real income, half what the club can field (owner money that
+no revenue figure shows: COMO, CRUZEIRO faded on revenue alone; giants gate 15/11); then one integer
 shift s for the whole league: the largest s with sum EXPB4096[clamp(b + s)] (the revenue clubs, plus the squad-value
 term of the clubs with none) <= the same sum with today's squad-value brands, so the league's income total stays
 where it was (income = level base x place factor x EXPB4096[brand]). Integers can't make the two sums equal; the
@@ -62,7 +64,7 @@ def brands(w, sv, med, path=DEFAULT, report=None):
         vals = sorted(rev[(cn, c.name)] for c in have)
         m = vals[len(vals) // 2]
         old = {c.idx: w.brand0(sv[c.idx], med[c.level]) for c in clubs}
-        new = {c.idx: w.brand0(rev[(cn, c.name)], m) for c in have}
+        new = {c.idx: (w.brand0(rev[(cn, c.name)], m) + old[c.idx]) // 2 for c in have}   # (a): half each
 
         def term(b):
             return I.EXPB4096[max(-I.EXPB_MAX, min(I.EXPB_MAX, b)) + I.EXPB_MAX]

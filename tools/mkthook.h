@@ -66,12 +66,16 @@ extern uint8_t mkt_rowseen;               /* (the row's default set in this NEW 
 extern uint32_t mkt_seed_force;           /* (harness: a fixed seed) */
 extern char mkt_car[SWEF_NAMEMAX];
 void mkt_name(char *d, const uint8_t *e);
+int mkt_file_ok(const uint8_t *e, uint8_t *win, MktCut *c, uint32_t nc);
+int mkt_records(uint32_t c, uint32_t *where, uint32_t *pid, uint8_t *rec, uint32_t *got);
 extern int (*mkt_from)(MktCtx *x);       /* mkt_start(.., season 0): the .MKT reader (mktload.c), set by mktload.py */
 extern void (*mkt_waitp)(uint32_t k);     /* mktload.c's wait line (Davide 14/11): 0 saving, 1 loading, 2 a new career, 3 its end; 0 = none */
 int mkt_dpmi(uint32_t ax, uint32_t *bx, uint32_t *cx, uint32_t *si, uint32_t *di);
 int32_t mkt_pass(const char *name, uint8_t *win, MktCut *c, uint32_t nc, uint32_t hlo, uint32_t hhi, uint32_t *fnv);
 int mkt_start(uint32_t key, uint32_t seed, uint8_t profile, uint32_t season);
 int mkt_hpid(const uint8_t *ct);         /* (after a fresh start: careerTeam's slots -> pids) */
+int mkt_locs(uint32_t c, uint32_t *where, uint32_t *pid);         /* (mkt_records' halves, h3) */
+int mkt_fetch(uint32_t n, const uint32_t *pid, uint8_t *const *dst, uint32_t *got);
 void mkt_stop(void);
 /* MKT_TEST builds only (MKT_H4, never in a release): BIOS ticks at the phase boundaries of a market start / load
    (Regia 14/11: the load's split) - 0 the load's start, 1 the .CAR's FNV, 2 MARKET.BIN, 3 SMW5.DAT, 4 PIDMAP.W5,

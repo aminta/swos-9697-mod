@@ -28,8 +28,8 @@ def on():
 
 def page_end():
     import swreg
-    return (swreg.MKTLOAD_END + 0xFFF) & ~0xFFF   # (the load half's band, the last linked one: MKTAGE after it stays
-                                                  #  unpaged until its code links - then page_end grows to MKTAGE_END)
+    return (swreg.MKTAGE_END + 0xFFF) & ~0xFFF    # (MKTAGE, the last linked band: the NEW CAREER rows + mkth3.c, 15/11;
+                                                  #  check_pages: its last page must hold code - mkth3 crosses 0x20000)
 
 
 ITEM = 'MKT0'                                   # the save item {seed u32, profile u8, on u8, pad 2} (MC 13/11 S1)
@@ -217,7 +217,7 @@ def patch(p):
                MKT_WORLD=(cw['slt'][0], cw['slt'][1] + careerworld.WORLD_BYTE))
     syms, end, bss = cobj.link(p, cobj.compile_c(SRC, flags, sections=True), at, (4, 0), externs=ext,
                                limit=swreg.MKTHOOK_END, text_obj=4,
-                               roots=['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_hpid', 'mkt_ctx', 'mkt_err', 'mkt_line',
+                               roots=['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_file_ok', 'mkt_ctx', 'mkt_err', 'mkt_line',
                                       'mkt_h2', 'mkt_job', 'mkt_job_team', 'mkt_item', 'mkt_profile', 'mkt_seed_force',
                                       'mkt_save_rc', 'mkt_save_tail', 'mkt_save_car', 'mkt_rowseen', 'mkt_ageing',
                                       'mkt_dpmi', 'mkt_pass', 'mkt_car', 'mkt_car_name', 'mkt_from', 'mkt_wbuf',
@@ -240,7 +240,31 @@ def patch(p):
           f'to MKTHOOK_END {swreg.MKTHOOK_END:#x}); the NEW CAREER rows obj4+{swreg.MKTAGE_AT:#x}..{mend:#x} '
           f'({mend - swreg.MKTAGE_AT} B of MKTAGE\'s {swreg.MKTAGE_END - swreg.MKTAGE_AT}); h2 cseg_5A6A1 '
           f'obj1+{site["acpp"]:#x}; save item {ITEM}, SAVE_TAIL -> mkt_save_tail' + (' MKT_H4' if TEST else ''))
+    h3_patch(p, ext, flags, mend)
     return load_patch(p, ext, flags)
+
+
+H3_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkth3.c')
+H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame']
+
+
+def h3_patch(p, ext, flags, at):
+    """mkth3.c (h3 + the records by pid + hpid) in MKTAGE after the NEW CAREER rows (MC 15/11), on mkthook.c's symbols,
+    before mktload.c (it calls mkt_hpid). MKTAGE keeps >= 256 B free (the age on screen, MC 15/11) and the code ends in
+    page_end (MKTAGE's last page, which check_pages wants in use)"""
+    import cobj
+    import swreg
+    at = (at + 15) & ~15
+    ext = dict(ext, **{k: LABELS[k][:2] for k in ('mkt_ctx', 'mkt_pass', 'mkt_file_ok', 'mkt_name')})
+    syms, end, bss = cobj.link(p, cobj.compile_c(H3_SRC, flags, sections=True), at, (4, 0), externs=ext,
+                               limit=swreg.MKTAGE_END, text_obj=4, roots=H3_ROOTS)
+    assert not bss, 'mkth3.c: no .bss'
+    assert end + 256 <= swreg.MKTAGE_END, ('mkth3: under the 256 B floor of MKTAGE_END (MC 15/11)', hex(end))
+    assert end > page_end() - 0x1000, ('mkth3: MKTAGE\'s last page unused (check_pages)', hex(end))
+    LABELS.update(syms)
+    print(f'exe: CPU market h3 (mkth3.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTAGE_END - end} B left to '
+          f'MKTAGE_END {swreg.MKTAGE_END:#x} for the age on screen)')
+    return end
 
 
 # 4.3 the load half's warning box (MC 13/11 S3; texts to Davide via Regia 14/11): the small font, <= BOX_W px

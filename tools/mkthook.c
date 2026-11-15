@@ -285,6 +285,7 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
     side = at;
     if (!MKT_TAKE(x->w.lst, 4 * SM_CAP_MAX) || !MKT_TAKE(x->mv.m, 16 * SM_MOVES_MAX)
         || (side = at, !MKT_TAKE(x->wn.order, 2 * x->nc)) || !MKT_TAKE(x->wn.cap, 4 * x->w.nkeys)
+        || !MKT_TAKE(x->wn.need, 4 * SM_NEED_MAX)
         || !MKT_TAKE(x->se.smed, 4 * x->w.nkeys) || !MKT_TAKE(x->lg.row, 8 * x->nc) || !MKT_TAKE(x->lg.str, 2 * x->nc)
         || at + SM_ARENA_MAX > SM_MEM_BUDGET)
         FAIL;
@@ -301,6 +302,7 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
     MKT_TICK(5);
     if (season) {                       /* (a fresh market: the human found in the club map) */
         x->w.human = (uint16_t)human;
+        x->w.ageing = x->h.mk & 1 ? SM_AGEING_SI : SM_AGEING_NO;   /* (ABI 7: never UNSET - the 'MK' byte, 0 = NO) */
         if (abi->init(&x->w, seed, profile, season, &x->a))
             FAIL;
     } else if (!mkt_from || (e = mkt_from(x)) || x->w.human != human || x->w.seed != seed || x->w.profile != profile) {

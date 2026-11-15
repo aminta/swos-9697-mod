@@ -1,4 +1,4 @@
-"""NAME.MKT v1, the CPU market's save (the engine's market/sm_mkt.c is the format's one implementation in C; this is
+"""NAME.MKT format 2 (ABI 7, item 3b), the CPU market's save (the engine's market/sm_mkt.c is the format's one implementation in C; this is
 its Python reader / writer for the tools and the tests, MC 13/11 Q1). parse(b) checks what the engine's reader
 checks (tag, format, rules version, every size against the header's counts, the FNV, the fields' ranges, the clubs'
 lists) and returns the decoded file; encode(d) gives the bytes back (encode(parse(b)) == b); hashes(d) = the engine's
@@ -11,9 +11,12 @@ sm_hash (players, clubs): the same numbers as sm_run's traces / the oracle's gol
 import struct
 import sys
 
-MAGIC, FORMAT, RULES = b'SMK1', 1, 4          # (RULES = the engine's SM_RULES_VERSION; 4: C6, a v3 file is refused)
+MAGIC, FORMAT, RULES = b'SMK1', 2, 4          # (RULES = the engine's SM_RULES_VERSION; 4: C6, a v3 file is refused;
+                                              #  FORMAT 2: ABI 7 - a format-1 (ABI 6) file is refused)
 MODE_FULL = 0                                 # header +112: the form (SM_MKT_MODE_FULL; MC 14/11, reserved for a later one)
 HPID, NCO, SQUAD_CAP, ROLES, Q_MAX16 = 32, 256, 32, 4, 784
+WIN_HEAD, NEED_MAX = 32, SQUAD_CAP + 11            # SmWin's packed head (phase kind nbuy next kn nn wno rng), SM_NEED_MAX
+AGEING_NO, AGEING_SI = 1, 2                   # header +25 (0 = unset: refused)
 SE_HEAD = 76                                  # SmSeasonEnd's packed head (C6: phase native cs grp pad next rng[2] cset)
 LG_HEAD = 104                                 # SmLeague's packed head (C6: phase leg pad0 pad next pad2 cset done[2])
 HEAD = [  # (offset, struct code, name) in the 128-B header (sm_mkt.c f_head + the fixed fields)
@@ -22,7 +25,7 @@ HEAD = [  # (offset, struct code, name) in the 128-B header (sm_mkt.c f_head + t
     (24, 'B', 'lg_open'), (25, 'B', 'ageing'), (26, 'H', 'nkeys'), (28, 'H', 'nc'), (30, 'H', 'human'),
     (32, 'H', 'human2'), (34, 'H', 'start_year'), (36, 'I', 'season'), (40, 'I', 'next_pid'), (44, 'I', 'np'),
     (48, 'I', 'freed'), (52, 'I', 'nlog'), (56, 'Q', 'seed'), (64, 'i', 'q0'), (68, 'i', 'drift'), (72, 'i', 'base_min'),
-    (112, 'B', 'mode')]
+    (112, 'B', 'mode'), (114, 'H', 'nnew')]
 SECTIONS = ('hpid', 'c6', 'levels', 'players', 'clubs', 'win', 'se', 'lg', 'log')
 PLAYER = struct.Struct('<IHHHhHBB')          # pid nat born q club fa_since role flags
 CLUB = struct.Struct('<iihhHHHHHHBBBB4B')    # cash income brand div home lcountry level place nplace nat streak
@@ -48,7 +51,7 @@ def fnv1a(b, h=0x811C9DC5):
 
 def _sizes(h, clubs):
     nc, nk = h['nc'], h['nkeys']
-    return [4 * HPID, 3 * NCO, 8 * nk, 16 * h['np'], clubs, 28 + 2 * nc + 4 * nk, SE_HEAD + 4 * nk, LG_HEAD + 10 * nc, 16 * h['nlog']]
+    return [4 * HPID, 3 * NCO, 8 * nk, 16 * h['np'], clubs, WIN_HEAD + 2 * nc + 4 * nk + 4 * NEED_MAX, SE_HEAD + 4 * nk, LG_HEAD + 10 * nc, 16 * h['nlog']]
 
 
 def parse(b, nc=None, nkeys=None, start_year=None):
@@ -56,13 +59,14 @@ def parse(b, nc=None, nkeys=None, start_year=None):
     if len(b) < 132:
         raise Bad('short')
     h = {k: struct.unpack_from('<' + c, b, o)[0] for o, c, k in HEAD}
-    if h['magic'] != MAGIC or h['format'] != FORMAT or h['rules'] != RULES or h['mode'] != MODE_FULL or any(b[113:128]):
+    if h['magic'] != MAGIC or h['format'] != FORMAT or h['rules'] != RULES or h['mode'] != MODE_FULL or b[113] or any(b[116:128]):
         raise Bad('header')
     for k, v in (('nc', nc), ('nkeys', nkeys), ('start_year', start_year)):
         if v is not None and h[k] != v:
             raise Bad(f'another world: {k}')
-    if h['profile'] > 1 or h['open'] > 2 or h['lg_open'] > 1 or h['ageing'] > 1 or h['np'] > h['next_pid'] \
-            or h['human'] > h['nc'] or h['human2'] > h['nc']:
+    if h['profile'] > 1 or h['open'] > 3 or h['lg_open'] > 1 or h['ageing'] not in (AGEING_NO, AGEING_SI) \
+            or h['np'] > h['next_pid'] or h['human'] > h['nc'] or h['human2'] > h['nc'] or h['nnew'] > h['np'] \
+            or (h['nnew'] and h['open'] not in (1, 3)):
         raise Bad('a header field')
     z = list(struct.unpack_from('<9I', b, 76))
     if not 32 * h['nc'] <= z[4] <= (32 + 4 * SQUAD_CAP) * h['nc'] or z != _sizes(h, z[4]):
@@ -119,16 +123,21 @@ def _check(d):
                 raise Bad(f'club {ci} list')
         sq += len(c[-1])
     win, se, lg = d['win'], d['se'], d['lg']
-    if sq != inclub or (h['open'] == 1) != (win[0] == 1) or (h['open'] == 2) != (se[0] != 0) \
+    if sq != inclub or (h['open'] in (1, 3)) != (win[0] == 1) or (h['open'] == 2) != (se[0] != 0) \
             or h['lg_open'] != (lg[0] == 1) or win[0] > 1 or win[1] > 1 or se[0] > 5 or se[1] > 1 or any(se[6:8]) \
             or struct.unpack_from('<I', se, 8)[0] > h['nc'] + 1 \
             or struct.unpack_from('<H', se, 4)[0] not in range(NCO) and struct.unpack_from('<H', se, 4)[0] != 0xFFFF \
             or lg[0] > 1 \
             or lg[1] > 1 or any(lg[2:4]) or any(lg[6:8]) or not _lg_bits_ok(lg, h):
         raise Bad('the open state')
-    nbuy, nxt = struct.unpack_from('<HH', win, 2)
-    if nbuy > h['nc'] or nxt > nbuy:
+    nbuy, nxt, kn, nn = struct.unpack_from('<4H', win, 2)
+    if nbuy > h['nc'] or nxt > nbuy or any(win[10:12]) or nn > NEED_MAX or kn > nn or (nn and kn == nn) \
+            or (h['open'] == 3) != (nn != 0) or (h['open'] == 3 and nxt >= nbuy):
         raise Bad('the window state')
+    need = WIN_HEAD + 2 * h['nc'] + 4 * h['nkeys']
+    for j in range(nn):                         # (item 3b: the half-done buyer's needs - role, why NEED / UPGRADE, lo)
+        if win[need + 4 * j] >= ROLES or win[need + 4 * j + 1] > 1:
+            raise Bad('a need')
 
 
 def encode(d):

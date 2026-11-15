@@ -206,6 +206,7 @@ def emit_h():
             '',
             'typedef struct { uint8_t arrivals[2]; uint32_t active16[2]; uint16_t upgrade16; uint8_t sell_starters;'
             ' uint32_t contract16; } SmProfile;   /* [0] summer, [1] winter */',
+            f'#define SM_UPGRADE16_MAX {max(v["upgrade16"] for v in PROFILES.values())}   /* the profiles\' largest upgrade16 (SmNeed.lo fits i16) */',
             f'extern const uint16_t sm_val_base[{len(VAL_BASE)}];   /* (u16: the values fit, MC 15/11 step A) */',
             f'extern const uint8_t  sm_age_bands[{len(AGE_BANDS)}];',
             f'extern const uint16_t sm_age_fac256[{len(AGE_FAC256)}];',

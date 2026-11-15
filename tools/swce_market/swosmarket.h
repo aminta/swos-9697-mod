@@ -94,8 +94,10 @@ typedef struct {
     int32_t   *level_youth;            /* per level key, -1: none */
     int32_t    base_min;
     uint32_t   freed;                  /* (the last season end's contract ends) */
-    uint8_t    open;                   /* 0, or what is open between two slices: 1 a window, 2 a season end (the
-                                          begins set it, the last step clears it; a host loading a save mid-way
+    uint8_t    open;                   /* 0, or what is open between two slices: 1 a window (between two buyers), 2
+                                          a season end, 3 a window with a buyer half done (item 3b: sm_note_move /
+                                          sm_note_new return SM_E_OPEN until a step finishes him; the begins set it,
+                                          the last step clears it; a host loading a save mid-way
                                           sets it again from SmWin / SmSeasonEnd's phase) */
     uint16_t   human;                  /* the host fills it: the human's club + 1 (SM_CF_HUMAN), 0: none. The market
                                           skips that club as an actor: no buyer, no seller, no transfer list, no
@@ -105,16 +107,22 @@ typedef struct {
                                           levels' statistics count it. */
     uint8_t    ageing;                 /* the host fills it once, at the career start: the career option
                                           "Invecchiamento SI / NO" (Davide 12/11, every club alike, fixed for the
-                                          career). 0 = NO, the default (a zeroed SmWorld): no ageing, no
-                                          retirement, no contract end, no youngsters at the season end (unsigned
-                                          free agents still leave the pool, no draws). 1 = SI. Read by
-                                          sm_season_end_step only. */
+                                          career; ABI 7, MC 15/11: a tri-state, so a host that forgets it
+                                          fails loudly). SM_AGEING_UNSET 0 (a zeroed SmWorld) is refused by
+                                          sm_init, sm_season_end_begin and the NAME.MKT reader (SM_E_ARG).
+                                          SM_AGEING_NO 1, Davide's default: no ageing, no retirement, no contract
+                                          end, no youngsters at the season end (unsigned free agents still leave
+                                          the pool, no draws). SM_AGEING_SI 2. Readers test == SM_AGEING_SI. */
     uint8_t    lg_open;                /* 1: a league leg is open (sm_league_begin .. its last step; on load, from
                                           SmLeague's phase): the season end's begin returns SM_E_OPEN */
     uint16_t   human2;                 /* the host fills it: the human's B team + 1 (bteam, clubs.csv second_of), 0:
                                           none. The same skips as `human` (MC 12/11): the call-ups move players
                                           between the two through sm_note_move (price 0), the replacements bteam
                                           writes into the B record come in through sm_note_new. */
+    uint16_t   nnew;                   /* the players sm_note_new made while this window is open (SM_F_NEW: not in
+                                          the role lists; ABI 7, MC 15/11): the closing skips its two O(np) passes
+                                          when 0. sm_window_begin sets 0; saved in NAME.MKT (+114). Host builds
+                                          check it against the flags at the closing (SM_CHECKS) */
     uint8_t   *c6;                     /* C6, host: nco entries (<= SM_MKT_NCO; the exe points it at SmMktHost.
                                           c6_season, saved in NAME.MKT): per league country the career season (mod
                                           256) of its last season end; sm_init sets season - 1, every season end its
@@ -140,16 +148,22 @@ typedef struct {
 
 typedef struct { SmMove *m; uint32_t n, max; } SmMoves;
 
+typedef struct { uint8_t role, why; int16_t lo; } SmNeed;   /* a buyer's need: the role, SM_R_NEED / UPGRADE, the
+                                                               lowest q16 (all fit in i16: q16 <= SM_Q_MAX16) */
+#define SM_NEED_MAX  (SM_SQUAD_CAP + 11u)  /* a buyer's needs at most: the role targets' gaps + an XI's upgrades */
+
 /* a window in slices (sm_window_begin / sm_window_step): its whole state between two slices. The host owns it and
-   its two arrays and saves it with the world (a fixed record: SM_WIN_SAVE(nc, nkeys) bytes), with the players' flags
+   its three arrays and saves it with the world (a fixed record: SM_WIN_SAVE(nc, nkeys) bytes), with the players' flags
    and the clubs' arrivals / sold_starters as they are (they are the window's too). */
 typedef struct {
     uint8_t  phase;                    /* 0: no window open, 1: open (the buyers from next on, then the fills) */
     uint8_t  kind;                     /* 0 summer, 1 winter */
-    uint16_t nbuy, next;               /* the active buyers, the next one */
-    uint16_t pad;
+    uint16_t nbuy, next;               /* the active buyers, the next one (open 3: the one half done) */
+    uint16_t kn, nn;                   /* open 3: the buyer's next need, his needs (need[0..nn)); open 1: 0, 0 */
     uint32_t wno;
     SwcRng   rng;                      /* the window's draws, where the last slice left them */
+    SmNeed   *need;                    /* host: SM_NEED_MAX entries - the buyer's needs, as his turn began (item
+                                          3b: a slice is one need, SM_WIN_IDLE) */
     uint16_t *order;                   /* host: nc entries - the buyers' clubs in their order */
     int16_t  *cap;                     /* host: 2 x nkeys - per level key, the starters' lower quartile and 95th
                                           percentile at the window's start */
@@ -199,8 +213,13 @@ typedef struct {
 #define SM_LG_HEAD              104u   /* the packed head: phase leg pad0 pad next pad2 cset done[2] */
 #define SM_LG_SAVE(nc)          (SM_LG_HEAD + 10u * (nc))
 #define SM_LG_BUDGET            4096   /* matches a slice (docs/market.md section 5) */
-#define SM_WIN_SAVE(nc, nkeys)  (28u + 2u * (nc) + 4u * (nkeys))
-#define SM_WIN_BUDGET           64     /* buyers a slice (docs/market.md section 5: <= ~3 s on a 486DX2-66) */
+#define SM_WIN_HEAD             32u    /* the packed head: phase kind nbuy next kn nn wno rng (ABI 7: 28 -> 32) */
+#define SM_WIN_SAVE(nc, nkeys)  (SM_WIN_HEAD + 2u * (nc) + 4u * (nkeys) + 4u * SM_NEED_MAX)
+#define SM_WIN_BUDGET           64     /* needs a slice (item 3b: the unit is one need of a buyer, no longer a buyer;
+                                          docs/market.md section 5) */
+#define SM_WIN_IDLE             1      /* the idle slice: one need (MC 15/11: <= 40 ms at 13400 cycles) */
+
+enum { SM_AGEING_UNSET = 0, SM_AGEING_NO = 1, SM_AGEING_SI = 2 };   /* SmWorld.ageing (ABI 7) */
 
 enum { SM_MORE = 1, SM_OK = 0, SM_E_ARG = -1, SM_E_NOMEM = -2, SM_E_FULL = -3, SM_E_MOVES = -4, SM_E_STATE = -5, SM_E_OPEN = -6 };
 
@@ -393,8 +412,10 @@ int sm_mkt_end(SmMkt *s);
    exe calls the market ONLY through this table (sm_abi, the image's first bytes), and the blob calls nothing in the
    exe: its data comes in as pointer arguments. SM_ABI_VERSION goes up with any change to the table or to a record
    the host shares (the sz_* fields let the loader check its own header against the blob's). */
-#define SM_ABI_VERSION 6u                 /* (2: the SMW1 stream, MC 13/11 option b; 3: q_skills, gen_pos; 4: NAME.MKT;
-                                             5: sm_init's season; 6: C6, the per-country season ends) */
+#define SM_ABI_VERSION 7u                 /* (2: the SMW1 stream, MC 13/11 option b; 3: q_skills, gen_pos; 4: NAME.MKT;
+                                             5: sm_init's season; 6: C6, the per-country season ends;
+                                             7: item 3b's need slices (SmWin kn / nn / need, open 3), nnew, the
+                                             ageing tri-state; NAME.MKT format 2) */
 typedef struct {
     uint32_t abi, size;                /* SM_ABI_VERSION, sizeof(SmAbi) */
     uint16_t sz[14];                   /* SM_ABI_SIZES: SmWorld, SmPlayer, SmClub, SmMove, SmMoves, SmWin, SmSeasonEnd,
@@ -452,7 +473,8 @@ extern const SmAbi sm_abi;             /* (sm_abi.c, i486 blob builds only) */
                                                at ABI 6 with C6). The most the table allows: SM_MEM_BUDGET -
                                                (SM_MEM_SUM - SM_BLOB_MAX) - the host's need (MC 13/11: raised when C6
                                                lands, not before: 48 -> 50 KB with C6, 15/11) */
-#define SM_CAP_MAX      76800u              /* player records, generated ones included (16 B + 4 B kept lists) */
+#define SM_CAP_MAX      76791u              /* player records, generated ones included (16 B + 4 B kept lists; 76,800 -
+                                               9 for SmWin.need, ABI 7, MC 15/11: np max 69,533 over 20 seasons) */
 #define SM_NP_INIT_MAX  (SM_CAP_MAX - 8192u) /* sm_init: shipped records at most (the rest: youth / fillers) */
 #define SM_NC_MAX       2304u               /* clubs (160 B) */
 #define SM_NKEYS_MAX    256u                /* level keys (World 2026-27: 121) */
@@ -461,8 +483,9 @@ extern const SmAbi sm_abi;             /* (sm_abi.c, i486 blob builds only) */
                                                league driver adds nothing) - KEPT role lists only: plain (no w->lst)
                                                rebuilds them here, ~590 KB, never in the exe (MC 13/11: 320 -> 296) */
 #define SM_MOVES_MAX    13440u              /* the moves buffer, entries (the largest step: ~13k moves) */
-#define SM_SIDE_MAX     (12u * SM_NC_MAX + 8u * SM_NKEYS_MAX)   /* the host's SmWin order (2 nc) + cap (4 nkeys),
-                                               SmSeasonEnd smed (4 nkeys), SmLeague row (8 nc) + str (2 nc): 29,696 B
+#define SM_SIDE_MAX     (12u * SM_NC_MAX + 8u * SM_NKEYS_MAX + 4u * SM_NEED_MAX)   /* the host's SmWin order (2 nc) +
+                                               cap (4 nkeys) + need (4 x 43, ABI 7),
+                                               SmSeasonEnd smed (4 nkeys), SmLeague row (8 nc) + str (2 nc): 29,868 B
                                                (MC 13/11: it was 6 KB, 21.5 KB short for World 2026-27) */
 #define SM_PLAYERS_MEM  (20u * SM_CAP_MAX)  /* SmPlayer 16 B + the kept role lists 4 B */
 #define SM_CLUBS_MEM    (160u * SM_NC_MAX)
@@ -474,6 +497,6 @@ extern const SmAbi sm_abi;             /* (sm_abi.c, i486 blob builds only) */
 #define SM_MEM_HOST     (SM_MEM_BUDGET - SM_MEM_SUM)   /* the rest: the host's own */
 /* the table holds together (MC 13/11): no entry grows without another shrinking or the budget rising */
 typedef char sm_assert_budget[SM_MEM_SUM + SM_HOST_MIN <= SM_MEM_BUDGET ? 1 : -1];
-typedef char sm_assert_parts[SM_MEM_SUM == 51200u + 1536000u + 368640u + 303104u + 215040u + 29696u ? 1 : -1];
+typedef char sm_assert_parts[SM_MEM_SUM == 51200u + 1535820u + 368640u + 303104u + 215040u + 29868u ? 1 : -1];
 
 #endif

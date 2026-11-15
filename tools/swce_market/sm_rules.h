@@ -62,7 +62,8 @@
 #define SM_ROLE_RANK_INIT   {2, 1, 3, 0}
 
 typedef struct { uint8_t arrivals[2]; uint32_t active16[2]; uint16_t upgrade16; uint8_t sell_starters; uint32_t contract16; } SmProfile;   /* [0] summer, [1] winter */
-extern const uint32_t sm_val_base[785];
+#define SM_UPGRADE16_MAX 48   /* the profiles' largest upgrade16 (SmNeed.lo fits i16) */
+extern const uint16_t sm_val_base[785];   /* (u16: the values fit, MC 15/11 step A) */
 extern const uint8_t  sm_age_bands[4];
 extern const uint16_t sm_age_fac256[5];
 #define SM_AGE_CURVE_N 11
@@ -71,7 +72,7 @@ extern const int16_t  sm_age_curve16[SM_AGE_CURVE_N];
 #define SM_RETIRE_N 7
 extern const uint8_t  sm_retire_lim[SM_RETIRE_N];
 extern const uint32_t sm_retire16[SM_RETIRE_N];
-extern const uint32_t sm_expb4096[2049];
+extern const uint16_t sm_expb4096[2049];
 extern const uint32_t sm_eb65536[769];
 extern const uint32_t sm_lg_lamh16[2 * SM_LG_BMAX + 1], sm_lg_lama16[2 * SM_LG_BMAX + 1];
 extern const uint32_t sm_lg_p0h[2 * SM_LG_BMAX + 1], sm_lg_p0a[2 * SM_LG_BMAX + 1];   /* index b + SM_LG_BMAX */

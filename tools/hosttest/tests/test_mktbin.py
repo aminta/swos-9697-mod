@@ -644,7 +644,7 @@ def test_mktbin_mkt_format():
     keeps the retired records, so the file's sm_hash is the oracle's golden trace's) saved at its end by the host
     build and by MARKET.BIN in Unicorn: the same bytes; mkt.py: encode(parse(file)) == file, its hashes = the golden
     trace's season-end 5 line; refused by mkt.py too: another world (nc / nkeys / start year), a byte flipped, a
-    truncated file"""
+    truncated file; ABI 7 (format 2): a format-1 file, ageing 0 / 3, nnew past np, open 4"""
     if not _have():
         return True, 'SKIP: no engine checkout (SCE_DIR)'
     import mkt
@@ -676,14 +676,24 @@ def test_mktbin_mkt_format():
                     mkt.parse(b, **kw)
                 except mkt.Bad:
                     bad += 1
-            for x in (b[:len(b) // 2] + bytes([b[len(b) // 2] ^ 1]) + b[len(b) // 2 + 1:], b[:-1]):
+            edits = [lambda x: x.__setitem__(4, 1),                      # format 1 (ABI 6): no migration
+                     lambda x: x.__setitem__(25, 0),                     # ageing UNSET
+                     lambda x: x.__setitem__(25, 3),
+                     lambda x: x.__setitem__(slice(114, 116), b'\xff\xff'),   # nnew past np
+                     lambda x: x.__setitem__(23, 4)]                     # open 4
+            fixed = []
+            for ed in edits:
+                x = bytearray(b)
+                ed(x)
+                fixed.append(bytes(x[:-4]) + struct.pack('<I', mkt.fnv1a(bytes(x[:-4]))))   # (the FNV made valid: the field refuses)
+            for x in [b[:len(b) // 2] + bytes([b[len(b) // 2] ^ 1]) + b[len(b) // 2 + 1:], b[:-1]] + fixed:
                 try:
                     mkt.parse(x)
                 except mkt.Bad:
                     bad += 1
-            assert bad == 5, (tag, bad)
+            assert bad == 10, (tag, bad)
             out.append(f'{tag} {len(b)} B')
-    return True, ', '.join(out) + ': host = blob bytes, mkt.py round trip, hashes = the golden; 5 refusals each'
+    return True, ', '.join(out) + ': host = blob bytes, mkt.py round trip, hashes = the golden; 10 refusals each (ABI 7: format 1, ageing 0 / 3, nnew past np, open 4)'
 
 
 def _canon(d):

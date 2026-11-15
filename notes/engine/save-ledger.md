@@ -172,17 +172,20 @@ D 9 x 18 = 162 rows; the 36 stand-ins stay off-file, pool 253, as in 4.1) theref
 ## Not save room: the CPU market's sidecar NAME.MKT (4.3, Mercato CPU, 2026-11-12)
 
 - **NAME.MKT** (the career's sidecar next to its .CAR, plan item 5): **0 B of the .CAR (EN items) and 0 B of the
-  career cache.** Format v1 = the engine's records as they are, little-endian:
+  career cache.** Format 2 (ABI 7, 15/11; format 1 = ABI 6 is refused) = the engine's records as they are, little-endian:
   - header + scalars (~128 B): 'SMK1', format and rules versions, **the .CAR's FNV-1a** (the pairing, below), seed,
     season, profile, q0, drift, base_min, next_pid, np, nc, open, the 'MK' byte's copy (the ageing option; the .CAR's
-    value wins), the FNV-1a of SmLeague's `played` bytes; **+112 the mode byte** (MC 14/11): 0 = the full state, the
+    value wins; ABI 7: 1 = NO, 2 = SI, 0 refused), the FNV-1a of SmLeague's `played` bytes; **+114 nnew** (u16, ABI 7:
+    the host's sm_note_new records in the open window); **+112 the mode byte** (MC 14/11): 0 = the full state, the
     only form today; a later form (e.g. compressed) gets its own value under the same format id, and a reader refuses
     a mode it does not know (engine f5fa11c, mkt.py);
   - `level_base` + `level_youth`: 8·nkeys B (sm_init's season-1 values; World 2026-27: 968 B);
   - players: **16·np B** (SmPlayer, retired ones dropped by sm_compact);
   - clubs: **Σ (32 + 4·n_c) B** (SmClub's 32-B head + its players' ids in arrival order);
-  - **SmWin**: `SM_WIN_SAVE(nc, nkeys) = 28 + 2*nc + 4*nkeys` B (window state: phase, kind, buyers, cursor, wno, the
-    PCG32 state, the buyers' order, the level caps); World 2026-27: **4,964 B**;
+  - **SmWin**: `SM_WIN_SAVE(nc, nkeys) = 32 + 2*nc + 4*nkeys + 4*43` B (window state: phase, kind, buyers, cursor,
+    the half-done buyer's need cursor + count (kn, nn), wno, the PCG32 state, the buyers' order, the level caps, and
+    the half-done buyer's needs, SM_NEED_MAX 43 x 4 B; format 2 / ABI 7, item 3b, MC 15/11: head 28 -> 32, +172 B for
+    the needs); World 2026-27: **5,140 B**;
   - **SmSeasonEnd**: `SM_SE_SAVE(nkeys) = 8 + 4*nkeys` B (phase, cursor, the squad-value medians); World 2026-27:
     **492 B**.
   - **SmLeague** (the league driver, engine `market` milestone 8): `SM_LG_SAVE(nc) = 8 + 10*nc` B (phase, leg, legs

@@ -14503,6 +14503,7 @@ def takers_button():
     <= 180 (the formations), no overlap with another visible entry; GIOCA: (6) right -> 69, ESCI (8) up -> 69; fire on 69 runs tk_btn (the page, A2) and comes back to the
     squad screen. Shot takers_button_*."""
     import kitcolors
+    import takers
     errs, notes = [], []
     b = os.environ.get('TAKERS_BUILD') or builds()['it']
     want = kitcolors.TK_TEXTS[UI].decode()
@@ -14525,9 +14526,22 @@ def takers_button():
             notes.append(f'69 geom {scr.geom[69]} nav {scr.nav[69][0]}; 6 nav {scr.nav[6][0]}; 8 nav {scr.nav[8][0]}; '
                          f'4 {scr.entries[4][1]!r} {scr.geom[4]}; 6 {scr.entries[6][1]!r} {scr.geom[6]}')
             check(scr.nav[6][0][1] == 69 and scr.nav[8][0][2] == 69, f'nav: 6 {scr.nav[6][0]} 8 {scr.nav[8][0]}', errs)
-            scr = walk(s, 69, 3)
-            s.shot('takers_button_fired')
-            notes.append(f'after fire: selected {scr.selected}, {len(scr.entries)} entries, 0 {scr.entries[0][1]!r}')
+            scr = walk(s, 69, 3)                        # A2: the TIRATORI page
+            s.shot('takers_page')
+            T = takers.TP_TEXTS[UI]
+            lab = [scr.entries[i][1] for i in range(min(16, len(scr.entries)))]
+            notes.append(f'page: {lab}')
+            check(len(scr.entries) == 16 and lab[0].startswith(T['title']) and lab[1] == T['fk'] and lab[14] == T['auto'],
+                  f'page: {len(scr.entries)} entries {lab[:3]}', errs)
+            before = lab[4]
+            scr = walk(s, 4, 2)                         # fire on the first free-kick pick: the next starter
+            check(scr.entries[4][1] != before, f'pick 4 unchanged {before!r}', errs)
+            notes.append(f'pick 4: {before!r} -> {scr.entries[4][1]!r}')
+            scr = walk(s, 14, 2)                        # AUTOMATICO
+            s.shot('takers_page_auto')
+            notes.append('auto: ' + ' | '.join(scr.entries[i][1] for i in range(4, 13)))
+            scr = walk(s, 15, 3)                        # INDIETRO: back to the squad screen
+            check(len(scr.entries) == 70 and scr.entries[69][1] == want, f'back: {len(scr.entries)} entries', errs)
     return not errs, '; '.join(errs + notes)
 
 

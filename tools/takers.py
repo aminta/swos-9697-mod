@@ -470,9 +470,352 @@ tk_ctl:
     pop ebp
     ret
 
-; ---- A1: the TIRATORI button (kitcolors' playMatchMenu copy, entry 69): its select function
+; ---- A1 + A2: the TIRATORI button (kitcolors' playMatchMenu copy, entry 69) opens the TIRATORI page (TP_MENU, packed,
+;      its pointers relocated here from TP_REL: no fixups). obj1 = the copy's entry 68 select pointer (km_open, a
+;      relocated fixup) - KM_OPEN; obj2 = [SPB]. The page edits the shown team's session entry (playMatchTeam1Ptr)
 tk_btn:
+    pushad
+    call .n
+.n: pop ebp
+    sub ebp, .n - TKB
+    mov eax, [ebp + TKPM - TKB + SEL68]
+    sub eax, KM_OPEN
+    mov [ebp + TP_O1 - TKB], eax
+    mov ecx, [dword ebp + SPB - TKB]
+    mov esi, [ecx + PM1_O]
+    mov [ebp + TP_TEAM - TKB], esi
+    lea ebx, [ebp + TP_REL - TKB]
+.r: movzx edx, word [ebx]
+    cmp dx, 0FFFFh
+    je .rd
+    movzx eax, word [ebx + 2]
+    add eax, ebp
+    mov [ebp + TP_MENU - TKB + edx], eax
+    add ebx, 4
+    jmp .r
+.rd:call tp_fill
+    push dword [ecx + TPA6_O]
+    lea eax, [ebp + TP_MENU - TKB]
+    mov [ecx + TPA6_O], eax
+    mov eax, [ebp + TP_O1 - TKB]
+    add eax, SHOWM
+    call eax
+    call .m
+.m: pop ebp
+    sub ebp, .m - TKB
+    mov ecx, [dword ebp + SPB - TKB]
+    pop dword [ecx + TPA6_O]
+    popad
     ret
+
+; ---- ebp = TKB: the title and the 9 pick labels of TP_TEAM (its session entry, else the original game's slots)
+tp_fill:
+    pushad
+    mov esi, [ebp + TP_TEAM - TKB]
+    lea edi, [ebp + TP_TITLE - TKB]
+    lea ebx, [ebp + TP_TTXT - TKB]
+.t: mov al, [ebx]
+    inc ebx
+    test al, al
+    jz .tn
+    stosb
+    jmp .t
+.tn:lea ebx, [esi + 5]
+    mov ecx, 17
+.t2:mov al, [ebx]
+    inc ebx
+    stosb
+    test al, al
+    jz .t3
+    dec ecx
+    jnz .t2
+    mov byte [edi], 0
+.t3:
+    movzx eax, word [esi + 2]
+    inc eax
+    call tk_ent
+    xor ecx, ecx                        ; ecx = slot
+.s: imul edx, ecx, TP_LBN
+    lea ebx, [ebp + TP_LB - TKB + edx]  ; ebx -> the label
+    mov eax, ecx                        ; "k. "
+    xor edx, edx
+    push ecx
+    mov ecx, 3
+    div ecx
+    pop ecx
+    add dl, '1'
+    mov [ebx], dl
+    mov word [ebx + 1], '. '
+    add ebx, 3
+    test edi, edi
+    jz .df
+    movzx eax, byte [edi + 2 + ecx]
+    dec eax
+    jmp .gi
+.df:movzx eax, byte [ebp + TP_DEF - TKB + ecx]
+    movzx eax, byte [esi + 60 + eax]
+.gi:cmp eax, 16
+    jb .pl
+    mov word [ebx], '-'
+    jmp .nx
+.pl:imul eax, eax, 38
+    lea eax, [esi + 76 + eax]           ; the player record
+    movzx edx, byte [eax + 2]           ; shirt number
+    cmp edx, 10
+    jb .d1
+    push eax
+    mov eax, edx
+    xor edx, edx
+    push ecx
+    mov ecx, 10
+    div ecx
+    pop ecx
+    add al, '0'
+    mov [ebx], al
+    inc ebx
+    pop eax
+.d1:add dl, '0'
+    mov [ebx], dl
+    mov byte [ebx + 1], ' '
+    add ebx, 2
+    call tp_short
+.nx:imul edx, ecx, TP_LBN               ; (cut to the box: TP_MAXW px, the small font's widths)
+    lea ebx, [ebp + TP_LB - TKB + edx]
+    xor edx, edx
+.w: movzx eax, byte [ebx]
+    test eax, eax
+    jz .wx
+    sub eax, 32
+    cmp eax, 64
+    mov al, 6
+    jae .w6
+    movzx eax, byte [ebx]
+    mov al, [ebp + TP_W - TKB + eax - 32]
+.w6:movzx eax, al
+    add edx, eax
+    cmp edx, TP_MAXW
+    jbe .wn
+    mov byte [ebx], 0
+    jmp .wx
+.wn:inc ebx
+    jmp .w
+.wx:inc ecx
+    cmp ecx, 9
+    jb .s
+    popad
+    ret
+
+; ---- eax -> a player record, ebx -> out: the short name (an initial + '. ' + the last word; one word: whole), 0-ended
+tp_short:
+    push ecx
+    push edx
+    push esi
+    lea esi, [eax + 3]
+    xor edx, edx                        ; edx -> after the last space
+    xor ecx, ecx
+.f: mov al, [esi + ecx]
+    test al, al
+    jz .fe
+    cmp al, ' '
+    jne .fn
+    lea edx, [esi + ecx + 1]
+.fn:inc ecx
+    cmp ecx, 22
+    jb .f
+.fe:test edx, edx
+    jz .w
+    cmp byte [edx], 0
+    je .w
+    mov al, [esi]
+    mov [ebx], al
+    mov word [ebx + 1], '. '
+    add ebx, 3
+    mov esi, edx
+.w: mov ecx, 18
+.c: mov al, [esi]
+    mov [ebx], al
+    test al, al
+    jz .x
+    inc esi
+    inc ebx
+    dec ecx
+    jnz .c
+    mov byte [ebx], 0
+.x: pop esi
+    pop edx
+    pop ecx
+    ret
+
+; ---- ebp = TKB, esi = the team -> edi = its session entry; a new one gets the original game's slots (Davide: the
+;      list starts from the original takers, "chi non tocca nulla gioca come oggi" - no entry until an edit)
+tp_ensure:
+    push eax
+    push ecx
+    movzx eax, word [esi + 2]
+    inc eax
+    call tk_ent
+    test edi, edi
+    jnz .x
+    call tk_alloc
+    xor ecx, ecx
+.d: movzx eax, byte [ebp + TP_DEF - TKB + ecx]
+    movzx eax, byte [esi + 60 + eax]
+    inc eax
+    mov [edi + 2 + ecx], al
+    inc ecx
+    cmp ecx, 9
+    jb .d
+.x: pop ecx
+    pop eax
+    ret
+
+; ---- the 9 pick entries (4 + slot): fire = the next starter of the lineup (places 0..10; the keeper only for penalties;
+;      not one already in this role's list), after place 10 none ('-': the original slot), then from the top
+%assign i 0
+%rep 9
+tp_p %+ i: mov al, i
+    jmp short tp_pick
+%assign i i + 1
+%endrep
+tp_pick:
+    pushad
+    call .n
+.n: pop ebp
+    sub ebp, .n - TKB
+    movzx ecx, al                       ; slot
+    mov esi, [ebp + TP_TEAM - TKB]
+    call tp_ensure
+    movzx ebx, byte [ebp + TK_RS - TKB + ecx]   ; this role's first slot
+    movzx eax, byte [edi + 2 + ecx]     ; current (file index + 1, 0 none)
+    mov edx, 11                         ; its place (11 = none)
+    test eax, eax
+    jz .p
+    dec eax
+    xor edx, edx
+.fp:cmp al, [esi + 60 + edx]
+    je .p
+    inc edx
+    cmp edx, 11
+    jb .fp
+.p: mov [ebp + TP_SL - TKB], cl
+    mov ecx, 13                         ; (12 candidates at most)
+.q: inc edx
+    cmp edx, 12
+    jb .q1
+    xor edx, edx
+.q1:cmp edx, 11
+    je .none
+    test edx, edx
+    jnz .q2
+    cmp ebx, 3                          ; (the keeper: penalties only)
+    jne .qn
+.q2:movzx eax, byte [esi + 60 + edx]
+    cmp eax, 16
+    jae .qn
+    inc eax
+    push ecx                            ; (not in another slot of this role)
+%assign j 0
+%rep 3
+    lea ecx, [ebx + j]
+    cmp cl, [ebp + TP_SL - TKB]
+    je .s %+ j
+    cmp al, [edi + 2 + ecx]
+    je .dup
+.s %+ j:
+%assign j j + 1
+%endrep
+    pop ecx
+    jmp .set
+.dup:pop ecx
+.qn:dec ecx
+    jnz .q
+.none:
+    xor eax, eax
+.set:
+    movzx ecx, byte [ebp + TP_SL - TKB]
+    mov [edi + 2 + ecx], al
+    call tp_fill
+    mov eax, [ebp + TP_O1 - TKB]
+    add eax, DRAWM
+    call eax
+    popad
+    ret
+
+; ---- AUTOMATICO: per role the 3 best outfielders of the lineup (places 1..10) by the file's SHOOTING (free kicks,
+;      penalties: +29 high nibble) or PASSING (corners: +28 low nibble) & 7; ties: the earlier place
+tp_auto:
+    pushad
+    call .n
+.n: pop ebp
+    sub ebp, .n - TKB
+    mov esi, [ebp + TP_TEAM - TKB]
+    call tp_ensure
+    xor ecx, ecx                        ; slot
+.s: mov byte [edi + 2 + ecx], 0
+    mov byte [ebp + TK_BS - TKB], -1
+    mov edx, 1                          ; place
+.i: movzx eax, byte [esi + 60 + edx]
+    cmp eax, 16
+    jae .ni
+    push eax
+    inc eax                             ; (not already in this role)
+    movzx ebx, byte [ebp + TK_RS - TKB + ecx]
+.dp:cmp ebx, ecx
+    jae .dn
+    cmp al, [edi + 2 + ebx]
+    je .dup
+    inc ebx
+    jmp .dp
+.dup:pop eax
+    jmp .ni
+.dn:pop eax
+    imul ebx, eax, 38
+    lea ebx, [esi + 76 + ebx]
+    cmp ecx, 6
+    jb .sh
+    mov bl, [ebx + 28]
+    jmp .sk
+.sh:mov bl, [ebx + 29]
+    shr bl, 4
+.sk:and bl, 7
+    cmp bl, [ebp + TK_BS - TKB]
+    jle .ni
+    mov [ebp + TK_BS - TKB], bl
+    inc eax
+    mov [edi + 2 + ecx], al
+.ni:inc edx
+    cmp edx, 11
+    jb .i
+    inc ecx
+    cmp ecx, 9
+    jb .s
+    call tp_fill
+    mov eax, [ebp + TP_O1 - TKB]
+    add eax, DRAWM
+    call eax
+    popad
+    ret
+
+tp_back:
+    pushad
+    call .n
+.n: pop ebp
+    sub ebp, .n - TKB
+    mov eax, [ebp + TP_O1 - TKB]
+    add eax, SETEX
+    call eax
+    popad
+    ret
+
+align 4
+TP_O1: dd 0
+TP_TEAM: dd 0
+TP_SL: db 0
+TP_DEF: db 9, 8, 5, 9, 10, 6, 4, 1, 8   ; the original game's slots (free kicks 10/9/6, penalties 10/11/7, corners
+                                        ; 5/2/9 - ordinals, places = ordinal - 1)
+TP_TITLE: times 40 db 0
+TP_W: db @TPW@
+TP_LB: times 9 * TP_LBN db 0
 
 ; ---- the TKUI band (Shaved 15/11, 42-tkui): the session / save code and the UI; ebp = TKB as in the TAKERS band
 ;      (TKB, TK_SES, TK_SV, tk_ent: symbols of that band, same object: constant displacements, no fixup)
@@ -615,6 +958,68 @@ tk_load:
 """
 
 
+TP_TEXTS = {        # the TIRATORI page (Davide's mockup A2), per exe language
+    'it': dict(title='TIRATORI - ', fk='PUNIZIONI', pen='RIGORI', cor='ANGOLI', info='TIRA IL PRIMO IN CAMPO DELLA LISTA',
+               auto='AUTOMATICO (MIGLIOR TIRO)', back='INDIETRO'),
+    'en': dict(title='TAKERS - ', fk='FREE KICKS', pen='PENALTIES', cor='CORNERS', info='THE FIRST ON THE PITCH TAKES IT',
+               auto='AUTOMATIC (BEST SHOT)', back='BACK'),
+    'fr': dict(title='TIREURS - ', fk='COUPS FRANCS', pen='PENALTIES', cor='CORNERS',
+               info='LE PREMIER SUR LE TERRAIN TIRE', auto='AUTOMATIQUE (MEILLEUR TIR)', back='RETOUR'),
+    'de': dict(title='SCHUETZEN - ', fk='FREISTOESSE', pen='ELFMETER', cor='ECKEN', info='DER ERSTE AUF DEM PLATZ SCHIESST',
+               auto='AUTOMATISCH (BESTER SCHUSS)', back='ZURUECK')}
+TP_LBN = 28             # a pick label: "k. NN " + short name (20) + 0
+TP_COL = ((8, 96), (112, 96), (216, 96))       # the three columns: screen x, width
+TP_C = dict(title=0x0A, head=0x0B, pick=0x0E, info=0x0D, auto=0x0C, back=0x0E)
+
+
+def tp_widths():
+    """the small font's widths of chars 32..95 (complist.SMALL_W; others 6)"""
+    import complist
+    return ', '.join(str(complist.SMALL_W.get(chr(c), 6)) for c in range(32, 96))
+
+
+def tp_menu(lang):
+    """the TIRATORI page's packed menu (no pointers: TP_REL, relocated by tk_btn) + its texts, as nasm source.
+    Entries: 0 title, 1..3 column heads, 4..12 picks (4 + role * 3 + k), 13 the rule line, 14 AUTOMATICO, 15 INDIETRO."""
+    T = TP_TEXTS[lang]
+    m = bytearray(struct.pack('<IIII', 0, 0, 0, 4)) + struct.pack('<hhh', -998, 0, 0)
+    rel = []
+
+    def entry(x, y, w, h, nav=None, color=None, text=None, flags=0, select=None):
+        b = bytearray(struct.pack('<hhhh', x, y, w, h))
+        if nav:
+            b += struct.pack('<H', 2) + bytes(v & 0xFF for v in nav)
+        if color is not None:
+            b += struct.pack('<HH', 4, color)
+        if text is not None:
+            b += struct.pack('<HH', 8, flags)
+            rel.append((len(m) + len(b), text))
+            b += bytes(4)
+        if select is not None:
+            b += struct.pack('<H', 13)
+            rel.append((len(m) + len(b), select))
+            b += bytes(4)
+        m.extend(b + b'\0\0')
+    entry(8, 4, 304, 11, color=TP_C['title'], text='TP_TITLE', flags=0x10)                         # 0
+    for r, k in enumerate(('fk', 'pen', 'cor')):                                                   # 1..3
+        entry(TP_COL[r][0], 24, TP_COL[r][1], 11, color=TP_C['head'], text=f'TP_T_{k}', flags=0x10)
+    for r in range(3):                                                                             # 4..12
+        for k in range(3):
+            e = 4 + r * 3 + k
+            nav = (e - 3 if r else -1, e + 3 if r < 2 else -1, e - 1 if k else -1, e + 1 if k < 2 else 14)
+            entry(TP_COL[r][0], 42 + 16 * k, TP_COL[r][1], 12, nav=nav, color=TP_C['pick'],
+                  text=f'TP_LB + {(r * 3 + k) * TP_LBN}', select=f'tp_p{r * 3 + k}')
+    entry(8, 96, 304, 11, color=TP_C['info'], text='TP_T_info', flags=0x10)                        # 13
+    entry(60, 150, 200, 13, nav=(-1, -1, 9, 15), color=TP_C['auto'], text='TP_T_auto', flags=0x10, select='tp_auto')   # 14
+    entry(60, 172, 200, 13, nav=(-1, -1, 14, -1), color=TP_C['back'], text='TP_T_back', flags=0x10, select='tp_back')  # 15
+    m += struct.pack('<h', -999)
+    q = lambda t: ', '.join(map(str, t.encode('latin-1') + b'\0'))
+    src = '\nalign 4\nTP_MENU: db ' + ', '.join(map(str, m)) + '\nalign 2\nTP_REL: dw ' \
+        + ', '.join(f'{o}, {t} - TKB' for o, t in rel) + ', 0FFFFh\n'
+    src += f'TP_TTXT: db {q(T["title"])}\n' + ''.join(f'TP_T_{k}: db {q(T[k])}\n' for k in ('fk', 'pen', 'cor', 'info', 'auto', 'back'))
+    return src
+
+
 def _src(tab):
     flat = [b for side in tab for role in side for b in role]
     return ASM.replace('@TKL@', ', '.join(str(x) for x in flat)).replace('@NEARL@', ', '.join(map(str, NEAR))) \
@@ -654,18 +1059,23 @@ def patch(p, lang):
     df._hook(p, site, 16, 16, lab['tk_ord'])
     usym = {**sym, **{n: (4, v) for n, v in lab.items() if '.' not in n and n not in sym}}
     uat = swreg.TKUI_AT
-    ucode, ufix, urel = nasmcave.assemble_obj(ASM_UI, uat, usym, 4)
+    import kitcolors
+    kt = kitcolors.INFO.get("tk")
+    assert kt and kitcolors.INFO.get('pm_copy', (0,))[0] == 4, 'takers: kitcolors.button without the TIRATORI entry (tk_on)'
+    usym.update(TKPM=(4, kt['mat']), SEL68=(0, kt['sel68']), KM_OPEN=(0, kt['km_open']), PM1_O=(0, kt['pm1'][1]),
+                TPA6_O=(0, kt['a6']), SHOWM=(0, kt['show']), DRAWM=(0, kt['draw']), SETEX=(0, kt['set_exit']),
+                TP_LBN=(0, TP_LBN), TP_MAXW=(0, TP_COL[0][1] - 8))
+    usrc = ASM_UI.replace('@TPW@', tp_widths()) + tp_menu(lang)
+    ucode, ufix, urel = nasmcave.assemble_obj(usrc, uat, usym, 4)
     assert not ufix and not urel, ('TKUI: no fixups', ufix, urel)
     uleft = swreg.TKPM_AT - uat - len(ucode)
     assert uleft >= 256, ('TKUI: band room up to the playMatchMenu copy (floor 256)', uleft)
     assert p.le.obj(4).npages * 0x1000 >= swreg.TKUI_END, 'TKUI: obj4 pages (patch.py)'
     assert not any(p.get(4, uat, swreg.TKPM_AT - uat)), 'TKUI: band not free'
-    assert nasmcave.labels(ASM_UI, uat, usym)['tk_btn'] and ucode[5] == 0xE9, 'TKUI: TKUI_AT + 5 = jmp tk_btn'
+    assert ucode[5] == 0xE9, 'TKUI: TKUI_AT + 5 = jmp tk_btn'
     p.put(4, uat, ucode)
-    lab = {**lab, **{n: v for n, v in nasmcave.labels(ASM_UI, uat, usym).items() if n not in lab}}
+    lab = {**lab, **{n: v for n, v in nasmcave.labels(usrc, uat, usym).items() if n not in lab}}
     df._hook(p, csite, 10, 10, lab['tk_ctl'])
-    import kitcolors                                    # A1: the copy with entry 69 sits at TKPM_AT (kitcolors first)
-    assert kitcolors.INFO.get('pm_copy', (0,))[0] == 4, 'takers: kitcolors.button without the TIRATORI entry (tk_on)'
     import engine
     engine.ITEM_AT['TK'] = (4, lab['TK_SV'])
     engine.CALL_AT['tk_save'] = (4, lab['tk_save'])

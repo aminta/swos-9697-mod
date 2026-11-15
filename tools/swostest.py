@@ -35864,6 +35864,66 @@ def mkt_oldcar():
     return not errs, '; '.join(errs + info)
 
 
+
+
+MKT_H3_SEED = '4242'                            # (mkt_h3_9697: CAREER_SEED of both builds - the same league draw)
+MKT_H3_UI = 0xD8D7                              # (mkt_h3_9697: dseg_D6F98 in the .CAR, 20 x 17 B: the rows the squad views
+                                                #  draw - written only by SquadAfterDrawCommon / SelectNationalTeamAfterDraw-
+                                                #  Common, the screen's own scratch saved with careerFileBuffer; market vs plain
+                                                #  build: 3 of its bytes differed, then 2 on the rerun - not compared)
+
+
+@scenario
+def mkt_h3_9697():
+    """4.3 h3 guard (MC 15/11, before any team-load rewrite code): a 1996-97 career (not a world: no market) on the
+    market build (MKT_TEST=1) and on the same checkout built without the market (MKT_TEST=0), both with CAREER_SEED
+    and the same keys: MALTA's first club, the chairman never sacks, played to FINISCI STAGIONE (a whole season: the
+    vanilla CPU transfers, the team loads of every match), then saved. The two .CARs' fixed part, careerTeam and the
+    team cache (CAR_FIXED + 2 + N x 684) are byte-identical: the market's hooks (h2 now, h3 after) change nothing in
+    a career without the market. IT only."""
+    x = it_only('mkt_h3_9697')
+    if x:
+        return x
+    errs, info, cars = [], [], {}
+    src = world_data()
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    packs = ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order])
+    for tag, test in (('mkt', '1'), ('ref', '0')):
+        b = build('mkt43h3', env={'SEASON_PACKS': packs, 'MKT_TEST': test, 'CAREER_SEED': MKT_H3_SEED})
+        name = f'mkt_h3_{tag}'
+        with Session(name, b, {'SETUP.DAT': setup_file(name, 1)}, 'dump:3', 1800) as s:
+            if s.wait().outcome != 'dump':
+                errs.append(f'{tag}: no first pause ({s.result})')
+                continue
+            new_career(s, 'MALTA', None, None, original=True)
+            if s.result.outcome != 'dump':
+                errs.append(f'{tag}: after the club pick: {s.result}')
+                continue
+            s.poke(s.result.base2 + nosack_off(os.path.join(b, 'ITALIAN.EXE')), b'\x01\x00')
+            ok, msg = advance(s, lambda scr: scr.find('FINISCI STAGIONE', exact=True) is not None)
+            if not check(ok, f'{tag}: advance: {msg}', errs):
+                continue
+            _, _, car = mkt_timed_save(s, f'h3{tag}')
+            if not check(os.path.exists(car), f'{tag}: {car} not saved', errs):
+                continue
+            cars[tag] = open(car, 'rb').read()
+            info.append(f'{tag}: a season to FINISCI STAGIONE ({msg}), .CAR {len(cars[tag])} B')
+    if len(cars) == 2:
+        a, r = cars['mkt'], cars['ref']
+        na, nr = (struct.unpack_from('<H', d, CAR_FIXED)[0] for d in (a, r))
+        end = CAR_FIXED + 2 + na * 684
+        check(na == nr and na > 0, f'team cache: {na} teams (market build) vs {nr} (reference)', errs)
+        diff = [i for i in range(min(end, len(a), len(r))) if a[i] != r[i] and not MKT_H3_UI <= i < MKT_H3_UI + 340]
+        where = lambda i: ('careerTeam' if 0xDB80 <= i < 0xDB80 + 1292 else
+                           f'cached team {(i - CAR_FIXED - 2) // 684}' if i >= CAR_FIXED + 2 else 'fixed part')
+        check(not diff, f'{len(diff)} bytes differ in [0, {end}): first at {diff[:4]} '
+                        f'({", ".join(sorted({where(i) for i in diff[:64]}))})', errs)
+        ui = sum(a[i] != r[i] for i in range(MKT_H3_UI, MKT_H3_UI + 340))
+        info.append(f'fixed part + careerTeam + {na} cached teams ({end} B): byte-identical (the squad views\' draw '
+                    f'table dseg_D6F98 aside: {ui} B differ)' if not diff else '')
+    return not errs, '; '.join(errs + [i for i in info if i])
+
+
 @scenario
 def mkt_spp_career():
     """4.3 MC 14/11, the stated SWOS++ choice: under SWOS++ 1.9.2.2 (SWOSTEST_UI=en, an English MKT_TEST build with

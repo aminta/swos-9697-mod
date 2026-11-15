@@ -67,6 +67,7 @@ extern void (*mkt_waitp)(uint32_t k);     /* mktload.c's wait line (Davide 14/11
 int mkt_dpmi(uint32_t ax, uint32_t *bx, uint32_t *cx, uint32_t *si, uint32_t *di);
 int32_t mkt_pass(const char *name, uint8_t *win, MktCut *c, uint32_t nc, uint32_t hlo, uint32_t hhi, uint32_t *fnv);
 int mkt_start(uint32_t key, uint32_t seed, uint8_t profile, uint32_t season);
+int mkt_hpid(const uint8_t *ct);         /* (after a fresh start: careerTeam's slots -> pids) */
 void mkt_stop(void);
 /* MKT_TEST builds only (MKT_H4, never in a release): BIOS ticks at the phase boundaries of a market start / load
    (Regia 14/11: the load's split) - 0 the load's start, 1 the .CAR's FNV, 2 MARKET.BIN, 3 SMW5.DAT, 4 PIDMAP.W5,

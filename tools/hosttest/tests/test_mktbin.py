@@ -797,7 +797,7 @@ def test_mktbin_save_half():
         return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
     import mkt
     import mksmw5
-    files = _w5()
+    files = {k: v for k, v in _w5_all().items() if k != 'src'}     # (+ the team files: mkt_hpid reads the human's)
     smw = files['SMW5.DAT']
     nc = struct.unpack_from('<I', smw, 16)[0]
     base = mksmw5.HEADER + mksmw5.FILE_ENTRY * mksmw5.SLOTS
@@ -811,7 +811,8 @@ def test_mktbin_save_half():
     item = lambda: struct.unpack('<IBBH', h.rd(S['mkt_item'], 8))
     h.uc.mem_write(S['mkt_seed_force'], struct.pack('<I', 0x5EED1234))
     h.uc.mem_write(S['mkt_profile'], b'\x01')
-    ct = h.put_str(bytes([101 + (keys[c] & 0xFF), keys[c] >> 16]))
+    ctb, hp = _careerteam(files, c)
+    ct = h.put_str(bytes(ctb))
     h.call(S['mkt_new_in'], 4, ct)
     assert item() == (0, 0, 0, 0) and not h.u32(S['mkt_ctx']), ('world 4', item())
     h.call(S['mkt_new_in'], 5, ct)
@@ -830,7 +831,7 @@ def test_mktbin_save_half():
     want = dict(car_fnv=mkt.fnv1a(car), world=5, profile=1, seed=0x5EED1234, human=c + 1, season=1, open=0, nlog=0)
     assert {k: hd[k] for k in want} == want, ({k: hd[k] for k in want}, want)
     assert mkt.hashes(d) == mem and mkt.encode(d) == b, ([hex(v) for v in mkt.hashes(d)], [hex(v) for v in mem])
-    assert d['hpid'] == [0xFFFFFF] * 32
+    assert d['hpid'] == hp, 'hpid: careerTeam\'s slots -> PIDMAP pids (test_mktbin_hpid)'
     w = _writes(h, lambda: save(b'SAVE1.CAR'))           # (the write buffer, Regia 14/11: the same bytes, few writes)
     assert bytes(h.dos_files['SAVE1.MKT']) == b
     h.uc.mem_write(S['mkt_wbuf'], bytes(4))              # (0: every put its own write - the reference)
@@ -939,6 +940,127 @@ def _club(smw):
     return [(i, bytes([101 + (keys[i] & 0xFF), keys[i] >> 16])) for i in ok[:2]], nc
 
 
+def _careerteam(files, c):
+    """careerTeam (1,292 B) as a new career at club c loads it - its 76-B header's file / ordinal, the club's shipped
+    records at their slots (the team record 0..15, its XTRA block 16..29) - and the hpid mkt_hpid must give: each
+    slot's PIDMAP pid, SM_PID_NONE (0xFFFFFF) where no record"""
+    import mksmw5
+    import pidmap
+    smw, pm = files['SMW5.DAT'], files['PIDMAP.W5']
+    code, o = struct.unpack_from('<BxH', smw, mksmw5.HEADER + mksmw5.FILE_ENTRY * mksmw5.SLOTS + 4 * c)
+    npid = struct.unpack_from('<I', pm, 16)[0]
+    inv = {int.from_bytes(pm[32 + 3 * p:35 + 3 * p], 'little'): p for p in range(npid)}
+    ct, want = bytearray(1292), [0xFFFFFF] * 32
+    ct[0], ct[1] = 101 + (code & 127), o
+    with tempfile.TemporaryDirectory() as t:
+        for k, v in _W5['src'].items():
+            open(os.path.join(t, k), 'wb').write(v)
+        ref = pidmap.record_reader(t, 5)
+        for s in range(30):
+            loc = code << 16 | o << 5 | s
+            r = ref(loc)
+            if r:
+                ct[76 + 38 * s:114 + 38 * s] = r
+                want[s] = inv[loc]
+    return ct, want
+
+
+def _hpid(h, S, name=b'HP.CAR'):
+    """the market in memory's hpid, read back through a save of its NAME.MKT"""
+    import mkt
+    h.dos_files[name.decode()] = b'hpid'
+    assert h.call(S['mkt_save_car'], h.put_str(name)) == 0
+    d = mkt.parse(bytes(h.dos_files[name.decode()[:-3] + 'MKT']))
+    return d['hpid'], d['lg']
+
+
+def test_mktbin_hpid():
+    """hpid (h1-h4 step 1, MC 15/11): a new career's careerTeam slots -> the human club's pids by the shipped records
+    (nationality + name, mkt_records' PIDMAP locs) = PIDMAP's pid of each slot's loc, team record and XTRA alike;
+    no match -> SM_PID_NONE (a trialist, the same name of another nationality, an *ERR* slot, an empty slot); the
+    scratch (SmLeague's rows) zeroed again; no human: all SM_PID_NONE; a .CAR loaded without its .MKT (and one whose
+    .MKT is refused): the market waits, its restart at the next season end rebuilds hpid clean from careerTeam as
+    it is then - a sold player's slot SM_PID_NONE, never the old save's pid; a team file missing (a half-applied
+    install): MKT_E_SRC, the market off, no trap; a 4.2 .CAR (MKT0 on 0): no market, nothing read"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    files = _w5_all()
+    (c, _), _ = _club(files['SMW5.DAT'])[0]
+    nc = struct.unpack_from('<I', files['SMW5.DAT'], 16)[0]
+    ct, want = _careerteam(files, c)
+    n = sum(v != 0xFFFFFF for v in want)
+    assert n >= 16 and any(v != 0xFFFFFF for v in want[16:]), (c, n, 'a club with XTRA players')
+    trial = bytearray(ct[76:114])
+    trial[3:26] = b'NOBODY TRIALIST'.ljust(23, b'\0')
+    other = bytearray(ct[76 + 38:114 + 38])
+    other[0] ^= 1                                       # (slot 1's name, another nationality)
+    err = bytearray(ct[76 + 76:114 + 76])
+    err[3:9] = b'*ERR* '
+    ct2 = bytearray(ct)
+    ct2[76 + 38 * 30:76 + 38 * 31] = trial
+    ct2[76 + 38 * 31:76 + 38 * 32] = other
+    ct2[76 + 76:114 + 76] = err                         # (slot 2: *ERR* over the name)
+    want2 = list(want)
+    want2[2] = 0xFFFFFF
+    h = _host()
+    for k, v in files.items():
+        if k != 'src':
+            h.dos_files['DATA\\' + k.upper()] = bytes(v)
+    S = h.lsyms
+    h.uc.mem_write(S['mkt_seed_force'], struct.pack('<I', 0x5EED1234))
+    h.uc.mem_write(S['mkt_profile'], b'\x01')
+    item = lambda: struct.unpack('<IBBH', h.rd(S['mkt_item'], 8))
+    set_item = lambda *v: h.uc.mem_write(S['mkt_item'], struct.pack('<IBBH', *v, 0))
+    out = []
+    for tag, b, w in (('new career', ct, want), ('+ trialist, other nationality, *ERR*', ct2, want2)):
+        h.call(S['mkt_new_in'], 5, h.put_str(bytes(b)))
+        assert h.u32(S['mkt_ctx']), (tag, B.MKT_ERR.get(h.u32(S['mkt_err'])), h.u32(S['mkt_line']))
+        got, lg = _hpid(h, S)
+        assert got == w, (tag, [(i, hex(a), hex(e)) for i, (a, e) in enumerate(zip(got, w)) if a != e])
+        assert not any(lg[len(lg) - 10 * nc:]), (tag, 'the scratch rows zeroed again')
+        out.append(f'{tag}: {sum(v != 0xFFFFFF for v in got)} slots')
+    h.call(S['mkt_new_in'], 5, h.put_str(bytes([250, 0]) + bytes(ct[2:])))    # (no human: all NONE)
+    assert h.u32(S['mkt_ctx']) and _hpid(h, S)[0] == [0xFFFFFF] * 32
+    # a .CAR without its .MKT, then one with a refused .MKT: on 2, then the restart at season 3 rebuilds hpid from the
+    # careerTeam of then (slot 0 sold: empty; a trialist in 30) - not the pids of the save
+    h.call(S['mkt_new_in'], 5, h.put_str(bytes(ct)))
+    car = bytes((i * 7 + 3) & 0xFF for i in range(9000))
+    h.dos_files['OLD.CAR'] = car
+    assert h.call(S['mkt_save_car'], h.put_str(b'OLD.CAR')) == 0
+    mk = bytes(h.dos_files['OLD.MKT'])
+    ct3 = bytearray(ct)
+    ct3[76:114] = bytes(38)
+    ct3[76 + 38 * 30:76 + 38 * 31] = trial
+    want3 = list(want)
+    want3[0] = 0xFFFFFF
+    for tag, mkf in (('no .MKT', None), ('a refused .MKT', mk[:-1])):
+        h.dos_files.pop('OLD.MKT', None)
+        if mkf is not None:
+            h.dos_files['OLD.MKT'] = mkf
+        set_item(0x5EED1234, 1, 1)
+        p3 = h.put_str(bytes(ct3))
+        r = h.call(S['mkt_load_car'], h.put_str(b'OLD.CAR'), 5, p3)
+        assert r and not h.u32(S['mkt_ctx']) and item()[2] == 2, (tag, r, item())
+        assert h.call(S['mkt_restart_in'], 5, p3, 3) == 0 and h.u32(S['mkt_ctx']) and item()[2] == 1, tag
+        got, lg = _hpid(h, S)
+        assert got == want3 and not any(lg[len(lg) - 10 * nc:]), (tag, [(i, hex(a), hex(e)) for i, (a, e) in enumerate(zip(got, want3)) if a != e])
+        out.append(f'{tag}: restart at 3 = {sum(v != 0xFFFFFF for v in got)} slots, clean')
+    # a half-applied install: the club's team file gone -> MKT_E_SRC, the market off (a new career and a restart)
+    tf = next(k for k in files if k.upper() in ('TMW5.%03d' % ct[0], 'TEAM.%03d' % ct[0]))
+    del h.dos_files['DATA\\' + tf.upper()]
+    h.call(S['mkt_new_in'], 5, h.put_str(bytes(ct)))
+    assert not h.u32(S['mkt_ctx']) and h.u32(S['mkt_err']) == E['MKT_E_SRC'] & 0xFFFFFFFF, B.MKT_ERR.get(h.u32(S['mkt_err']))
+    set_item(0x5EED1234, 1, 2)
+    r = h.call(S['mkt_restart_in'], 5, h.put_str(bytes(ct)), 3)
+    assert r & 0xFFFFFFFF == E['MKT_E_SRC'] & 0xFFFFFFFF and not h.u32(S['mkt_ctx']) and item()[2] == 2, (r, item())
+    out.append(f'{tf} missing: MKT_E_SRC, off (new career and restart)')
+    set_item(0, 0, 0)                                   # (a 4.2 .CAR: MKT0 on 0)
+    assert h.call(S['mkt_load_car'], h.put_str(b'OLD.CAR'), 5, h.put_str(bytes(ct))) == 3 and not h.u32(S['mkt_ctx'])
+    h.call(S['mkt_stop'])
+    assert h.dpmi_block is None and h.dpmi_allocs == h.dpmi_frees
+    return True, f'club {c} ({n} records, XTRA incl.): ' + '; '.join(out) + '; a 4.2 .CAR: no market'
+
+
 def test_mktbin_load_half():
     """the load half (MC 13/11 S1/S3, MC 14/11 (1): never half applied): a saved pair loads back (mkt_load_car: the
     .CAR's FNV-1a read back, NAME.MKT through the engine's reader into a fresh block) = the world that was saved
@@ -953,7 +1075,7 @@ def test_mktbin_load_half():
     if not _have_w5():
         return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
     import mkt
-    files = _w5()
+    files = {k: v for k, v in _w5_all().items() if k != 'src'}     # (+ the team files: mkt_hpid)
     (c, ct), (c2, ct2) = _club(files['SMW5.DAT'])[0]
     h = _host()
     for k, v in files.items():
@@ -963,7 +1085,7 @@ def test_mktbin_load_half():
     set_item = lambda *v: h.uc.mem_write(S['mkt_item'], struct.pack('<IBBH', *v, 0))
     h.uc.mem_write(S['mkt_seed_force'], struct.pack('<I', 0x5EED1234))
     h.uc.mem_write(S['mkt_profile'], b'\x01')
-    pct, pct2 = h.put_str(ct), h.put_str(ct2)
+    pct, pct2 = h.put_str(bytes(_careerteam(files, c)[0])), h.put_str(bytes(_careerteam(files, c2)[0]))
     h.call(S['mkt_new_in'], 5, pct)
     x = h.u32(S['mkt_ctx'])
     assert x, B.MKT_ERR.get(h.u32(S['mkt_err']))
@@ -1143,7 +1265,7 @@ def test_mktbin_load_name():
     off = SITE_EXT['MKT_LOADFILE']
     img[off:off + len(prev)] = prev
     h = B.Host(B.market_bin(), (bytes(img), syms, end))
-    files = _w5()
+    files = {k: v for k, v in _w5_all().items() if k != 'src'}     # (+ the team files: mkt_hpid)
     for k, v in files.items():
         h.dos_files['DATA\\' + k.upper()] = bytes(v)
     (c, ct), _ = _club(files['SMW5.DAT'])[0]

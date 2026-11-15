@@ -32769,10 +32769,40 @@ def mkt_check_pair(car, profile, errs, tag):
         check(False, f'{tag}: {os.path.basename(mk)} does not parse ({type(e).__name__}: {e})', errs)
         return f'{tag}: .MKT {len(b)} B unparsed'
     cf = mkt.fnv1a(open(car, 'rb').read())
+    hp = mkt_hpid_check(car, mkt.parse(b)['hpid'], errs, tag)
     check(h['car_fnv'] == cf and h['world'] == 5 and h['profile'] == profile and h['season'] == 1 and
           it is not None and h['seed'] == it[0], f"{tag}: .MKT head car_fnv {h['car_fnv']:08x} (.CAR {cf:08x}) world "
           f"{h['world']} profile {h['profile']} season {h['season']} seed {h['seed']:#x} (MKT0 {it})", errs)
-    return f"{tag}: MKT0 {it[0]:#x}/{it[1]}/{it[2]}, .MKT {len(b)} B (human {h['human']}, pairs the .CAR)"
+    return f"{tag}: MKT0 {it[0]:#x}/{it[1]}/{it[2]}, .MKT {len(b)} B (human {h['human']}, pairs the .CAR; {hp})"
+
+
+def mkt_hpid_check(car, hpid, errs, tag):
+    """hpid (h1-h4 step 1, MC 15/11) of a new career's NAME.MKT against its .CAR: careerTeam (.CAR + 0DB80h: 76-B
+    header, 32 x 38-B records) - every named slot has a pid, each pid's shipped record (PIDMAP.W5's loc, the game's
+    DATA files) = that slot's nationality + name, no pid twice, an empty slot SM_PID_NONE. Returns a short report."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
+    import pidmap
+    d = open(car, 'rb').read()
+    ct = d[0xDB80:0xDB80 + 76 + 32 * 38]
+    data = os.path.join(os.path.dirname(car), 'DATA')
+    pm = open(next(os.path.join(data, f) for f in os.listdir(data) if f.upper() == 'PIDMAP.W5'), 'rb').read()
+    npid, ref = struct.unpack_from('<I', pm, 16)[0], pidmap.record_reader(data, 5)
+    ident = lambda r: (r[0], bytes(r[3:25]).split(b'\0')[0])
+    bad, n = [], 0
+    for k in range(32):
+        r, p = ct[76 + 38 * k:114 + 38 * k], hpid[k]
+        if not r[3]:
+            bad += [(k, 'empty', hex(p))] if p != 0xFFFFFF else []
+            continue
+        loc = int.from_bytes(pm[32 + 3 * p:35 + 3 * p], 'little') if p < npid else 0xFFFFFF
+        want = ref(loc) if loc != 0xFFFFFF else None
+        if want is None or ident(want) != ident(r):
+            bad.append((k, ident(r)[1].decode('latin-1'), hex(p)))
+        n += 1
+    used = [p for p in hpid if p != 0xFFFFFF]
+    check(not bad and len(set(used)) == len(used) == n, f'{tag}: hpid vs careerTeam: {bad[:4]} ({len(used)} pids, '
+          f'{len(set(used))} distinct, {n} named slots)', errs)
+    return f'hpid {len(used)}/{n} slots = their PIDMAP records'
 
 
 def mkt_menu_check(s, errs, info, want_row=True, toggles=0):

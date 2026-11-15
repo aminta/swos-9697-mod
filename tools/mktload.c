@@ -206,6 +206,7 @@ static void mkt_box(void)
 void mkt_new_in(uint32_t world, const uint8_t *ct)
 {
     uint32_t i;
+    int r;
     for (i = 0; i < sizeof mkt_item; i++)
         ((uint8_t *)&mkt_item)[i] = 0;
     mkt_stop();
@@ -218,7 +219,8 @@ void mkt_new_in(uint32_t world, const uint8_t *ct)
     mkt_item.on = MKT_ON;
     mkt_wait(2);
     MKT_TICK(1);                        /* (MC 14/11: the NEW CAREER start's time, in the load's slots 1..7) */
-    mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, 1);
+    if (!mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, 1) && (r = mkt_hpid(ct)) < 0)
+        mkt_stop(), mkt_err = r;        /* (hpid: careerTeam's slots -> pids; MKT_E_SRC = a half-applied install, off) */
     MKT_TICK(7);
     mkt_wait(3);
 }
@@ -270,8 +272,11 @@ int mkt_restart_in(uint32_t world, const uint8_t *ct, uint32_t season)
     int r;
     if (world != 5 || mkt_item.on != MKT_ON_WAIT || !season)
         return 1;
-    if (!(r = mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, season)))
-        mkt_item.on = MKT_ON;
+    if (!(r = mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, season))
+        && (r = mkt_hpid(ct)) >= 0)     /* (a clean hpid from careerTeam: nothing of the refused / missing .MKT) */
+        r = 0, mkt_item.on = MKT_ON;
+    else if (r < 0 && mkt_ctx)
+        mkt_stop(), mkt_err = r;
     return r;
 }
 

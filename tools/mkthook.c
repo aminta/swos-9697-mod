@@ -292,7 +292,7 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
         FAIL;
     for (i = side; i < at; i++)         /* (the side arrays: no window / season end / leg open, their bytes saved) */
         m[i] = 0;
-    for (i = 0; i < SM_MKT_HPID; i++)   /* (h1 fills the human squad's records) */
+    for (i = 0; i < SM_MKT_HPID; i++)   /* (a fresh start: mkt_hpid fills them from careerTeam; a load: NAME.MKT's) */
         x->h.hpid[i] = SM_PID_NONE;
     x->h.world = 5;
     x->mv.max = SM_MOVES_MAX;
@@ -409,6 +409,58 @@ int mkt_records(uint32_t c, uint32_t *where, uint32_t *pid, uint8_t *rec, uint32
             }
     }
     return (int)n;
+}
+
+/* ---- hpid (h1-h4 step 1, MC 15/11): careerTeam's 32 slots -> the human club's pids ------------------------------
+   mkt_hpid(ct) after a fresh start (a new career: season 1; the fallback's restart: a .CAR loaded without its .MKT,
+   or with a refused one, starts clean at its next season end - the hpid read back from a stale .MKT never survives):
+   every slot SM_PID_NONE, then each careerTeam slot with a name (ct + 76 + 38 s) gets the pid of the human club's
+   first not yet taken SmWorld player whose shipped record has the same nationality and the same name (mkt_records:
+   the PIDMAP locs; mercato-pid.md section 2). A slot no shipped record matches (a trialist, a player the vanilla
+   game brought in before the restart, "*ERR*") stays SM_PID_NONE: the host never guesses a pid. The scratch (pids +
+   records, 1,344 B) is SmLeague's row array, unused here (no league leg open right after a start), zeroed again
+   after: the host part has 1,150 B left, not enough for a buffer of its own. Returns the slots matched, else
+   MKT_E_* (the hpid all SM_PID_NONE). A load (mkt_start season 0) keeps NAME.MKT's hpid as the save wrote it. */
+typedef char mkt_assert_hpid[SM_MKT_HPID == SM_SQUAD_CAP && SM_MKT_HPID <= 32 ? 1 : -1];   /* (the used / got masks) */
+
+int mkt_hpid(const uint8_t *ct)
+{
+    MktCtx *x = mkt_ctx;
+    uint32_t *pid, n, s, j, k, where, got, used = 0, m = 0;
+    uint8_t *rec, *z;
+    const uint8_t *p, *q;
+    int r = MKT_E_PID;
+    if (!x)
+        return r;
+    for (s = 0; s < SM_MKT_HPID; s++)
+        x->h.hpid[s] = SM_PID_NONE;
+    if (!x->w.human)
+        return 0;
+    if (8u * x->nc < (4u + MKT_PL) * SM_SQUAD_CAP)  /* (World 2026-27: 2,226 clubs, 17,808 B) */
+        return r;
+    pid = (uint32_t *)x->lg.row;
+    rec = (uint8_t *)(pid + SM_SQUAD_CAP);
+    r = mkt_records(x->w.human - 1u, &where, pid, rec, &got);
+    for (n = r > 0 ? (uint32_t)r : 0, s = 0; s < SM_MKT_HPID; s++) {
+        p = ct + 76u + MKT_PL * s;          /* (careerTeam: the 76-B team header, 32 records) */
+        if (!p[3])
+            continue;
+        for (j = 0; j < n; j++) {
+            if (!(got >> j & 1) || used >> j & 1 || (q = rec + MKT_PL * j)[0] != p[0])
+                continue;
+            for (k = 3; k < 25 && p[k] == q[k] && p[k]; k++)
+                ;
+            if (k == 25 || p[k] == q[k]) {
+                x->h.hpid[s] = pid[j];
+                used |= 1u << j;
+                m++;
+                break;
+            }
+        }
+    }
+    for (z = (uint8_t *)pid, k = 0; k < (4u + MKT_PL) * SM_SQUAD_CAP; k++)
+        z[k] = 0;
+    return r < 0 ? r : (int)m;
 }
 
 /* ---- h2 (MC 13/11): the job change's change-list appends off for a market club --------------------------------

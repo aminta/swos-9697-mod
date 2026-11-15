@@ -217,7 +217,7 @@ def patch(p):
                MKT_WORLD=(cw['slt'][0], cw['slt'][1] + careerworld.WORLD_BYTE))
     syms, end, bss = cobj.link(p, cobj.compile_c(SRC, flags, sections=True), at, (4, 0), externs=ext,
                                limit=swreg.MKTHOOK_END, text_obj=4,
-                               roots=['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err', 'mkt_line',
+                               roots=['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_hpid', 'mkt_ctx', 'mkt_err', 'mkt_line',
                                       'mkt_h2', 'mkt_job', 'mkt_job_team', 'mkt_item', 'mkt_profile', 'mkt_seed_force',
                                       'mkt_save_rc', 'mkt_save_tail', 'mkt_save_car', 'mkt_rowseen', 'mkt_ageing',
                                       'mkt_dpmi', 'mkt_pass', 'mkt_car', 'mkt_car_name', 'mkt_from', 'mkt_wbuf',
@@ -304,7 +304,7 @@ def load_patch(p, ext, flags):
         ('mktload: LoadCareerFile call LoadFile already hooked: the hash would see its changes', lf)   # sit in between
     ext = dict(ext, swe_recover=swefile.LABELS['swe_recover'])
     ext.update({k: LABELS[k][:2] for k in ('mkt_ctx', 'mkt_err', 'mkt_line', 'mkt_item', 'mkt_car', 'mkt_from',
-                                           'mkt_dpmi', 'mkt_pass', 'mkt_start', 'mkt_stop', 'mkt_car_name',
+                                           'mkt_dpmi', 'mkt_pass', 'mkt_start', 'mkt_stop', 'mkt_hpid', 'mkt_car_name',
                                            'mkt_name', 'mkt_profile', 'mkt_seed_force', 'mkt_rowseen', 'mkt_ageing')})
     if TEST:
         ext['mkt_tk'] = LABELS['mkt_tk'][:2]

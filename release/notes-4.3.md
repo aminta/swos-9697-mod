@@ -26,12 +26,14 @@
          "retired from your squad" list are a 4.3 item at Regia, mercato-integration.md); engine: SmWorld.ageing
          0 unset = refused, 1 NO, 2 YES (MC 15/11); giants gate with NO: to measure
      [x] the big clubs stay big: YOUTH_LEVEL_MIX -0.15 (Davide 15/11); gate tools/cpumarket/giants.py: A 0 giants
-         relegated, at most 1 tail case in 12 runs that comes straight back; Brazil <= 3 and Argentina <= 2 a run
-         (as in reality, Davide 15/11); B rel. zone <= 5, C bottom third <= 19, D top half >= 90%, E top 4 / median
-         1.25-1.31 at season 20
+         relegated, at most 3 tail cases in 12 runs (interim, target 1) that come straight back; Brazil <= 3 and
+         Argentina <= 2 a run (as in reality, Davide 15/11); B rel. zone <= 5, C bottom third <= 19, D top half
+         >= 90%, E top 4 / median 1.25-1.31 at season 20
          RC GATE (MC 15/11): giants.py gate PASS on the rc's rules; rerun after every rules.py change
-         C6 rules (15/11): FAIL-pending-ruling on A only (3 tail cases, all French, relegated and straight back;
-         every other check passes); MC 15/11: measure seeds 1-24 under both rule sets, then Davide decides A_TAIL
+         C6 rules (15/11): A 3 tail cases, all French, relegated and straight back; every other check passes.
+         Davide 15/11: interim A_TAIL 3 (giants.py; README IT+EN + notes say France can see it a little more
+         often); option 2 after 3b + ABI 7: brand0 from real club revenues for ENG/ESP/FRA/BRA/ITA (design to MC
+         first), then gate A with A_TAIL 1 and the interim (README too) removed
      [ ] 1996-97 ages from benefactor_r's table (OpenSWOS Career+ fork; measure only, internal/ages9697): credit in
          README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it -->
 ## English
@@ -91,7 +93,9 @@ league ends at another time uses the world as it stood at the end of your last s
 #### The big clubs stay big
 With AGEING on YES, over a long career the big clubs keep their place: their youth teams bring through players that
 match the club, so a top club stays among the best of its league season after season. A big club can have a bad
-spell, and very rarely one drops into the second division, but it comes straight back up. Only in Brazil and
+spell, and very rarely one drops into the second division, but it comes straight back up. In France this can
+happen a little more often: there a big club's strength rests on the squad it has at the moment more than on its
+name, so a few bad seasons in the market weigh more. Only in Brazil and
 Argentina, as in real life, can a big club be relegated now and then (think of Palmeiras, Corinthians or River
 Plate).
 

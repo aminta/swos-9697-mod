@@ -13,8 +13,9 @@ Giants: per TOP league, the season-1 top 4 by XI strength (Scotland: top 2, Celt
 the club's top-flight place that season; a season out of the top flight counts as relegation zone and bottom third.
   A    0 giants relegated, except a rare tail case: at most A_TAIL in all 12 runs, each relegated once and back in the
        top flight the next season (Lyon, realistic seed 4: a seller club). Brazil and Argentina are not in A.
-       A_TAIL 3 is an interim (Davide 15/11): the C6 rules give 3 tail cases, all French giants, whose brand is
-       their squad value only (c6x/FRANCE.md); back to 1 once brand0 comes from real club revenues (option 2).
+       A_TAIL 3 (Davide 15/11): the C6 rules gave 3 tail cases, all French. With option 2 (brand0 = half real
+       revenue, half squad value) AGEING YES has 0 and AGEING NO 2 (--frozen; NO also fails E, accepted by Davide
+       15/11, choice B), so it stays 3 until both modes pass with 1.
   A-BR Brazil, Argentina (LOOSE): at most LOOSE[cn] giants relegated a run, as in reality (Brazil's G-12 go down every
        few seasons: Corinthians 2007, Palmeiras 2012, Internacional 2016, Cruzeiro 2019, Gremio 2021; Argentina:
        River Plate 2011, Independiente 2013, despite the promedio).
@@ -35,7 +36,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 TOP = ('ENG', 'ESP', 'ITA', 'GER', 'FRA', 'POR', 'NED', 'BRA', 'ARG', 'TUR', 'SCO', 'BEL')
 GIANTS = {'SCO': 2}                     # default 4
 LOOSE = {'BRA': 3, 'ARG': 2}            # A-BR: giants relegated allowed a run
-A_TAIL = 3                              # A: tail cases allowed in the 12 runs (interim, Davide 15/11; target 1)
+A_TAIL = 3                              # A: tail cases allowed in the 12 runs (Davide 15/11; 1 once both modes pass)
 B_MAX, C_MAX, D_MIN, E_RANGE = 5, 19, 0.90, (1.25, 1.31)
 CHECK = (5, 10, 20)
 

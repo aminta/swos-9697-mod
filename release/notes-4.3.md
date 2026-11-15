@@ -26,14 +26,19 @@
          "retired from your squad" list are a 4.3 item at Regia, mercato-integration.md); engine: SmWorld.ageing
          0 unset = refused, 1 NO, 2 YES (MC 15/11); giants gate with NO: to measure
      [x] the big clubs stay big: YOUTH_LEVEL_MIX -0.15 (Davide 15/11); gate tools/cpumarket/giants.py: A 0 giants
-         relegated, at most 3 tail cases in 12 runs (interim, target 1) that come straight back; Brazil <= 3 and
+         relegated, at most A_TAIL tail cases in 12 runs that come straight back; Brazil <= 3 and
          Argentina <= 2 a run (as in reality, Davide 15/11); B rel. zone <= 5, C bottom third <= 19, D top half
          >= 90%, E top 4 / median 1.25-1.31 at season 20
-         RC GATE (MC 15/11): giants.py gate PASS on the rc's rules; rerun after every rules.py change
-         C6 rules (15/11): A 3 tail cases, all French, relegated and straight back; every other check passes.
-         Davide 15/11: interim A_TAIL 3 (giants.py; README IT+EN + notes say France can see it a little more
-         often); option 2 after 3b + ABI 7: brand0 from real club revenues for ENG/ESP/FRA/BRA/ITA (design to MC
-         first), then gate A with A_TAIL 1 and the interim (README too) removed
+         RC GATE (MC 15/11): giants.py gate PASS on the rc's rules (AGEING YES); rerun after every rules.py change
+         C6 rules (15/11): A 3 tail cases, all French; Davide 15/11 interim A_TAIL 3, then option 2.
+     [x] option 2 (Davide 15/11, choice "B"): a top league's brand0 = half its real 2024-25 income (Brazil 2024,
+         data/revenue-2425.tsv: ENG/ESP/FRA/BRA/ITA; PARMA left out, weak figures marked) and half its squad value
+         (formula (a), MC 15/11: owner-funded COMO / CRUZEIRO keep their place). R2 (replace a sold starter first)
+         dropped and removed: every form that kept the market alive measured as no R2. France interim sentence
+         removed from README + notes. Gate with AGEING YES: PASS, 0 tail cases.
+         AGEING NO (no youngsters at all): the big clubs fade a little, E 1.21-1.25 at season 20 (below 1.25),
+         accepted by Davide 15/11 (B) and told in README + notes ("big CPU clubs fade ~6% over 20 seasons");
+         youth renewal for NO = think-only idea, internal/cpumarket/giants/YOUTH-NO-IDEA.md
      [ ] 1996-97 ages from benefactor_r's table (OpenSWOS Career+ fork; measure only, internal/ages9697): credit in
          README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it -->
 ## English
@@ -93,11 +98,18 @@ league ends at another time uses the world as it stood at the end of your last s
 #### The big clubs stay big
 With AGEING on YES, over a long career the big clubs keep their place: their youth teams bring through players that
 match the club, so a top club stays among the best of its league season after season. A big club can have a bad
-spell, and very rarely one drops into the second division, but it comes straight back up. In France this can
-happen a little more often: there a big club's strength rests on the squad it has at the moment more than on its
-name, so a few bad seasons in the market weigh more. Only in Brazil and
+spell, and very rarely one drops into the second division, but it comes straight back up. Only in Brazil and
 Argentina, as in real life, can a big club be relegated now and then (think of Palmeiras, Corinthians or River
 Plate).
+
+A club's starting money comes half from its real income and half from the value of its squad. The income is
+taken from the clubs' 2024-25 accounts in England, Spain, France, Brazil (its 2024) and Italy, without the money
+from selling players. The squad half keeps a club whose owners spend more than it earns, such as Como, from being
+left poor. Everywhere else a club's money comes from its squad, as before.
+
+With AGEING on NO nobody gets older and no youngsters come up, so a big club can only lose players, never renew
+them. Over a long career the big clubs slowly lose a little of their edge: after 20 seasons the top four of a
+league are about 6% less far ahead of the rest than at the start, and now and then one can drop a division.
 
 ### Good to know
 - A career save now writes a second file next to the .CAR with the same name and the extension .MKT: it holds the
@@ -173,6 +185,17 @@ sfornano giocatori all'altezza del club, quindi una squadra di vertice resta tra
 stagione dopo stagione. Una grande può avere un periodo nero e, molto di rado, finire in serie B, ma risale subito.
 Solo in Brasile e in Argentina, come nella realtà, una grande può retrocedere ogni tanto (pensate al Palmeiras, al
 Corinthians o al River Plate).
+
+I soldi di partenza di una squadra vengono per metà dai suoi ricavi veri e per metà dal valore della sua rosa. I
+ricavi sono quelli dei bilanci 2024-25 dei club di Inghilterra, Spagna, Francia, Brasile (il suo 2024) e Italia,
+senza i soldi delle cessioni di giocatori. La metà legata alla rosa evita che una squadra i cui proprietari
+spendono più di quanto incassa, come il Como, resti povera. Altrove i soldi di una squadra vengono dalla sua rosa,
+come prima.
+
+Con INVECCHIAMENTO su NO nessuno invecchia e non arrivano giovani, quindi una grande può solo perdere giocatori,
+mai rinnovarli. In una carriera lunga le grandi perdono piano un po' del loro vantaggio: dopo 20 stagioni le prime
+quattro di un campionato sono circa il 6% meno avanti rispetto alle altre che all'inizio, e ogni tanto una può
+scendere di categoria.
 
 ### Da sapere
 - Il salvataggio di una carriera ora scrive accanto al .CAR un secondo file con lo stesso nome e l'estensione .MKT:

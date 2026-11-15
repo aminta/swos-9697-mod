@@ -22,6 +22,8 @@ enum { SM_G = 0, SM_D = 1, SM_M = 2, SM_A = 3, SM_ROLES = 4 };
 #define SM_GEN        (-3)            /* a move's "from" of a generated player */
 #define SM_SQUAD_CAP  32              /* a club's player slots (SM_SQUAD_MAX + a transfer before the release) */
 #define SM_NONE16     0xFFFFu
+#define SM_BRAND_NONE (-32768)          /* SmClub.brand before sm_init: brand0 from squad value (sm_smw sets it; SMW's
+                                             optional BRD0 table gives a club's brand0 from real revenue instead) */
 #define SM_MKT_NCO    256u            /* C6: league countries at most (SmSeasonEnd.cset, SmWorld.c6, NAME.MKT's c6
                                          block: indexed by the league country, SmWorld.co) */
 

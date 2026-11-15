@@ -32873,6 +32873,13 @@ def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False
             if s.result.outcome != 'dump':
                 errs.append(f'{name}: after the club pick: {s.result}')
                 return None
+            scr = s.screen()
+            if spp and scr.find('- RISULTATO -', exact=True) is not None:
+                # (SWOS++'s timer feed: the fire that closes the chairman's note is read again by the career menu once
+                #  the market's start is over, on its timing boundary (with SMW5's BRD0 table, 15/11) -> PARTITA's
+                #  screen. A key feed effect, not the game: ESCI back, nothing played)
+                info.append(f'{name}: SWOS++ feed re-read the note\'s fire (PARTITA screen), ESCI back')
+                press(s, scr, 'ESCI')
             for _ in range(6):                  # (to the career menu: chairman's notes ...)
                 scr = s.screen()
                 if scr.find('TRASFERIMENTI', exact=True) is not None:

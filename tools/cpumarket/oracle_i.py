@@ -34,7 +34,7 @@ from fractions import Fraction
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rules_i as I  # noqa: E402
 
-REVENUE = os.environ.get('CPUM_REVENUE', '')    # brand0 from revenue (revenue.py): a TSV path, '' = off
+REVENUE = os.environ.get('CPUM_REVENUE', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'revenue-2425.tsv'))   # option 2 (revenue.py): CPUM_REVENUE='' = off
 WORLD = os.environ.get('CPUM_WORLD', os.path.expanduser('~/swos-mod/internal/world2526/world5tm-403c19'))
 SKILLS = ('pa', 've', 'he', 'ta', 'co', 'sp', 'fi')
 ROLES = I.ROLES
@@ -339,8 +339,15 @@ class World:
         self.level_youth = {k: sorted(v)[len(v) // 2] for k, v in xs.items()}   # season 1, fixed
         med = {k: sorted(v)[len(v) // 2] for k, v in by.items()}
         if self.revenue:                            # (option 2: the switched leagues' brand0 from revenue; SMW BRD0)
-            import revenue as RV
-            self.brd0 = RV.brands(self, sv, med, self.revenue, self.revenue_report)
+            import revenue as RV                    # (the shipped table = season 1's: a restart at season S keeps it,
+            sv1, med1 = sv, med                     #  as the C's sm_init takes SMW5's BRD0 as is; the squad half and the
+            if self.season != 1:                    #  league shift from season-1 squad values, not season S's)
+                sv1 = [self.squad_value(c, 1) for c in self.clubs]
+                by1 = defaultdict(list)
+                for c in self.clubs:
+                    by1[c.level].append(sv1[c.idx])
+                med1 = {k: sorted(v)[len(v) // 2] for k, v in by1.items()}
+            self.brd0 = RV.brands(self, sv1, med1, self.revenue, self.revenue_report)
         for c in self.clubs:
             c.brand = self.brd0[c.idx] if c.idx in self.brd0 else self.brand0(sv[c.idx], med[c.level])
             c.place, c.nplace = 0, 0

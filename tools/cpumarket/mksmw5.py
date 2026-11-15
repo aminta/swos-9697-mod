@@ -12,7 +12,8 @@ Layout (little-endian):
     32 nf x 20 B: the files it was built from (the club range 101..218 only: the market never reads the others), as shipped: 12-B 8.3 name (0-padded), u32 size, u32 FNV-1a of the file,
        in FIXED slots (format 2: the exe finds a file's entry from its code, no search): slot 0 PIDMAP.W5; 1 + k the
        team file of code k (TMW5.nnn / TEAM.nnn, nnn = 101 + k), 1 + NCODE + k its XTRA block (XTW5.nnn / XTRA.nnn),
-       1 + 2 NCODE + k the pool RS5nnn.DAT; a file the build lacks: 20 zero bytes. nf = SLOTS (355)
+       1 + 2 NCODE + k the pool RS5nnn.DAT, 1 + 3 NCODE + k the pool's XTRA block XP5nnn.DAT (format 3, 4.3: Panchina's
+       pool XTRA); a file the build lacks: 20 zero bytes. nf = SLOTS (473)
     .. nc x 4 B: the club map, oracle_i's club order: u8 file code (0..117 team file 101..218, 128+: the pool of
        101+(code-128)), u8 0, u16 ordinal in that file
     .. ns B: the snapshot (smw.py's SMW1: countries, divisions, clubs with their players' ids in arrival order,
@@ -27,16 +28,16 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pidmap  # noqa: E402
 
-FMT = 2                                 # (2: the file table in fixed slots)
+FMT = 3                                 # (2: the file table in fixed slots; 3: + the pools' XP slots)
 WORLD = 5
 HEADER = 32
 FILE_ENTRY = 20
 NCODE = 118                             # team files 101..218 (pidmap.py's file codes 0..117, pools 128 + k)
-SLOTS = 1 + 3 * NCODE
+SLOTS = 1 + 4 * NCODE
 
 
 def slot(name, world=WORLD):
-    """a source file's slot in the table (format 2)"""
+    """a source file's slot in the table (format 3)"""
     n = name.upper()
     if n == f'PIDMAP.W{world}':
         return 0
@@ -45,10 +46,12 @@ def slot(name, world=WORLD):
             k = int(n.split('.')[1]) - 101
             assert 0 <= k < NCODE, n
             return base + k
-    assert n.startswith(f'RS{world}') and n.endswith('.DAT'), n
-    k = int(n[len(f'RS{world}'):-4]) - 101
-    assert 0 <= k < NCODE, n
-    return 1 + 2 * NCODE + k
+    for base, pre in ((1 + 2 * NCODE, f'RS{world}'), (1 + 3 * NCODE, f'XP{world}')):
+        if n.startswith(pre) and n.endswith('.DAT'):
+            k = int(n[len(pre):-4]) - 101
+            assert 0 <= k < NCODE, n
+            return base + k
+    raise AssertionError(n)
 
 
 def source_files(data_dir, world=WORLD):
@@ -56,17 +59,17 @@ def source_files(data_dir, world=WORLD):
     names = {os.path.basename(p).upper(): p for p in glob.glob(os.path.join(data_dir, '*'))}
     pm = f'PIDMAP.W{world}'
     assert pm in names, f'{pm} not in {data_dir}'
-    pats = (f'TMW{world}.', f'XTW{world}.', f'RS{world}')
+    pats = (f'TMW{world}.', f'XTW{world}.', f'RS{world}', f'XP{world}')
     team = sorted(n for n in names if n.startswith(pats))
     if not any(n.startswith(f'TMW{world}.') for n in team):     # (a single-world build: TEAM.nnn / XTRA.nnn)
-        team = sorted(n for n in names if n.startswith(('TEAM.', 'XTRA.', f'RS{world}')))
+        team = sorted(n for n in names if n.startswith(('TEAM.', 'XTRA.', f'RS{world}', f'XP{world}')))
     team = [n for n in team if _club_file(n, world)]     # (files outside 101..218 - TMW5.080/081: not the market's)
     return [(n, open(names[n], 'rb').read()) for n in [pm] + team]
 
 
 def _club_file(n, world=WORLD):
-    """a team / XTRA / pool file of the club range 101..218 (pidmap.py's codes): the ones the market reads"""
-    digits = n.split('.')[1] if '.' in n and not n.endswith('.DAT') else n[len(f'RS{world}'):-4]
+    """a team / XTRA / pool / pool XTRA file of the club range 101..218 (pidmap.py's codes): the ones the market reads"""
+    digits = n.split('.')[1] if '.' in n and not n.endswith('.DAT') else n[len(f'RS{world}'):-4]   # (RS5 / XP5: 3 chars)
     return digits.isdigit() and 101 <= int(digits) <= 218
 
 

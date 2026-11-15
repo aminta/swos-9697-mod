@@ -179,7 +179,7 @@ def test_mktbin_sm_run_exact():
 
 # ---- the career start (mkt_start: DPMI block, MARKET.BIN, SMW5.DAT, PIDMAP.W5, sm_init through the table) ---------
 WORLD = os.environ.get('CPUM_WORLD', os.path.expanduser('~/swos-mod/internal/world2526/world5tm-403c19'))
-W5DATA = os.environ.get('PIDMAP_DATA', os.path.expanduser('~/swos-mod/c/PIDPROBE/SWOS/DATA'))
+W5DATA = os.environ.get('PIDMAP_DATA', os.path.expanduser('~/swos-mod/c/PIDPROBE43/SWOS/DATA'))
 GOLDEN_INIT = os.path.join(B.SCE, 'build/market-world/data/golden-trace-calm-s1.tsv')
 _W5 = None
 
@@ -195,7 +195,7 @@ def _w5():
         import pidmap
         with tempfile.TemporaryDirectory() as t:
             for f in glob.glob(os.path.join(W5DATA, '*')):
-                if os.path.basename(f).upper().startswith(('TMW5.', 'XTW5.', 'RS5')):
+                if os.path.basename(f).upper().startswith(('TMW5.', 'XTW5.', 'RS5', 'XP5')):
                     shutil.copy(f, t)
             reg, _ = pidmap.update(None, pidmap.world_rows(WORLD), 5)
             open(os.path.join(t, 'PIDMAP.W5'), 'wb').write(pidmap.pidmap_bytes(reg))
@@ -205,7 +205,7 @@ def _w5():
             _W5 = {'MARKET.BIN': open(B.market_bin(), 'rb').read(), 'SMW5.DAT': smw5,
                    'PIDMAP.W5': open(os.path.join(t, 'PIDMAP.W5'), 'rb').read()}
             _W5['src'] = {os.path.basename(f).upper(): open(f, 'rb').read() for f in glob.glob(os.path.join(t, '*'))
-                          if os.path.basename(f).upper().startswith(('TMW5.', 'XTW5.', 'RS5'))}
+                          if os.path.basename(f).upper().startswith(('TMW5.', 'XTW5.', 'RS5', 'XP5'))}
     return {k: v for k, v in _W5.items() if k != 'src'}
 
 

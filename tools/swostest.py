@@ -32671,7 +32671,8 @@ def mkt_files(b):
         shutil.rmtree(tmp, ignore_errors=True)
         os.makedirs(os.path.join(tmp, 'd'))
         for f in os.listdir(os.path.join(b, 'DATA')):
-            if f.upper().startswith(('TMW5.', 'XTW5.', 'RS5', 'XP5')):
+            if f.upper().startswith(('TMW5.', 'XTW5.', 'RS5', 'XP5', 'TEAM.', 'XTRA.')):   # (MKT_TEST builds: TEAM.nnn;
+                #  mksmw5.source_files takes TEAM / XTRA only when the build has no TMW5 - 4.3 format 3, 15/11)
                 shutil.copy(os.path.join(b, 'DATA', f), os.path.join(tmp, 'd', f.upper()))
         reg, _ = pidmap.update(None, pidmap.world_rows(src), 5)
         pm = pidmap.pidmap_bytes(reg)

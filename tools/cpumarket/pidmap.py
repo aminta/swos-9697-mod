@@ -20,7 +20,8 @@ loc = where a shipped player's 38-B record is: file u8 | ordinal u11 | slot u5 (
   128 + (f - 101) = the off-file pool RS<world><f>.DAT of league / states file f;
   ordinal = the club's row among its file's clubs (clubs.csv order; mkseason Pack.where);
   slot = the club's row in players.csv: 0..15 the TEAM record's players (76 + 38 x slot), 16..29 its XTRA block
-  (XTW<world>.nnn / XTRA.nnn: BE u16 clubs, u8 extra, then extra x 38 B a club). Pool clubs have no XTRA block.
+  (XTW<world>.nnn / XTRA.nnn: BE u16 clubs, u8 extra, then extra x 38 B a club). Pool clubs: XP<world><nnn>.DAT, the same
+  format, club k = record k of RS<world><nnn>.DAT (Panchina 26b2ece, 4.3).
 
 PIDMAP.W<world> (little endian):
   header 32 B: 'PIDM', u8 fmt 1, u8 world, u16 0, u32 lineage, u16 ver, u16 0, u32 npid (max pid + 1), u32 nret,
@@ -238,7 +239,7 @@ def read_pidmap(b):
 
 # ---------------------------------------------------------------------------------------------------- records
 def record_reader(data_dir, world):
-    """loc -> the 38-B record in a built DATA dir (TEAM.nnn, XTW<world>.nnn / XTRA.nnn, RS<world><nnn>.DAT)."""
+    """loc -> the 38-B record in a built DATA dir (TEAM.nnn, XTW<world>.nnn / XTRA.nnn, RS<world><nnn>.DAT, XP<world><nnn>.DAT)."""
     cache = {}
 
     def load(name):
@@ -256,9 +257,10 @@ def record_reader(data_dir, world):
                 return None
             at = 2 + o * TEAM + 76 + s * PLAYER
             return b[at:at + PLAYER]
-        if f & 128:
-            return None                          # (pool clubs: no XTRA block)
-        b = load(f'XTW{world}.{n:03d}') or load(f'XTRA.{n:03d}')
+        if f & 128:                              # (pool clubs: Panchina's XP<world><nnn>.DAT, the XTRA format)
+            b = load(f'XP{world}{n:03d}.DAT')
+        else:
+            b = load(f'XTW{world}.{n:03d}') or load(f'XTRA.{n:03d}')
         if b is None:
             return None
         k, e = struct.unpack_from('>HB', b)

@@ -2,7 +2,7 @@
 
 python3 tools/cpumarket/test_pidmap.py      exit 1 on any FAIL
   CPUM_WORLD: the World 2026-27 data the oracle reads (default world5tm-403c19); PIDMAP_DATA: a build's DATA dir made
-  from that data (default c/PIDPROBE/SWOS/DATA, the pid probe's release-recipe build) - test_records SKIPs without it.
+  from that data (default c/PIDPROBE43/SWOS/DATA: the release recipe on world5tm-403c19 with the pools' XP files, 4.3 format 3) - test_records SKIPs without it.
 """
 import csv
 import glob
@@ -19,7 +19,7 @@ sys.path.insert(0, HERE)
 import pidmap  # noqa: E402
 
 WORLD = os.environ.get('CPUM_WORLD', os.path.expanduser('~/swos-mod/internal/world2526/world5tm-403c19'))
-DATA = os.environ.get('PIDMAP_DATA', os.path.expanduser('~/swos-mod/c/PIDPROBE/SWOS/DATA'))
+DATA = os.environ.get('PIDMAP_DATA', os.path.expanduser('~/swos-mod/c/PIDPROBE43/SWOS/DATA'))
 
 
 def sample(tmp):

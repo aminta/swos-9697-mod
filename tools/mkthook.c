@@ -198,12 +198,12 @@ static int mkt_file_ok(const uint8_t *e, uint8_t *win, MktCut *c, uint32_t nc)  
            ? 0 : MKT_E_SRC;
 }
 
-static uint32_t mkt_slot(uint32_t loc)  /* a loc's file slot in SMW5's table (format 2), or 0: no file */
+static uint32_t mkt_slot(uint32_t loc)  /* a loc's file slot in SMW5's table (format 3), or 0: no file */
 {
     uint32_t f = loc >> 16, s = loc & 31;
-    if ((f & 127) >= MKT_NCODE || (s >= 16 && (f & 128)) || s >= 30)
+    if ((f & 127) >= MKT_NCODE || s >= 30)
         return 0;
-    return 1 + (f & 127) + (s >= 16 ? MKT_NCODE : f & 128 ? 2 * MKT_NCODE : 0);
+    return 1 + (f & 127) + ((f & 128 ? 2 : 0) + (s >= 16)) * MKT_NCODE;   /* team / XTRA, pool / pool XTRA (XP) */
 }
 
 static int mkt_head(MktCtx *x, MktCut *c, uint32_t nc)  /* SMW5's [0, pre) again: the cuts, its FNV as at the start */
@@ -244,8 +244,8 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
             pos += n;
             continue;
         }
-        if (pos < MKT_SMW5_HEADER) {    /* (the header complete: 'SMW5', format 2, world 5, the body's FNV, nf, nc) */
-            if (mkt_u32(hb) != 0x35574D53u || mkt_u32(hb + 4) != 0x00050002u || mkt_u32(hb + 12) != MKT_SLOTS
+        if (pos < MKT_SMW5_HEADER) {    /* (the header complete: 'SMW5', format 3, world 5, the body's FNV, nf, nc) */
+            if (mkt_u32(hb) != 0x35574D53u || mkt_u32(hb + 4) != 0x00050003u || mkt_u32(hb + 12) != MKT_SLOTS
                 || (x->nc = mkt_u32(hb + 16)) > SM_NC_MAX)
                 FAIL;
             body = mkt_u32(hb + 8);
@@ -383,7 +383,7 @@ int mkt_records(uint32_t c, uint32_t *where, uint32_t *pid, uint8_t *rec, uint32
         if (!(s = x->slot[j]) || k < j)
             continue;
         xe = 0;
-        if (s > MKT_NCODE && s <= 2 * MKT_NCODE) {                        /* (an XTRA block: its header first) */
+        if ((s > MKT_NCODE && s <= 2 * MKT_NCODE) || s > 3 * MKT_NCODE) { /* (an XTRA / XP block: its header first) */
             char name[18];
             uint32_t f;
             mkt_name(name, x->ent[1 + j]);

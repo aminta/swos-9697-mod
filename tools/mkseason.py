@@ -996,7 +996,7 @@ class Pack:
                 _need(got == want and sum(want) == n, f"{self.meta['id']}: struct {f}: league-byte counts {got} "
                       f"!= its division sizes {want} ({n} records; B5: cseg_3283C's int 3)")
         self.pool_data = out.pop(self.files['pool'][0], None) if getattr(self, 'pool_key', None) else None
-        self.xtra.pop(self.files['pool'][0], None) if getattr(self, 'pool_key', None) else None
+        self.pool_xtra = self.xtra.pop(self.files['pool'][0], None) if getattr(self, 'pool_key', None) else None
         return out                                      # (the off-file pool: rs_files)
 
     def _empty_record(self, key, template):
@@ -1534,6 +1534,22 @@ def rs_files():
                 pk.team_files()
             _need(pk.pool_data, f"{pk.meta['id']}: the off-file pool has no records")
             out['RS%d%03d.DAT' % (pk.world, pk.pool_file)] = pk.pool_data
+    return out
+
+
+def pool_xtra_files():
+    """{'XP<world><league file>.DAT': XTRA-format bytes}: the off-file pools' players past slot 15 (4.3 pool XTRA, MC 13/11
+    option c: the pool clubs' squads of 16 + extras; the real data, no generated players). Named like the pool's RS file
+    (RS<world><league file>.DAT, rs_files): ordinal k = record k of that RS file; format as XTRA (xtra.build: '>HB' clubs,
+    extra per club, then extra x 38 B per club). Not a team file's XTRA: the game never opens it (the market session's
+    exe reads it); one per pool pack, a pool file number alone would collide (253 in every pack)."""
+    out = {}
+    for pk in packs():
+        if getattr(pk, 'pool_key', None) and pk.world is not None:
+            if not hasattr(pk, 'pool_data'):
+                pk.team_files()
+            if pk.pool_xtra:
+                out['XP%d%03d.DAT' % (pk.world, pk.pool_file)] = pk.pool_xtra
     return out
 
 

@@ -14494,6 +14494,44 @@ def takers_state(r):
                 SIDE=struct.unpack_from('<II', band, tab - 8), TAB=band[tab:tab + 18], TAB_AT=r.base4 + swreg.TAKERS_AT + tab)
 
 
+@scenario
+def takers_button():
+    """4.2 takers A1 (Davide's mockup A1): the squad screen's TIRATORI button, entry 69 of kitcolors' playMatchMenu copy
+    (obj4 TKPM_AT, pointers written by pm_show) on TAKERS_BUILD (default the IT test build), friendly HAMBURG -
+    WERDER BREMEN (TAKERS_AWAY; coach HANS-JURGEN DORNER, 103 px, goes under the button: entry 4 is the one overlap
+    allowed, 69 is drawn after it): entry 69 reads TK_TEXTS (exe language), visible, inside the screen, its right edge
+    <= 180 (the formations), no overlap with another visible entry; GIOCA: (6) right -> 69, ESCI (8) up -> 69; fire on 69 runs tk_btn (the page, A2) and comes back to the
+    squad screen. Shot takers_button_*."""
+    import kitcolors
+    errs, notes = [], []
+    b = os.environ.get('TAKERS_BUILD') or builds()['it']
+    want = kitcolors.TK_TEXTS[UI].decode()
+    with Session(f'takers_button_{UI}', b, {}, 'dump:3', 400) as s:
+        s.wait()
+        scr = friendly_prematch(s, 'HAMBURG', os.environ.get('TAKERS_AWAY', 'WERDER BREMEN'))
+        s.shot('takers_button_squad')
+        n = len(scr.entries)
+        check(n > 69 and scr.entries[69][1] == want and not scr.entries[69][2],
+              f'entry 69: {scr.entries[69] if n > 69 else None} (want {want!r}, visible)', errs)
+        if n > 69:
+            x, y, w, h = scr.geom[69]
+            check(x >= 0 and y >= 0 and x + w <= 180 and y + h <= 200, f'entry 69 off its room: {scr.geom[69]}', errs)
+            for i in range(n):
+                if i in (4, 69) or scr.entries[i][2] or not scr.geom[i][2] or not scr.geom[i][3]:
+                    continue
+                X, Y, W, H = scr.geom[i]
+                if x < X + W and X < x + w and y < Y + H and Y < y + h:
+                    errs.append(f'entry 69 {scr.geom[69]} overlaps entry {i} {scr.geom[i]} {scr.entries[i][1]!r}')
+            notes.append(f'69 geom {scr.geom[69]} nav {scr.nav[69][0]}; 6 nav {scr.nav[6][0]}; 8 nav {scr.nav[8][0]}; '
+                         f'4 {scr.entries[4][1]!r} {scr.geom[4]}; 6 {scr.entries[6][1]!r} {scr.geom[6]}')
+            check(scr.nav[6][0][1] == 69 and scr.nav[8][0][2] == 69, f'nav: 6 {scr.nav[6][0]} 8 {scr.nav[8][0]}', errs)
+            scr = walk(s, 69, 3)
+            s.shot('takers_button_fired')
+            notes.append(f'after fire: selected {scr.selected}, {len(scr.entries)} entries, 0 {scr.entries[0][1]!r}')
+    return not errs, '; '.join(errs + notes)
+
+
+
 def practice_takers(kind):
     """4.2 takers (A), the hook (TAKERS_BUILD: a release dir built with TAKERS_TEST=1 TAKERS_LIST='fk:P;pen:P;cor:P',
     P a file player index; default practice): practice_play(kind, 'att') with a probe on every gameStatePl 102

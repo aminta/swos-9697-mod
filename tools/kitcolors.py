@@ -123,6 +123,18 @@ def kg_site(code, i):
     return code.index(m)
 GK_BUF = 24                     # entry 24's text buffer (obj2, kg_vis writes it)
 KITS_ENTRY = 68
+TK_BUTTON = (121, 190, 51, 13)  # 4.2 takers A1: entry 69 TIRATORI on the GIOCA: row (packed x, y, w, h; origin 0, -20:
+                                # screen x + 8, y - 20) up to the formations (screen x 180). A coach / player name wider
+                                # than 77 px (1 in 3 coaches; the longest 128 px ends at x 180) goes under it: entry 69 is
+                                # drawn after entry 4, the name looks cut (Davide's mockup A1: "il nome si accorcia")
+TK_COLOR = 8                    # (as the KITS button)
+TK_TEXTS = {'it': b'TIRATORI', 'en': b'TAKERS', 'fr': b'TIREURS', 'de': b'SCHUETZEN'}
+
+
+def tk_on():
+    """4.2 takers linked (the TIRATORI button, entry 69)"""
+    import takers
+    return bool(takers.on())
 BUTTON = (20, 10, 88)           # packed y, height; screen right edge (team name at 90). Left edge = the player names'
                                 # (entry 13: packed x 23 + the menu origin before it, -6 in IT/FR/DE, 0 in EN), so the
                                 # button lines up with the names and clears the X sprite (3.3, Marco); screen = x + 8
@@ -541,6 +553,15 @@ pm_show:                                ; replaces `call ShowMenu` in ShowPlayMa
     rep movsb
     mov byte [PM_COPY + E13_UP], KITS_
     mov dword [A6], PM_COPY
+%if TKBTN                               ; 4.2 takers A1: the copy is in obj4's TKUI band, entry 69 TIRATORI's
+    sub edi, PM_LEN                     ; pointers written here (no fixups, MC padding rule): edi = PM_COPY
+    lea eax, [edi + TK69_TXT]
+    mov [edi + TK69_TP], eax
+    lea eax, [edi + TK69_FN]            ; (takers' TKUI_AT + 5: jmp tk_btn, same object)
+    mov [edi + TK69_SP], eax
+    mov byte [edi + E6_R], TK69_        ; GIOCA: right -> 69, ESCI up -> 69 (in the refreshed original part)
+    mov byte [edi + E8_U], TK69_
+%endif
     call same_match                     ; a choice left by a pre-match screen exited without playing belongs to
     je .keep                            ; that match only (Marco, 3.2.4)
     mov byte [KM_ACTIVE], 0
@@ -814,15 +835,44 @@ def button(p, at, lang, area, extra=None):
     sel_at = len(pmc) + len(ent)
     ent += struct.pack('<IH', 0, 0)
     pm_len = end - start
-    pmc += ent + struct.pack('<h', -999)
+    pmc += ent
+    tk = tk_on()                                        # 4.2 takers A1: entry 69 TIRATORI (same origin as 68); its
+    if tk:                                              # text / select pointers: pm_show at run time (no fixups)
+        tx, ty, tw, th = TK_BUTTON
+        e6 = pmc.find(struct.pack('<hhhhH', 0, 189, 42, 15, 2))
+        e8 = pmc.find(struct.pack('<hhhhH', 113, 207, 52, 12, 2))
+        assert e6 > 0 and e8 > 0 and pmc.count(pmc[e6:e6 + 10]) == 1 and pmc.count(pmc[e8:e8 + 10]) == 1, (e6, e8)
+        assert pmc[e6 + 10:e6 + 14] == bytes((0xFF, 50, 5, 9)) and pmc[e8 + 10:e8 + 14] == bytes((9, 7, 6, 0xFF))
+        assert e6 + 14 <= pm_len and e8 + 14 <= pm_len
+        t69 = struct.pack('<hhhhH', tx, ty, tw, th, 2) + bytes((6, 50, 5, 8)) + struct.pack('<HHHH', 4, TK_COLOR, 8, 0)
+        tk_tp = len(pmc) + len(t69)
+        t69 += struct.pack('<IH', 0, 13)
+        tk_sp = len(pmc) + len(t69)
+        t69 += struct.pack('<IH', 0, 0)
+        pmc += t69
+    pmc += struct.pack('<h', -999)
+    if tk:
+        tk_txt = len(pmc)
+        pmc += TK_TEXTS[lang] + b'\0'
     pptrs = [(o - start, t_obj, t_off) for o, t_obj, t_off in _fix_targets(p, 2, start, end)]
     pptrs += [(buf_at, 2, 'btn'), (sel_at, 1, 'km_open')]
-    mat = (at + 15) & ~15
-    while any((mat + o) // 0x1000 != (mat + o + 3) // 0x1000 for o, _, _ in pptrs):
-        mat += 4
-    assert not any(d[mat:mat + len(pmc)])
-    p.put(1, mat, bytes(pmc))
-    at = (mat + len(pmc) + 15) & ~15
+    if tk:                                              # (4.2 takers A1: the copy in obj4's TKUI band, its top part
+        import swreg                                    #  TKPM_AT..TKUI_END; MC padding: the same fixups, retargeted)
+        mobj, mat = 4, swreg.TKPM_AT
+        while any((mat + o) // 0x1000 != (mat + o + 3) // 0x1000 for o, _, _ in pptrs):
+            mat += 4
+        assert mat + len(pmc) <= swreg.TKUI_END, ('TKUI: playMatchMenu copy past the band', hex(mat + len(pmc)))
+        assert p.le.obj(4).npages * 0x1000 >= swreg.TKUI_END, 'kitcolors: obj4 pages for TKUI'
+        assert not any(p.get(4, mat, len(pmc))), 'TKUI: copy room not free'
+    else:
+        mobj, mat = 1, (at + 15) & ~15
+        while any((mat + o) // 0x1000 != (mat + o + 3) // 0x1000 for o, _, _ in pptrs):
+            mat += 4
+        assert not any(d[mat:mat + len(pmc)])
+    p.put(mobj, mat, bytes(pmc))
+    if mobj == 1:
+        at = (mat + len(pmc) + 15) & ~15
+    INFO['pm_copy'] = (mobj, mat, len(pmc))
 
     sym = {'D0': (2, D0), 'A0': (2, A0), 'A2': (2, A2), 'A6': (2, A0 + 24), 'CALC': (1, calc), 'DRAW_MENU': (1, draw.pop()),
            'SET_COLORS': (1, set_colors), 'SITPC': (1, sitpc), 'TOP_TEAM': top, 'BOTTOM_TEAM': bottom,
@@ -834,9 +884,13 @@ def button(p, at, lang, area, extra=None):
            'TXT_AUTO': (2, base + off['auto']), 'TXT_SET': (2, base + off['set']),
            'TXT_WEAR1': (2, base + off['wear1']), 'TXT_WEAR2': (2, base + off['wear2']),
            'TXT_K1': (2, base + off['k1']), 'TXT_K2': (2, base + off['k2']),
-           'PM_COPY': (1, mat), 'PM_LEN': (0, pm_len), 'E13_UP': (0, e13 + 12), 'KITS_': (0, KITS_ENTRY),
+           'PM_COPY': (mobj, mat), 'PM_LEN': (0, pm_len), 'E13_UP': (0, e13 + 12), 'KITS_': (0, KITS_ENTRY),
            'MEASURE': (1, measure), 'SIMS': sims, 'KM_ALWAYS': (2, base + 2),
-           'TXT_MATCH': (2, base + off['match']), 'TXT_ALWAYS': (2, base + off['always']), **_career_syms(p)}
+           'TXT_MATCH': (2, base + off['match']), 'TXT_ALWAYS': (2, base + off['always']), **_career_syms(p),
+           'TKBTN': (0, int(tk)), 'TK69_': (0, 69), **({k: (0, v) for k, v in (
+               ('TK69_TXT', tk_txt), ('TK69_TP', tk_tp), ('TK69_SP', tk_sp), ('E6_R', e6 + 11), ('E8_U', e8 + 12),
+               ('TK69_FN', swreg.TKUI_AT + 5 - mat))}
+               if tk else {k: (0, 0) for k in ('TK69_TXT', 'TK69_TP', 'TK69_SP', 'E6_R', 'E8_U', 'TK69_FN')})}
     src = KITS_ASM
     nox = None
     if xat is None:                                     # (no career cave: no SEMPRE, the stubs in obj4's KITS band,
@@ -887,14 +941,15 @@ def button(p, at, lang, area, extra=None):
     for o, t_obj, t in pptrs:
         if isinstance(t, str):
             t = lab[t] if t_obj == 1 else base + off[t]
-        p.add_ptr(1, mat + o, t_obj, t)
+        p.add_ptr(mobj, mat + o, t_obj, t)
     assert d[a6site + 4] == 0xE8 and _rel(d, a6site + 4) == show_menu
     p.put(1, a6site + 5, struct.pack('<i', lab['pm_show'] - (a6site + 9)))
     assert p.get(1, sitpc, 1) == b'\xA1'
     p.remove(1, sitpc + 1)
     p.put(1, sitpc, b'\xE9' + struct.pack('<i', lab['kit_colors'] - (sitpc + 5)))
 
-    print(f'exe: KITS: playMatchMenu obj2+{start:#x} -> obj1+{mat:#x} (+entry {KITS_ENTRY}, refreshed by pm_show), '
+    print(f'exe: KITS: playMatchMenu obj2+{start:#x} -> obj{mobj}+{mat:#x} (+entry {KITS_ENTRY}{" + 69 TIRATORI" if tk else ""}, '
+          f'{len(pmc)} B, refreshed by pm_show), '
           f'SELECT KITS menu + data obj2+{base:#x} ({len(data)} B), code obj1+{at:#x} ({len(code)} B), '
           f'kit entries from obj2+{k0:#x}')
     return (at + len(code) + 15) & ~15

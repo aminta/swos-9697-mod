@@ -424,6 +424,8 @@ tk_ord:
 ASM_UI = r"""
     jmp near tk_load                    ; (TKUI_AT + 0: setpieces' sp_load_j calls it after a career load - no engine
                                         ;  after_load entry of its own: MC padding 15/11)
+    jmp near tk_btn                     ; (TKUI_AT + 5: the TIRATORI button's select function, entry 69 of kitcolors'
+                                        ;  playMatchMenu copy at TKPM_AT - pm_show writes the pointer, no fixup)
 ; ---- UpdateControlledPlayer @@check_closest_active_player: replaces `mov esi, A6` / `mov ax, [esi + ballOutOfPlay]`
 ;      (then `or ax, ax` / `jz @@out`). In a break of the kicking team whose taker T was swapped in (tk_ord: TK_CT),
 ;      A3 (the closest active player) = T's sprite: T stays the controlled player while he walks to the ball, so
@@ -466,6 +468,10 @@ tk_ctl:
 .y: pop eax
 .x: pop ecx
     pop ebp
+    ret
+
+; ---- A1: the TIRATORI button (kitcolors' playMatchMenu copy, entry 69): its select function
+tk_btn:
     ret
 
 ; ---- the TKUI band (Shaved 15/11, 42-tkui): the session / save code and the UI; ebp = TKB as in the TAKERS band
@@ -650,13 +656,16 @@ def patch(p, lang):
     uat = swreg.TKUI_AT
     ucode, ufix, urel = nasmcave.assemble_obj(ASM_UI, uat, usym, 4)
     assert not ufix and not urel, ('TKUI: no fixups', ufix, urel)
-    uleft = swreg.TKUI_END - uat - len(ucode)
-    assert uleft >= 256, ('TKUI: band room (floor 256)', uleft)
+    uleft = swreg.TKPM_AT - uat - len(ucode)
+    assert uleft >= 256, ('TKUI: band room up to the playMatchMenu copy (floor 256)', uleft)
     assert p.le.obj(4).npages * 0x1000 >= swreg.TKUI_END, 'TKUI: obj4 pages (patch.py)'
-    assert not any(p.get(4, uat, swreg.TKUI_END - uat)), 'TKUI: band not free'
+    assert not any(p.get(4, uat, swreg.TKPM_AT - uat)), 'TKUI: band not free'
+    assert nasmcave.labels(ASM_UI, uat, usym)['tk_btn'] and ucode[5] == 0xE9, 'TKUI: TKUI_AT + 5 = jmp tk_btn'
     p.put(4, uat, ucode)
     lab = {**lab, **{n: v for n, v in nasmcave.labels(ASM_UI, uat, usym).items() if n not in lab}}
     df._hook(p, csite, 10, 10, lab['tk_ctl'])
+    import kitcolors                                    # A1: the copy with entry 69 sits at TKPM_AT (kitcolors first)
+    assert kitcolors.INFO.get('pm_copy', (0,))[0] == 4, 'takers: kitcolors.button without the TIRATORI entry (tk_on)'
     import engine
     engine.ITEM_AT['TK'] = (4, lab['TK_SV'])
     engine.CALL_AT['tk_save'] = (4, lab['tk_save'])

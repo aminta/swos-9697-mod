@@ -47,20 +47,27 @@ MKT_ERR = {0: 'ok', -1: 'MKT_E_OPEN', -2: 'MKT_E_SHORT', -3: 'MKT_E_HEAD', -4: '
            -23: 'MKT_E_PAIR', -24: 'MKT_E_LEG'}
 
 
-def _newer(out, srcs):
-    return os.path.exists(out) and all(os.path.getmtime(out) >= os.path.getmtime(s) for s in srcs)
+def _key(srcs):
+    """the cache key: the sources' CONTENTS (15/11: keyed by mtimes, a checkout of another engine commit with newer
+    file times reused a stale driver - the blob runner then ran the old sm_run.c); 12 hex digits in the file name, so
+    runs on different engine checkouts never overwrite each other's build"""
+    import hashlib
+    h = hashlib.sha1()
+    for s in srcs:
+        h.update(os.path.basename(s).encode() + b'\0' + open(s, 'rb').read() + b'\0')
+    return h.hexdigest()[:12]
 
 
 def driver_elf():
-    """blobhost's sm_run, linked at DRIVER_AT (cached by its sources' times)"""
+    """blobhost's sm_run, linked at DRIVER_AT (cached by its sources' contents)"""
     bh = os.path.join(HERE, 'blobhost')
     srcs = [os.path.join(bh, f) for f in ('sm_run_blob.c', 'shim.c')] + \
         [os.path.join(bh, 'include', f) for f in os.listdir(os.path.join(bh, 'include'))] + \
         [os.path.join(SCE, 'tests/market/sm_run.c'), os.path.join(SCE, 'market/swosmarket.h'),
          os.path.join(SCE, 'market/sm_rules.h'), os.path.join(SCE, 'format/swc_format.h'), __file__]
     os.makedirs(CACHE, exist_ok=True)
-    out = os.path.join(CACHE, 'sm_run_blob.elf')
-    if not _newer(out, srcs):
+    out = os.path.join(CACHE, f'sm_run_blob-{_key(srcs)}.elf')
+    if not os.path.exists(out):
         inc = ['-I' + os.path.join(bh, 'include'), '-I' + os.path.join(SCE, 'market'), '-I' + os.path.join(SCE, 'format'),
                '-I' + os.path.join(SCE, 'tests/market')]
         objs = []
@@ -82,10 +89,10 @@ def market_bin():
         return os.environ['MKT_BIN']
     import mkmarketbin
     os.makedirs(CACHE, exist_ok=True)
-    out = os.path.join(CACHE, 'MARKET.BIN')
     objs = mkmarketbin.objects(SCE)
-    if not _newer(out, objs + [os.path.join(HERE, 'mkmarketbin.py')]):
-        tmp = os.path.join(CACHE, f'MARKET.{os.getpid()}.BIN')
+    out = os.path.join(CACHE, f'MARKET-{_key(objs + [os.path.join(HERE, "mkmarketbin.py")])}.BIN')
+    if not os.path.exists(out):
+        tmp = os.path.join(CACHE, f'MARKET-tmp{os.getpid()}.BIN')
         mkmarketbin.write(objs, tmp)
         os.replace(tmp, out)
         os.replace(os.path.splitext(tmp)[0] + '.syms.json', os.path.splitext(out)[0] + '.syms.json')

@@ -1375,3 +1375,69 @@ def test_mktbin_menu_site():
             assert px(t) <= mkthook.ROW_W and re.fullmatch(r"[A-Z -]+", t), (l2, t, px(t))
         out.append(f'{lang[:2]} {h:#x}')
     return True, 'careerMenu ' + ', '.join(out) + f'; row at y {105 + mkthook.ROW_DY}, texts fit (max {max(px(t) for v in mkthook.ROW.values() for t in v)} px)'
+
+
+def test_mktbin_h3_frame():
+    """h3's frame rule (mkth3.c mkt_frame, MC 15/11 Q4) = tools/cpumarket/h3frame.py frame16: every CPU club at the
+    start and after every window of the oracle's run (3 seasons, realistic), generated players hidden (h3a) and shown
+    (h3b): the same 16 slots and the same nogk / empty / hidden-generated counts"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    import h3frame as H
+    h = _host()
+    buf = h.put_str(bytes(4 * 32 * 3 + 2 * 32 + 32 + 16 + 16))
+    PID, LOC, Q, ROLE, SR, OUT = buf, buf + 128, buf + 256, buf + 320, buf + 352, buf + 368
+    RI = {r: k for k, r in enumerate('GDMA')}
+    st = {'frames': 0, 'nogk': 0, 'empty': 0, 'gen': 0}
+    loc, sr = {}, {}
+
+    def sweep(w):
+        if not loc:
+            for c in w.clubs:
+                for s, p in enumerate(c.players):
+                    loc[p] = (c.idx, 0, s)
+                sr[c.idx] = bytes(RI[w.players[c.players[s]].role] if s < len(c.players) else 0xFF for s in range(16))
+        for c in w.clubs:
+            if w.is_h(c.idx):
+                continue
+            ps = list(c.players)
+            lc = lambda p: loc.get(p) if not w.players[p].gen else None
+            # (the C's u24 loc: the club index as its file code, ordinal 0)
+            locs = [0xFFFFFF if lc(p) is None else lc(p)[0] << 16 | lc(p)[2] for p in ps]
+            h.uc.mem_write(PID, struct.pack(f'<{len(ps)}I', *ps))
+            h.uc.mem_write(LOC, struct.pack(f'<{len(ps)}I', *locs))
+            h.uc.mem_write(Q, struct.pack(f'<{len(ps)}H', *(w.players[p].q for p in ps)))
+            h.uc.mem_write(ROLE, bytes(RI[w.players[p].role] for p in ps))
+            h.uc.mem_write(SR, sr[c.idx])
+            for gen in (0, 1):
+                fl = h.call(h.lsyms['mkt_frame'], len(ps), PID, LOC, Q, ROLE, c.idx << 16, SR, gen, OUT) & 0xFFFFFFFF
+                out = h.rd(OUT, 16)
+                slots, flags = H.frame16((c.idx, 0), ps, lc, lambda p: w.players[p].q, lambda p: w.players[p].role,
+                                         [None if b == 0xFF else 'GDMA'[b] for b in sr[c.idx]], bool(gen))
+                want = [0xFF if p is None else ps.index(p) for p in slots]
+                assert list(out) == want, (c.idx, gen, list(out), want)
+                assert (fl & 0xFF, fl >> 8 & 0xFF, fl >> 16 & 0xFF) == \
+                    (flags.count('nogk'), flags.count('empty'), flags.count('gen')), (c.idx, gen, hex(fl), flags)
+                st['frames'] += 1
+                st['nogk'] += fl & 0xFF
+                st['empty'] += fl >> 8 & 0xFF
+                st['gen'] += fl >> 16 & 0xFF
+
+    ow, oi = O.World.window, O.World.__init__
+
+    def window(self, kind, wno):
+        r = ow(self, kind, wno)
+        sweep(self)
+        return r
+
+    def init(self, *a, **k):
+        oi(self, *a, **k)
+        sweep(self)
+
+    O.World.window, O.World.__init__ = window, init
+    try:
+        O.run(seasons=3, seed=1, profile='realistic', quiet=True)
+    finally:
+        O.World.window, O.World.__init__ = ow, oi
+    return True, (f'{st["frames"]} frames (h3a + h3b) = h3frame.frame16 slot for slot; flags nogk {st["nogk"]}, empty '
+                  f'{st["empty"]}, generated hidden {st["gen"]}')

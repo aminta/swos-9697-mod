@@ -120,7 +120,7 @@ class _Rec:
 ROOTS = ['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err', 'mkt_handle', 'mkt_line',
          'mkt_new_in', 'mkt_save_car', 'mkt_item', 'mkt_profile', 'mkt_seed_force',
          'mkt_load_car', 'mkt_restart_in', 'mkt_from_mkt', 'mkt_from', 'mkt_load_rc', 'mkt_load_fnv', 'mkt_boxes', 'mkt_mk', 'mkt_wbuf',
-         'mkt_car_hash', 'mkt_car_mem', 'mkt_wait', 'mkt_waits', 'mkt_waitp', 'mkt_rowseen']
+         'mkt_car_hash', 'mkt_car_mem', 'mkt_wait', 'mkt_waits', 'mkt_waitp', 'mkt_rowseen', 'mkt_frame']
 
 
 def loader_image(defines=(), roots=ROOTS, externs=None):
@@ -130,7 +130,8 @@ def loader_image(defines=(), roots=ROOTS, externs=None):
     src = os.path.join(CACHE, f'mkthook_host.{os.getpid()}.c')
     os.makedirs(CACHE, exist_ok=True)
     open(src, 'w').write('#define SWEFILE_IMPL\n#include "%s/swefile.h"\n#include "%s/mkthook.c"\n#include "%s/mktload.c"\n'
-                         % (TOOLS, TOOLS, TOOLS))   # (the load half too: one image here, two bands in the exe)
+                         '#include "%s/mkth3.c"\n' % (TOOLS, TOOLS, TOOLS, TOOLS))   # (the load half and h3 too: one
+    #                                                                  image here, three bands in the exe)
     try:
         obj = cobj.compile_c(src, flags=['-I' + TOOLS, *defines], sections=True)
     finally:

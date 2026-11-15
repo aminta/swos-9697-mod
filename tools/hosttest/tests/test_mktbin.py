@@ -703,7 +703,9 @@ def test_mktbin_c6_order():
     two slot-B groups, in both orders (the SMT2 file's two country-end events swapped; the tables from the oracle's
     league driver in integers, so they do not depend on the groups): the final worlds (NAME.MKT, SM_RUN_MKT_OUT) give
     the same canonical state, while the new players' pids differ (the only order-dependent value); both end with the
-    three countries' c6 at season 1; and the oracle's own two runs agree"""
+    three countries' c6 at season 1; and the oracle's own two runs agree. Then the same two files with the engine's
+    league driver (SM_RUN_LEAGUE=none: every division driven, each group's legs at its own H events - the per-country
+    legs, MC 15/11): the same canonical state again"""
     if not _have():
         return True, 'SKIP: no engine checkout (SCE_DIR)'
     import mkt
@@ -720,15 +722,20 @@ def test_mktbin_c6_order():
     assert len(ends) == 2 and ends[1] == ends[0] + 1 and ev[ends[0]][2] == ['AAA'] and ev[ends[1]][2] == ['BBB'], ends
     ev2 = list(ev)
     ev2[ends[0]], ev2[ends[1]] = ev[ends[1]], ev[ends[0]]
-    got = []
+    got, drv = [], []
     with tempfile.TemporaryDirectory() as t:
         for k, e in enumerate((ev, ev2)):
-            tf, mf = os.path.join(t, f'tables-{k}.smt'), os.path.join(t, f'w-{k}.MKT')
+            tf = os.path.join(t, f'tables-{k}.smt')
             open(tf, 'wb').write(smw.tables_bin(e, 1, cidx, True))
-            r = subprocess.run([run, os.path.join(s, 'world.smw'), tf, 'calm', '1', '/dev/null', '/dev/null', '1'],
-                               capture_output=True, text=True, env=dict(os.environ, SM_RUN_MKT_OUT=mf))
-            assert r.returncode == 0, (k, r.stderr[-300:])
-            got.append(mkt.parse(open(mf, 'rb').read()))
+            for lg, out in (('', got), ('none', drv)):
+                mf = os.path.join(t, f'w-{k}{lg}.MKT')
+                env = dict(os.environ, SM_RUN_MKT_OUT=mf)
+                if lg:
+                    env['SM_RUN_LEAGUE'] = lg
+                r = subprocess.run([run, os.path.join(s, 'world.smw'), tf, 'calm', '1', '/dev/null', '/dev/null', '1'],
+                                   capture_output=True, text=True, env=env)
+                assert r.returncode == 0, (k, lg, r.stderr[-300:])
+                out.append(mkt.parse(open(mf, 'rb').read()))
     ca, cb = _canon(got[0]), _canon(got[1])
     assert ca == cb, 'the two orders: another canonical state'
     pa, pb = [p[0] for p in got[0]['players']], [p[0] for p in got[1]['players']]
@@ -739,9 +746,10 @@ def test_mktbin_c6_order():
     assert pid_moves, 'the pids did not differ: the test proves nothing'
     st = [T.canonical(T._c6_run(1, p, league='int')[1]) for p in (plan, {'AAA': 'B2', 'BBB': 'B1'})]
     assert st[0] == st[1], 'the oracle: the two orders differ'
+    assert _canon(drv[0]) == ca and _canon(drv[1]) == ca, 'the league driver per country: another canonical state'
     return True, (f'AAA, BBB ending as two slot-B groups in either order: the same canonical state ({len(pa)} / '
                   f'{len(pb)} records, {gen} generated), {pid_moves} squad places with another pid; c6 = season 1; '
-                  f'the oracle agrees')
+                  f"the oracle agrees; the same with the engine's league driver playing each group's legs")
 
 
 def _writes(h, f):
@@ -984,7 +992,7 @@ def test_mktbin_load_half():
     assert h.call(S['mkt_save_car'], h.put_str(b'SAVE1.CAR')) == 0 and bytes(h.dos_files['SAVE1.MKT']) == mk, 'save again'
     d = mkt.parse(mk)
     lg = bytearray(d['lg'])
-    lg[2] = 1                                               # (a leg played: SmLeague.done bit 0)
+    lg[40] = 1                                              # (a leg played: SmLeague.done[0], country 0; C6)
     leg = mkt.encode(dict(d, lg=bytes(lg)))
     mode = bytearray(mk)
     mode[112] = 1

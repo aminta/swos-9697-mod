@@ -180,21 +180,24 @@ typedef struct {
 #define SM_SE_W_LISTS           1      /* (x players) */
 #define SM_SE_BUDGET            16384  /* units a slice (docs/market.md section 5: <= ~1 s at 13400 cycles) */
 /* the league driver's season (sm_league_begin / _step / _tables): the leagues the host does not play, host-owned and
-   saved with the world (SM_LG_SAVE(nc) bytes) - it lives from the first leg's begin to the season's tables. */
+   saved with the world (SM_LG_SAVE(nc) bytes) - it lives from the first leg's begin to the season's tables. C6: each
+   leg is played by a set of countries (a country's league season: leg 0, leg 1, then its tables at its own end). */
 typedef struct {
     uint8_t  phase;                    /* 0: no leg open, 1: a leg open (divisions from next on) */
     uint8_t  leg;                      /* the open (or last) leg: 0 after the summer window, 1 after the winter one */
-    uint8_t  done;                     /* bit per leg played */
-    uint8_t  pad;
+    uint8_t  pad0, pad;
     uint16_t next;                     /* the next global division */
     uint16_t pad2;
+    uint8_t  cset[SM_MKT_NCO / 8];     /* the open (or last) leg's countries (bit per league country) */
+    uint8_t  done[2][SM_MKT_NCO / 8];  /* bit per country and leg: played since the country's last leg 0 */
     const uint8_t *played;             /* host (not saved: set again on load): ndv entries, 1 = the host plays that
                                           division itself (not driven, not in sm_league_tables) */
     int16_t  *row;                     /* host: 4 x nc - per club games, points, goal difference, goals for */
     uint16_t *str;                     /* host: nc - the XI sums (q16) at the leg's begin: its matches' strengths */
 } SmLeague;
 
-#define SM_LG_SAVE(nc)          (8u + 10u * (nc))
+#define SM_LG_HEAD              104u   /* the packed head: phase leg pad0 pad next pad2 cset done[2] */
+#define SM_LG_SAVE(nc)          (SM_LG_HEAD + 10u * (nc))
 #define SM_LG_BUDGET            4096   /* matches a slice (docs/market.md section 5) */
 #define SM_WIN_SAVE(nc, nkeys)  (28u + 2u * (nc) + 4u * (nkeys))
 #define SM_WIN_BUDGET           64     /* buyers a slice (docs/market.md section 5: <= ~3 s on a 486DX2-66) */
@@ -260,15 +263,18 @@ int  sm_season_end_begin(SmWorld *w, SmSeasonEnd *s, const SmTable *t, uint32_t 
 int  sm_season_end_step(SmWorld *w, SmSeasonEnd *s, uint32_t budget, SmMoves *out, SwcArena *a);
 /* the league driver: the divisions the host does not play (L->played[g] == 0, 2 clubs or more), a double round
    robin in two legs - leg 0 after the summer window, leg 1 after the winter one (the strengths are the leg begin's
-   squads: the human's moves during a leg change the next leg). begin (SM_E_OPEN in a window or a season end; leg 0
-   clears the season's rows, leg 1 needs leg 0 played and not itself: SM_E_STATE), then step until SM_OK, `budget`
-   matches a step (whole divisions, one at least; 0: all). Any budgets give the same rows. sm_league_tables (both legs
-   played): the
-   driven divisions' final tables, in global division order - t: ndv entries, rows: 3 x nc u16 - *nt of them; the
-   host adds its own and calls sm_season_end. */
-int  sm_league_begin(SmWorld *w, SmLeague *L, int leg);
+   squads: the human's moves during a leg change the next leg). C6: a leg is played by the countries of cset (bits by
+   league country; NULL: every country), each at its own dates (oracle_i.run's H events). begin (SM_E_OPEN in a
+   window or a season end; leg 0 clears those countries' rows, leg 1 needs each country's leg 0 played and not its
+   leg 1: SM_E_STATE; an empty cset or a country >= nco: SM_E_ARG), then step until SM_OK, `budget` matches a step
+   (whole divisions, one at least; 0: all). Any budgets give the same rows; a country's rows never depend on the
+   other countries' legs. sm_league_tables (both legs played by every country of cset; NULL: every country): those
+   countries' driven divisions' final tables, in global division order - t: ndv entries, rows: 3 x nc u16 - *nt of
+   them; the host adds its own and calls sm_season_end with the same cset. */
+int  sm_league_begin(SmWorld *w, SmLeague *L, int leg, const uint8_t *cset);
 int  sm_league_step(SmWorld *w, SmLeague *L, uint32_t budget, SwcArena *a);
-int  sm_league_tables(const SmWorld *w, const SmLeague *L, SmTable *t, uint16_t *rows, uint32_t *nt, SwcArena *a);
+int  sm_league_tables(const SmWorld *w, const SmLeague *L, const uint8_t *cset, SmTable *t, uint16_t *rows,
+                      uint32_t *nt, SwcArena *a);
 /* drops the retired records from pl (the host keeps them: sm_season_end's retire moves), keeping the pid order;
    remaps the clubs' player lists and the role lists; *dropped = the records dropped. SM_E_OPEN (nothing done) while a
    window or a season end is open. */
@@ -405,9 +411,10 @@ typedef struct {
     int  (*season_end_begin)(SmWorld *w, SmSeasonEnd *s, const SmTable *t, uint32_t nt, const uint8_t *cset,
                              uint32_t cs, int native, SwcArena *a);
     int  (*season_end_step)(SmWorld *w, SmSeasonEnd *s, uint32_t budget, SmMoves *out, SwcArena *a);
-    int  (*league_begin)(SmWorld *w, SmLeague *L, int leg);
+    int  (*league_begin)(SmWorld *w, SmLeague *L, int leg, const uint8_t *cset);
     int  (*league_step)(SmWorld *w, SmLeague *L, uint32_t budget, SwcArena *a);
-    int  (*league_tables)(const SmWorld *w, const SmLeague *L, SmTable *t, uint16_t *rows, uint32_t *nt, SwcArena *a);
+    int  (*league_tables)(const SmWorld *w, const SmLeague *L, const uint8_t *cset, SmTable *t, uint16_t *rows,
+                          uint32_t *nt, SwcArena *a);
     int  (*compact)(SmWorld *w, uint32_t *dropped);
     void (*hash)(const SmWorld *w, uint32_t *players, uint32_t *clubs);
     int  (*pidmap_open)(SmPidMap *m, const uint8_t *buf, uint32_t n);

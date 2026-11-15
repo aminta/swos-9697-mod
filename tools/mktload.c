@@ -95,8 +95,13 @@ int mkt_from_mkt(MktCtx *x)
         return e;
     if (x->h.car_fnv != mkt_load_fnv || x->h.world != 5)
         return MKT_E_PAIR;
-    if (x->lg.phase || x->lg.done)
-        return MKT_E_LEG;
+    {   /* (C6: any country's leg played) */
+        uint32_t i, d = 0;
+        for (i = 0; i < sizeof x->lg.done; i++)
+            d |= ((const uint8_t *)x->lg.done)[i];
+        if (x->lg.phase || d)
+            return MKT_E_LEG;
+    }
     return 0;
 }
 

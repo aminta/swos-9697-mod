@@ -18,6 +18,9 @@
          once a career season, movers included; free agents and clubs with no league at the end of the career's own
          season; youth-team level vs the world at the end of the career's season (a country ending on another date:
          as it was at the last one; giants gate 15/11) (oracle_i C6 + C engine 9ab218d done; hooks to come)
+     [~] the league driver plays each country's league at its own dates (C6 per-country legs, MC 15/11: exact
+         transfer windows per country): leg 0 / leg 1 / tables per country set (engine + oracle runs lc6-; hooks
+         to come)
      [ ] your own squad ageing + the ageing option + "retired from your squad" list (planned, mercato-integration.md)
      [x] the big clubs stay big: YOUTH_LEVEL_MIX -0.15 (Davide 15/11); gate tools/cpumarket/giants.py: A 0 giants
          relegated, at most 1 tail case in 12 runs that comes straight back; Brazil <= 3 and Argentina <= 2 a run

@@ -15,6 +15,7 @@ MAGIC, FORMAT, RULES = b'SMK1', 1, 4          # (RULES = the engine's SM_RULES_V
 MODE_FULL = 0                                 # header +112: the form (SM_MKT_MODE_FULL; MC 14/11, reserved for a later one)
 HPID, NCO, SQUAD_CAP, ROLES, Q_MAX16 = 32, 256, 32, 4, 784
 SE_HEAD = 76                                  # SmSeasonEnd's packed head (C6: phase native cs grp pad next rng[2] cset)
+LG_HEAD = 104                                 # SmLeague's packed head (C6: phase leg pad0 pad next pad2 cset done[2])
 HEAD = [  # (offset, struct code, name) in the 128-B header (sm_mkt.c f_head + the fixed fields)
     (0, '4s', 'magic'), (4, 'H', 'format'), (6, 'H', 'rules'), (8, 'I', 'size'), (12, 'I', 'car_fnv'),
     (16, 'I', 'played_fnv'), (20, 'B', 'world'), (21, 'B', 'mk'), (22, 'B', 'profile'), (23, 'B', 'open'),
@@ -32,6 +33,13 @@ class Bad(ValueError):
     pass
 
 
+def _lg_bits_ok(lg, h):
+    """the league head's country bits (C6): a country's leg 1 only after its leg 0, an open leg has countries (sm_mkt.c's
+    PH_LGH checks; the countries < nco check needs the world: the engine's)"""
+    cset, d0, d1 = lg[8:40], lg[40:72], lg[72:104]
+    return all(not d1[b] & ~d0[b] for b in range(NCO // 8)) and not (lg[0] == 1 and not any(cset))
+
+
 def fnv1a(b, h=0x811C9DC5):
     for x in b:
         h = ((h ^ x) * 0x01000193) & 0xFFFFFFFF
@@ -40,7 +48,7 @@ def fnv1a(b, h=0x811C9DC5):
 
 def _sizes(h, clubs):
     nc, nk = h['nc'], h['nkeys']
-    return [4 * HPID, 3 * NCO, 8 * nk, 16 * h['np'], clubs, 28 + 2 * nc + 4 * nk, SE_HEAD + 4 * nk, 8 + 10 * nc, 16 * h['nlog']]
+    return [4 * HPID, 3 * NCO, 8 * nk, 16 * h['np'], clubs, 28 + 2 * nc + 4 * nk, SE_HEAD + 4 * nk, LG_HEAD + 10 * nc, 16 * h['nlog']]
 
 
 def parse(b, nc=None, nkeys=None, start_year=None):
@@ -116,7 +124,7 @@ def _check(d):
             or struct.unpack_from('<I', se, 8)[0] > h['nc'] + 1 \
             or struct.unpack_from('<H', se, 4)[0] not in range(NCO) and struct.unpack_from('<H', se, 4)[0] != 0xFFFF \
             or lg[0] > 1 \
-            or lg[1] > 1 or lg[2] > 3 or lg[3] or any(lg[6:8]):
+            or lg[1] > 1 or any(lg[2:4]) or any(lg[6:8]) or not _lg_bits_ok(lg, h):
         raise Bad('the open state')
     nbuy, nxt = struct.unpack_from('<HH', win, 2)
     if nbuy > h['nc'] or nxt > nbuy:

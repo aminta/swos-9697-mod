@@ -27,7 +27,8 @@ tables-*.smt (SMT2, C6 - MC 15/11; SMT1, one world-wide table set a season, conv
                         u16 country, u16 local division, u16 rows, rows of (u16 club, u16 points, u16 games) in the
                         final order.
 - --plan CO:SLOT,..: the C6 world plan (slot A / B / N / C + an optional group name, oracle_i.run's plan): files as
-  tables-c6-, golden-c6-, plan-<tag>.txt (the plan as given).
+  tables-c6-, golden-c6-, plan-<tag>.txt (the plan as given); with --league: tables-lc6-, golden-lc6- (the driver
+  plays each group's halves at its own dates: per-country legs).
 """
 import argparse
 import os
@@ -137,12 +138,12 @@ def main():
         assert not h, '--start with the plain runs only'
         h = f'st{a.start}-'
     if plan:
-        assert not h, '--plan with the plain runs only'
-        h = 'c6-'
+        assert h in ('', 'l-'), '--plan with the plain or the league-driver runs only'
+        h = 'lc6-' if h == 'l-' else 'c6-'
         open(os.path.join(a.out, f'plan-{tag}.txt'), 'w').write(a.plan + '\n')
     open(os.path.join(a.out, f'tables-{h}{tag}.smt'), 'wb').write(tables_bin(ev, a.seasons, cidx, bool(a.league)))
     if a.league:
-        with open(os.path.join(a.out, f'league-{tag}.txt'), 'w') as f:
+        with open(os.path.join(a.out, f'league-{"lc6-" if plan else ""}{tag}.txt'), 'w') as f:
             f.write((' '.join(str(cidx[c]) for c in host) or 'none') + '\n')
     if hum:
         with open(os.path.join(a.out, f'human{"f" if a.frozen else ""}{"2" if a.human2 else "j" if a.hjob else "b" if a.humanb else ""}-{tag}.tsv'), 'w') as f:

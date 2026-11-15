@@ -21,7 +21,10 @@
      [~] the league driver plays each country's league at its own dates (C6 per-country legs, MC 15/11: exact
          transfer windows per country): leg 0 / leg 1 / tables per country set (engine + oracle runs lc6-; hooks
          to come)
-     [ ] your own squad ageing + the ageing option + "retired from your squad" list (planned, mercato-integration.md)
+     [ ] AGEING / INVECCHIAMENTO / VIEILLISSEMENT / ALTERN row at the career start, YES / NO, default NO, fixed for the
+         career, every club alike, yours too (Davide 12/11; text written 15/11, the row and your own squad's ageing +
+         "retired from your squad" list are a 4.3 item at Regia, mercato-integration.md); engine: SmWorld.ageing
+         0 unset = refused, 1 NO, 2 YES (MC 15/11); giants gate with NO: to measure
      [x] the big clubs stay big: YOUTH_LEVEL_MIX -0.15 (Davide 15/11); gate tools/cpumarket/giants.py: A 0 giants
          relegated, at most 1 tail case in 12 runs that comes straight back; Brazil <= 3 and Argentina <= 2 a run
          (as in reality, Davide 15/11); B rel. zone <= 5, C bottom third <= 19, D top half >= 90%, E top 4 / median
@@ -55,41 +58,49 @@ Careers started before 4.3 keep playing without the CPU market. In the other lan
 #### With SWOS++
 SWOS++ uses its own menus, so the CPU MARKET row is not shown there. The market still runs, always on REALISTIC.
 
+#### A second new row: AGEING
+The same screen has a second new row, **AGEING**, with **NO** (the default) and **YES**. It is chosen when you start
+the career and cannot be changed later, and it counts for every club, yours too. With NO nobody gets older, retires
+or comes up from a youth team: every player keeps his age and his level. In the other languages the row reads
+INVECCHIAMENTO (SI / NO), VIEILLISSEMENT (OUI / NON) and ALTERN (JA / NEIN).
+
 #### Players who age
 A player who ages keeps his strengths; his ratings move by the game's own steps.
 
 #### Older players, retirements and youngsters
-With the CPU market on, at the end of every season, in the computer's clubs:
-- players get older: they improve until about 25, then slowly decline, faster after 30 (goalkeepers two years
-  later);
+With AGEING on YES, at the end of every season:
+- every player gets older, yours too: they improve until about 25, then slowly decline, faster after 30 (goalkeepers
+  two years later);
 - nobody retires before 33; from 33 the chance grows every season (1 in 10 at 33, 4 in 10 at 35) and everybody has
-  stopped by 38 (goalkeepers two years later);
-- every club brings 1 to 3 youngsters aged 17 to 19 up from its youth team: they start well below the first team and
-  grow over the seasons, and a big club's youth team brings better ones;
-- some players outside a club's best eleven leave on a free when their contract ends (about 1 in 8 a season on
-  REALISTIC, 1 in 20 on CALM), and other clubs can sign them.
+  stopped by 38 (goalkeepers two years later); one of your players waits while your squad would drop below its
+  minimum;
+- every computer club brings 1 to 3 youngsters aged 17 to 19 up from its youth team: they start well below the first
+  team and grow over the seasons, and a big club's youth team brings better ones;
+- some players outside a computer club's best eleven leave on a free when their contract ends (about 1 in 8 a season
+  on REALISTIC, 1 in 20 on CALM), and other clubs can sign them.
 
 #### Every country ends its season on its own date
-The computer's clubs of each country do their end of season (older players, retirements, youngsters, contracts that
-end) when that country's league ends: in May for most of Europe, in December for the leagues that follow the
-calendar year (Brazil, Argentina, the Nordic countries, Japan and others). Every player still gets exactly one year
-older each season, also a player who moves to a country whose season has already ended, or not ended yet. Free
-agents, and clubs that play no league, do theirs at the end of your own season. The level of the youngsters a youth
-team brings up is set against the world as it stands at the end of your season; a country whose league ends at
-another time uses the world as it stood at the end of your last season.
+With AGEING on YES, the clubs of each country do their end of season (older players, retirements, youngsters,
+contracts that end) when that country's league ends: in May for most of Europe, in December for the leagues that
+follow the calendar year (Brazil, Argentina, the Nordic countries, Japan and others). Every player still gets
+exactly one year older each season, also a player who moves to a country whose season has already ended, or not
+ended yet. Free agents, and clubs that play no league, do theirs at the end of your own season. The level of the
+youngsters a youth team brings up is set against the world as it stands at the end of your season; a country whose
+league ends at another time uses the world as it stood at the end of your last season.
 
 #### The big clubs stay big
-Over a long career the big clubs keep their place: their youth teams bring through players that match the club, so a
-top club stays among the best of its league season after season. A big club can have a bad spell, and very rarely
-one drops into the second division, but it comes straight back up. Only in Brazil and Argentina, as in real life,
-can a big club be relegated now and then (think of Palmeiras, Corinthians or River Plate).
+With AGEING on YES, over a long career the big clubs keep their place: their youth teams bring through players that
+match the club, so a top club stays among the best of its league season after season. A big club can have a bad
+spell, and very rarely one drops into the second division, but it comes straight back up. Only in Brazil and
+Argentina, as in real life, can a big club be relegated now and then (think of Palmeiras, Corinthians or River
+Plate).
 
 ### Good to know
 - A career save now writes a second file next to the .CAR with the same name and the extension .MKT: it holds the
   CPU market. Keep the two files together when you copy a save.
 - If the .MKT of a career with the CPU market is missing or does not belong to that save (for example a .CAR copied
-  without it), the career still loads: a message says the CPU market data are missing, the CPU clubs keep their squads
-  as they are, and the market starts again by itself at the end of the season.
+  without it), the career still loads: a message says the CPU market data are missing, the CPU clubs keep their
+  squads as they are, and the market starts again by itself at the end of the season.
 - Saving or loading a World 2026-27 career with the CPU market takes a few seconds more on a real PC or a MiSTer: a
   line at the bottom of the screen says PLEASE WAIT: SAVING or PLEASE WAIT: LOADING meanwhile (ATTENDERE in Italian,
   PATIENTEZ in French, BITTE WARTEN in German).
@@ -115,51 +126,59 @@ CPU**, con tre scelte:
 - **REALISTICO**: le squadre del computer trattano tanto quanto le squadre vere.
 - **TRANQUILLO**: meno trasferimenti, le rose restano più vicine a quelle che conosci.
 
-Premi FIRE sul valore per passare al successivo. La scelta resta salvata con la carriera e non si cambia più.
-Le carriere iniziate prima della 4.3 continuano senza il mercato CPU. Nelle altre lingue la riga si chiama CPU MARKET
+Premi FIRE sul valore per passare al successivo. La scelta resta salvata con la carriera e non si cambia più. Le
+carriere iniziate prima della 4.3 continuano senza il mercato CPU. Nelle altre lingue la riga si chiama CPU MARKET
 (inglese), MERCATO CPU (francese) e CPU-TRANSFERMARKT (tedesco); DISATTIVATO diventa OFF, DESACTIVE e AUS.
 
 #### Con SWOS++
 SWOS++ usa menu suoi, quindi lì la riga MERCATO CPU non c'è. Il mercato funziona lo stesso, sempre su REALISTICO.
 
+#### Una seconda riga nuova: INVECCHIAMENTO
+La stessa schermata ha una seconda riga nuova, **INVECCHIAMENTO**, con **NO** (quella di partenza) e **SI**. Si
+sceglie quando inizi la carriera e non si cambia più, e vale per tutte le squadre, anche la tua. Con NO nessuno
+invecchia, si ritira o arriva dal settore giovanile: ogni giocatore resta con la sua età e il suo livello. Nelle
+altre lingue la riga si chiama AGEING (YES / NO), VIEILLISSEMENT (OUI / NON) e ALTERN (JA / NEIN).
+
 #### I giocatori che invecchiano
 Un giocatore che invecchia conserva i suoi punti di forza; i suoi valori cambiano a passi, come fa il gioco.
 
 #### Giocatori che invecchiano, ritiri e giovani
-Con il mercato CPU attivo, alla fine di ogni stagione, nelle squadre del computer:
-- i giocatori invecchiano: migliorano fino a circa 25 anni, poi calano piano, più in fretta dopo i 30 (i portieri
-  due anni più tardi);
+Con INVECCHIAMENTO su SI, alla fine di ogni stagione:
+- tutti i giocatori invecchiano, anche i tuoi: migliorano fino a circa 25 anni, poi calano piano, più in fretta dopo
+  i 30 (i portieri due anni più tardi);
 - nessuno si ritira prima dei 33 anni; dai 33 la probabilità cresce ogni stagione (1 su 10 a 33 anni, 4 su 10 a 35)
-  e a 38 hanno smesso tutti (i portieri due anni più tardi);
-- ogni squadra promuove dal settore giovanile da 1 a 3 ragazzi di 17-19 anni: partono molto sotto la prima squadra e
-  crescono con le stagioni, e il vivaio di una grande sforna ragazzi migliori;
-- alcuni giocatori fuori dai migliori undici della squadra se ne vanno a parametro zero a fine contratto (circa 1 su 8
-  a stagione con REALISTICO, 1 su 20 con TRANQUILLO) e le altre squadre possono ingaggiarli.
+  e a 38 hanno smesso tutti (i portieri due anni più tardi); uno dei tuoi aspetta se la tua rosa scenderebbe sotto
+  il minimo;
+- ogni squadra del computer promuove dal settore giovanile da 1 a 3 ragazzi di 17-19 anni: partono molto sotto la
+  prima squadra e crescono con le stagioni, e il vivaio di una grande sforna ragazzi migliori;
+- alcuni giocatori fuori dai migliori undici di una squadra del computer se ne vanno a parametro zero a fine
+  contratto (circa 1 su 8 a stagione con REALISTICO, 1 su 20 con TRANQUILLO) e le altre squadre possono ingaggiarli.
 
 #### Ogni paese chiude la stagione nella sua data
-Le squadre del computer di ogni paese fanno la loro fine stagione (giocatori più vecchi, ritiri, giovani, contratti
-che scadono) quando finisce il campionato di quel paese: a maggio per quasi tutta l'Europa, a dicembre per i
-campionati che seguono l'anno solare (Brasile, Argentina, paesi nordici, Giappone e altri). Ogni giocatore invecchia
-comunque esattamente di un anno a stagione, anche se passa a un paese che ha già chiuso la stagione o non l'ha ancora
-chiusa. Gli svincolati e le squadre senza campionato la fanno alla fine della tua stagione. Il livello dei ragazzi
-che un vivaio promuove si misura sul mondo com'è alla fine della tua stagione; un paese il cui campionato finisce in
-un altro momento usa il mondo com'era alla fine della tua ultima stagione.
+Con INVECCHIAMENTO su SI, le squadre di ogni paese fanno la loro fine stagione (giocatori più vecchi, ritiri,
+giovani, contratti che scadono) quando finisce il campionato di quel paese: a maggio per quasi tutta l'Europa, a
+dicembre per i campionati che seguono l'anno solare (Brasile, Argentina, paesi nordici, Giappone e altri). Ogni
+giocatore invecchia comunque esattamente di un anno a stagione, anche se passa a un paese che ha già chiuso la
+stagione o non l'ha ancora chiusa. Gli svincolati e le squadre senza campionato la fanno alla fine della tua
+stagione. Il livello dei ragazzi che un vivaio promuove si misura sul mondo com'è alla fine della tua stagione; un
+paese il cui campionato finisce in un altro momento usa il mondo com'era alla fine della tua ultima stagione.
 
 #### Le grandi squadre restano grandi
-In una carriera lunga le grandi squadre tengono il loro posto: i loro settori giovanili sfornano giocatori all'altezza
-del club, quindi una squadra di vertice resta tra le migliori del suo campionato stagione dopo stagione. Una grande
-può avere un periodo nero e, molto di rado, finire in serie B, ma risale subito. Solo in Brasile e in Argentina, come
-nella realtà, una grande può retrocedere ogni tanto (pensate al Palmeiras, al Corinthians o al River Plate).
+Con INVECCHIAMENTO su SI, in una carriera lunga le grandi squadre tengono il loro posto: i loro settori giovanili
+sfornano giocatori all'altezza del club, quindi una squadra di vertice resta tra le migliori del suo campionato
+stagione dopo stagione. Una grande può avere un periodo nero e, molto di rado, finire in serie B, ma risale subito.
+Solo in Brasile e in Argentina, come nella realtà, una grande può retrocedere ogni tanto (pensate al Palmeiras, al
+Corinthians o al River Plate).
 
 ### Da sapere
 - Il salvataggio di una carriera ora scrive accanto al .CAR un secondo file con lo stesso nome e l'estensione .MKT:
   contiene il mercato CPU. Quando copi un salvataggio, tieni insieme i due file.
-- Se il .MKT di una carriera con il mercato CPU manca o non è di quel salvataggio (per esempio un .CAR copiato senza),
-  la carriera si carica lo stesso: un messaggio avvisa che mancano i dati del mercato CPU, le squadre del
+- Se il .MKT di una carriera con il mercato CPU manca o non è di quel salvataggio (per esempio un .CAR copiato
+  senza), la carriera si carica lo stesso: un messaggio avvisa che mancano i dati del mercato CPU, le squadre del
   computer restano come sono e il mercato riparte da solo a fine stagione.
-- Salvare o caricare una carriera del Mondo 2026-27 con il mercato CPU richiede qualche secondo in più su un PC vero o
-  sul MiSTer: intanto una riga in fondo allo schermo dice ATTENDERE: SALVATAGGIO o ATTENDERE: CARICAMENTO (PLEASE WAIT
-  in inglese, PATIENTEZ in francese, BITTE WARTEN in tedesco).
-- Anche iniziare una nuova carriera del Mondo 2026-27 con il mercato CPU attivo richiede qualche secondo: la riga dice
-  ATTENDERE: PREPARAZIONE MERCATO (PLEASE WAIT: PREPARING MARKET, PATIENTEZ: PREPARATION MERCATO, BITTE WARTEN: MARKT
-  WIRD VORBEREITET).
+- Salvare o caricare una carriera del Mondo 2026-27 con il mercato CPU richiede qualche secondo in più su un PC vero
+  o sul MiSTer: intanto una riga in fondo allo schermo dice ATTENDERE: SALVATAGGIO o ATTENDERE: CARICAMENTO (PLEASE
+  WAIT in inglese, PATIENTEZ in francese, BITTE WARTEN in tedesco).
+- Anche iniziare una nuova carriera del Mondo 2026-27 con il mercato CPU attivo richiede qualche secondo: la riga
+  dice ATTENDERE: PREPARAZIONE MERCATO (PLEASE WAIT: PREPARING MARKET, PATIENTEZ: PREPARATION MERCATO, BITTE WARTEN:
+  MARKT WIRD VORBEREITET).

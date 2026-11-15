@@ -250,7 +250,13 @@ def test_mktbin_start_season():
     world, ages advanced to season 3: the clubs' money / brands move, the players do not); season 1 = start(1)'s"""
     if not _have_w5():
         return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
-    out = []
+    smw5 = _w5()['SMW5.DAT']                # (MC 15/11: rv + start > 1 covered: SMW5 with option 2's BRD0 table, real
+    k = smw5.rfind(b'BRD0')                 #  brands in it; a restart keeps the shipped table, oracle and C alike)
+    assert O.REVENUE and k > 0, 'SMW5.DAT without BRD0: option 2 off, this case would not cover rv + start > 1'
+    brd = struct.unpack_from(f'<{(len(smw5) - k - 4) // 2}h', smw5, k + 4)
+    nrv = sum(1 for x in brd if x != -32768)
+    assert nrv > 0, 'BRD0 with no club from revenue'
+    out = [f'BRD0 {nrv} clubs from revenue']
     for season in (1, 3):
         h = _host()
         r, x = h.start(_w5(), seed=1, profile=1, season=season)
@@ -263,7 +269,7 @@ def test_mktbin_start_season():
     h = _host()
     r, _ = h.start(_w5(), seed=1, profile=1, season=0)
     assert r == E['MKT_E_NOMKT'], B.MKT_ERR.get(r, r)    # (season 0 = a loaded career's NAME.MKT: none named here)
-    return True, ', '.join(out) + ' = oracle_i World(start=S); season 0 with no NAME.MKT: MKT_E_NOMKT'
+    return True, ', '.join(out) + ' = oracle_i World(start=S) (rv + start > 1); season 0 with no NAME.MKT: MKT_E_NOMKT'
 
 
 def test_mktbin_start_chunks():

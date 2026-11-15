@@ -32875,10 +32875,14 @@ def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False
                 return None
             scr = s.screen()
             if spp and scr.find('- RISULTATO -', exact=True) is not None:
-                # (SWOS++'s timer feed: the fire that closes the chairman's note is read again by the career menu once
-                #  the market's start is over, on its timing boundary (with SMW5's BRD0 table, 15/11) -> PARTITA's
-                #  screen. A key feed effect, not the game: ESCI back, nothing played)
-                info.append(f'{name}: SWOS++ feed re-read the note\'s fire (PARTITA screen), ESCI back')
+                # (the harness's latch read, test_exe: menus read the latched last key, in the game only with two
+                #  joypads; Panchina 04/11 saw the same double read in bench_world. 15/11 frame dump at the note's
+                #  fire, every 0.05 s: the same keyCount / keyBuffer / scan code with and without SMW5's BRD0, the
+                #  career menu up within 0.05 s in both; with BRD0 the timer phase leaves the held fire's release
+                #  (scan 0x9d) to the career menu, which takes it as a second FIRE -> PARTITA. Market start err 0,
+                #  48 ticks both. No-latch flow: new_career does not reach ITALIA (its own job). ESCI back, nothing
+                #  played)
+                info.append(f'{name}: harness latch re-read the note\'s fire (feeder timer phase), ESCI back from PARTITA')
                 press(s, scr, 'ESCI')
             for _ in range(6):                  # (to the career menu: chairman's notes ...)
                 scr = s.screen()

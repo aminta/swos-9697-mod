@@ -18,7 +18,11 @@ enum { MKT_OK = 0, MKT_E_OPEN = -1, MKT_E_SHORT = -2, MKT_E_HEAD = -3, MKT_E_ABI
 #define MKT_FILE_ENTRY  20u
 #define MKT_WIN         4096u
 #define MKT_NCODE       118u                /* team files 101..218: pidmap.py's file codes (pools 128 + code) */
-#define MKT_SLOTS       (1u + 4u * MKT_NCODE)   /* SMW5 format 3's file table: PIDMAP, team, XTRA, pool, pool XTRA slots */
+#define MKT_SLOTS       (1u + 4u * MKT_NCODE)   /* SMW5's file table: PIDMAP, team, XTRA, pool, pool XTRA slots */
+#define MKT_SMW5_FMT    0x00050004u         /* SMW5's u16 format | u8 world << 16: format 4 (+ the key index), world 5 */
+#define MKT_IDX         256u                /* format 4's key index after the club map: per u8 file code, u16 c0 | u8 o0 |
+                                               u8 n - 1 (its clubs c0 + j = ordinals o0 + j); no clubs: MKT_NOIDX */
+#define MKT_NOIDX       0xFFFFFFFFu
 #define MKT_TEAM        684u
 #define MKT_PL          38u
 #define MKT_NCO_MAX     128u                /* SMW1's countries / divisions (91 / 134 for World 2026-27) */

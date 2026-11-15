@@ -16,6 +16,10 @@ Layout (little-endian):
        pool XTRA); a file the build lacks: 20 zero bytes. nf = SLOTS (473)
     .. nc x 4 B: the club map, oracle_i's club order: u8 file code (0..117 team file 101..218, 128+: the pool of
        101+(code-128)), u8 0, u16 ordinal in that file
+    .. IDX x 4 B (format 4, 4.3 h3: a club's index from its map key without a search, MC 15/11): per file code
+       0..255, u16 c0 (the code's first club in the map), u8 o0 (its ordinal), u8 n - 1 (its clubs: c0 + j has
+       ordinal o0 + j, j < n; up to 256); a code without clubs: 0xFFFFFFFF. mksmw5 asserts it (contiguous clubs, consecutive ordinals, every
+       entry's clubs = their map keys)
     .. ns B: the snapshot (smw.py's SMW1: countries, divisions, clubs with their players' ids in arrival order,
        players' role / nat / born / q16 / club). Player id = pid v1 (pidmap.py: the oracle's order).
 The exe checks a file's size + FNV the first time it reads it in a career start (PIDMAP.W5 at once; a team file when
@@ -28,12 +32,14 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pidmap  # noqa: E402
 
-FMT = 3                                 # (2: the file table in fixed slots; 3: + the pools' XP slots)
+FMT = 4                                 # (2: the file table in fixed slots; 3: + the pools' XP slots; 4: + IDX)
 WORLD = 5
 HEADER = 32
 FILE_ENTRY = 20
 NCODE = 118                             # team files 101..218 (pidmap.py's file codes 0..117, pools 128 + k)
 SLOTS = 1 + 4 * NCODE
+IDX = 256                               # (format 4: the key index, one entry per u8 file code)
+NOIDX = 0xFFFFFFFF                      # (its entry for a code without clubs)
 
 
 def slot(name, world=WORLD):
@@ -91,11 +97,41 @@ def build(world_dir, data_dir, world=WORLD):
         tab[k] = n.encode().ljust(12, b'\0') + struct.pack('<II', len(b), pidmap.fnv1a(b))
     ft = b''.join(tab)
     cm = b''.join(struct.pack('<BBH', code, 0, o) for _, code, o in clubs)
-    body = ft + cm + snap
+    body = ft + cm + index(clubs) + snap
     head = b'SMW5' + struct.pack('<HBB', FMT, world, 0) + struct.pack('<IIIIII', pidmap.fnv1a(body), SLOTS,
                                                                       len(clubs), len(snap), 0, 0)
     assert len(head) == HEADER
     return head + body, dict(files=len(files), slots=SLOTS, clubs=len(clubs), players=len(w.players), snapshot=len(snap))
+
+
+def index(clubs):
+    """format 4's key index (IDX x u32: c0 | o0 << 16 | (n - 1) << 24; no clubs: NOIDX) from the club map
+    [(_, code, ordinal)], asserted (a file holds 256 clubs at most: ordinals 0..255)"""
+    assert len(clubs) < 0xFFFF, len(clubs)
+    ent = [NOIDX] * IDX
+    for c, (_, code, o) in enumerate(clubs):
+        assert 0 <= code < IDX and 0 <= o <= 0xFF, (c, code, o)
+        if ent[code] == NOIDX:
+            assert not any(k == code for _, k, _ in clubs[:c]), f'code {code}: its clubs not contiguous (club {c})'
+            ent[code] = c | o << 16
+            continue
+        c0, o0, n = ent[code] & 0xFFFF, ent[code] >> 16 & 0xFF, (ent[code] >> 24) + 1
+        assert c == c0 + n, f'code {code}: its clubs not contiguous (club {c})'
+        assert o == o0 + n, f'code {code}: ordinal {o} after {o0 + n - 1} (club {c})'
+        ent[code] += 1 << 24
+    for code, e in enumerate(ent):              # (every entry's clubs = their keys; every club found by its key)
+        for j in range(0 if e == NOIDX else (e >> 24) + 1):
+            assert clubs[(e & 0xFFFF) + j][1:] == (code, (e >> 16 & 0xFF) + j)
+    assert sum((e >> 24) + 1 for e in ent if e != NOIDX) == len(clubs)
+    return struct.pack(f'<{IDX}I', *ent)
+
+
+def lookup(smw5, key):
+    """the exe's rule: SMW5 format 4 bytes, a map key (code | ordinal << 16) -> the club index, or None"""
+    nc = struct.unpack_from('<I', smw5, 16)[0]
+    e = struct.unpack_from('<I', smw5, HEADER + FILE_ENTRY * SLOTS + 4 * nc + 4 * (key & 0xFF))[0]
+    j = (key >> 16) - (e >> 16 & 0xFF)
+    return (e & 0xFFFF) + j if e != NOIDX and not key & 0xFF00 and 0 <= j <= e >> 24 else None
 
 
 def main(argv):

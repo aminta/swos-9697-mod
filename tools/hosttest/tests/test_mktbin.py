@@ -427,7 +427,39 @@ def test_mktbin_start_refusals():
     r, _ = h.start(dict(good, **{'SMW5.DAT': b[:20]}))
     assert r == E['MKT_E_SMW'] and h.dpmi_block is None
     cases.append('SMW5 cut in its header')
+    import mksmw5                               # (MC 15/11: a format 3 SMW5 - an older patcher's - under a format 4
+    import pidmap                               #  exe: MKT_E_SRC, the market off, never a lookup in the wrong layout)
+    nc = struct.unpack_from('<I', b, 16)[0]
+    ix = mksmw5.HEADER + mksmw5.FILE_ENTRY * mksmw5.SLOTS + 4 * nc
+    body3 = b[mksmw5.HEADER:ix] + b[ix + 4 * mksmw5.IDX:]
+    b3 = b'SMW5' + struct.pack('<HBBI', 3, 5, 0, pidmap.fnv1a(body3)) + b[12:mksmw5.HEADER] + body3
+    h = _host()
+    r, x = h.start(dict(good, **{'SMW5.DAT': b3}))
+    assert r == E['MKT_E_SRC'] and x == 0 and h.dpmi_block is None, f'SMW5 format 3: {B.MKT_ERR.get(r, r)}'
+    cases.append('SMW5 format 3 (MKT_E_SRC)')
+    case('SMW5 a key index byte', 'MKT_E_SMW', edit=('SMW5.DAT', ix + 5))
     return True, f'{len(cases)} cases: ' + ', '.join(cases)
+
+
+def test_mktbin_smw5_index():
+    """SMW5 format 4's key index (MC 15/11): every club of the map found by its key, through mksmw5.lookup (the
+    exe's rule); keys of no club (an ordinal past the code's, a code without clubs, a non-zero byte 1) give none"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    import mksmw5
+    b = _w5()['SMW5.DAT']
+    assert struct.unpack_from('<HB', b, 4) == (mksmw5.FMT, 5) and mksmw5.FMT == 4
+    nc = struct.unpack_from('<I', b, 16)[0]
+    cm = mksmw5.HEADER + mksmw5.FILE_ENTRY * mksmw5.SLOTS
+    keys = [code | o << 16 for code, _, o in struct.iter_unpack('<BBH', b[cm:cm + 4 * nc])]
+    for c, k in enumerate(keys):
+        assert mksmw5.lookup(b, k) == c, (c, hex(k))
+    codes = {k & 0xFF for k in keys}
+    last = {k & 0xFF: k >> 16 for k in keys}
+    miss = [k | (last[k] + 1) << 16 for k in sorted(codes)] + [k for k in range(256) if k not in codes] \
+        + [keys[0] | 0x100]
+    assert all(mksmw5.lookup(b, k) is None for k in miss), [hex(k) for k in miss if mksmw5.lookup(b, k) is not None]
+    return True, f'{nc} clubs found by their keys, {len(miss)} keys of no club refused, {len(codes)} codes'
 
 
 def test_mktbin_start_no_leak():

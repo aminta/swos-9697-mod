@@ -198,7 +198,7 @@ static int mkt_file_ok(const uint8_t *e, uint8_t *win, MktCut *c, uint32_t nc)  
            ? 0 : MKT_E_SRC;
 }
 
-static uint32_t mkt_slot(uint32_t loc)  /* a loc's file slot in SMW5's table (format 3), or 0: no file */
+static uint32_t mkt_slot(uint32_t loc)  /* a loc's file slot in SMW5's table (formats 3, 4), or 0: no file */
 {
     uint32_t f = loc >> 16, s = loc & 31;
     if ((f & 127) >= MKT_NCODE || s >= 30)
@@ -221,7 +221,7 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
     MktCtx *x;
     const SmAbi *abi;
     uint8_t hb[MKT_SMW5_HEADER], *win;
-    uint32_t at, i, pos = 0, lo, hi, fnv = MKT_FNV0, body = 0, used, cm = 0, human = 0, side;
+    uint32_t at, i, pos = 0, lo, hi, fnv = MKT_FNV0, body = 0, used, cm = 0, human = 0, side, cmo;
     uint8_t ag;
     int h = -1, n, e = mkt_load("DATA\\MARKET.BIN", m, SM_MEM_BUDGET, &abi, &at);
     MKT_TICK(2);
@@ -244,12 +244,15 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
             pos += n;
             continue;
         }
-        if (pos < MKT_SMW5_HEADER) {    /* (the header complete: 'SMW5', format 3, world 5, the body's FNV, nf, nc) */
-            if (mkt_u32(hb) != 0x35574D53u || mkt_u32(hb + 4) != 0x00050003u || mkt_u32(hb + 12) != MKT_SLOTS
-                || (x->nc = mkt_u32(hb + 16)) > SM_NC_MAX)
+        if (pos < MKT_SMW5_HEADER) {    /* (the header complete: 'SMW5', format 4, world 5, the body's FNV, nf, nc) */
+            if (mkt_u32(hb) != 0x35574D53u || mkt_u32(hb + 12) != MKT_SLOTS || (x->nc = mkt_u32(hb + 16)) > SM_NC_MAX)
                 FAIL;
+            if (mkt_u32(hb + 4) != MKT_SMW5_FMT) {  /* (another format - a format 3 SMW5 from an older patcher run: */
+                e = MKT_E_SRC;                    /*  the market off, never a lookup in the wrong layout, MC 15/11) */
+                FAIL;
+            }
             body = mkt_u32(hb + 8);
-            x->pre = MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS + 4u * x->nc;
+            x->pre = MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS + 4u * (x->nc + MKT_IDX);
             x->pre_fnv = MKT_FNV0;
             if (abi->smw_begin(&x->smw, &x->w, m + at, SM_MEM_BUDGET - at, SM_CAP_MAX))
                 FAIL;
@@ -261,10 +264,11 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
             x->pre_fnv = mkt_fnv(win + lo - pos, hi - lo, x->pre_fnv);
         for (i = lo; i < hi && i < MKT_SMW5_HEADER + MKT_FILE_ENTRY; i++)
             x->ent[0][i - MKT_SMW5_HEADER] = win[i - pos];   /* (PIDMAP.W5's entry) */
-        for (i = lo > x->pre - 4 * x->nc ? lo : x->pre - 4 * x->nc; i < hi; i++) {  /* (the club map: the key's club) */
+        cmo = MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS;
+        for (i = lo > cmo ? lo : cmo; i < hi && i < cmo + 4 * x->nc; i++) {  /* (the club map: the key's club) */
             cm = cm >> 8 | (uint32_t)win[i - pos] << 24;
-            if (((i - x->pre) & 3) == 3 && cm == key && !human)
-                human = (i - (x->pre - 4 * x->nc)) / 4 + 1;
+            if (((i - cmo) & 3) == 3 && cm == key && !human)
+                human = (i - cmo) / 4 + 1;
         }
         lo = pos < x->pre ? x->pre : pos;
         if (lo < pos + n && abi->smw_feed(&x->smw, win + lo - pos, pos + n - lo))

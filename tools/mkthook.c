@@ -222,6 +222,7 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
     const SmAbi *abi;
     uint8_t hb[MKT_SMW5_HEADER], *win;
     uint32_t at, i, pos = 0, lo, hi, fnv = MKT_FNV0, body = 0, used, cm = 0, human = 0, side;
+    uint8_t ag;
     int h = -1, n, e = mkt_load("DATA\\MARKET.BIN", m, SM_MEM_BUDGET, &abi, &at);
     MKT_TICK(2);
     if (e)
@@ -300,12 +301,15 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
     if (abi->arena_init(&x->a, m + at, SM_MEM_BUDGET - at))
         FAIL;
     MKT_TICK(5);
+    ag = mkt_item.ageing & 1 ? SM_AGEING_SI : SM_AGEING_NO;   /* (the .CAR's MKT0 byte: the one home; ABI 7: never UNSET) */
     if (season) {                       /* (a fresh market: the human found in the club map) */
         x->w.human = (uint16_t)human;
-        x->w.ageing = x->h.mk & 1 ? SM_AGEING_SI : SM_AGEING_NO;   /* (ABI 7: never UNSET - the 'MK' byte, 0 = NO) */
+        x->h.mk = mkt_item.ageing & 1;
+        x->w.ageing = ag;
         if (abi->init(&x->w, seed, profile, season, &x->a))
             FAIL;
-    } else if (!mkt_from || (e = mkt_from(x)) || x->w.human != human || x->w.seed != seed || x->w.profile != profile) {
+    } else if (!mkt_from || (e = mkt_from(x)) || x->w.human != human || x->w.seed != seed || x->w.profile != profile
+               || x->w.ageing != ag || (x->h.mk & 1) != (mkt_item.ageing & 1)) {
         if (!e)                         /* (season 0: NAME.MKT read into it, mktload.c; the career's own club, seed */
             e = MKT_E_PAIR;             /*  and profile as the .CAR has them, or it is not this career's market) */
         FAIL;
@@ -443,6 +447,10 @@ __attribute__((section(".data"))) MktItem mkt_item = { 0, 0, 0, 0 };
 /* mkt_profile: the NEW CAREER row's value (mkthook.py MENU_ASM; a word: its string table reads one) = the engine's
    profile, 0 REALISTICO (realistic, the default; a zeroed item too), 1 TRANQUILLO (calm) */
 __attribute__((section(".data"))) uint16_t mkt_profile = 0;   /* (+ 2 DISATTIVATO, the row's default; M-c) */
+/* mkt_ageing: the NEW CAREER row INVECCHIAMENTO (Davide 15/11 option 1: chosen at the career start, fixed for the career,
+   default NO): 0 NO, 1 SI. Its home is MKT0's ageing byte (bit 0); NAME.MKT's 'MK' copy (SmMktHost.mk) and
+   SmWorld.ageing are derived from it at every start / load - a NAME.MKT that disagrees is not this career's */
+__attribute__((section(".data"))) uint16_t mkt_ageing = 0;
 __attribute__((section(".data"))) uint8_t mkt_rowseen = 0;    /* (the row shown in this NEW CAREER flow: its default set) */
 __attribute__((section(".data"))) uint32_t mkt_seed_force = 0;  /* (harness: a fixed seed instead of the ticks) */
 __attribute__((section(".data"))) int mkt_save_rc = 1;          /* (1: no market save yet) */

@@ -90,3 +90,7 @@ SATIATION_MAX = 3
 YOUTH_LEVEL_MIX = -0.15
 # exodus: after this many consecutive titles a club also sells starters to poorer buyers (the stars want to move)
 EXODUS_STREAK = 2
+# R2C (Davide 15/11 "Ok r2"; MC: the state-derived form): with AGEING NO a CPU club sells an unlisted starter only while
+# the players who joined it in this window (moved in: SM_F_MOVED / moved_w), of his role and at least as good, outnumber
+# the starters it has already sold in the window - a replacement first, so the big clubs don't lose ground. 0 = off
+R2_REPLACE = 0

@@ -214,6 +214,7 @@ void mkt_new_in(uint32_t world, const uint8_t *ct)
         return;
     mkt_item.seed = mkt_seed_force ? mkt_seed_force : *(volatile uint32_t *)0x46C;  /* (DOS/4GW maps the 1st MB) */
     mkt_item.profile = (uint8_t)mkt_profile;
+    mkt_item.ageing = (uint8_t)(mkt_ageing & 1);   /* (the AGEING row; fixed for the career from here) */
     mkt_item.on = MKT_ON;
     mkt_wait(2);
     MKT_TICK(1);                        /* (MC 14/11: the NEW CAREER start's time, in the load's slots 1..7) */

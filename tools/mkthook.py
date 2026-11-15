@@ -44,15 +44,22 @@ ROW = {'it': ('MERCATO CPU', 'REALISTICO', 'TRANQUILLO', 'DISATTIVATO'), 'en': (
 #  no market, no .MKT - as a career from before 4.3 (no MKT0): both load silently off. SWOS++: no row, mkt_profile keeps
 #  its .data 0 = REALISTICO, MC 14/11)
 OFF = 2                                         # (mkt_profile's OFF value; 0 / 1 = the engine's profiles)
+# 4.3 the second NEW CAREER row (Davide 12/11 + 15/11 option 1): the ageing option, chosen at the career start, fixed for
+# the career, default NO (it opens on NO at every NEW CAREER flow, as the market row on OFF); FIRE toggles. mkt_ageing:
+# 0 NO, 1 SI -> MKT0's ageing byte (mktload.c mkt_new_in). Its texts as README / notes-4.3 name it.
+AGE = {'it': ('INVECCHIAMENTO', 'NO', 'SI'), 'en': ('AGEING', 'NO', 'YES'), 'fr': ('VIEILLISSEMENT', 'NON', 'OUI'),
+       'de': ('ALTERN', 'NEIN', 'JA')}
 ROW_W = 120                                     # (the label / value boxes: START CAREER AS's, x 30 / 154, 120 wide)
 NE, LBL, VAL, NEXT = 12, 8, 9, 10               # careerMenu's entries: 12; ours copy START CAREER AS (8 / 9), above
-ROW_DY = 20                                     #  CHOOSE TEAM (10): y 105 + 20 = 125 (the gap to 165; no re-pitch)
+ROW_DY = 20                                     #  CHOOSE TEAM (10): y 105 + 20 = 125, the ageing row 145 (the gap to
+                                                #  165; no re-pitch)
 MENUSZ = 6500                                   # (g_currentMenu's size, as ffp.py / uprize.py / cpucards: the row's room check)
 
 MENU_ASM = r"""
-; ---- the NEW CAREER row MERCATO CPU (careerMenu's entries NE / NE+1 = copies of LBL / VAL, ROW_DY lower): VAL -> NE+1 ->
-;      NEXT; FIRE on the value cycles mkt_profile (the word the string table shows: 0 REALISTICO, 1 TRANQUILLO,
-;      2 DISATTIVATO - the default the row opens on, once per NEW CAREER flow: ROWSEEN)
+; ---- the NEW CAREER rows MERCATO CPU and INVECCHIAMENTO (careerMenu's entries NE / NE+1 and NE+2 / NE+3 = copies of
+;      LBL / VAL, ROW_DY and 2 x ROW_DY lower): VAL -> NE+1 -> NE+3 -> NEXT; FIRE on the market value cycles mkt_profile
+;      (the word the string table shows: 0 REALISTICO, 1 TRANQUILLO, 2 DISATTIVATO - the default the row opens on, once
+;      per NEW CAREER flow: ROWSEEN), on the ageing value toggles mkt_ageing (0 NO - the default -, 1 SI)
 mkt_mi:
     call PREV_INIT
     jmp mkt_madd
@@ -60,21 +67,21 @@ mkt_mf:
     call PREV_FIN
 mkt_madd:
     pushad
-    cmp byte [SWOSPP], 0FFh             ; SWOS++ running: no row (the market runs with the default profile, REALISTICO)
-    jne .x
+    cmp byte [SWOSPP], 0FFh             ; SWOS++ running: no rows (the market runs with the default profile, REALISTICO,
+    jne .x                              ;  and ageing NO)
     mov ebx, MENU_
     cmp word [ebx + 10h], NE            ; (the game's 12 entries, nothing after them: not added yet)
     jne .x
     lea edx, [ebx + 16h + NE * 38h]     ; the entries' end = the tail's start: what UnpackMenu stored after them (+12h
     mov ecx, [ebx + 12h]                ;  its end; NATIONALITY's 'ENG' text, entry 7 +26h -> tail+0, M-b 14/11;
-    lea eax, [ecx + 2 * 38h]            ;  the same move as ffp.py's ff_biz / uprize.py)
+    lea eax, [ecx + 4 * 38h]            ;  the same move as ffp.py's ff_biz / uprize.py)
     lea edi, [ebx + MENUSZ_]
     cmp eax, edi
-    ja .x                               ; (no room for two more entries in g_currentMenu: MC 14/11, at run time)
+    ja .x                               ; (no room for four more entries in g_currentMenu: MC 14/11, at run time)
     sub ecx, edx
     jb .x                               ; (an end before the entries': not this layout)
-    lea esi, [edx + ecx - 1]            ; the tail moved up by the two new entries (backwards: it overlaps)
-    lea edi, [esi + 2 * 38h]
+    lea esi, [edx + ecx - 1]            ; the tail moved up by the four new entries (backwards: it overlaps)
+    lea edi, [esi + 4 * 38h]
     std
     rep movsb
     cld
@@ -86,11 +93,14 @@ mkt_madd:
     jb .q
     cmp edi, ecx
     jae .q
-    add dword [esi], 2 * 38h
+    add dword [esi], 4 * 38h
 .q: add esi, 38h
     dec eax
     jnz .p
-    mov edi, edx
+    mov edi, edx                        ; LBL / VAL copied twice: NE / NE+1 and NE+2 / NE+3
+    lea esi, [ebx + 16h + LBL * 38h]
+    mov ecx, 2 * 38h
+    rep movsb
     lea esi, [ebx + 16h + LBL * 38h]
     mov ecx, 2 * 38h
     rep movsb
@@ -102,10 +112,21 @@ mkt_madd:
     mov dword [edi + 38h + 26h], TAB
     mov dword [edi + 38h + 2Ah], mkt_tog
     add word [edi + 38h + 16h], ROW_DY
-    mov byte [edi + 38h + 0Ah], VAL     ; VAL -> NE+1 -> NEXT (and the skip links that were the same)
-    mov byte [edi + 38h + 0Bh], NEXT
+    mov byte [edi + 38h + 0Ah], VAL     ; VAL -> NE+1 -> NE+3 (and the skip links that were the same)
+    mov byte [edi + 38h + 0Bh], NE + 3
     mov byte [edi + 38h + 12h], VAL
-    mov byte [edi + 38h + 13h], NEXT
+    mov byte [edi + 38h + 13h], NE + 3
+    mov word [edi + 70h + 2], NE + 2
+    mov dword [edi + 70h + 26h], S_ALBL
+    add word [edi + 70h + 16h], 2 * ROW_DY
+    mov word [edi + 0A8h + 2], NE + 3
+    mov dword [edi + 0A8h + 26h], TAB2
+    mov dword [edi + 0A8h + 2Ah], mkt_atog
+    add word [edi + 0A8h + 16h], 2 * ROW_DY
+    mov byte [edi + 0A8h + 0Ah], NE + 1 ; NE+1 -> NE+3 -> NEXT
+    mov byte [edi + 0A8h + 0Bh], NEXT
+    mov byte [edi + 0A8h + 12h], NE + 1
+    mov byte [edi + 0A8h + 13h], NEXT
     lea esi, [ebx + 16h + VAL * 38h]
     mov byte [esi + 0Bh], NE + 1
     cmp byte [esi + 13h], NEXT
@@ -114,15 +135,16 @@ mkt_madd:
 .s: lea esi, [ebx + 16h + NEXT * 38h]
     cmp byte [esi + 0Ah], VAL
     jne .t
-    mov byte [esi + 0Ah], NE + 1
+    mov byte [esi + 0Ah], NE + 3
 .t: cmp byte [esi + 12h], VAL
     jne .n
-    mov byte [esi + 12h], NE + 1
-.n: mov word [ebx + 10h], NE + 2
-    add dword [ebx + 12h], 2 * 38h
-    cmp byte [ROWSEEN], 0               ; (this NEW CAREER flow's first view: the default, DISATTIVATO)
+    mov byte [esi + 12h], NE + 3
+.n: mov word [ebx + 10h], NE + 4
+    add dword [ebx + 12h], 4 * 38h
+    cmp byte [ROWSEEN], 0               ; (this NEW CAREER flow's first view: the defaults, DISATTIVATO and NO)
     jne .x
     mov word [PROFILE], OFF_
+    mov word [AGEING], 0
     mov byte [ROWSEEN], 1
 .x: popad
     ret
@@ -136,14 +158,24 @@ mkt_tog:
 .w: mov [PROFILE], ax
     jmp DRAWITEM
 
+mkt_atog:
+    xor word [AGEING], 1
+    jmp DRAWITEM
+
 align 4
 TAB: dd PROFILE                         ; (type 10: the word, its first index, the strings)
     dw 0
     dd S_V0, S_V1, S_V2
+TAB2: dd AGEING
+    dw 0
+    dd S_A0, S_A1
 S_LBL: db LBL_S, 0
 S_V0: db V0_S, 0
 S_V1: db V1_S, 0
 S_V2: db V2_S, 0
+S_ALBL: db ALBL_S, 0
+S_A0: db A0_S, 0
+S_A1: db A1_S, 0
 """
 
 
@@ -187,7 +219,7 @@ def patch(p):
                                limit=swreg.MKTHOOK_END, text_obj=4,
                                roots=['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err', 'mkt_line',
                                       'mkt_h2', 'mkt_job', 'mkt_job_team', 'mkt_item', 'mkt_profile', 'mkt_seed_force',
-                                      'mkt_save_rc', 'mkt_save_tail', 'mkt_save_car', 'mkt_rowseen',
+                                      'mkt_save_rc', 'mkt_save_tail', 'mkt_save_car', 'mkt_rowseen', 'mkt_ageing',
                                       'mkt_dpmi', 'mkt_pass', 'mkt_car', 'mkt_car_name', 'mkt_from', 'mkt_wbuf',
                                       'mkt_waitp', 'mkt_name']
                                      + (['mkt_tk'] if TEST else []))
@@ -199,11 +231,15 @@ def patch(p):
     LABELS.clear()
     LABELS.update(syms)
     import swe
-    end = menu_patch(p, (end + 3) & ~3, syms, swe.LANG[0])
     assert end + 256 <= swreg.MKTHOOK_END, ('mkthook: under the 256 B floor of MKTHOOK_END (MC 14/11)', hex(end))
+    # the NEW CAREER rows (MENU_ASM: MERCATO CPU + INVECCHIAMENTO, 15/11) in MKTAGE, the band reserved for the ageing
+    # item: its first bytes share MKTLOAD's last page, so no page is added while it ends there (page_end)
+    mend = menu_patch(p, swreg.MKTAGE_AT, syms, swe.LANG[0])
+    assert mend <= min(swreg.MKTAGE_END, page_end()), ('mkthook: the NEW CAREER rows past MKTAGE / its page', hex(mend))
     print(f'exe: CPU market hooks (mkthook.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTHOOK_END - end} B left '
-          f'to MKTHOOK_END {swreg.MKTHOOK_END:#x}); h2 cseg_5A6A1 obj1+{site["acpp"]:#x}; save item {ITEM}, SAVE_TAIL '
-          f'-> mkt_save_tail' + (' MKT_H4' if TEST else ''))
+          f'to MKTHOOK_END {swreg.MKTHOOK_END:#x}); the NEW CAREER rows obj4+{swreg.MKTAGE_AT:#x}..{mend:#x} '
+          f'({mend - swreg.MKTAGE_AT} B of MKTAGE\'s {swreg.MKTAGE_END - swreg.MKTAGE_AT}); h2 cseg_5A6A1 '
+          f'obj1+{site["acpp"]:#x}; save item {ITEM}, SAVE_TAIL -> mkt_save_tail' + (' MKT_H4' if TEST else ''))
     return load_patch(p, ext, flags)
 
 
@@ -269,7 +305,7 @@ def load_patch(p, ext, flags):
     ext = dict(ext, swe_recover=swefile.LABELS['swe_recover'])
     ext.update({k: LABELS[k][:2] for k in ('mkt_ctx', 'mkt_err', 'mkt_line', 'mkt_item', 'mkt_car', 'mkt_from',
                                            'mkt_dpmi', 'mkt_pass', 'mkt_start', 'mkt_stop', 'mkt_car_name',
-                                           'mkt_name', 'mkt_profile', 'mkt_seed_force', 'mkt_rowseen')})
+                                           'mkt_name', 'mkt_profile', 'mkt_seed_force', 'mkt_rowseen', 'mkt_ageing')})
     if TEST:
         ext['mkt_tk'] = LABELS['mkt_tk'][:2]
     ext.update(MKT_LOADFILE=p.call_target(1, site), MKT_ERRTEXT=ins['ERRTEXT'], MKT_A6R=ins['A6R'],
@@ -354,8 +390,9 @@ def menu_patch(p, at, syms, lang):
     import zones
     from complist import px
     lbl, v0, v1, v2 = ROW[lang]
-    for t in (lbl, v0, v1, v2):
-        assert px(t) <= ROW_W and all(c.isupper() or c in " -'" for c in t), ('mkthook: the row\'s text', t, px(t))
+    albl, a0, a1 = AGE[lang]
+    for t in sum(ROW.values(), ()) + sum(AGE.values(), ()):   # (all four languages at every build)
+        assert px(t) <= ROW_W and all(c.isupper() or c in " -'" for c in t), ('mkthook: the rows\' text', t, px(t))
     hdr = career_menu(p)
     prev = [p.target(2, hdr + k) for k in (0, 4)]
     q = lambda t: '"' + t + '"'
@@ -363,7 +400,8 @@ def menu_patch(p, at, syms, lang):
            'MENU_': zones._current_menu(p), 'DRAWITEM': (1, cpucards.find(p)['DRAWITEM']),
            'PROFILE': syms['mkt_profile'][:2], 'NE': (0, NE), 'LBL': (0, LBL), 'VAL': (0, VAL), 'NEXT': (0, NEXT),
            'ROW_DY': (0, ROW_DY), 'MENUSZ_': (0, MENUSZ), 'LBL_S': (0, q(lbl)), 'V0_S': (0, q(v0)), 'V1_S': (0, q(v1)),
-           'V2_S': (0, q(v2)), 'OFF_': (0, OFF), 'ROWSEEN': syms['mkt_rowseen'][:2]}
+           'V2_S': (0, q(v2)), 'OFF_': (0, OFF), 'ROWSEEN': syms['mkt_rowseen'][:2], 'AGEING': syms['mkt_ageing'][:2],
+           'ALBL_S': (0, q(albl)), 'A0_S': (0, q(a0)), 'A1_S': (0, q(a1))}
     code, fix, rel = nasmcave.assemble_obj(MENU_ASM, at, sym, 4)
     lab = nasmcave.labels(MENU_ASM, at, sym)
     assert not any(p.get(4, at, len(code)))
@@ -375,7 +413,7 @@ def menu_patch(p, at, syms, lang):
     for k, l in ((0, 'mkt_mi'), (4, 'mkt_mf')):
         p.retarget(2, hdr + k, 4, lab[l])
         p.put(2, hdr + k, struct.pack('<I', lab[l]))
-    LABELS.update({k: (4, lab[k]) for k in ('mkt_mi', 'mkt_mf', 'mkt_tog', 'TAB')})
+    LABELS.update({k: (4, lab[k]) for k in ('mkt_mi', 'mkt_mf', 'mkt_tog', 'mkt_atog', 'TAB', 'TAB2')})
     return (at + len(code) + 3) & ~3
 
 

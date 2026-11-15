@@ -18,6 +18,8 @@ world.smw (all little-endian):
   per club: u16 home (the clubs.csv country, interned), u16 league country (0xFFFF none), i16 local division (-1),
       u16 level key, u16 players, then u32 player ids (arrival order)
   per player: u8 role (0 G, 1 D, 2 M, 3 A), u16 nat, u16 born, u16 q16, i16 club
+  optional (option 2, --revenue): 'BRD0', then per club i16 brand0 from revenue (-32768: none, the squad-value
+      brand0); the C module's sm_init takes them as is (revenue.py)
 tables-*.smt (SMT2, C6 - MC 15/11; SMT1, one world-wide table set a season, converted in the C6 rebaseline commit):
   'SMT2' u16 2 (version), u16 seasons, u32 events; then the events in the run's order, each a type byte:
   'W' a window:         u8 kind (0 summer, 1 winter), u16 season, u32 wno
@@ -26,6 +28,8 @@ tables-*.smt (SMT2, C6 - MC 15/11; SMT1, one world-wide table set a season, conv
                         career season it belongs to), u16 n, n x u16 country (key order), u16 tables, per table:
                         u16 country, u16 local division, u16 rows, rows of (u16 club, u16 points, u16 games) in the
                         final order.
+- --revenue TSV: option 2, brand0 from revenue (revenue.py): world-rv.smw (with SMW1's BRD0 table), tables-rv-,
+  golden-rv-.
 - --plan CO:SLOT,..: the C6 world plan (slot A / B / N / C + an optional group name, oracle_i.run's plan): files as
   tables-c6-, golden-c6-, plan-<tag>.txt (the plan as given); with --league: tables-lc6-, golden-lc6- (the driver
   plays each group's halves at its own dates: per-country legs).
@@ -66,6 +70,8 @@ def snapshot(w):
         b += struct.pack(f'<{len(c.players)}I', *c.players)
     for p in w.players:
         b += struct.pack('<BHHHh', O.ROLES.index(p.role), p.nat, p.born, p.q, p.club)
+    if w.brd0:
+        b += b'BRD0' + struct.pack(f'<{len(w.clubs)}h', *(w.brd0.get(c.idx, -32768) for c in w.clubs))
     return bytes(b), cidx
 
 
@@ -113,13 +119,17 @@ def main():
                     "sm_run SM_RUN_START): files as tables-st<S>-, golden-st<S>-")
     ap.add_argument('--league', help="the integer league driver (oracle_i.SeasonI); the host plays these countries "
                     "(comma-separated codes, or 'none')")
+    ap.add_argument('--revenue', help="option 2: brand0 from this revenue TSV (revenue.py; files as rv-..., the "
+                    "snapshot gets SMW1's BRD0 table)")
     ap.add_argument('--plan', help="the C6 world plan, CO:SLOT,.. (e.g. BBB:A,CCC:C): files as tables-c6-, golden-c6-")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     plan = dict(x.split(':') for x in a.plan.split(',')) if a.plan else None
+    if a.revenue:
+        O.REVENUE = a.revenue                       # (every World of this run: the snapshot's and the goldens')
     w0 = O.World(a.seed, a.profile, a.world)
     snap, cidx = snapshot(w0)
-    open(os.path.join(a.out, 'world.smw'), 'wb').write(snap)
+    open(os.path.join(a.out, 'world-rv.smw' if a.revenue else 'world.smw'), 'wb').write(snap)
     tr, tabs, ev = [], [], []
     hum = O.TestHumanB() if a.humanb else O.TestHuman2() if a.human2 else O.TestHuman() if a.human else None
     if a.hclub is None and hum:
@@ -134,6 +144,9 @@ def main():
     h = 'hj-' if a.hjob else 'hb-' if a.humanb else 'h2-' if a.human2 else 'h-' if a.human else 'l-' if a.league else ''
     if a.frozen:
         h = 'f' + (h or '-')
+    if a.revenue:
+        assert not h and a.start == 1 and not plan, '--revenue with the plain runs only'
+        h = 'rv-'
     if a.start > 1:
         assert not h, '--start with the plain runs only'
         h = f'st{a.start}-'

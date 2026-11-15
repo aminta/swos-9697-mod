@@ -47,7 +47,8 @@ typedef struct {
 } MktCtx;
 
 typedef struct { uint32_t off, n; uint8_t *dst; } MktCut;
-typedef struct { uint32_t seed; uint8_t profile, on; uint16_t pad; } MktItem;   /* the 'MKT0' save item */
+typedef struct { uint32_t seed; uint8_t profile, on, ageing, pad; } MktItem;   /* the 'MKT0' save item (ageing: bit 0 = SI,
+                                                                                  the AGEING row; the option's only home) */
 #define MKT_ON_NONE 0u                  /* MKT0.on: no item (a 4.2 .CAR, another world) */
 #define MKT_ON      1u                  /*  the market on, NAME.MKT paired with the .CAR at each save */
 #define MKT_ON_WAIT 2u                  /*  off: restarts at the career's next season end (MC 13/11 S3) */
@@ -56,6 +57,7 @@ extern MktCtx *mkt_ctx;
 extern int mkt_err, mkt_line;
 extern MktItem mkt_item;
 extern uint16_t mkt_profile;              /* (the NEW CAREER row's value: 0 / 1 the engine's profile, 2 OFF) */
+extern uint16_t mkt_ageing;               /* (the NEW CAREER row INVECCHIAMENTO: 0 NO, 1 SI) */
 extern uint8_t mkt_rowseen;               /* (the row's default set in this NEW CAREER flow) */
 extern uint32_t mkt_seed_force;           /* (harness: a fixed seed) */
 extern char mkt_car[SWEF_NAMEMAX];

@@ -34,6 +34,7 @@ from fractions import Fraction
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rules_i as I  # noqa: E402
 
+REVENUE = os.environ.get('CPUM_REVENUE', '')    # brand0 from revenue (revenue.py): a TSV path, '' = off
 WORLD = os.environ.get('CPUM_WORLD', os.path.expanduser('~/swos-mod/internal/world2526/world5tm-403c19'))
 SKILLS = ('pa', 've', 'he', 'ta', 'co', 'sp', 'fi')
 ROLES = I.ROLES
@@ -135,8 +136,10 @@ class C:
 
 
 class World:
-    def __init__(self, seed, profile, world=WORLD, start=1, plan=None):
+    def __init__(self, seed, profile, world=WORLD, start=1, plan=None, revenue=None):
         self.seed = seed
+        self.revenue = REVENUE if revenue is None else revenue   # (option 2: brand0 from real revenue)
+        self.brd0, self.revenue_report = {}, []
         self.prof = I.PROFILES[profile]
         self.profile = profile
         self.players, self.clubs, self.countries = [], [], {}
@@ -335,8 +338,11 @@ class World:
             c.nat = min(nats, key=lambda n: (-nats[n], n)) if nats else 0     # most common, ties: the lowest
         self.level_youth = {k: sorted(v)[len(v) // 2] for k, v in xs.items()}   # season 1, fixed
         med = {k: sorted(v)[len(v) // 2] for k, v in by.items()}
+        if self.revenue:                            # (option 2: the switched leagues' brand0 from revenue; SMW BRD0)
+            import revenue as RV
+            self.brd0 = RV.brands(self, sv, med, self.revenue, self.revenue_report)
         for c in self.clubs:
-            c.brand = self.brand0(sv[c.idx], med[c.level])
+            c.brand = self.brd0[c.idx] if c.idx in self.brd0 else self.brand0(sv[c.idx], med[c.level])
             c.place, c.nplace = 0, 0
             c.income = self.income(c)
             c.cash = c.income * I.TRANSFER_SHARE256 >> 8
@@ -746,7 +752,8 @@ class World:
                     if p.id in listed:
                         price = self.val(p) * I.PRICE_LISTED256 >> 8
                     elif s.sold_starters < self.prof['sell_starters'] and \
-                            (s.income < c.income or s.streak >= I.EXODUS_STREAK):
+                            (s.income < c.income or s.streak >= I.EXODUS_STREAK) and \
+                            not (I.R2_REPLACE and self.frozen and self.replacements(s, role, p.q, wno) <= s.sold_starters):
                         price = self.val(p) * I.PRICE_UNLISTED256 >> 8
                     else:
                         continue
@@ -761,6 +768,11 @@ class World:
             if best:
                 return best[rng.below(len(best))]
         return None, 0
+
+    def replacements(self, s, role, q, wno):
+        """R2C: the players who joined club s in window wno (moved_w; the C module's SM_F_MOVED), of this role, q >= q"""
+        return sum(1 for x in s.players if self.players[x].moved_w == wno and self.players[x].role == role
+                   and self.players[x].q >= q)
 
     def transfer(self, p, c, price, kind, why, wno, listed):
         if p.club == FA:

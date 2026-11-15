@@ -32692,21 +32692,22 @@ def mkt_syms(b):
     return {k: tuple(v) for k, v in json.load(open(os.path.join(b, 'ITALIAN.syms.json'))).get('mkthook', {}).items()}
 
 
-def mkt_row(s):
-    """The NEW CAREER screen's MERCATO CPU row: (label as drawn, value as drawn, value entry, its y) or None. The
-    label = an entry whose drawn text is mkthook.ROW[UI][0]; the value = the entry after it (type 10: the string table
-    {dd the word, dw the first index, dd the strings} read through the entry's pointer)."""
+def mkt_row(s, lbl=None, nvals=3):
+    """The NEW CAREER screen's MERCATO CPU row (lbl: another row's label, e.g. mkthook.AGE's, with nvals strings): (label
+    as drawn, value as drawn, value entry, its y) or None. The label = an entry whose drawn text is mkthook.ROW[UI][0];
+    the value = the entry after it (type 10: the string table {dd the word, dw the first index, dd the strings} read
+    through the entry's pointer)."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import mkthook
     scr, r = s.screen(), s.result
-    lbl = mkthook.ROW[UI][0]
+    lbl = lbl or mkthook.ROW[UI][0]
     i = next((k for k, raw in enumerate(scr.raw) if raw.decode('latin-1') == lbl and not scr.entries[k][2]), None)
     if i is None or i + 1 >= len(scr.ptrs) or not scr.ptrs[i + 1]:
         return None
     tab = scr.ptrs[i + 1]
     word, first = struct.unpack('<IH', r.read(tab, 6))
     v = struct.unpack('<H', r.read(word, 2))[0]
-    sp = struct.unpack('<I', r.read(tab + 6 + 4 * (v - first), 4))[0] if 0 <= v - first < 3 else 0
+    sp = struct.unpack('<I', r.read(tab + 6 + 4 * (v - first), 4))[0] if 0 <= v - first < nvals else 0
     val = r.read(sp, 32).split(b'\0')[0].decode('latin-1') if sp else f'?{v}'
     return lbl, val, i + 1, scr.geom[i + 1][1]
 
@@ -32814,7 +32815,38 @@ def mkt_menu_check(s, errs, info, want_row=True, toggles=0):
 MKT_TEAM = ('ITALIA', 'SERIE A', None)         # (the career club: Serie A's first)
 
 
-def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False, started=None):
+def mkt_age_check(s, errs, info, toggles=0, want=None):
+    """the INVECCHIAMENTO row (mkthook.AGE, Davide 15/11 option 1) on the NEW CAREER screen: at y 105 + 2 ROW_DY, NO
+    (the default) as the drawn value, its label and both values inside the 120-px box in the font's charset (complist:
+    width + font_odd, every language's texts); then `toggles` FIREs, each the other value (NO <-> SI); want: the value
+    it must end on. Returns the row."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import complist
+    import mkthook
+    lbl, a0, a1 = mkthook.AGE[UI]
+    for t in sum(mkthook.AGE.values(), ()):
+        check(complist.px(t) <= mkthook.ROW_W and not complist.font_odd(t), f'ageing text {t!r}: {complist.px(t)} px', errs)
+    row = mkt_row(s, lbl, 2)
+    if not check(row is not None, f'no {lbl} row: {s.screen()}', errs):
+        return None
+    scr = s.screen()
+    check(row[1] == a0 and row[3] == 105 + 2 * mkthook.ROW_DY and scr.geom[row[2]][2] >= complist.px(row[1])
+          and scr.geom[row[2] - 1][2] >= complist.px(lbl),
+          f'ageing row {row} (want {a0} at y {105 + 2 * mkthook.ROW_DY}; boxes {scr.geom[row[2] - 1]} {scr.geom[row[2]]})', errs)
+    seen = [row[1]]
+    for k in range(toggles):
+        walk(s, row[2], 2)
+        row = mkt_row(s, lbl, 2)
+        seen.append(row[1] if row else None)
+        if not check(row is not None and row[1] == (a1, a0)[k % 2], f'ageing FIRE {k + 1}: {row}', errs):
+            break
+    if want is not None:
+        check(row is not None and row[1] == want, f'ageing row ends on {row}, want {want}', errs)
+    info.append(f"{UI}: {lbl} {' -> '.join(map(str, seen))}")
+    return row
+
+
+def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False, started=None, ageing=False):
     """A new World 2026-27 career with the row set to `profile` (from DISATTIVATO, M-c: 0 FIRE x1 = REALISTICO, 1 FIRE
     x2 = TRANQUILLO, 2 FIRE x3 = the whole cycle back to DISATTIVATO), then
     the timed save NAME (mkt_timed_save) at CYCLES = MKT_CYCLES. keep(s) after the save (the session still up).
@@ -32833,8 +32865,11 @@ def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False
                 ok, why = swospp_on(s.result, os.path.join(s.run, 'SWOS', 'ITALIAN.EXE'))
                 check(ok, f'{name}: SWOS++ not running: {why}', errs)
             ct, lg, tm = MKT_TEAM               # (SWOS++: ITALY lists its clubs at once, no league step)
-            new_career(s, ct, None if spp else lg, tm,
-                       menu=lambda s: mkt_menu_check(s, errs, info, not spp, 0 if spp else profile + 1))
+            def menu(s):
+                mkt_menu_check(s, errs, info, not spp, 0 if spp else profile + 1)
+                if ageing:                      # (the INVECCHIAMENTO row on SI: one FIRE)
+                    mkt_age_check(s, errs, info, 1)
+            new_career(s, ct, None if spp else lg, tm, menu=menu)
             if s.result.outcome != 'dump':
                 errs.append(f'{name}: after the club pick: {s.result}')
                 return None
@@ -32882,6 +32917,78 @@ def mkt_profile_menu():
         got = mkt_career(tag, b, files, prof, None, errs, info)
         if got:
             info.append(mkt_check_pair(got[1], prof, errs, tag))
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+def mkt_ageing_row():
+    """4.3 the NEW CAREER row INVECCHIAMENTO (Davide 12/11 + 15/11 option 1: chosen at the career start, fixed for the
+    career, default NO; mkthook.py MENU_ASM's second row, MKT0's ageing byte the option's one home). Every SWOSTEST_UI:
+    the market row at y 125 as before and the ageing row at y 145 (AGEING / INVECCHIAMENTO / VIEILLISSEMENT / ALTERN)
+    showing NO (NON, NEIN), its texts inside the box in the font's charset, FIRE x2: SI -> NO. IT also: a REALISTICO
+    career with the row on SI saved = MKT0's ageing byte 1 and NAME.MKT's head ageing 2 (YES) + mk 1; that pair
+    loaded: the market on, MKT0 ageing 1; and the default career (row untouched): byte 0, head ageing 1 (NO), mk 0. Each
+    pair with its .MKT's ageing flipped (FNV recomputed; MC 15/11 b): the fallback box, rc -23 (MKT_E_PAIR), the market
+    off (on 2: a fresh market at the season end) with the .CAR's ageing byte kept - the save's bit wins."""
+    errs, info = [], []
+    b = mkt_build()
+    files = mkt_files(b)
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
+    import mkt
+    if UI != 'it':
+        with Session(f'mkt_age_{UI}', b, files, 'dump:3', 300) as s:
+            if s.wait().outcome != 'dump':
+                return False, f'no first pause ({s.result})'
+            walk(s, 'CARRIERA', 3)
+            mkt_menu_check(s, errs, info, True, 0)
+            mkt_age_check(s, errs, info, 2)
+            s.shot(f'age_row_{UI}')
+        return not errs, '; '.join(errs + info)
+    for tag, age in (('mkt_age_si', True), ('mkt_age_no', False)):
+        got = mkt_career(tag, b, files, 0, None, errs, info, ageing=age)
+        if not got:
+            continue
+        car = got[1]
+        d = open(car, 'rb').read()
+        import zlib
+        k = d.find(struct.pack('<HH', zlib.crc32(b'MKT0') & 0xFFFF, 8))
+        byte = d[k + 10] if k >= 0 else None
+        mk = car[:-4] + '.MKT'
+        h = mkt.parse(open(mk, 'rb').read())['head'] if os.path.exists(mk) else {}
+        want = (1, mkt.AGEING_SI, 1) if age else (0, mkt.AGEING_NO, 0)
+        check((byte, h.get('ageing'), h.get('mk')) == want,
+              f'{tag}: MKT0 ageing {byte}, .MKT ageing {h.get("ageing")} mk {h.get("mk")} (want {want})', errs)
+        info.append(f'{tag}: MKT0 ageing {byte}, .MKT head ageing {h.get("ageing")} / mk {h.get("mk")}')
+        if age and os.path.exists(mk):          # (the pair loaded back: on, the byte kept)
+            nm = os.path.basename(car)[:-4]
+            with Session(f'{tag}_load', b, dict(files, **{f'{nm}.CAR': car, f'{nm}.MKT': mk}), 'dump:3', 600) as s:
+                if s.wait().outcome != 'dump':
+                    errs.append(f'{tag} load: no first pause ({s.result})')
+                    continue
+                _, box, st = mkt_load(s, nm, b, False)
+                it = s.result.read(s.result.lin(mkt_syms(b)['mkt_item']), 8)
+                check(box is None and st['rc'] == 0 and st['ctx'] and it[6] == 1,
+                      f'{tag} load: box {box}, {st}, MKT0 {it.hex()}', errs)
+                info.append(f'{tag}: loaded, market on, ageing byte {it[6]}')
+        if os.path.exists(mk):                  # (MC 15/11 b: a .MKT whose ageing is not the .CAR's: the save's bit wins)
+            nm = os.path.basename(car)[:-4]
+            d = mkt.parse(open(mk, 'rb').read())
+            d['head']['ageing'] = mkt.AGEING_NO if age else mkt.AGEING_SI
+            d['head']['mk'] = 0 if age else 1
+            bad = os.path.join(RUNS, f'{tag}_flip.MKT')
+            open(bad, 'wb').write(mkt.encode(d))
+            with Session(f'{tag}_flip', b, dict(files, **{f'{nm}.CAR': car, f'{nm}.MKT': bad}), 'dump:3', 600) as s:
+                if s.wait().outcome != 'dump':
+                    errs.append(f'{tag} flip: no first pause ({s.result})')
+                    continue
+                _, box, st = mkt_load(s, nm, b, False)
+                it = s.result.read(s.result.lin(mkt_syms(b)['mkt_item']), 8)
+                check(box is not None and st['menu'] and (st['rc'], st['ctx'], st['on']) == (-23, 0, 2) and
+                      it[6] == (1 if age else 0),
+                      f'{tag} flip: box {box}, {st}, MKT0 {it.hex()} (want the box, rc -23, off, on 2, the .CAR\'s '
+                      f'ageing {int(age)})', errs)
+                info.append(f'{tag}: .MKT ageing flipped: box, off (restarts at season end), the .CAR\'s ageing '
+                            f'{it[6]} kept')
     return not errs, '; '.join(errs + info)
 
 
@@ -32990,10 +33097,10 @@ def mkt_load(s, name, b, timed=True):
     return ((t1 - t0) & 0xFFFFFFFF) if timed else 0, box, st
 
 
-def mkt_car_edit(src, dst, on=None, pad=None, unknown=False):
-    """a copy of the .CAR src with its MKT0 item edited: on (the byte), pad (its 2 spare bytes: the file's FNV moves,
-    the game reads nothing there), unknown (the item's id changed: a build that does not know it skips it - as a 4.2
-    .CAR without the item)"""
+def mkt_car_edit(src, dst, on=None, pad=None, unknown=False, ageing=None):
+    """a copy of the .CAR src with its MKT0 item edited: on (the byte), pad (its spare byte, +7: the file's FNV moves,
+    the game reads nothing there), ageing (+6, the AGEING row's byte), unknown (the item's id changed: a build that does
+    not know it skips it - as a 4.2 .CAR without the item)"""
     import zlib
     d = bytearray(open(src, 'rb').read())
     k = d.find(struct.pack('<HH', zlib.crc32(b'MKT0') & 0xFFFF, 8))
@@ -33001,7 +33108,9 @@ def mkt_car_edit(src, dst, on=None, pad=None, unknown=False):
     if on is not None:
         d[k + 9] = on
     if pad is not None:
-        struct.pack_into('<H', d, k + 10, pad)
+        d[k + 11] = pad
+    if ageing is not None:
+        d[k + 10] = ageing
     if unknown:
         struct.pack_into('<H', d, k, (zlib.crc32(b'MKT0') + 1) & 0xFFFF)
     open(dst, 'wb').write(d)
@@ -33163,7 +33272,7 @@ def mkt_load_pair():
     open(os.path.join(w, 'CUT.MKT'), 'wb').write(open(mk, 'rb').read()[:-1])
     var = {'pair': {f'{nm}.CAR': car, f'{nm}.MKT': mk},
            'missing': {f'{nm}.CAR': car},
-           'fnv': {f'{nm}.CAR': mkt_car_edit(car, os.path.join(w, 'FNV.CAR'), pad=0x5A5A), f'{nm}.MKT': mk},
+           'fnv': {f'{nm}.CAR': mkt_car_edit(car, os.path.join(w, 'FNV.CAR'), pad=0x5A), f'{nm}.MKT': mk},
            'cut': {f'{nm}.CAR': car, f'{nm}.MKT': os.path.join(w, 'CUT.MKT')},
            'old42': {f'{nm}.CAR': mkt_car_edit(car, os.path.join(w, 'OLD42.CAR'), unknown=True)},
            'off': {f'{nm}.CAR': mkt_car_edit(car, os.path.join(w, 'OFF.CAR'), on=2), f'{nm}.MKT': mk}}
@@ -33216,9 +33325,9 @@ def mkt_load_pair():
                 continue
             _, box, st = mkt_load(s, nm, b, False)
             sy = mkt_syms(b)
-            seed = struct.unpack('<IB', s.result.read(s.result.lin(sy['mkt_item']), 5))
-            if tag == 'old42':                  # (M-c, Davide 14/11: a .CAR from before 4.3 loads silently off)
-                check(box is None and st['menu'] and (st['rc'], st['ctx'], st['on']) == (3, 0, 0) and seed == (0, 0),
+            seed = struct.unpack('<IBxB', s.result.read(s.result.lin(sy['mkt_item']), 7))   # (seed, profile, ageing)
+            if tag == 'old42':                  # (M-c, Davide 14/11: a .CAR from before 4.3 loads silently off; ageing NO)
+                check(box is None and st['menu'] and (st['rc'], st['ctx'], st['on']) == (3, 0, 0) and seed == (0, 0, 0),
                       f'old42: box {box}, {st}, MKT0 {seed} (want silent off: rc 3, on 0)', errs)
                 info.append('old42: silent off, rc 3, no box')
                 continue
@@ -33235,6 +33344,56 @@ def mkt_load_pair():
                       f'missing: saved off, loaded: box {box3}, {st3}', errs)
                 line += '; saved (on 2, no .MKT), loaded: still off, no box'
             info.append(line)
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+def mkt_oldcar():
+    """4.3 old careers (MC 15/11, the ageing row's condition: old careers = NO): a World 2026-27 career (Serie A's first
+    club) started and saved at its first career menu on the 4.1.1 release exe (MKT_OLD41, default c/REL411/SWOS) and
+    on a 4.2 build (MKT_OLD42, default c/REL42i58/SWOS) - real .CARs with no MKT0 item - each loaded on this build
+    (CARICA VECCHIA COMPETIZIONE): no box, the career menu, the market silently off (mkt_load_rc 3, no block, MKT0.on
+    0) and MKT0 = (seed 0, profile 0, ageing 0: NO). IT only."""
+    x = it_only('mkt_oldcar')
+    if x:
+        return x
+    errs, info = [], []
+    b = mkt_build()
+    files = mkt_files(b)
+    ct, lg, tm = MKT_TEAM
+    for tag, env, dflt in (('4.1.1', 'MKT_OLD41', 'REL411'), ('4.2', 'MKT_OLD42', 'REL42i58')):
+        old = os.environ.get(env) or os.path.join(MAIN, 'c', dflt, 'SWOS')
+        if not os.path.isdir(old):
+            errs.append(f'{tag}: old build {old} missing')
+            continue
+        nm = 'OLD' + tag.replace('.', '')
+        car = os.path.join(RUNS, f'mkt_oldcar_{nm}.CAR')
+        if not os.path.exists(car):
+            with Session(f'mkt_oldcar_{nm}_make', old, {'SETUP.DAT': setup_file(f'mkt_oldcar_{nm}', 0)}, 'dump:3',
+                         900) as s:
+                if s.wait().outcome != 'dump':
+                    errs.append(f'{tag}: no first pause ({s.result})')
+                    continue
+                new_career(s, ct, lg, tm)
+                for _ in range(6):
+                    scr = s.screen()
+                    if scr.find('TRASFERIMENTI', exact=True) is not None:
+                        break
+                    press(s, scr, 'CONTINUA') or s.send('fire dump:2')
+                _, _, made = mkt_timed_save(s, nm.lower())
+                if not check(os.path.exists(made), f'{tag}: no {made} saved', errs):
+                    continue
+                shutil.copy(made, car)
+        check(mkt_item_of(car) is None, f'{tag}: the old .CAR has an MKT0 item {mkt_item_of(car)}', errs)
+        with Session(f'mkt_oldcar_{nm}_load', b, dict(files, **{f'{nm}.CAR': car}), 'dump:3', 600) as s:
+            if s.wait().outcome != 'dump':
+                errs.append(f'{tag} load: no first pause ({s.result})')
+                continue
+            _, box, st = mkt_load(s, nm, b, False)
+            it = struct.unpack('<IBxB', s.result.read(s.result.lin(mkt_syms(b)['mkt_item']), 7))
+            check(box is None and st['menu'] and (st['rc'], st['ctx'], st['on']) == (3, 0, 0) and it == (0, 0, 0),
+                  f'{tag}: box {box}, {st}, MKT0 {it} (want silent off: rc 3, on 0, ageing 0)', errs)
+            info.append(f'{tag} .CAR: silent off, rc {st["rc"]}, ageing {it[2]} (NO)')
     return not errs, '; '.join(errs + info)
 
 

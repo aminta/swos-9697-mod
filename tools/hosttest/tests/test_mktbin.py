@@ -13,6 +13,7 @@ import gzip
 import os
 import re
 import struct
+from collections import Counter
 import subprocess
 import sys
 import tempfile
@@ -30,6 +31,7 @@ ABI = int(re.search(r'#define SM_ABI_VERSION (\d+)u', _H).group(1))           # 
 NSZ = re.search(r'#define SM_ABI_SIZES \{(.*?)\}', _H, re.S).group(1).count('sizeof')
 ABI_HASH = 8 + 2 * NSZ + 4 * 14                 # SmAbi.hash: abi, size, sz[NSZ], then init .. compact (14 pointers)
 SEASON_AT = 84                                  # SmWorld.season (i486 offset; MktCtx.w at +4)
+HUMAN_AT = 118                                  # SmWorld.human (i486; a keyed start sets it to the club + 1)
 
 
 def _have():
@@ -199,11 +201,14 @@ def _w5():
                     shutil.copy(f, t)
             reg, _ = pidmap.update(None, pidmap.world_rows(WORLD), 5)
             open(os.path.join(t, 'PIDMAP.W5'), 'wb').write(pidmap.pidmap_bytes(reg))
+            import mknames
+            open(os.path.join(t, 'NAMES.W5'), 'wb').write(mknames.build(WORLD)[0])
             smw5, _ = mksmw5.build(WORLD, t)
             smw5b, _ = mksmw5.build(WORLD, t)
             assert smw5 == smw5b, 'SMW5.DAT: two builds of the same data differ'
             _W5 = {'MARKET.BIN': open(B.market_bin(), 'rb').read(), 'SMW5.DAT': smw5,
-                   'PIDMAP.W5': open(os.path.join(t, 'PIDMAP.W5'), 'rb').read()}
+                   'PIDMAP.W5': open(os.path.join(t, 'PIDMAP.W5'), 'rb').read(),
+                   'NAMES.W5': open(os.path.join(t, 'NAMES.W5'), 'rb').read()}
             _W5['src'] = {os.path.basename(f).upper(): open(f, 'rb').read() for f in glob.glob(os.path.join(t, '*'))
                           if os.path.basename(f).upper().startswith(('TMW5.', 'XTW5.', 'RS5', 'XP5'))}
     return {k: v for k, v in _W5.items() if k != 'src'}
@@ -1441,3 +1446,269 @@ def test_mktbin_h3_frame():
         O.World.window, O.World.__init__ = ow, oi
     return True, (f'{st["frames"]} frames (h3a + h3b) = h3frame.frame16 slot for slot; flags nogk {st["nogk"]}, empty '
                   f'{st["empty"]}, generated hidden {st["gen"]}')
+
+
+def test_mktbin_h3_names():
+    """h3b's names (MC 15/11 option A): mkth3.c mkt_names = oracle_i.gen_name (mknames) byte for byte, every candidate
+    (mknames.gen_names: the GSKIP surname steps, then the first-name steps) and the face, for every player the oracle generates in its 20-season run (realistic, seed 1);
+    every name <= 21 characters, font characters only, its surname a whole pool token ('_' joiner never split)"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    import mknames as N
+    from complist import font_odd
+    files = _w5()
+    names = files['NAMES.W5']
+    h = _host()
+    r, x = h.start(files, seed=1, profile=1)
+    assert r == 0 and x, B.MKT_ERR.get(r, r)
+    gen = {}
+    mp = O.World.make_player
+
+    def make_player(self, c, *a, **k):
+        p = mp(self, c, *a, **k)
+        gen[p.id] = p.nat
+        return p
+
+    O.World.make_player = make_player
+    try:
+        O.run(seasons=20, seed=1, profile='realistic', quiet=True)
+    finally:
+        O.World.make_player = mp
+    G, NB = N.NCAND, N.NAME_MAX + 1
+    out, face, cut = (h.put_str(bytes(k)) for k in (16 * (NB * (G + N.GF) + 16), 16, 16 * ((N.NCAND + N.GF) * 16 + 1)))
+    pids = sorted(gen)
+    surn = {n: {N.token(names, n, False, k) for k in range(N.entry(names, n)[2])} for n in set(gen.values())}
+    st = Counter()
+    for b in range(0, len(pids), 16):
+        ps = pids[b:b + 16]
+        buf = h.put_str(struct.pack(f'<{len(ps)}I', *ps) + struct.pack(f'<{len(ps)}H', *(gen[p] for p in ps)))
+        rc = h.call(h.lsyms['mkt_names'], len(ps), buf, buf + 4 * len(ps), out, face, cut) & 0xFFFFFFFF
+        assert rc == 0, (ps, B.MKT_ERR.get(rc - (1 << 32) if rc >> 31 else rc, rc))
+        for j, p in enumerate(ps):
+            want, wf = N.gen_names(names, 1, p, gen[p])
+            assert want[0] == O.gen_name(names, 1, p, gen[p])
+            for k in range(G):
+                got = h.rd(out + NB * (G * j + k), NB)
+                assert got == want[k].encode('latin1').ljust(NB, b'\0'), (p, gen[p], k, got, want[k])
+                n = want[k]
+                assert 0 < len(n) <= N.NAME_MAX and not font_odd(n.replace('_', '')), (p, n)
+                assert any(n == t or n.endswith(' ' + t) for t in surn[gen[p]]), (p, n)
+            assert h.rd(face + j, 1)[0] == wf, (p, h.rd(face + j, 1)[0], wf)
+            st['players'] += 1
+            st['short'] += '. ' in want[0]
+            st['surname'] += ' ' not in want[0]
+            st['dup'] += len(set(want)) < G
+    return True, (f'{st["players"]} generated players x {G} candidates + face = mknames.gen_name byte for byte '
+                  f'({len(set(gen.values()))} nationalities; initial form {st["short"]}, surname alone {st["surname"]}, '
+                  f'repeated candidates {st["dup"]})')
+
+
+def test_mktbin_h3_team():
+    """h3's rewrite of a CPU club's 16 (mkth3.c mkt_h3_team) = tools/cpumarket/h3team.py team() byte for byte, on the
+    exe's skill tables: at the start (the shipped 16: identity) and after C windows run beside the oracle's (the same
+    hashes: arrivals, fillers shown), each round on a sample of clubs (every club whose squad changed first) as
+    H3-file (the shipped record) and as a sweep (the cached copy of the round before, its game bytes +27 / +33..+37
+    poked); every 16: 2 goalkeepers with slot 0 one, no shirt number twice, no full name twice (MC 15/11)"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    import h3team as T
+    import mknames as N
+    import pidmap
+    import rules_i as I
+    files = _w5_all()
+    smw5, pm, names = files['SMW5.DAT'], files['PIDMAP.W5'], files['NAMES.W5']
+    _, _, tmpl = _tmpl()
+    h = _host()
+    r, x = h.start(files, seed=1, profile=1)
+    assert r == 0 and x, B.MKT_ERR.get(r, r)
+    h.uc.mem_write(B.LOADER_AT + B.TMPL_AT, tmpl)
+    w = O.World(1, 'calm', WORLD)
+    assert _hash(h, x) == tuple(w.hashes()), 'the C start != oracle_i World(1, calm)'
+    abi = h.u32(x)
+    sz = struct.unpack(f'<{NSZ}H', h.rd(abi + 8, 2 * NSZ))
+    A, MV = x + 4 + sz[0], x + 4 + sz[0] + sz[10]          # (MktCtx: abi, w, a, mv)
+    win = h.u32(abi + 8 + 2 * NSZ + 4 * 2)                 # (SmAbi.window)
+    nc, npid = struct.unpack_from('<I', smw5, 16)[0], struct.unpack_from('<I', pm, 16)[0]
+    cmo = 32 + 20 * (2 + 4 * 118)
+    key = {}
+    for c in range(nc):
+        cm = smw5[cmo + 4 * c:cmo + 4 * c + 4]
+        if cm[0] < 118:                                    # (team-file clubs; pool clubs are not team-loaded)
+            key[c] = (cm[0], cm[2] | cm[3] << 8)
+    with tempfile.TemporaryDirectory() as td:
+        for k, v in files.items():
+            open(os.path.join(td, k), 'wb').write(v)
+        R = pidmap.record_reader(td, 5)
+        ship = {}
+        for c, (f, o) in key.items():
+            b = files.get(f'TMW5.{101 + f:03d}')
+            ship[c] = b[2 + 684 * o:2 + 684 * (o + 1)]
+
+        def loc(p):
+            if p >= npid or w.players[p].gen:
+                return None
+            v = int.from_bytes(pm[32 + 3 * p:35 + 3 * p], 'little')
+            return None if v == 0xFFFFFF else (v >> 16, v >> 5 & 0x7FF, v & 31)
+
+        rec = lambda t: R(t[0] << 16 | t[1] << 5 | t[2])
+        P = lambda p: (w.players[p].q, w.players[p].role, w.players[p].gen, w.players[p].nat)
+        buf, srb = h.put_str(bytes(684)), h.put_str(bytes(16))
+        cache, st = {}, Counter()
+        RI = {r: k for k, r in enumerate('GDMA')}
+        newf = h.u32(abi + 8 + 2 * NSZ + 4 * 6)               # (SmAbi.note_new)
+        tiny = min((n for n in set(p.nat for p in w.players) if n < 256 and N.entry(names, n)[2]),
+                   key=lambda n: (N.entry(names, n)[2], n))           # (the smallest surname pool: clashes)
+        pidb = h.put_str(bytes(4))
+        for rnd, (kind, wno) in enumerate([(None, 0), (1, 3), ('new', 0), (0, 4), (1, 5), (0, 6)]):
+            if kind == 'new':                  # strong generated players (the human slot borrowed for sm_note_new)
+                for i, c in enumerate(sorted(key)[::max(1, len(key) // 60)][:60]):
+                    for k in range(1 + i % 3):
+                        role = 'GMAD'[(i + k) % 4]
+                        nat = tiny if i % 4 == 0 else w.clubs[c].nat
+                        q = min(I.Q_MAX16, max(w.players[p].q for p in w.clubs[c].players) + 16 * (1 + k))
+                        h.uc.mem_write(x + 4 + HUMAN_AT, struct.pack('<H', c + 1))
+                        rc = h.call(newf, x + 4, c, nat, 2000, RI[role], q, pidb) & 0xFFFFFFFF
+                        h.uc.mem_write(x + 4 + HUMAN_AT, struct.pack('<H', 0))
+                        if rc:
+                            continue
+                        ih = O.World.is_h
+                        O.World.is_h = lambda self, cc, _c=c: cc == _c
+                        try:
+                            p = w.note_new(c, nat, 2000, role, q)
+                        finally:
+                            O.World.is_h = ih
+                        assert p.id == h.u32(pidb), (p.id, h.u32(pidb))
+                        st['injected'] += 1
+                assert _hash(h, x) == tuple(w.hashes()), 'C note_new != oracle note_new'
+                continue
+            if kind is not None:
+                rc = h.call(win, x + 4, kind, wno, MV, A) & 0xFFFFFFFF
+                assert rc == 0, (kind, wno, rc)
+                w.window(('summer', 'winter')[kind], wno)
+                assert _hash(h, x) == tuple(w.hashes()), ('C window != oracle window', kind, wno)
+            if kind is None:
+                start = {c: set(w.clubs[c].players) for c in key}
+            ch = [c for c in sorted(key) if set(w.clubs[c].players) != start[c]]
+            rest = [c for c in sorted(key) if c not in set(ch)]
+            pick = ch[::max(1, len(ch) // 160)][:160] + rest[::max(1, len(rest) // 40)][:40]
+            for c in pick:
+                sr = T.shipped_roles(ship[c])
+                for mode in ('file', 'sweep'):
+                    if mode == 'sweep' and c not in cache:
+                        continue
+                    cur = bytearray(ship[c] if mode == 'file' else cache[c])
+                    if mode == 'sweep':
+                        for s in range(16):
+                            cur[76 + 38 * s + 27], cur[76 + 38 * s + 33] = s + 1, (s * 7 + rnd) & 255
+                    h.uc.mem_write(buf, bytes(cur))
+                    h.uc.mem_write(srb, bytes(0xFF if v is None else RI[v] for v in sr))
+                    fl = h.call(h.lsyms['mkt_h3_team'], buf, srb) & 0xFFFFFFFF
+                    assert fl < 1 << 31, (c, mode, B.MKT_ERR.get(fl - (1 << 32), fl))
+                    got = h.rd(buf, 684)
+                    want, flags = T.team(bytes(cur), sr, list(w.clubs[c].players), P, loc, rec, names, 1, tmpl, st)
+                    if got != want:
+                        d = next(i for i in range(684) if got[i] != want[i])
+                        raise AssertionError((rnd, c, mode, 'first diff', d, (d - 76) // 38, (d - 76) % 38,
+                                              got[d], want[d]))
+                    assert (fl & 0xFF, fl >> 8 & 0xFF) == (flags.count('nogk'), flags.count('empty')), (c, hex(fl), flags)
+                    rs = [got[76 + 38 * s:76 + 38 * (s + 1)] for s in range(16)]
+                    assert rs[0][26] >> 5 == 0 and sum(r[26] >> 5 == 0 for r in rs) >= 2, (rnd, c, 'goalkeepers')
+                    assert len({r[2] for r in rs}) == 16, (rnd, c, 'shirt numbers', [r[2] for r in rs])
+                    gn = {r[3:25] for r in rs if r[3]}
+                    assert len(gn) == sum(1 for r in rs if r[3]), (rnd, c, 'names twice')
+                    st[mode] += 1
+                    st['changed'] += got != bytes(cur)
+                cache[c] = got
+            st['rounds'] += 1
+    assert not st['dup'], st
+    return True, (f'{st["file"]} H3-file + {st["sweep"]} sweep rewrites over {st["rounds"]} rounds (start + 4 windows) '
+                  f'= h3team byte for byte ({st["changed"]} changed); {st["injected"]} strong generated players '
+                  f'injected; generated shown {st["gen"]}, name fallback {st["fallback"]}, duplicates 0')
+
+
+def test_mktbin_h3_fallback():
+    """the clash rule's fallback (MC 15/11): in a test copy of the team files, club A's real players carry the next
+    generated pid's candidates 0-3 and club B's the one after's candidates 0-5 (SMW5 rebuilt over the copy); two
+    strong generated midfielders made there (sm_note_new) are shown with candidates 4 and 6 (first-name steps),
+    mkt_h3_team = h3team.team byte for byte"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    import h3team as T
+    import mknames as N
+    import mksmw5
+    import pidmap
+    import rules_i as I
+    files = _w5_all()
+    names, pm = files['NAMES.W5'], files['PIDMAP.W5']
+    _, _, tmpl = _tmpl()
+    w = O.World(1, 'calm', WORLD)
+    smw5 = files['SMW5.DAT']
+    nc, npid = struct.unpack_from('<I', smw5, 16)[0], struct.unpack_from('<I', pm, 16)[0]
+    cmo = 32 + 20 * (2 + 4 * 118)
+    key = {}
+    for c in range(nc):
+        cm = smw5[cmo + 4 * c:cmo + 4 * c + 4]
+        if cm[0] < 118 and len(w.clubs[c].players) >= 18:
+            key[c] = (cm[0], cm[2] | cm[3] << 8)
+    ca, cb = sorted(key)[len(key) // 3], sorted(key)[2 * len(key) // 3]
+    plan = [(ca, len(w.players), 4), (cb, len(w.players) + 1, 6)]      # (club, the pid it gets, its candidates taken)
+    for c, pid, k in plan:
+        cands = N.gen_names(names, 1, pid, w.clubs[c].nat)[0]
+        assert len(set(cands)) == N.NCAND, (c, cands)
+        f, o = key[c]
+        b = bytearray(files[f'TMW5.{101 + f:03d}'])
+        for s in range(k):                              # (slots 6.. of the shipped 16: real players renamed)
+            at = 2 + 684 * o + 76 + 38 * (6 + s) + 3
+            b[at:at + 22] = cands[s].encode('latin1').ljust(22, b'\0')
+        files[f'TMW5.{101 + f:03d}'] = bytes(b)
+    with tempfile.TemporaryDirectory() as td:
+        for k, v in files.items():
+            open(os.path.join(td, k), 'wb').write(v)
+        files['SMW5.DAT'] = mksmw5.build(WORLD, td)[0]
+        R = pidmap.record_reader(td, 5)
+        h = _host()
+        r, x = h.start(files, seed=1, profile=1)
+        assert r == 0 and x, B.MKT_ERR.get(r, r)
+        h.uc.mem_write(B.LOADER_AT + B.TMPL_AT, tmpl)
+        abi = h.u32(x)
+        newf, pidb = h.u32(abi + 8 + 2 * NSZ + 4 * 6), h.put_str(bytes(4))
+        buf, srb = h.put_str(bytes(684)), h.put_str(bytes(16))
+        RI = {r: k for k, r in enumerate('GDMA')}
+
+        def loc(p):
+            if p >= npid or w.players[p].gen:
+                return None
+            v = int.from_bytes(pm[32 + 3 * p:35 + 3 * p], 'little')
+            return None if v == 0xFFFFFF else (v >> 16, v >> 5 & 0x7FF, v & 31)
+
+        P = lambda p: (w.players[p].q, w.players[p].role, w.players[p].gen, w.players[p].nat)
+        out = []
+        for c, pid, k in plan:
+            q = min(I.Q_MAX16, max(w.players[p].q for p in w.clubs[c].players) + 32)
+            h.uc.mem_write(x + 4 + HUMAN_AT, struct.pack('<H', c + 1))
+            rc = h.call(newf, x + 4, c, w.clubs[c].nat, 2000, RI['M'], q, pidb) & 0xFFFFFFFF
+            h.uc.mem_write(x + 4 + HUMAN_AT, struct.pack('<H', 0))
+            assert rc == 0 and h.u32(pidb) == pid, (c, rc, h.u32(pidb), pid)
+            ih = O.World.is_h
+            O.World.is_h = lambda self, cc, _c=c: cc == _c
+            try:
+                assert w.note_new(c, w.clubs[c].nat, 2000, 'M', q).id == pid
+            finally:
+                O.World.is_h = ih
+            f, o = key[c]
+            cur = files[f'TMW5.{101 + f:03d}'][2 + 684 * o:2 + 684 * (o + 1)]
+            sr = T.shipped_roles(cur)
+            h.uc.mem_write(buf, cur)
+            h.uc.mem_write(srb, bytes(0xFF if v is None else RI[v] for v in sr))
+            fl = h.call(h.lsyms['mkt_h3_team'], buf, srb) & 0xFFFFFFFF
+            assert fl < 1 << 31, (c, B.MKT_ERR.get(fl - (1 << 32), fl))
+            got = h.rd(buf, 684)
+            st = Counter()
+            want, _ = T.team(cur, sr, list(w.clubs[c].players), P, loc,
+                             lambda t: R(t[0] << 16 | t[1] << 5 | t[2]), names, 1, tmpl, st)
+            assert got == want, (c, next(i for i in range(684) if got[i] != want[i]))
+            cands = N.gen_names(names, 1, pid, w.clubs[c].nat)[0]
+            shown = [got[76 + 38 * s + 3:76 + 38 * s + 25].split(b'\0')[0].decode('latin1') for s in range(16)]
+            assert cands[k] in shown and st['fallback'] == 1, (c, k, cands, shown, st)
+            out.append(f'club {c}: candidates 0-{k - 1} taken -> {cands[k]!r} (candidate {k})')
+    return True, '; '.join(out) + ' = h3team byte for byte'

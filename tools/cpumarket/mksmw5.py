@@ -13,7 +13,8 @@ Layout (little-endian):
        in FIXED slots (format 2: the exe finds a file's entry from its code, no search): slot 0 PIDMAP.W5; 1 + k the
        team file of code k (TMW5.nnn / TEAM.nnn, nnn = 101 + k), 1 + NCODE + k its XTRA block (XTW5.nnn / XTRA.nnn),
        1 + 2 NCODE + k the pool RS5nnn.DAT, 1 + 3 NCODE + k the pool's XTRA block XP5nnn.DAT (format 3, 4.3: Panchina's
-       pool XTRA); a file the build lacks: 20 zero bytes. nf = SLOTS (473)
+       pool XTRA), 1 + 4 NCODE NAMES.W5 (format 4: the generated players' names, mknames.py); a file the build lacks:
+       20 zero bytes. nf = SLOTS (474)
     .. nc x 4 B: the club map, oracle_i's club order: u8 file code (0..117 team file 101..218, 128+: the pool of
        101+(code-128)), u8 0, u16 ordinal in that file
     .. IDX x 4 B (format 4, 4.3 h3: a club's index from its map key without a search, MC 15/11): per file code
@@ -37,7 +38,8 @@ WORLD = 5
 HEADER = 32
 FILE_ENTRY = 20
 NCODE = 118                             # team files 101..218 (pidmap.py's file codes 0..117, pools 128 + k)
-SLOTS = 1 + 4 * NCODE
+SLOTS = 1 + 4 * NCODE + 1                # (+ NAMES.W5, format 4: the last slot)
+NAMES_SLOT = SLOTS - 1
 IDX = 256                               # (format 4: the key index, one entry per u8 file code)
 NOIDX = 0xFFFFFFFF                      # (its entry for a code without clubs)
 
@@ -47,6 +49,8 @@ def slot(name, world=WORLD):
     n = name.upper()
     if n == f'PIDMAP.W{world}':
         return 0
+    if n == f'NAMES.W{world}':
+        return NAMES_SLOT
     for base, pre in ((1, (f'TMW{world}.', 'TEAM.')), (1 + NCODE, (f'XTW{world}.', 'XTRA.'))):
         if n.startswith(pre):
             k = int(n.split('.')[1]) - 101
@@ -70,7 +74,8 @@ def source_files(data_dir, world=WORLD):
     if not any(n.startswith(f'TMW{world}.') for n in team):     # (a single-world build: TEAM.nnn / XTRA.nnn)
         team = sorted(n for n in names if n.startswith(('TEAM.', 'XTRA.', f'RS{world}', f'XP{world}')))
     team = [n for n in team if _club_file(n, world)]     # (files outside 101..218 - TMW5.080/081: not the market's)
-    return [(n, open(names[n], 'rb').read()) for n in [pm] + team]
+    nm = [f'NAMES.W{world}'] if f'NAMES.W{world}' in names else []     # (h3b's names, mknames.py; format 4)
+    return [(n, open(names[n], 'rb').read()) for n in [pm] + team + nm]
 
 
 def _club_file(n, world=WORLD):

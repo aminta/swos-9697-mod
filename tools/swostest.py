@@ -35084,7 +35084,7 @@ def mkt_files(b):
     team / pool files: the sizes + FNVs the exe checks are b's); made once per build in WORK/mktdata/<b> (MKT_DATA: a
     ready dir of the three, e.g. for remote_run.sh)"""
     out = os.environ.get('MKT_DATA') or os.path.join(WORK, 'mktdata', os.path.basename(os.path.normpath(b)))
-    names = ('MARKET.BIN', 'SMW5.DAT', 'PIDMAP.W5')
+    names = ('MARKET.BIN', 'SMW5.DAT', 'PIDMAP.W5', 'NAMES.W5')
     if not all(os.path.exists(os.path.join(out, n)) for n in names):
         sys.path.insert(0, os.path.join(ROOT, 'tools'))
         sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
@@ -35102,6 +35102,10 @@ def mkt_files(b):
         reg, _ = pidmap.update(None, pidmap.world_rows(src), 5)
         pm = pidmap.pidmap_bytes(reg)
         open(os.path.join(tmp, 'd', 'PIDMAP.W5'), 'wb').write(pm)
+        import mknames
+        nmb, _ = mknames.build(src)
+        open(os.path.join(tmp, 'd', 'NAMES.W5'), 'wb').write(nmb)
+        open(os.path.join(tmp, 'NAMES.W5'), 'wb').write(nmb)
         smw5, _ = mksmw5.build(src, os.path.join(tmp, 'd'))
         open(os.path.join(tmp, 'SMW5.DAT'), 'wb').write(smw5)
         open(os.path.join(tmp, 'PIDMAP.W5'), 'wb').write(pm)

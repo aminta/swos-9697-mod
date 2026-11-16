@@ -94,6 +94,13 @@ class Rng:
         return self.below(65536) < p16
 
 
+def gen_name(names, seed, pid, nat, skip=0):
+    """h3b (MC 15/11 option A): a generated player's name, a pure function over NAMES.W5's bytes (mknames.gen_name;
+    the exe's mkth3.c mkt_names)"""
+    import mknames
+    return mknames.gen_name(names, seed, pid, nat, skip)
+
+
 def stream(seed, season, purpose, ident):
     """swc_rng_stream(seed, season, fnv1a(purpose bytes + ident u32 LE))."""
     pur = fnv1a(purpose.encode() + struct.pack('<I', ident & M32))
@@ -155,6 +162,7 @@ class World:
         #   12/11, one switch for every club): no ageing, no retirement, no contract end, no youngsters; unsigned free
         #   agents still leave the pool (no draws). The windows trade as always.
         self.mv_listed, self.win_mv0 = set(), 0     # (moves of listed players; the window's first move)
+        self.ygk = True                             # (youth_gk on; tests switch it off for the before / after proof)
         self.load(world)
         self.cidx = {cn: k for k, cn in enumerate(self.countries)}   # the country key (smw.py's league country index)
         self.plan = {cn: 'N' for cn in self.countries}             # C6: each league country's season-end slot
@@ -438,6 +446,8 @@ class World:
             self.season += 1
             for key, mine in groups:                # the native end's groups: youngsters with the new drift
                 youth += self.group_youth(key, mine, cs)
+        youth += self.youth_gk([c for c in self.clubs if (self.lcountry(c) in cset if self.lcountry(c) is not None
+                                                          else native)], cs)
         return retired, youth, len(self.moves) - mv0
 
     def _club_ps(self, c):
@@ -509,6 +519,39 @@ class World:
             c.income = self.income(c)
             c.cash = min(c.cash + (self.transfer_share(c, smed, cs + 1) * c.income >> 8), c.income * I.CASH_CAP256 >> 8)
         return youth
+
+    def youth_gk(self, clubs, cs):
+        """MC 15/11 (h3, decisions a and c): every CPU club of the end leaves it with ROLE_MIN of every role, at least
+        SQUAD_MIN players and at least SQUAD_MIN - ROLE_MIN G outfielders (h3's frame: 16 shown, 2 goalkeeper slots).
+        After the season end's every group (youngsters, money), a club of it still short gets youth players: G up to
+        ROLE_MIN, then D, M, A up to ROLE_MIN (reason role-min), then, while short of SQUAD_MIN players or of the
+        outfielders, the outfield role with the lowest rc - ROLE_TARGET, ties by role order (squad-min); stream ygk of
+        the club; their pids after every youngster of the end: every other club's state is the one without this pass.
+        At most SE_FILL_MAX in one end (sm_room's reserve; the tests assert it is never reached). Ageing NO / frozen:
+        none. C: sm_season_end_step entering SE_LISTS."""
+        n = 0
+        out = I.SQUAD_MIN - I.ROLE_MIN['G']
+        for c in clubs:
+            if self.is_h(c.idx) or self.frozen or not self.ygk:
+                continue
+            gr = None
+
+            def need():
+                for r in ROLES:
+                    if c.rc[r] < I.ROLE_MIN[r]:
+                        return r, 'role-min'
+                if len(c.players) < I.SQUAD_MIN or len(c.players) - c.rc['G'] < out:
+                    return min((r for r in ROLES if r != 'G'), key=lambda r: (c.rc[r] - I.ROLE_TARGET[r],
+                                                                               ROLES.index(r))), 'squad-min'
+                return None, None
+            r, why = need()
+            while r and len(c.players) < I.SQUAD_MAX and n < I.SE_FILL_MAX:
+                gr = gr or stream(self.seed, cs, 'ygk', c.idx)
+                self.make_player(c, youth=True, role=r, why=why, rng=gr, season=cs + 1)
+                n += 1
+                r, why = need()
+        self.fill_max = max(getattr(self, 'fill_max', 0), n)
+        return n
 
     def promote(self, final, row, cset=None):
         """v3's promote; points a game compared exactly (fractions), ties by the club's index. cset: the countries
@@ -754,7 +797,9 @@ class World:
                     s = self.clubs[p.club]
                     if home and s.country != c.country:
                         continue
-                    if len(s.players) <= I.SQUAD_MIN or s.rc[role] <= I.ROLE_MIN[role]:
+                    if len(s.players) <= I.SQUAD_MIN or s.rc[role] <= I.ROLE_MIN[role] or \
+                            (role != 'G' and len(s.players) - s.rc['G'] <= I.SQUAD_MIN - I.ROLE_MIN['G']):
+                        # (MC 15/11 c3: a sale never opens a shortfall - nor of the 14 outfielders)
                         continue
                     if p.id in listed:
                         price = self.val(p) * I.PRICE_LISTED256 >> 8
@@ -822,6 +867,10 @@ class World:
                     fills += 1
             while len(c.players) < I.SQUAD_MIN:
                 r = min(ROLES, key=lambda r: (c.rc[r] - I.ROLE_TARGET[r], ROLES.index(r)))
+                self.sign_fa_or_fill(c, r, 'squad-min')
+                fills += 1
+            while len(c.players) - c.rc['G'] < I.SQUAD_MIN - I.ROLE_MIN['G']:   # MC 15/11 (h3, c3): 14 outfielders
+                r = min((r for r in ROLES if r != 'G'), key=lambda r: (c.rc[r] - I.ROLE_TARGET[r], ROLES.index(r)))
                 self.sign_fa_or_fill(c, r, 'squad-min')
                 fills += 1
         return fills

@@ -111,6 +111,20 @@ With AGEING on NO nobody gets older and no youngsters come up, so a big club can
 them. Over a long career the big clubs slowly lose a little of their edge: after 20 seasons the top four of a
 league are about 6% less far ahead of the rest than at the start, and now and then one can drop a division.
 
+#### A computer club's squad on screen
+A computer club's squad screen shows its 16 best players by role, always with two goalkeepers, the first one in goal;
+the others stay in the club and can come into the 16 later. A player keeps his place in the list while he stays; a
+new one takes the place, and the shirt number, of the player he replaces. A new player in a place that was empty
+takes number 1 if he is a goalkeeper and 1 is free, otherwise the first free number from 12 up. A computer club
+always shows 16 players, two of them goalkeepers, with youth players filling any gaps: if retirements or sales leave
+it short, youngsters come up from its youth team at the season end; during the season the club signs a free player
+or, if none fits, brings up a youngster. A computer club also never sells an outfield player when that would leave it
+with fewer than 14.
+
+Players the market creates (youngsters and the players a club signs to fill its squad) get a name made of a first
+name and a surname of real players of their country, and a face to match. Within one club no two players ever have
+the same full name; now and then such a name can be the same as a famous player's at another club.
+
 ### Good to know
 - A career save now writes a second file next to the .CAR with the same name and the extension .MKT: it holds the
   CPU market. Keep the two files together when you copy a save.
@@ -196,6 +210,21 @@ Con INVECCHIAMENTO su NO nessuno invecchia e non arrivano giovani, quindi una gr
 mai rinnovarli. In una carriera lunga le grandi perdono piano un po' del loro vantaggio: dopo 20 stagioni le prime
 quattro di un campionato sono circa il 6% meno avanti rispetto alle altre che all'inizio, e ogni tanto una può
 scendere di categoria.
+
+#### La rosa di una squadra del computer sullo schermo
+La schermata della rosa di una squadra del computer mostra i suoi 16 migliori giocatori per ruolo, sempre con due
+portieri, il primo in porta; gli altri restano nella squadra e possono entrare nei 16 più avanti. Un giocatore tiene
+il suo posto nell'elenco finché resta; uno nuovo prende il posto, e il numero di maglia, di quello che sostituisce. Un
+giocatore nuovo in un posto che era vuoto prende il numero 1 se è un portiere e l'1 è libero, altrimenti il primo
+numero libero dal 12 in su. Una squadra del computer mostra sempre 16 giocatori, due dei quali portieri, e i buchi li
+riempiono i giovani: se ritiri o cessioni la lasciano corta, a fine stagione salgono ragazzi dal suo settore giovanile;
+durante la stagione la squadra prende uno svincolato o, se nessuno va bene, fa salire un ragazzo. Una squadra del
+computer inoltre non vende mai un giocatore di movimento se così ne resterebbe con meno di 14.
+
+I giocatori creati dal mercato (i ragazzi e quelli che una squadra prende per completare la rosa) ricevono un nome
+fatto di un nome e un cognome di giocatori veri del loro paese, e un aspetto adatto. Nella stessa squadra non ci sono
+mai due giocatori con lo stesso nome completo; ogni tanto un nome così può coincidere con quello di un giocatore
+famoso di un'altra squadra.
 
 ### Da sapere
 - Il salvataggio di una carriera ora scrive accanto al .CAR un secondo file con lo stesso nome e l'estensione .MKT:

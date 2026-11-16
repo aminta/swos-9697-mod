@@ -59,6 +59,78 @@ def test_invariants_every_season():
     assert all(-2 ** 31 <= c.cash < 2 ** 31 and 0 <= c.income < 2 ** 31 for c in w.clubs)   # (the C module's i32)
 
 
+def test_youth_gk_only_short_clubs(fill_max=None):
+    """MC 15/11 (h3, a + c): the season end's last pass changes ONLY the clubs left short (a role below ROLE_MIN, fewer
+    than SQUAD_MIN players or than SQUAD_MIN - ROLE_MIN G outfielders). At every season end of a 6-season World run the
+    same world is ended twice, the pass on and off: every other club, player and money is byte-identical; the on world
+    adds only youth players (pids after the off world's last, reasons role-min / squad-min) to the short clubs, which
+    then are short of nothing (or full, or the reserve SE_FILL_MAX ran out: counted); ageing NO adds none. fill_max:
+    the reserve poked (0: the stop path - nothing added, every club as off)"""
+    import copy
+    stats = {'ends': 0, 'short': 0, 'added': 0, 'stopped': 0}
+    ose, keep, oyg = O.World.season_end, O.I.SE_FILL_MAX, O.World.youth_gk
+
+    def youth_gk(self, clubs, cs):            # (the end's scope: the clubs the pass looks at)
+        self._scope = {c.idx for c in clubs}
+        return oyg(self, clubs, cs)
+    if fill_max is not None:
+        O.I.SE_FILL_MAX = fill_max
+    out = O.I.SQUAD_MIN - O.I.ROLE_MIN['G']
+    short_of = lambda c: any(c.rc[r] < O.I.ROLE_MIN[r] for r in O.ROLES) or len(c.players) < O.I.SQUAD_MIN or \
+        len(c.players) - c.rc['G'] < out
+
+    def state(w, skip=()):
+        cl = [(c.idx, tuple(c.players), c.cash, c.income, c.brand) for c in w.clubs if c.idx not in skip]
+        pl = [(p.id, p.club, p.q, p.born, p.role, p.gen, p.filler) for p in w.players]
+        return cl, pl, w.drift, w.season, list(w.moves)
+
+    def season_end(self, *a, **k):
+        off = copy.deepcopy(self)
+        off.ygk = False
+        r = ose(self, *a, **k)
+        r0 = ose(off, *a, **k)
+        n0 = len(off.players)
+        new = self.players[n0:]
+        short = {p.club for p in new}
+        assert all(p.gen and p.club >= 0 for p in new), 'only youth players are added'
+        assert [(p.id, p.club, p.q, p.born) for p in self.players[:n0]] == \
+            [(p.id, p.club, p.q, p.born) for p in off.players]
+        a1, a0 = state(self, short), state(off, short)
+        assert a1[0] == a0[0] and a1[2:4] == a0[2:4], 'a club that was not short changed'
+        mv = [m for m in self.moves if m not in off.moves]
+        assert self.moves[:len(off.moves)] == off.moves and \
+            all(m[1] == 'youth' and m[2] in ('role-min', 'squad-min') for m in mv)
+        assert len(new) <= O.I.SE_FILL_MAX
+        for c in short:
+            assert short_of(off.clubs[c])
+            assert [x for x in self.clubs[c].players if x < n0] == off.clubs[c].players
+        left = [c.idx for c in self.clubs if c.idx in self._scope and short_of(c) and len(c.players) < O.I.SQUAD_MAX
+                and not self.is_h(c.idx)]
+        if len(new) < O.I.SE_FILL_MAX:
+            assert self.frozen or not left, ('still short with the reserve left', left)
+        else:
+            stats['stopped'] += len(left)
+        assert not self.frozen or not new
+        stats['ends'] += 1
+        stats['short'] += len(short)
+        stats['added'] += len(new)
+        return r
+
+    O.World.season_end, O.World.youth_gk = season_end, youth_gk
+    try:
+        O.run(seasons=6, seed=1, profile='realistic', quiet=True)
+        O.run(seasons=3, seed=1, profile='realistic', quiet=True, frozen=True)
+    finally:
+        O.World.season_end, O.I.SE_FILL_MAX, O.World.youth_gk = ose, keep, oyg
+    if fill_max == 0:
+        assert stats['added'] == 0 and stats['stopped'] > 0, stats
+    else:
+        assert stats['added'] > 0, 'the run never left a club short: no proof'
+    return f'{stats["ends"]} season ends (reserve {fill_max if fill_max is not None else keep}): {stats["short"]} ' \
+           f'short clubs got {stats["added"]} youth players; {stats["stopped"]} left short at the reserve; every ' \
+           f'other club byte-identical'
+
+
 def test_substreams_pure():
     a, b = O.stream(1, 3, 'age', 500), O.stream(1, 3, 'age', 500)
     assert a.next() == b.next()

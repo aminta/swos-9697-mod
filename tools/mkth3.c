@@ -242,3 +242,300 @@ uint32_t mkt_frame(uint32_t n, const uint32_t *pid, const uint32_t *loc, const u
     }
     return fl;
 }
+
+/* ---- part 2: the generated players' names and faces (h3b, MC 15/11 option A) ---------------------------------------
+   NAMES.W5 (tools/cpumarket/mknames.py, SMW5's slot MKT_SLOT_NAMES): a name is a pure function of (seed, pid, nat),
+   never stored. mkt_names(n, pid, nat, out, face, cut) gives each generated player j < n his MKT_NCAND candidate names
+   out + MKT_NAMEB (MKT_NCAND j + k) (mknames.gen_names: surname steps 0 .. MKT_GSKIP - 1 with his first name, then
+   surname step 0 with first-name steps 1 .. MKT_GF - 1; 0-padded) and his nationality's face (+26 bits 3-4).
+   A first-name step equal to an earlier candidate (a long surname shown alone, a shared initial) takes the surname
+   step k with his first name instead. Scratch, the caller's: out has MKT_NBYTES B per player, cut (MKT_NCAND + MKT_GF)
+   n + 1 MktCut. A pass reads the
+   header and the nationalities' entries, a second the file whole (size + FNV as SMW5's slot: else MKT_E_SRC);
+   a nationality without a surname pool: MKT_E_SRC. Returns 0. */
+#define MKT_NAMES_HEAD  32u
+#define MKT_NAMES_ENT   16u
+#define MKT_NAME_MAX    21u
+#define MKT_NAMEB       22u                 /* (a record's name field, +3..+24) */
+#define MKT_GSKIP       4u                  /* (surname steps h2 .. h2 + 3, then first-name steps h1 + 1 .. h1 + 3: */
+#define MKT_GF          4u                  /*  MC 15/11, the full name unique in the club) */
+#define MKT_NCAND       (MKT_GSKIP + MKT_GF - 1u)
+#define MKT_NBYTES      (MKT_NAMEB * (MKT_NCAND + MKT_GF) + MKT_NAMES_ENT)
+
+static uint32_t mkt_rd32(const uint8_t *p)
+{
+    return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static uint32_t mkt_hgen(uint8_t t, uint64_t seed, uint32_t pid)     /* FNV-1a of 'g' t 'n' + seed u64 + pid u32 LE */
+{
+    uint32_t h = MKT_FNV0, i;
+    uint8_t b[15];
+    b[0] = 'g', b[1] = t, b[2] = 'n';
+    for (i = 0; i < 8; i++)
+        b[3 + i] = (uint8_t)(seed >> (8 * i));
+    for (i = 0; i < 4; i++)
+        b[11 + i] = (uint8_t)(pid >> (8 * i));
+    for (i = 0; i < 15; i++)
+        h = (h ^ b[i]) * 0x01000193u;
+    return h;
+}
+
+static int mkt_sname(const uint8_t *a, const uint8_t *b)    /* two 22-B names equal (to their 0) */
+{
+    uint32_t m;
+    for (m = 0; m < MKT_NAMEB && a[m] == b[m]; m++)
+        if (!a[m])
+            return 1;
+    return m == MKT_NAMEB;
+}
+
+/* o = first name f (wf B, 0: none) + ' ' + the raw surname s (wl B, may sit inside o); > 21: initial + '. ' +
+   surname; still > 21: the surname alone */
+static void mkt_compose(uint8_t *o, const uint8_t *f, uint32_t wf, const uint8_t *s, uint32_t wl)
+{
+    uint8_t sn[MKT_NAMEB];
+    uint32_t fl, sl, i, len = 0;
+    for (sl = 0; sl < wl && s[sl]; sl++)
+        sn[sl] = s[sl];
+    for (fl = 0; f && fl < wf && f[fl]; fl++)
+        ;
+    for (i = 0; i < MKT_NAMEB; i++)
+        o[i] = 0;
+    if (fl && fl + 1 + sl <= MKT_NAME_MAX) {
+        for (i = 0; i < fl; i++)
+            o[len++] = f[i];
+        o[len++] = ' ';
+    } else if (fl && 3 + sl <= MKT_NAME_MAX)
+        o[0] = f[0], o[1] = '.', o[2] = ' ', len = 3;
+    for (i = 0; i < sl; i++)
+        o[len++] = sn[i];
+}
+
+int mkt_names(uint32_t n, const uint32_t *pid, const uint16_t *nat, uint8_t *out, uint8_t *face, MktCut *cut)
+{
+    MktCtx *x = mkt_ctx;
+    uint8_t ent[MKT_FILE_ENTRY], hd[8], *e, *fb, *o;
+    uint32_t j, k, m, f, h1, h2;
+    char name[18];
+    int r;
+    if (!x || n > 16)
+        return MKT_E_PID;
+    cut[0] = (MktCut){ MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOT_NAMES, MKT_FILE_ENTRY, ent };
+    if ((r = mkt_head(x, cut, 1)))
+        return r;
+    if (!ent[0])
+        return MKT_E_SRC;
+    mkt_name(name, ent);
+    fb = out + MKT_NAMEB * MKT_NCAND * n;        /* (the first names, then the entries: the caller's room) */
+    e = fb + MKT_NAMEB * MKT_GF * n;
+    cut[0] = (MktCut){ 0, 8, hd };
+    for (j = 0; j < n; j++)
+        cut[1 + j] = (MktCut){ MKT_NAMES_HEAD + MKT_NAMES_ENT * (nat[j] & 0xFF), MKT_NAMES_ENT, e + MKT_NAMES_ENT * j };
+    if (mkt_pass(name, x->win, cut, 1 + n, 0, MKT_NAMES_HEAD + MKT_NAMES_ENT * 256u, &f) < 0 || mkt_rd32(hd) != 0x574D414Eu
+        || hd[4] != 1 || hd[5] || hd[6] != 5)
+        return MKT_E_SRC;
+    for (j = 0; j < n * MKT_NAMEB * (MKT_NCAND + MKT_GF); j++)
+        out[j] = 0;
+    for (j = m = 0; j < n; j++) {
+        const uint8_t *q = e + MKT_NAMES_ENT * j;     /* off u32, nf, nl, wf, wl, face */
+        uint32_t off = mkt_rd32(q), nf = q[4], nl = q[5], wf = q[6], wl = q[7];
+        if (!nl || wl > MKT_NAME_MAX || wf > MKT_NAME_MAX)
+            return MKT_E_SRC;
+        face[j] = q[8];
+        h1 = mkt_hgen('f', x->w.seed, pid[j]), h2 = mkt_hgen('l', x->w.seed, pid[j]);
+        for (k = 0; k < MKT_NCAND; k++)            /* (the raw surnames, steps 0 .. NCAND - 1, at their candidates' ends) */
+            cut[m++] = (MktCut){ off + nf * wf + (h2 + k) % nl * wl, wl,
+                                 out + MKT_NAMEB * (MKT_NCAND * j + k) + MKT_NAMEB - 1 - wl };
+        for (k = 0; nf && k < MKT_GF; k++)
+            cut[m++] = (MktCut){ off + (h1 + k) % nf * wf, wf, fb + MKT_NAMEB * (MKT_GF * j + k) };
+    }
+    if ((r = mkt_file_ok(ent, x->win, cut, m)))
+        return r;
+    for (j = 0; j < n; j++) {
+        const uint8_t *q = e + MKT_NAMES_ENT * j;
+        uint32_t nf = q[4], wf = q[6], wl = q[7];
+        uint8_t s0[MKT_NAMEB], sk[MKT_NAMEB];
+        uint32_t a, i;
+        o = out + MKT_NAMEB * MKT_NCAND * j;
+        for (i = 0; i < wl; i++)                   /* (surname step 0, raw: the first-name steps' surname) */
+            s0[i] = o[MKT_NAMEB - 1 - wl + i];
+        for (k = 0; k < MKT_GSKIP; k++)
+            mkt_compose(o + MKT_NAMEB * k, nf ? fb + MKT_NAMEB * MKT_GF * j : 0, wf, o + MKT_NAMEB * k + MKT_NAMEB - 1 - wl,
+                        wl);
+        for (k = MKT_GSKIP; k < MKT_NCAND; k++) {  /* first-name step k - GSKIP + 1; a repeat: surname step k instead */
+            for (i = 0; i < wl; i++)
+                sk[i] = o[MKT_NAMEB * k + MKT_NAMEB - 1 - wl + i];
+            mkt_compose(o + MKT_NAMEB * k, nf ? fb + MKT_NAMEB * (MKT_GF * j + k - MKT_GSKIP + 1) : 0, wf, s0, wl);
+            for (a = 0; a < k && !mkt_sname(o + MKT_NAMEB * a, o + MKT_NAMEB * k); a++)
+                ;
+            if (a < k)
+                mkt_compose(o + MKT_NAMEB * k, nf ? fb + MKT_NAMEB * MKT_GF * j : 0, wf, sk, wl);
+        }
+    }
+    return 0;
+}
+
+/* ---- part 3: one CPU club's 16 records from SmWorld (h3, MC 15/11) - tools/cpumarket/h3team.py's team() -----------
+   mkt_h3_team(t, sr): t = a team's 684-B record as the game holds it (+0 its file number 101.., +1 its ordinal), sr[s]
+   = the shipped record's slot s role (SM_G .. SM_A; MKT_NOJ: none). Not a market club (not in SMW5's index, the
+   human's, the B team's, no market): 0, t untouched. Else its 16 slots by mkt_frame (h3b: generated players shown);
+   a real player: his shipped record (mkt_fetch straight into his slot), skills + value from q (abi q_skills, the
+   delta rule); a generated one: nationality, name (mkt_names' candidates: the first whose full name no real player
+   of the club - shown or hidden - and no generated one placed before it in slot order has; none: candidate 0, a
+   duplicate the host test asserts never happens), +26 = gen_pos << 5 | face << 3 (gen_pos over the 16's positions:
+   the real ones, then the generated ones in slot order), skills + value of a made player, the rest 0. The same
+   player the slot held (nationality + name, by FNV-1a): its +27, +33..+37 kept. Shirt numbers (MC 15/11): a slot
+   that held a player keeps its number (his, or the leaver's for his replacement); one that held none: a goalkeeper
+   1 if free, else the lowest free from 12 up, 2..11 only when 12..99 are used. An empty slot (flagged; only when a
+   season end's fill reserve ran out) is blanked (38 B 0); the header (+0..+75) untouched. Returns mkt_frame's flags (>= 0) or MKT_E_*. */
+extern const uint8_t mkt_tmpl[];        /* (the exe's dseg_17A184: 8 position masks + 16 x 8 templates, SM_TMPL_SIZE B) */
+#define MKT_GB          2u                  /* (generated players per mkt_names call: the loc .. ent scratch) */
+#define MKT_HREC        (SM_SQUAD_CAP - 14u)
+
+static uint32_t mkt_kfnv(const uint8_t *r)  /* a record's identity: FNV-1a of its nationality and its 22-B name */
+{
+    uint32_t h = (MKT_FNV0 ^ r[0]) * 0x01000193u, i;
+    for (i = 3; i < 25; i++)
+        h = (h ^ r[i]) * 0x01000193u;
+    return h;
+}
+
+
+int mkt_h3_team(uint8_t *t, const uint8_t *sr)
+{
+    MktCtx *x = mkt_ctx;
+    MktCut cut[1];
+    uint8_t e4[4], *dst[SM_SQUAD_CAP], *r, *o, cnt[8], face[MKT_GB], g[16];
+    uint32_t c, e, n, j, s, k, b, nb, where, here, got, fl, used[4], done = 0, gp[MKT_GB], ng = 0, nh = 0;
+    uint16_t gn[MKT_GB];
+    const SmClub *cl;
+    int rc;
+    if (!x || t[0] < 101 || t[0] >= 101 + MKT_NCODE)
+        return 0;
+    o = (uint8_t *)x->loc;                      /* (loc .. ent: free after the fetch) */
+    cut[0] = (MktCut){ MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS + 4 * x->nc + 4 * (t[0] - 101u), 4, e4 };
+    if ((rc = mkt_head(x, cut, 1)))
+        return rc;
+    e = mkt_rd32(e4);
+    if (e == MKT_NOIDX || t[1] < (e >> 16 & 0xFF) || t[1] - (e >> 16 & 0xFF) > e >> 24)
+        return 0;
+    c = (e & 0xFFFF) + t[1] - (e >> 16 & 0xFF);
+    if (c >= x->w.nc || x->w.human == c + 1 || x->w.human2 == c + 1)
+        return 0;
+    if ((rc = mkt_locs(c, &where, x->hpid)) < 0)
+        return rc;
+    n = (uint32_t)rc;
+    if (where != ((uint32_t)(t[0] - 101u) << 16 | t[1]))
+        return MKT_E_SRC;
+    here = (where & 0xFFFF0000u) | (where & 0xFFFF) << 5;
+    cl = &x->w.cl[c];
+    for (j = 0; j < n; j++)
+        x->hq[j] = x->w.pl[cl->players[j]].q, x->hrole[j] = x->w.pl[cl->players[j]].role;
+    fl = mkt_frame(n, x->hpid, x->loc, x->hq, x->hrole, here, sr, 1, x->hout);
+    for (s = 0; s < 16; s++) {                  /* the records the slots hold now: identity + the game's bytes */
+        r = t + 76 + MKT_PL * s;
+        k = mkt_kfnv(r);
+        x->hkeep[s][0] = (uint8_t)k, x->hkeep[s][1] = (uint8_t)(k >> 8), x->hkeep[s][2] = (uint8_t)(k >> 16);
+        x->hkeep[s][3] = (uint8_t)(k >> 24), x->hkeep[s][4] = r[2], x->hkeep[s][5] = r[27];
+        for (k = 0; k < 5; k++)
+            x->hkeep[s][6 + k] = r[33 + k];
+        x->hkeep[s][11] = r[3] != 0;
+    }
+    for (j = 0; j < n; j++)
+        dst[j] = 0;
+    for (s = 0; s < 16; s++)                    /* the shown real players: straight into their slots */
+        if ((j = x->hout[s]) != MKT_NOJ && x->loc[j] != MKT_NOLOC)
+            dst[j] = t + 76 + MKT_PL * s;
+    for (j = 0; j < n; j++)                     /* the hidden real ones: into hrec (their names, the clash rule) */
+        if (x->loc[j] != MKT_NOLOC && !dst[j]) {
+            if (nh == MKT_HREC)
+                return MKT_E_PID;
+            dst[j] = x->hrec[nh++];
+        }
+    if ((rc = mkt_fetch(n, x->hpid, dst, &got)) < 0)
+        return rc;
+    for (j = 0; j < n; j++)
+        if (dst[j] && !(got >> j & 1))
+            return MKT_E_SRC;
+    for (k = 0; k < 8; k++)
+        cnt[k] = 0;
+    for (s = 0; s < 16; s++) {                  /* the real ones: skills from q, their positions */
+        if ((j = x->hout[s]) == MKT_NOJ || x->loc[j] == MKT_NOLOC)
+            continue;
+        r = t + 76 + MKT_PL * s;
+        if (x->abi->q_skills(x->hq[j], r[26] >> 5, mkt_tmpl, r + 28, r + 28))
+            return MKT_E_SRC;
+        cnt[r[26] >> 5]++;
+        done |= 1u << s;
+    }
+    for (s = 0; s < 16; s++)                    /* the generated ones, in slot order (g: their slots) */
+        if ((j = x->hout[s]) != MKT_NOJ && x->loc[j] == MKT_NOLOC)
+            g[ng++] = (uint8_t)s;
+    for (b = 0; b < ng; b += MKT_GB) {
+        nb = ng - b < MKT_GB ? ng - b : MKT_GB;
+        for (k = 0; k < nb; k++)
+            gp[k] = x->hpid[x->hout[g[b + k]]], gn[k] = x->w.pl[cl->players[x->hout[g[b + k]]]].nat;
+        if ((rc = mkt_names(nb, gp, gn, o, face, (MktCut *)(o + MKT_NBYTES * MKT_GB))))
+            return rc;
+        for (k = 0; k < nb; k++) {
+            uint32_t a, q2, m, ss;
+            const uint8_t *nm = o;
+            s = g[b + k], j = x->hout[s];
+            for (a = 0; a < MKT_NCAND; a++) {   /* the first candidate no real player's / placed name */
+                nm = o + MKT_NAMEB * (MKT_NCAND * k + a);
+                for (ss = 0; ss < 16 && !(done >> ss & 1 && mkt_sname(nm, t + 76 + MKT_PL * ss + 3)); ss++)
+                    ;
+                for (m = 0; ss == 16 && m < nh && !mkt_sname(nm, x->hrec[m] + 3); m++)
+                    ;
+                if (ss == 16 && m == nh)
+                    break;
+            }
+            if (a == MKT_NCAND)
+                nm = o + MKT_NAMEB * MKT_NCAND * k;
+            r = t + 76 + MKT_PL * s;
+            for (m = 0; m < MKT_PL; m++)
+                r[m] = 0;
+            for (m = 0; m < MKT_NAMEB; m++)
+                r[3 + m] = nm[m];
+            r[0] = (uint8_t)gn[k];
+            q2 = (uint32_t)x->abi->gen_pos(x->hrole[j], gp[k], cnt);
+            if (q2 > 7)
+                return MKT_E_SRC;
+            cnt[q2]++;
+            r[26] = (uint8_t)(q2 << 5 | face[k] << 3);
+            if (x->abi->q_skills(x->hq[j], (uint8_t)q2, mkt_tmpl, 0, r + 28))
+                return MKT_E_SRC;
+            done |= 1u << s;
+        }
+    }
+    for (k = 0; k < 4; k++)
+        used[k] = 0;
+    for (s = 0; s < 16; s++) {                  /* the same player: the game's bytes; a held slot: its number */
+        r = t + 76 + MKT_PL * s;
+        if (x->hout[s] == MKT_NOJ) {            /* (an empty slot: blanked - its record may be a leaver, MC 15/11) */
+            for (k = 0; k < MKT_PL; k++)
+                r[k] = 0;
+        } else if (done >> s & 1) {
+            if (mkt_kfnv(r) == mkt_rd32(x->hkeep[s])) {
+                r[27] = x->hkeep[s][5];
+                for (k = 0; k < 5; k++)
+                    r[33 + k] = x->hkeep[s][6 + k];
+            }
+            if (!x->hkeep[s][11])
+                continue;
+            r[2] = x->hkeep[s][4];
+        }
+        used[r[2] >> 5 & 3] |= 1u << (r[2] & 31);
+    }
+    for (s = 0; s < 16; s++)                    /* a slot that held none: 1 for a goalkeeper, else 12 .. 99, 2 .. 11 */
+        if (done >> s & 1 && !x->hkeep[s][11]) {
+            r = t + 76 + MKT_PL * s;
+            k = !(r[26] >> 5) && !(used[0] >> 1 & 1) ? 1 : 12;
+            while (k != 1 && used[k >> 5] >> (k & 31) & 1)
+                k = k == 99 ? 2 : k + 1;        /* (16 slots: a free one always exists) */
+            r[2] = (uint8_t)k;
+            used[k >> 5] |= 1u << (k & 31);
+        }
+    return (int)fl;
+}

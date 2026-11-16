@@ -120,7 +120,10 @@ class _Rec:
 ROOTS = ['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err', 'mkt_handle', 'mkt_line',
          'mkt_new_in', 'mkt_save_car', 'mkt_item', 'mkt_profile', 'mkt_seed_force',
          'mkt_load_car', 'mkt_restart_in', 'mkt_from_mkt', 'mkt_from', 'mkt_load_rc', 'mkt_load_fnv', 'mkt_boxes', 'mkt_mk', 'mkt_wbuf',
-         'mkt_car_hash', 'mkt_car_mem', 'mkt_wait', 'mkt_waits', 'mkt_waitp', 'mkt_rowseen', 'mkt_frame']
+         'mkt_car_hash', 'mkt_car_mem', 'mkt_wait', 'mkt_waits', 'mkt_waitp', 'mkt_rowseen', 'mkt_frame', 'mkt_names', 'mkt_h3_team']
+
+
+TMPL_AT = 0xFC00                        # (mkth3.c's mkt_tmpl, the exe's skill tables: the test writes them here)
 
 
 def loader_image(defines=(), roots=ROOTS, externs=None):
@@ -137,9 +140,10 @@ def loader_image(defines=(), roots=ROOTS, externs=None):
     finally:
         os.remove(src)
     p = _Rec()
-    syms, end, bss = cobj.link(p, obj, 0, (1, 0x10000), externs={k: (1, v) for k, v in (externs or {}).items()},
+    externs = dict({'mkt_tmpl': TMPL_AT}, **(externs or {}))
+    syms, end, bss = cobj.link(p, obj, 0, (1, 0x10000), externs={k: (1, v) for k, v in externs.items()},
                                roots=roots)
-    assert not p.rels and end <= 0x10000, (p.rels, hex(end))
+    assert not p.rels and end <= TMPL_AT, (p.rels, hex(end))
     img = bytearray(0x10000 + bss + 16)
     for off, b in p.mem.items():
         img[off] = b

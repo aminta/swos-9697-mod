@@ -18,7 +18,8 @@ enum { MKT_OK = 0, MKT_E_OPEN = -1, MKT_E_SHORT = -2, MKT_E_HEAD = -3, MKT_E_ABI
 #define MKT_FILE_ENTRY  20u
 #define MKT_WIN         4096u
 #define MKT_NCODE       118u                /* team files 101..218: pidmap.py's file codes (pools 128 + code) */
-#define MKT_SLOTS       (1u + 4u * MKT_NCODE)   /* SMW5's file table: PIDMAP, team, XTRA, pool, pool XTRA slots */
+#define MKT_SLOTS       (2u + 4u * MKT_NCODE)   /* SMW5's file table: PIDMAP, team, XTRA, pool, pool XTRA slots, NAMES.W5 */
+#define MKT_SLOT_NAMES  (1u + 4u * MKT_NCODE)   /* (format 4: h3b's names, the last slot) */
 #define MKT_SMW5_FMT    0x00050004u         /* SMW5's u16 format | u8 world << 16: format 4 (+ the key index), world 5 */
 #define MKT_IDX         256u                /* format 4's key index after the club map: per u8 file code, u16 c0 | u8 o0 |
                                                u8 n - 1 (its clubs c0 + j = ordinals o0 + j); no clubs: MKT_NOIDX */
@@ -47,7 +48,12 @@ typedef struct {
     int fh;                             /* (NAME.MKT's handle while the save writes it) */
     uint32_t bn;                        /* (the bytes waiting in win: the save's write buffer, MKT_WIN) */
     uint32_t loc[SM_SQUAD_CAP], slot[SM_SQUAD_CAP];     /* (mkt_records' scratch: PIDMAP locs, SMW5 slots) */
-    uint8_t ent[1 + SM_SQUAD_CAP][MKT_FILE_ENTRY];     /* (the slots' entries: PIDMAP's, then by first player) */
+    uint8_t ent[1 + SM_SQUAD_CAP][MKT_FILE_ENTRY];     /* (the slots' entries: PIDMAP's, then by first player;
+                                           loc .. ent, 916 B: mkt_h3_team's names scratch after its fetch) */
+    uint32_t hpid[SM_SQUAD_CAP];        /* mkt_h3_team's scratch: the club's pids, q, roles, the frame, and per */
+    uint16_t hq[SM_SQUAD_CAP];          /* slot the record it found there: FNV-1a of nat +0 + name +3..+24, then */
+    uint8_t hrole[SM_SQUAD_CAP], hout[16], hkeep[16][12];  /* +2, +27, +33..+37 (the game's bytes), held (name) */
+    uint8_t hrec[SM_SQUAD_CAP - 14][MKT_PL];          /* (the hidden real players' records: their names, the clash rule) */
 } MktCtx;
 
 typedef struct { uint32_t off, n; uint8_t *dst; } MktCut;
@@ -76,6 +82,7 @@ int mkt_start(uint32_t key, uint32_t seed, uint8_t profile, uint32_t season);
 int mkt_hpid(const uint8_t *ct);         /* (after a fresh start: careerTeam's slots -> pids) */
 int mkt_locs(uint32_t c, uint32_t *where, uint32_t *pid);         /* (mkt_records' halves, h3) */
 int mkt_fetch(uint32_t n, const uint32_t *pid, uint8_t *const *dst, uint32_t *got);
+int mkt_h3_team(uint8_t *t, const uint8_t *sr);  /* (h3: a CPU club's 684-B record from SmWorld; mkth3.c part 3) */
 void mkt_stop(void);
 /* MKT_TEST builds only (MKT_H4, never in a release): BIOS ticks at the phase boundaries of a market start / load
    (Regia 14/11: the load's split) - 0 the load's start, 1 the .CAR's FNV, 2 MARKET.BIN, 3 SMW5.DAT, 4 PIDMAP.W5,

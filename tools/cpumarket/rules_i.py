@@ -72,6 +72,8 @@ SQUAD_MIN, SQUAD_MAX = R.SQUAD_MIN, R.SQUAD_MAX
 XI = R.XI
 ROLE_MIN = R.ROLE_MIN
 ROLE_TARGET = R.ROLE_TARGET
+SE_FILL_MAX = 256                       # (MC 15/11 c2: a season end's youth fills at most - sm_room's reserve; measured
+                                        #  max 20 / 21 / 26 per end, 3 seeds x 20 seasons realistic: x4 -> 104, floor 256)
 TARGETS = {r: max(R.ROLE_MIN[r], round(R.ROLE_TARGET[r] * R.TARGET_SIZE / sum(R.ROLE_TARGET.values())))
            for r in ROLES}
 
@@ -189,6 +191,7 @@ CONSTS = {  # the scalar rules: swosmarket.h's #defines (checked against it by t
     'SM_NEED_BELOW16': NEED_BELOW16, 'SM_CANDIDATES': CANDIDATES, 'SM_SURPLUS_AGE': SURPLUS_AGE,
     'SM_SATIATION16': SATIATION16, 'SM_SATIATION_MAX': SATIATION_MAX, 'SM_EXODUS_STREAK': EXODUS_STREAK,
     'SM_RULES_VERSION': RULES_VERSION, 'SM_LG_STEP': LG_STEP, 'SM_LG_BMAX': LG_BMAX, 'SM_LG_KMAX': LG_KMAX,
+    'SM_SE_FILL_MAX': SE_FILL_MAX,
 }
 
 

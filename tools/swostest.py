@@ -35905,7 +35905,8 @@ def mkt_age_check(s, errs, info, toggles=0, want=None):
     return row
 
 
-def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False, started=None, ageing=False):
+def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False, started=None, ageing=False,
+               match=False):
     """A new World 2026-27 career with the row set to `profile` (from DISATTIVATO, M-c: 0 FIRE x1 = REALISTICO, 1 FIRE
     x2 = TRANQUILLO, 2 FIRE x3 = the whole cycle back to DISATTIVATO), then
     the timed save NAME (mkt_timed_save) at CYCLES = MKT_CYCLES. keep(s) after the save (the session still up).
@@ -35916,7 +35917,8 @@ def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False
     files = dict(files, **{'SETUP.DAT': setup_file(name, 0)})   # (World 2026-27 the default: CARRIERA's world)
     SPP_STEP = SPP_STEP or spp                  # (SWOS++: press() one tap at a time, as tac_name_swospp)
     try:
-        with Session(name, b, files, 'dump:3', timeout, timer=spp) as s:
+        with Session(name, b, files, 'dump:3', timeout, timer=spp, match=match) as s:   # (match: a match played for
+            #  real in keep - the feeder in it, as world8485's W8485_REALPLAY)
             if s.wait().outcome != 'dump':
                 errs.append(f'{name}: no first pause ({s.result})')
                 return None
@@ -36583,6 +36585,31 @@ def mkt_h3_world():
                 seen['kick'] += 1
             return seen['kick'] >= 3 or c[2] != 0
         try:
+            # (16/11: in a career GetTeamPointer misses the cache only for clubs outside it - the career's own league
+            #  is in it: the market's H3-file path is the world view's. VISUALIZZA MONDO > EUROPA > INGHILTERRA >
+            #  PREMIER LEAGUE > STAT > VIS. SQUADRE (a list of 20 clubs of one file), a squad, MKT_H3W_IDLE s idle on it)
+            ok, msg = advance(s, lambda scr: 'VISUALIZZA MONDO' in scr.texts(), 20)
+            check(ok, f'club menu not reached: {msg}', errs)
+            view = []
+            if ok:
+                c0, t0 = rd(), tk()
+                for t in ('VISUALIZZA MONDO', 'EUROPA', 'INGHILTERRA', 'PREMIER LEAGUE', 'STAT', 'VIS. SQUADRE',
+                          os.environ.get('MKT_H3W_CLUB', 'ARSENAL'), 'idle'):
+                    if t == 'idle':
+                        s.send(f"dump:{os.environ.get('MKT_H3W_IDLE', '5')}")
+                    elif press(s, s.screen(), t, 3) is None:
+                        check(False, f'world view: {t} not reached ({s.screen().texts()[:8]})', errs)
+                        break
+                    c, tt = rd(), tk()
+                    view.append((t, c[0] - c0[0], c[1] - c0[1], (tt[0] - t0[0]) & 0xFFFF, tt[1] - t0[1]))
+                    c0, t0 = c, tt
+                info.append('world view: ' + ', '.join(f'{t} {c} calls / {d} rewrites / {k} ticks' for t, c, d, k, _ in view))
+                s.log.append('[h3v] ' + ' | '.join(map(str, view)))
+                for _ in range(8):                      # (back to the club menu)
+                    if 'VISUALIZZA MONDO' in s.screen().texts():
+                        break
+                    press(s, s.screen(), 'ESCI', 3) or s.send('esc dump:2')
+                last[:] = [rd(), tk()]
             ok, msg = advance(s, stop, int(os.environ.get('MKT_H3W_STEPS', '120')))
         finally:
             for k, v in old.items():
@@ -36590,6 +36617,8 @@ def mkt_h3_world():
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = v
+        if ok:
+            s.screen()                                  # (a fresh pause: advance's last one may be over)
         end = rd()
         info.append(f'advance: {msg}; h3calls {end[0]}, h3done {end[1]}, h3rc {end[2]}')
         check(ok, f'advance: {msg}', errs)
@@ -36605,7 +36634,7 @@ def mkt_h3_world():
                         + (f'; most {mx[2]} calls in {mx[4]} ticks on {mx[0]!r}' if mx else ''))
         s.log.append('[h3w] ' + ' | '.join(f'{t} m{int(m)} c{c} d{d} t{tk_} b{bb}' for t, m, c, d, tk_, bb in rows))
 
-    got = mkt_career('mkt_h3_world', b, files, 0, keep, errs, info, timeout=1800)
+    got = mkt_career('mkt_h3_world', b, files, 0, keep, errs, info, timeout=1800, match=True)
     check(got is not None, 'no career', errs)
     return not errs, '; '.join(errs + info)
 
@@ -36639,6 +36668,68 @@ def mkt_dpmi_free():
         check(f0 - f1 >= budget, f'before - after {f0 - f1} < SM_MEM_BUDGET {budget}', errs)
         info.append(f'memsize {os.environ.get("SWOSTEST_MEMSIZE", "32")} MB: DPMI largest free {f0} B ({f0 // 1024} KB) '
                     f'before the market, {f1} B ({f1 // 1024} KB) after; SM_MEM_BUDGET {budget} B')
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+def mkt_lowmem():
+    """4.3 the market under 16 MB (MC 16/11, 8e29002): DOSBox-X memsize 8 (MKT_LOWMEM_MB), the smallest machine the game
+    runs on. A new World 2026-27 career REALISTICO there: the career menu reached, the market off (no DPMI block: mkt_err
+    MKT_E_ALLOC), saved with MKT0.on 2 and no .MKT; loaded again there: no box, off, rc 2. A pair saved at the default
+    memsize (the market on) loaded at memsize 8: no box (no "DATA MISSING"), off, rc MKT_E_ALLOC, on 2; the career menu
+    shot (runs/mkt_lowmem_*/shots). IT only."""
+    x = it_only('mkt_lowmem')
+    if x:
+        return x
+    errs, info = [], []
+    b = mkt_build()
+    files = mkt_files(b)
+    sy = mkt_syms(b)
+    low = os.environ.get('MKT_LOWMEM_MB', '8')
+    old = os.environ.get('SWOSTEST_MEMSIZE')
+    alloc = -16                                 # (mkthook.h MKT_E_ALLOC)
+    try:
+        hi = mkt_career('mkt_lowmem_hi', b, files, 0, None, errs, [])
+        os.environ['SWOSTEST_MEMSIZE'] = low
+        st0 = {}
+
+        def started(s):                         # (the career menu, before the save: keep runs after it, main menu)
+            rd = lambda k, n: s.result.read(s.result.lin(sy[k]), n)
+            st0.update(ctx=struct.unpack('<I', rd('mkt_ctx', 4))[0], err=struct.unpack('<i', rd('mkt_err', 4))[0],
+                       on=rd('mkt_item', 8)[5], menu='TRASFERIMENTI' in s.screen().texts())
+            s.shot('mkt_lowmem_menu')
+        got = mkt_career('mkt_lowmem', b, files, 0, None, errs, [], started=started)
+        if not check(got and st0, 'no career at memsize ' + low, errs):
+            return False, '; '.join(errs)
+        car = got[1]
+        it = mkt_item_of(car)
+        check(st0['menu'] and not st0['ctx'] and st0['err'] == alloc and st0['on'] == 2,
+              f'new career at {low} MB: {st0} (want the menu, off, MKT_E_ALLOC, on 2)', errs)
+        check(it is not None and it[2] == 2 and not os.path.exists(car[:-4] + '.MKT'),
+              f'saved at {low} MB: MKT0 {it}, .MKT {os.path.exists(car[:-4] + ".MKT")}', errs)
+        info.append(f'new career at {low} MB: career menu, market off (MKT_E_ALLOC), saved MKT0.on 2, no .MKT')
+        cases = [('own', {os.path.basename(car): car}, os.path.basename(car)[:-4], 2)]
+        if hi and os.path.exists(hi[1][:-4] + '.MKT'):
+            cases.append(('pair', {os.path.basename(hi[1]): hi[1], os.path.basename(hi[1])[:-4] + '.MKT': hi[1][:-4] + '.MKT'},
+                          os.path.basename(hi[1])[:-4], alloc))
+        else:
+            errs.append('no pair saved at the default memsize')
+        for tag, fl, nm, rc in cases:
+            with Session(f'mkt_lowmem_{tag}', b, dict(files, **fl), 'dump:3', 600) as s:
+                if s.wait().outcome != 'dump':
+                    errs.append(f'{tag}: no first pause ({s.result})')
+                    continue
+                _, box, st = mkt_load(s, nm, b, False)
+                if st['menu']:
+                    s.shot(f'mkt_lowmem_{tag}_loaded')
+                check(box is None and st['menu'] and (st['rc'], bool(st['ctx']), st['on']) == (rc, False, 2),
+                      f'{tag} loaded at {low} MB: box {box}, {st} (want no box, rc {rc}, off, on 2)', errs)
+                info.append(f'{tag} loaded at {low} MB: no box, career menu, off, rc {st["rc"]}, on {st["on"]}')
+    finally:
+        if old is None:
+            os.environ.pop('SWOSTEST_MEMSIZE', None)
+        else:
+            os.environ['SWOSTEST_MEMSIZE'] = old
     return not errs, '; '.join(errs + info)
 
 

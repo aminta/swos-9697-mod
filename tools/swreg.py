@@ -87,6 +87,9 @@ MKTAGE_AT = 0x20100                     # here for 42-drp / 42-sp (their swreg l
 MKTAGE_END = 0x22000                    # (MC 15/11: 0x20500 -> 0x21500, Mercato measured 0x205FB + floor + h3_team + sweep; +0x800 after TKUI;
                                         # 16/11 Mercato: page-aligned end, -0x100 after the tail shift: check_pages wants code in the
                                         # last page, the 256 B floor wants none in a 0x100 tail - both hold only at a page end)
+MKT_RELEASE = ('MKTHOOK', 'MKTLOAD', 'MKTAGE')   # 43-mktbin-rb only (MC 16/11): in a build that links the CPU market
+                                        # (build.log: mkt_loaded) obj4check classes these 4.3 bands as release bands (256 B floor);
+                                        # 42-int has no such line (unlinked there); DRP8D / S6 stay 4.3 (unlinked)
 GPLX_AT = 0x19E00                       # 4.2 GPLX "gplay overflow" (MC 15/11, obj1-room.md): gplx.c (gplay.c code out of the full
 GPLX_END = 0x1A100                      # gplay pages: the supercups' sc_rule); a RELEASE band, >= 256 B left; temporary address after
                                         # the MKT reservations and R17 (0x22000..0x22400, Panchina), packed at the rc freeze

@@ -16,7 +16,9 @@ On every exe (obj4 = the engine object; its file pages = OBJ4_PAGES of that buil
      the build's log gives inside it for that exe - 'obj4+0xA..0xB', 'obj4+0xA (N B') - so zero-filled tables that the
      log reports count as used; a band holding other bands (SLOW: NAMEFIT, TRIAL, BOX) owns up to the first of them.
      Older bands (REG, CONTI4, NAMEFIT, BOX...) get their free bytes listed as info;
- (c) a test-only band ('(test)' in its map row) and a 4.3 reservation ('(4.3)') have no byte in a release exe.
+ (c) a test-only band ('(test)' in its map row) and a 4.3 reservation ('(4.3)') have no byte in a release exe -
+     except swreg.MKT_RELEASE (43-mktbin-rb, MC 16/11) in a build that links the market (build.log, market_linked):
+     those are release bands there, (b) with the 256 B floor.
 Band classes come from the obj4 map only (MC 15/11): never inferred from what a build linked.
 Bands come from tools/swreg.py: every NAME_AT with a NAME_END (or NAME_SIZE), whatever the branch defines; bands named
 in the obj4 map but absent from this swreg are listed as 'not in swreg' (info). --allow NAME: a zero page inside that
@@ -100,8 +102,12 @@ def bands(mod=None):
     return sorted(out, key=lambda b: (b[1], b[2]))
 
 
-def kind(name):
+def kind(name, linked43=()):
+    """linked43: the 4.3 bands this build links as release bands (MC 16/11, 43-mktbin-rb only: swreg.MKT_RELEASE in a
+    build whose log shows the market linked - market_linked)"""
     c = dict(map_rows()).get(name, 'release')        # (bands outside the map: release, as REG / SLOW / T3)
+    if c == '4.3' and name in linked43:
+        return 'release'
     return {'test': 'test-only', '4.3': 'unlinked (4.3)'}.get(c, 'release')
 
 
@@ -142,7 +148,13 @@ def log_items(log_text):
     return out
 
 
-def check_obj4(o4, bl, extents=(), allow=(), items=()):
+def market_linked(log_text):
+    """A release build.log that links the CPU market (4.3): the .CAR trailer line lists its load callback mkt_loaded
+    (mkthook.place, only with mkthook.on())"""
+    return bool(re.search(r'after load / new:[^;]*\bmkt_loaded\b', log_text))
+
+
+def check_obj4(o4, bl, extents=(), allow=(), items=(), linked43=()):
     """o4: obj4's file bytes; bl: bands(); extents: [(start, end)] of the log; items: the log's 'engine item' extents
     (log_items: live items, counted even when one spans a whole band, e.g. ST). -> (fails, infos, rows):
     rows = [(name, kind, at, end, used_end or None, free or None)]."""
@@ -165,7 +177,7 @@ def check_obj4(o4, bl, extents=(), allow=(), items=()):
         else:
             fails.append('(a) ' + msg)
     for n, a, e0 in bl:
-        k = kind(n)
+        k = kind(n, linked43)
         inner = [a2 for n2, a2, e2 in bl if n2 != n and a < a2 and e2 <= e0]
         e = min(inner) if inner else e0         # (a band holding others - SLOW's page 13 - owns up to the first one:
         nz = [i for i in range(a, min(e, size)) if o4[i]] if a < size else []
@@ -199,12 +211,16 @@ def check_release(rel, mod=None, allow=()):
     logp = os.path.join(rel, 'build.log')
     lt = open(logp, errors='replace').read() if os.path.exists(logp) else ''
     ext, its = log_extents(lt), log_items(lt)
+    if mod is None:
+        import swreg as mod
+    l43 = tuple(getattr(mod, 'MKT_RELEASE', ())) if market_linked(lt) else ()
     out, bad = [], 0
     names = {b[0] for b in bl}
     miss = [n for n in map_bands() if n not in names]
     out.append(f'obj4check {rel}: {len(bl)} bands from swreg; obj4 map bands not in this swreg: {", ".join(miss) or "none"}')
     out.append('obj4 map classes: test-only ' + (', '.join(n for n, c in map_rows() if c == 'test') or 'none')
-               + '; 4.3 ' + (', '.join(n for n, c in map_rows() if c == '4.3') or 'none') + f' ({_MAP["path"]})')
+               + '; 4.3 ' + (', '.join(n for n, c in map_rows() if c == '4.3') or 'none') + f' ({_MAP["path"]})'
+               + (f'; linked as release bands (the market is in this build): {", ".join(l43)}' if l43 else ''))
     first_rows = None
     for x in EXES:
         p = os.path.join(rel, x)
@@ -214,7 +230,7 @@ def check_release(rel, mod=None, allow=()):
             continue
         L = le.LE(p)
         o4 = L.obj_bytes(4)
-        f, i, rows = check_obj4(o4, bl, ext.get(x, []), allow, its.get(x, ()))
+        f, i, rows = check_obj4(o4, bl, ext.get(x, []), allow, its.get(x, ()), l43)
         bad += bool(f)
         out.append(f'{x}: OBJ4_PAGES {L.obj(4).npages:#x} (file {len(o4):#x}), {"FAIL" if f else "OK"}'
                    + (f' - {len(f)} finding(s)' if f else '') + ('' if x in ext else ' (no build.log section)'))

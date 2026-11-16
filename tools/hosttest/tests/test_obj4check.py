@@ -238,3 +238,34 @@ def test_obj4check_live_item_page():
     f3, i3, _ = oc.check_obj4(o3, BL, ex3)
     assert any(x.startswith(f'(a) zero page obj4+{p3:#x}') for x in f3) and not any('logged extent' in x for x in i3), (f3, i3)
     return True, 'ST page used via its logged extent; without the log line it FAILs (a); a whole-band log range FAILs (a)'
+
+
+def test_obj4check_market_linked():
+    """43-mktbin-rb (MC 16/11): in a build whose log links the market (mkt_loaded), swreg.MKT_RELEASE bands are release
+    bands - bytes allowed, the 256 B floor checked; without that log line they stay 4.3 ((c) on any byte); DRP8D stays
+    4.3 either way."""
+    rel = tuple(getattr(swreg, 'MKT_RELEASE', ()))
+    if not rel:
+        return True, 'SKIP: no swreg.MKT_RELEASE on this branch'
+    on = 'exe: .CAR trailer C7 (...; after load / new: st_ovr, mkt_loaded, tr_new; before save: tk_save)\n'
+    assert oc.market_linked(on) and not oc.market_linked('exe: .CAR trailer C7 (after load / new: st_ovr, tr_new)\n')
+    o = clean()
+    n0 = len(o)
+    o += bytes(max(0, -(-B['DRP8D'][1] // 0x1000) * 0x1000 - len(o)))
+    for p in range(n0 // 0x1000, len(o) // 0x1000):             # (the added pages: a byte in each, outside MKTHOOK's
+        if not (B['MKTHOOK'][0] <= p * 0x1000 + 0x10 < B['MKTHOOK'][1]):  # floor test; (a) is not this test's)
+            o[p * 0x1000 + 0x10] = 0x90 if not (B['DRP8D'][0] <= p * 0x1000 + 0x10 < B['DRP8D'][1]) else 0
+    a, e = B['MKTHOOK']
+    o[a:a + 0x400] = b'\x90' * 0x400
+    f0, _, _ = oc.check_obj4(o, BL)
+    assert any(x.startswith('(c) unlinked (4.3) band MKTHOOK') for x in f0), f0
+    f1, _, rows = oc.check_obj4(o, BL, linked43=rel)
+    assert not any('MKTHOOK' in x for x in f1 if not x.startswith('(a)')), f1
+    assert dict((n, k) for n, k, *_ in rows)['MKTHOOK'] == 'release', rows
+    o[e - 0x80:e] = b'\x90' * 0x80                               # (128 B under its end: under the floor)
+    f2, _, _ = oc.check_obj4(o, BL, linked43=rel)
+    assert any(x.startswith('(b) band MKTHOOK') and '0 B free' in x for x in f2), f2
+    o[B['DRP8D'][0] + 4] = 0xC3
+    f3, _, _ = oc.check_obj4(o, BL, linked43=rel)
+    assert any(x.startswith('(c) unlinked (4.3) band DRP8D') for x in f3), f3
+    return True, f'{", ".join(rel)}: release when the market is linked (floor caught), 4.3 otherwise; DRP8D stays 4.3'

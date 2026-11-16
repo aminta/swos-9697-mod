@@ -734,3 +734,31 @@ languages). Never give these a release dir (forced scenarios self-build); TPE_BU
 TPE_RECHECK=1 reads a kept run dir again without a game run (scenario development only; any edit of the tree changes
 the build key, so a recheck needs TPE_BUILD).
 
+
+## Takers (B) / (C): the CHI TIRA? windows (42-takers, 2026-11-16)
+Eight scenarios written before the exe code (brief: internal/handoff/takers-scenarios.md). `TAKERS_BUILD` = a release
+dir built with HOSTTEST_SYMS=1; unset, or a label of `TK_ONE / TK_WIN / TK_WSEL / TK_PRNEXT` not in its syms.json
+(`takers` module): `SKIP: <label> not built`, never a FAIL. One run per language (`SWOSTEST_UI=it|en|fr|de`).
+- `takers_prpick_fk / _pen / _cor / _esc` (B): `practice_play(kind, 'att', esc_at=4)` with a step hook
+  (`PRACTICE_PROBE[1]`, every step of its loop) that opens the window once, between attempts 1 and 2 (PR_WORK NT 1,
+  no award pending): keeper row refused (free kicks, corners) / taken (penalties), 2 down + fire, or ESC. The taker
+  is read at each attempt's last gameStatePl 102 sample (settled, as practice_takers).
+- `takers_inmatch_one / _cpu / _off`, `takers_sentoff` (C): the friendly HAMBURG - WERDER BREMEN (`takers_match`).
+What the harness does, so what the exe must honour:
+- **Bench key** = `bench1Called` (top, PgDn) / `bench2Called` (bottom, PgUp) poked on a pause (`takers_open`, as
+  `bench_open`), never a scancode: the window must start from those flags, read before BenchCheckControls clears them
+  in play. TK_WIN 1 within 30 frames; currentGameTick frozen while it is open; the window keeps polling the keys
+  (the feeder's waits count input calls: a loop that reads none times the run out).
+- **Rows**: row k = the k-th ordinal on the pitch (keeper = row 0; sent-off players not listed), TK_WSEL = the row
+  under the cursor; up / down move it, fire picks, ESC shuts the window without ending the match / the practice.
+  TK_PRNEXT / TK_ONE hold the FILE index (PlayerInfo.playerIndex). A penalty pick of the keeper needs ordinal 1 in
+  the hook (today (A) looks at 2..11).
+- **Forced set piece in a match** (`takers_force`): a CORNER, by pr_poke's pokes (ball past the goal line at x 150 /
+  520, lastTeamPlayed = the defending team) until the game awards it. No poke gives a free kick: the foul forcing is
+  pr_frame's code and needs PR_KIND, which would turn the window into (B)'s. A free-kick test switch in the exe would
+  let `takers_force` use it.
+- **Off**: TK_W poked to 0 through `takers_state()['W_AT']`. **Sent off**: the sprite's + 6Ch = 1 (the hook's own
+  test) and PlayerInfo cards = 3. **CPU side**: when both friendly teams are human the other one's playerNumber /
+  playerCoachNumber are poked to 0.
+- **Title** (optional until built): `takers.TW_TEXTS[lang]['fk' | 'pen' | 'cor' | 'match']` compared with the
+  zero-terminated text at label `TK_WTXT`; missing: a note, no FAIL.

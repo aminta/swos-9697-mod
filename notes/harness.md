@@ -739,3 +739,18 @@ languages). Never give these a release dir (forced scenarios self-build); TPE_BU
 TPE_RECHECK=1 reads a kept run dir again without a game run (scenario development only; any edit of the tree changes
 the build key, so a recheck needs TPE_BUILD).
 
+## Position traits (4): RB / LB half out-of-position loss (trrb, 2026-11-16)
+`tools/trrb.c` / `trrb.py`, design `notes/4.2-trrb.md`. Linked in every build with the RUOLI row; all of it behind GP_RUOLI
+(+ its own SWOS++ and training-game gates), so a release build needs no switch. Build switches (modver BUILD_SWITCHES,
+cleared by buildrel.sh): `TRRB_OFF=1` = the exe without the module (structural OFF), `TRRB_XROW="M,D,8,50"` = one more
+table row, which the build must REFUSE (trrb.check: the table is exactly trrb.APPROVED).
+- Host tests (no DOSBox, ~1 min): `HT_TRRB_EXE=c/<a HOSTTEST_SYMS build>/SWOS/ITALIAN.EXE [HT_TRRB_OFF_EXE=c/<the same tree
+  built with TRRB_OFF=1>/SWOS/ITALIAN.EXE] python3 tools/hosttest/run.py -k trrb`: test_trrb_grid (position x slot x tactic,
+  the arithmetic, RUOLI NO / SWOS++ / training = the game's price, the real `call GetPlayerPrice` hook), test_trrb_adjust
+  (AdjustPlayerSkills' price = the squad screen's byte; a poked partial-mask row), test_trrb_badrow (the refusal),
+  test_trrb_structural (the three calls; with the OFF exe: obj1 equal but 12 bytes). Default exe: the HTW fixture (SKIP
+  until mkfixtures rebuilds it from a tree with trrb).
+- In a DOSBox scenario: switch the traits on as above (GM_RUOLI_SI=1 or poke GP_RUOLI), field an RB in slot 5 (shirt 6)
+  of a human team; the player's byte +4Dh in the team record (the squad screen's price) and his 7 skills in the game
+  player header (+45h) are what the host test reads. `syms['trrb']`: `trrb_band` (state 8 B + the rows), the hooks, `S.*`
+  (the sites and the game's routines), `X.*` (the game's symbols).

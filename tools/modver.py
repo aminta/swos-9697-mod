@@ -58,6 +58,7 @@ RELEASE_ON = ('DBEDIT', 'STARS', 'DBSC')            # 4.3 (MC 24/11): switches t
 RELEASE_ON_LOG = {'DBEDIT': r'exe: DATABASE editor db_ovl ', 'STARS': r'exe: stars: obj4\+', 'DBSC': r'exe: DB editor screen '}
 RELEASE_ON_BAND = {'DBEDIT': 'DBED', 'STARS': 'STARS', 'DBSC': 'DBSC'}   # (the obj4 band each one links into: swreg)
 assert not set(RELEASE_ON) & set(BUILD_SWITCHES), 'modver: a RELEASE_ON switch is a BUILD_SWITCH (buildrel clears those)'
+BUILD_SWITCHES += ('TRRB_OFF', 'TRRB_XROW')         # 4.2 traits (4), trrb.py: the exe without it (structural OFF); one more table row (the build must refuse it)
 
 
 def is_test():

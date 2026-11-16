@@ -245,6 +245,11 @@ with Fable and, where it helps, hand the work to Fable.
       reads team files for their colours only - nothing but teamFileBuffer may change) and the editor's **db_raw**
       (DBO_RAW: the pristine read, no overlay). pgroups' `call RI_AFTER` (label pg_riafter) chains dbedx's second pass
       db_after_hook after ripool's ri_after.
+    - trrb.py (4.2 traits (4), notes/4.2-trrb.md): both `call GetPlayerPrice` (AdjustPlayerSkills; cseg_8FA09 = the squad
+      screen's / CalculateViewResult's slot price) -> trrb_gpp_hook, AdjustPlayerSkills' `call ScaleSkill` -> trrb_ss_hook
+      (obj4 TRRB band). A later out-of-position trait is a ROW of trrb.c's table (+ trrb.APPROVED), not another hook; any
+      other hook on these calls chains through lepatch.call_target. (difficulty.py's K1 / K2 are inside ScaleSkill /
+      AdjustPlayerSkills, not on these calls.)
 
 25. **Inline asm in Mod C under `__i386__`** (MC 11/11, after 42-strmap's sm_dos broke the engine's rules-check): any
     `__asm__` in a Mod C file that the engine's host tests compile (rules-check includes gplay.c; the host suite's cc

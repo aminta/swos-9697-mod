@@ -498,6 +498,9 @@ def patch_exe(src, dst, remap, lang='it'):
     if frchoose.on():
         fr_end = swreg.FRCH_END if __import__('frnd').on() else frchoose.band(True)[1]   # (swreg data, MC 17/11)
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-fr_end // 0x1000))
+    import trrb
+    if trrb.on():                                      # 4.2 position traits (4) (MC 16/11): the TRRB band (ceiling page 0x1F)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, trrb.page_end() // 0x1000)
     import tcache                                      # 4.2 team cache bound (MC 16/11): its code in obj3's chain (option A);
     tcache.register()                                  # here: the load's count check (after_process), the refs reset
     swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.COS4_END // 0x1000))   # 4.3 COS4 (zones.py's code, MC 22/11): every build
@@ -1071,6 +1074,8 @@ def patch_exe(src, dst, remap, lang='it'):
     trhead.patch(p, lang)                        # compares (after setpieces: its labels and CEIL sites)
     import gkengine                              # 4.3 keeper skills: the GKSK band + 4 obj1 sites (after setpieces' SPB, gameplay's GP_GKSK)
     gkengine.patch(p, lang)
+    import trrb                                  # 4.2 position traits (4): RB / LB half out-of-position loss (after gameplay:
+    trrb.patch(p)                                # it reads GP_RUOLI; the TRRB band, three `call` sites in obj1)
     import spmeter                               # (M3 corner meter: SP_METER test builds only, after difficulty's df_frame)
     spmeter.patch(p, lang)
     assert not difficulty.LABELS.get('df_add') or setpieces.LABELS.get('sp_add') or setpieces.LABELS.get('sp_tabg'), \

@@ -130,6 +130,9 @@ def test_instcheck():
         return False, 'probe failed: ' + (p.stderr or p.stdout)[-300:]
     worlds = {int(k): v for k, v in json.loads(line[4:]).items()}
     errs, info = [], []
+    stray = instcheck.groups(['MAP128.DAT', 'AB001.DAT', 'RS5001.DAT', 'RS5002.DAT'])
+    if sorted(stray) != sorted([('RS5#.DAT', [1, 2]), ('MAP128.DAT', []), ('AB001.DAT', [])]):
+        errs.append(f'only the stems {instcheck.HASH_STEMS} may be grouped as STEM#.EXT: {stray}')
     if 5 not in worlds or not any(n.startswith('XP5') for n in worlds[5]):
         errs.append('world 5 has no XP5 files on this data')
     for w, files in sorted(worlds.items()):

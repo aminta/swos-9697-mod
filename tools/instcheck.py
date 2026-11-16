@@ -30,7 +30,7 @@ inst_chk:                               ; called first in cont_check (D7 = the l
     cmp byte [esi], 0                   ; in the prefix (4.3: RS5#.DAT, XP5#.DAT) is where the nnn goes, the rest
     je .ok                              ; after it
     mov edi, inst_name
-    xor ebp, ebp
+    xor ebp, ebp                        ; (ebp: the '#' place or 0; the caller's ebp is kept by the pushad above)
 .cp:
     lodsb
     cmp al, '#'
@@ -138,6 +138,9 @@ def files(w):
     return out
 
 
+HASH_STEMS = ('RS5', 'XP5')  # the only 'STEMnnn.EXT' stems grouped (Panchina 16/11: no accidental MAP128.DAT group)
+
+
 def groups(names):
     """[(prefix, [numbers])]: names 'STEM.nnn' grouped by stem (nnn < 256); 4.3 (MC 16/11, OBJ1MV room): names
     'STEMnnn.EXT' (RS5nnn.DAT, XP5nnn.DAT) grouped as 'STEM#.EXT' ('#': the number's place); the others alone (no
@@ -148,7 +151,7 @@ def groups(names):
         m2 = None if m else re.fullmatch(r'([A-Z][A-Z0-9]*?)(\d{3})(\.[A-Z0-9]+)', n)
         if m and int(m.group(2)) < 256:
             by.setdefault(m.group(1), []).append(int(m.group(2)))
-        elif m2 and int(m2.group(2)) < 256:
+        elif m2 and m2.group(1) in HASH_STEMS and int(m2.group(2)) < 256:
             by.setdefault(m2.group(1) + '#' + m2.group(3), []).append(int(m2.group(2)))
         else:
             out.append((n, []))

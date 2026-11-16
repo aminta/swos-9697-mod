@@ -1269,12 +1269,27 @@ def test_mktbin_load_half():
     assert h.call(S['mkt_save_car'], h.put_str(b'SAVE3.CAR')) == 0
     r, x, nb = load(b'SAVE3.CAR')
     assert r == 0 and x and _hash(h, x) == m3 and nb == 0, B.MKT_ERR.get(r, r)
+    # MC 16/11 (memsize 8, under 16 MB): no DPMI block is no missing data - a new career there starts with on 2 and no
+    # box; a good pair loaded there: MKT_E_ALLOC, on 2, no box (no "DATA MISSING"); the season end tries again: still
+    # no memory -> on 2, quiet; memory back -> on 1, the market fresh at that season
+    h.call(S['mkt_stop'])
+    h.dpmi_fail = True
+    b0 = boxes()
+    h.call(S['mkt_new_in'], 5, pct)
+    assert not h.u32(S['mkt_ctx']) and item() == good[:2] + (2, 0) and boxes() == b0, ('low memory new', item())
+    r, x, nb = load(b'SAVE3.CAR')
+    assert r == E['MKT_E_ALLOC'] and not x and nb == 0 and item() == good[:2] + (2, 0), ('low memory load', r, nb, item())
+    r = h.call(S['mkt_restart_in'], 5, pct, 4)
+    assert (r - (1 << 32) if r >= 1 << 31 else r) == E['MKT_E_ALLOC'] and item() == good[:2] + (2, 0) and boxes() == b0
+    h.dpmi_fail = False
+    assert h.call(S['mkt_restart_in'], 5, pct, 4) == 0 and item() == good + (0,) and h.u32(S['mkt_ctx'])
     h.call(S['mkt_stop'])
     assert h.dpmi_block is None and h.dpmi_allocs == h.dpmi_frees
     return True, (f'pair {len(car)} + {len(mk)} B loads back = saved (hashes {mem[0]:08x} {mem[1]:08x}), saves again '
                   f'byte-identical; {len(out)} refusals (box, off, on 2, no block): ' + ', '.join(out)
                   + '; a cut save\'s MK! recovered, MK$ dropped; on 0 (OFF / pre-4.3): silent off, a DISATTIVATO start: no market, no .MKT; on 2 / world 4 / .SEA: nothing read; restart at 3 = fresh, '
-                  f'its pair loads back; DPMI {h.dpmi_allocs} allocs = frees')
+                  f'its pair loads back; no DPMI memory (memsize 8): new / load on 2 with no box, the season end retries; '
+                  f'DPMI {h.dpmi_allocs} allocs = frees')
 
 
 def test_mktbin_load_name():

@@ -137,6 +137,8 @@ the same full name; now and then such a name can be the same as a famous player'
 - Starting a new World 2026-27 career with the CPU market on takes a few seconds too: the line says PLEASE WAIT:
   PREPARING MARKET (ATTENDERE: PREPARAZIONE MERCATO, PATIENTEZ: PREPARATION MERCATO, BITTE WARTEN: MARKT WIRD
   VORBEREITET).
+- The CPU transfer market needs at least 16 MB of memory (the DOSBox and MiSTer default). With less, the game runs
+  with the market off, with no message; it starts by itself at a season end on a machine with enough memory.
 
 ## Italiano
 
@@ -238,3 +240,6 @@ famoso di un'altra squadra.
 - Anche iniziare una nuova carriera del Mondo 2026-27 con il mercato CPU attivo richiede qualche secondo: la riga
   dice ATTENDERE: PREPARAZIONE MERCATO (PLEASE WAIT: PREPARING MARKET, PATIENTEZ: PREPARATION MERCATO, BITTE WARTEN:
   MARKT WIRD VORBEREITET).
+- Il mercato CPU ha bisogno di almeno 16 MB di memoria (quella predefinita di DOSBox e del MiSTer). Con meno, il
+  gioco va con il mercato spento, senza messaggi; il mercato parte da solo a una fine stagione su una macchina con
+  abbastanza memoria.

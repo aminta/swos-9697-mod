@@ -14,7 +14,8 @@
         market off, silently - no box, nothing read, never restarted.
      on 2 (MKT_ON_WAIT: the fallback already taken, saved so): the market stays off, no box.
    The fallback (MC 13/11 S3; MC 14/11: never half applied): any refusal frees the whole block (mkt_stop: nothing of
-   the .MKT stays), MKT0.on = 2, the warning box in the exe's language; the .CAR loads intact, the game as without a
+   the .MKT stays), MKT0.on = 2, the warning box in the exe's language (not for MKT_E_ALLOC, no DPMI memory: a machine
+   under 16 MB, MC 16/11 - silent, as a new career there, which starts with on 2); the .CAR loads intact, the game as without a
    market. A stale NAME.MKT is not deleted (the pairing refuses it). mkt_restart(season), at the career's next season
    end (its hook: with the season-end hooks), starts a fresh market at that season (sm_init(seed, profile, S)) and sets
    on 1: the next save writes a new pair.
@@ -219,8 +220,10 @@ void mkt_new_in(uint32_t world, const uint8_t *ct)
     mkt_item.on = MKT_ON;
     mkt_wait(2);
     MKT_TICK(1);                        /* (MC 14/11: the NEW CAREER start's time, in the load's slots 1..7) */
-    if (!mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, 1) && (r = mkt_hpid(ct)) < 0)
+    if (!(r = mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, 1)) && (r = mkt_hpid(ct)) < 0)
         mkt_stop(), mkt_err = r;        /* (hpid: careerTeam's slots -> pids; MKT_E_SRC = a half-applied install, off) */
+    else if (r == MKT_E_ALLOC)          /* (MC 16/11: less than 16 MB - no DPMI block: the market waits, on 2, saved so - */
+        mkt_item.on = MKT_ON_WAIT;      /*  no box at any load; each season end tries again, as the fallback) */
     MKT_TICK(7);
     mkt_wait(3);
 }
@@ -257,7 +260,8 @@ int mkt_load_car(const char *car, uint32_t world, const uint8_t *ct)
     if (r) {
         mkt_stop();
         mkt_item.on = MKT_ON_WAIT;
-        mkt_box();
+        if (r != MKT_E_ALLOC)           /* (MC 16/11: no DPMI memory is no missing data - no box, the market waits) */
+            mkt_box();
     }
     MKT_TICK(7);
     mkt_car_mem = 0;

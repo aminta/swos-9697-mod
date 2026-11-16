@@ -53,6 +53,7 @@
 #define SM_LG_STEP               44
 #define SM_LG_BMAX               128
 #define SM_LG_KMAX               24
+#define SM_SE_FILL_MAX           256
 
 /* per role G D M A */
 #define SM_XI_INIT          {1, 4, 4, 2}

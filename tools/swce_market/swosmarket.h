@@ -470,7 +470,8 @@ extern const SmAbi sm_abi;             /* (sm_abi.c, i486 blob builds only) */
    buffer, the window / season-end arrays. The caps below are World 2026-27's measured maxima with their room
    (60,680 players shipped, np max 69,498 over 20 seasons + the youth room; 2,226 clubs); sm_init refuses a world
    past them with SM_E_NOMEM (the exe's "market off" path), so no career ever runs past the budget. */
-#define SM_MEM_BUDGET   2516582u            /* 2.4 MiB */
+#define SM_MEM_BUDGET   2520678u            /* 2.4 MiB + 4 KB (MC 16/11: the host's part for 4.3's
+                                               remaining items; the caps kept, DPMI only) */
 #define SM_BLOB_MAX     (50u * 1024u)       /* image + .bss (mkmarketbin.py refuses more; 47,748 B at ABI 4, 49,988 B
                                                at ABI 6 with C6). The most the table allows: SM_MEM_BUDGET -
                                                (SM_MEM_SUM - SM_BLOB_MAX) - the host's need (MC 13/11: raised when C6

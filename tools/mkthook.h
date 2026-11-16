@@ -62,6 +62,10 @@ typedef struct {
                                            world change */
     uint32_t h3calls, h3done;           /* (H3-file calls, rewrites done: the harness's counters) */
     int h3rc;                           /* (the last H3-file error, MKT_E_*: the harness reads it; 0 none) */
+    uint32_t swruns, swdone, swskip, swone;   /* H3-cache (MC 16/11): sweeps run, clubs rewritten, clubs the fresh
+                                           world's identity skipped, sweeps on the per-club path (no arena tail / the
+                                           test switch) - the harness's counters */
+    int swrc;                           /* (the last sweep error, MKT_E_*; 0 none) */
 } MktCtx;
 
 static inline void mkt_h3_forget(MktCtx *x)    /* (the world replaced or changed: every memo entry stale) */
@@ -72,8 +76,14 @@ static inline void mkt_h3_forget(MktCtx *x)    /* (the world replaced or changed
 }
 
 typedef struct { uint32_t off, n; uint8_t *dst; } MktCut;
-typedef struct { uint32_t seed; uint8_t profile, on, ageing, pad; } MktItem;   /* the 'MKT0' save item (ageing: bit 0 = SI,
-                                                                                  the AGEING row; the option's only home) */
+#define MKT_SW_MAX  161u                /* H3-cache: the cached records a sweep takes (careerworld's SEL_CAP 160 + currentTeam) */
+int mkt_h3_sweep(uint32_t fresh);       /* (mkth3.c; 0.. the clubs rewritten, or MKT_E_*) */
+typedef struct { uint32_t seed; uint8_t profile, on, ageing, dirty; } MktItem;   /* the 'MKT0' save item (ageing: bit 0 =
+                                           SI, the AGEING row; the option's only home. dirty (+7, MC 16/11): bit 0 set
+                                           right before the host writes SmWorld - sm_init at a start / restart, the
+                                           forced MKT_TEST move - and cleared when the H3-cache sweep after it is done;
+                                           a load sweeps only when the .CAR has it set. The NAME.MKT reader never sets it:
+                                           it restores a world the saved caches already show) */
 #define MKT_ON_NONE 0u                  /* MKT0.on: no item (a 4.2 .CAR, another world) */
 #define MKT_ON      1u                  /*  the market on, NAME.MKT paired with the .CAR at each save */
 #define MKT_ON_WAIT 2u                  /*  off: restarts at the career's next season end (MC 13/11 S3) */

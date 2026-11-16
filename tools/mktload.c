@@ -202,6 +202,28 @@ static void mkt_box(void)
 }
 #endif
 
+#ifdef MKT_H4
+/* (MC 16/11, MKT_TEST builds only - compiled out of a release) mkt_test_mv = { pid + 1, to club }: right after a new
+   career's start and sweep, player pid moves to club `to` through sm_note_move (price 0, as the host's own move) and
+   the sweep is withheld - MKT0.dirty 1: a save now carries an unswept SmWorld change, its load must sweep */
+__attribute__((section(".data"))) uint32_t mkt_test_mv[2] = { 0, 0 };
+__attribute__((section(".data"))) int mkt_test_rc = 1;
+
+static void mkt_test_move(void)
+{
+    MktCtx *x = mkt_ctx;
+    uint32_t i;
+    if (!x || !mkt_test_mv[0])
+        return;
+    for (i = 0; i < x->w.np && x->w.pl[i].pid != mkt_test_mv[0] - 1; i++)
+        ;
+    mkt_test_rc = i < x->w.np ? x->abi->note_move(&x->w, mkt_test_mv[0] - 1, (int32_t)mkt_test_mv[1], 0,
+                                                  x->w.pl[i].club, 0) : -1;
+    if (!mkt_test_rc)
+        mkt_item.dirty = 1;
+}
+#endif
+
 /* a new career (world: its world byte, ct: careerTeam's first two bytes): the item, the market on in World 2026-27,
    its first season prepared under the wait line "preparing the market" (MC 14/11: sm_init ~5 s at 13400) */
 void mkt_new_in(uint32_t world, const uint8_t *ct)
@@ -220,10 +242,16 @@ void mkt_new_in(uint32_t world, const uint8_t *ct)
     mkt_item.on = MKT_ON;
     mkt_wait(2);
     MKT_TICK(1);                        /* (MC 14/11: the NEW CAREER start's time, in the load's slots 1..7) */
-    if (!(r = mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, 1)) && (r = mkt_hpid(ct)) < 0)
-        mkt_stop(), mkt_err = r;        /* (hpid: careerTeam's slots -> pids; MKT_E_SRC = a half-applied install, off) */
-    else if (r == MKT_E_ALLOC)          /* (MC 16/11: less than 16 MB - no DPMI block: the market waits, on 2, saved so - */
-        mkt_item.on = MKT_ON_WAIT;      /*  no box at any load; each season end tries again, as the fallback) */
+    mkt_item.dirty = 1;                 /* (sm_init writes SmWorld: dirty until the sweep after it) */
+    if (!(r = mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, 1)) && ((r = mkt_hpid(ct)) < 0
+                                                                              || (r = mkt_h3_sweep(1)) < 0))
+        mkt_stop(), mkt_err = r;        /* (hpid: careerTeam's slots -> pids; MKT_E_SRC = a half-applied install, off; */
+    else if (r == MKT_E_ALLOC)          /*  the sweep: the caches from SmWorld, the fresh world's identity skipped) */
+        mkt_item.on = MKT_ON_WAIT;      /* (MC 16/11: less than 16 MB - no DPMI block: the market waits, on 2, saved so - */
+    mkt_item.dirty = 0;                 /*  no box at any load; each season end tries again, as the fallback) */
+#ifdef MKT_H4
+    mkt_test_move();                    /* (MC 16/11, MKT_TEST only: a forced CPU move, its sweep withheld: dirty) */
+#endif
     MKT_TICK(7);
     mkt_wait(3);
 }
@@ -257,6 +285,10 @@ int mkt_load_car(const char *car, uint32_t world, const uint8_t *ct)
         r = mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, 0);
         mkt_wait(3);
     }
+    if (!r && mkt_item.dirty & 1) {     /* (MC 16/11: a save that caught an unswept SmWorld change - only the .CAR's bit */
+        if ((r = mkt_h3_sweep(0)) >= 0) /*  decides; the NAME.MKT reader never sets it) */
+            r = 0, mkt_item.dirty = 0;
+    }
     if (r) {
         mkt_stop();
         mkt_item.on = MKT_ON_WAIT;
@@ -276,11 +308,14 @@ int mkt_restart_in(uint32_t world, const uint8_t *ct, uint32_t season)
     int r;
     if (world != 5 || mkt_item.on != MKT_ON_WAIT || !season)
         return 1;
+    mkt_item.dirty = 1;                 /* (sm_init writes SmWorld: dirty until the sweep after it) */
     if (!(r = mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, season))
-        && (r = mkt_hpid(ct)) >= 0)     /* (a clean hpid from careerTeam: nothing of the refused / missing .MKT) */
+        && (r = mkt_hpid(ct)) >= 0      /* (a clean hpid from careerTeam: nothing of the refused / missing .MKT) */
+        && (r = mkt_h3_sweep(0)) >= 0)  /* (not fresh: the caches hold the game's own squads of the waiting seasons) */
         r = 0, mkt_item.on = MKT_ON;
     else if (r < 0 && mkt_ctx)
         mkt_stop(), mkt_err = r;
+    mkt_item.dirty = 0;                 /* (swept, or the market still waiting: nothing unswept either way) */
     return r;
 }
 

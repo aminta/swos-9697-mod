@@ -120,9 +120,12 @@ class _Rec:
 ROOTS = ['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err', 'mkt_handle', 'mkt_line',
          'mkt_new_in', 'mkt_save_car', 'mkt_item', 'mkt_profile', 'mkt_seed_force',
          'mkt_load_car', 'mkt_restart_in', 'mkt_from_mkt', 'mkt_from', 'mkt_load_rc', 'mkt_load_fnv', 'mkt_boxes', 'mkt_mk', 'mkt_wbuf',
-         'mkt_car_hash', 'mkt_car_mem', 'mkt_wait', 'mkt_waits', 'mkt_waitp', 'mkt_rowseen', 'mkt_frame', 'mkt_names', 'mkt_h3_team']
+         'mkt_car_hash', 'mkt_car_mem', 'mkt_wait', 'mkt_waits', 'mkt_waitp', 'mkt_rowseen', 'mkt_frame', 'mkt_names', 'mkt_h3_team',
+         'mkt_sweep', 'mkt_h3_sweep', 'mkt_sw_rec', 'mkt_sw_n', 'mkt_sw_ct', 'mkt_sweep_one']
+HOST_ONLY = ('mkt_sw_rec', 'mkt_sw_n', 'mkt_sw_ct', 'mkt_sweep_one')   # (mkth3.c without MKT_SITES: the host cache + switch)
 
 
+MKT_SWEEP_EXT = {'MKT_SELP': 0xF900, 'MKT_NSEL': 0xF904, 'MKT_CURN': 0xF906, 'MKT_CURT': 0xF910}   # (to 0xFBBC)
 TMPL_AT = 0xFC00                        # (mkth3.c's mkt_tmpl, the exe's skill tables: the test writes them here)
 
 
@@ -141,6 +144,10 @@ def loader_image(defines=(), roots=ROOTS, externs=None):
         os.remove(src)
     p = _Rec()
     externs = dict({'mkt_tmpl': TMPL_AT}, **(externs or {}))
+    sites = '-DMKT_SITES' in defines
+    if sites:                                   # (the exe's flavour: the sweep reads the game's cache, MKT_SWEEP_EXT
+        roots = [r for r in roots if r not in HOST_ONLY]   #  by default: an empty cache, currentTeamNumber -1)
+        externs = dict(MKT_SWEEP_EXT, **externs)
     syms, end, bss = cobj.link(p, obj, 0, (1, 0x10000), externs={k: (1, v) for k, v in externs.items()},
                                roots=roots)
     assert not p.rels and end <= TMPL_AT, (p.rels, hex(end))
@@ -149,6 +156,8 @@ def loader_image(defines=(), roots=ROOTS, externs=None):
         img[off] = b
     for off, toff in p.ptrs:
         struct.pack_into('<I', img, off, LOADER_AT + toff)
+    if sites:
+        struct.pack_into('<H', img, externs['MKT_CURN'], 0xFFFF)
     if 'mkt_from' in syms and 'mkt_from_mkt' in syms:   # (season 0's reader: the pointer mkthook.load_patch writes)
         struct.pack_into('<I', img, syms['mkt_from'][1], LOADER_AT + syms['mkt_from_mkt'][1])
     if 'mkt_waitp' in syms and 'mkt_wait' in syms:     # (the wait line's pointer, as load_patch writes it)

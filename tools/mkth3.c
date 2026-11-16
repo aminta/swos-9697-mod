@@ -402,12 +402,32 @@ static uint32_t mkt_kfnv(const uint8_t *r)  /* a record's identity: FNV-1a of it
 }
 
 
+/* the market club a team record t is (its file number t[0], ordinal t[1]; e: its file code's key index entry), or
+   MKT_NOIDX: not one (no clubs of that file, an ordinal past them, the human's club or B team) */
+static uint32_t mkt_club_of(const MktCtx *x, const uint8_t *t, uint32_t e)
+{
+    uint32_t c;
+    if (e == MKT_NOIDX || t[1] < (e >> 16 & 0xFF) || t[1] - (e >> 16 & 0xFF) > e >> 24)
+        return MKT_NOIDX;
+    c = (e & 0xFFFF) + t[1] - (e >> 16 & 0xFF);
+    return c >= x->w.nc || x->w.human == c + 1 || x->w.human2 == c + 1 ? MKT_NOIDX : c;
+}
+
+static const uint8_t mkt_role8[8] = { SM_G, SM_D, SM_D, SM_D, SM_M, SM_M, SM_M, SM_A };   /* (+26 bits 5-7, GDDDMMMA) */
+
+static void mkt_sr_of(const uint8_t *t, uint8_t *sr)     /* a record's own slot roles (no name: no player) */
+{
+    uint32_t s;
+    for (s = 0; s < 16; s++)
+        sr[s] = t[76 + MKT_PL * s + 3] ? mkt_role8[t[76 + MKT_PL * s + 26] >> 5] : MKT_NOJ;
+}
+
 int mkt_h3_team(uint8_t *t, const uint8_t *sr)
 {
     MktCtx *x = mkt_ctx;
     MktCut cut[1];
     uint8_t e4[4], *dst[SM_SQUAD_CAP], *r, *o, cnt[8], face[MKT_GB], g[16];
-    uint32_t c, e, n, j, s, k, b, nb, where, here, got, fl, used[4], done = 0, gp[MKT_GB], ng = 0, nh = 0;
+    uint32_t c, n, j, s, k, b, nb, where, here, got, fl, used[4], done = 0, gp[MKT_GB], ng = 0, nh = 0;
     uint16_t gn[MKT_GB];
     const SmClub *cl;
     int rc;
@@ -417,11 +437,7 @@ int mkt_h3_team(uint8_t *t, const uint8_t *sr)
     cut[0] = (MktCut){ MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS + 4 * x->nc + 4 * (t[0] - 101u), 4, e4 };
     if ((rc = mkt_head(x, cut, 1)))
         return rc;
-    e = mkt_rd32(e4);
-    if (e == MKT_NOIDX || t[1] < (e >> 16 & 0xFF) || t[1] - (e >> 16 & 0xFF) > e >> 24)
-        return 0;
-    c = (e & 0xFFFF) + t[1] - (e >> 16 & 0xFF);
-    if (c >= x->w.nc || x->w.human == c + 1 || x->w.human2 == c + 1)
+    if ((c = mkt_club_of(x, t, mkt_rd32(e4))) == MKT_NOIDX)
         return 0;
     if ((rc = mkt_locs(c, &where, x->hpid)) < 0)
         return rc;
@@ -541,6 +557,156 @@ int mkt_h3_team(uint8_t *t, const uint8_t *sr)
 }
 
 
+/* ---- part 4: H3-cache, the sweep of the career's team caches (MC 16/11) -------------------------------------------
+   In a career every CPU club's squad comes from its cache (breakpoint run 16/11: GetTeamPointer 8195 calls, its file
+   path 2, both before the market starts), so after the host writes SmWorld the cached copies are rewritten here:
+   mkt_sweep(rec, n, ct, fresh) over n records (careerworld's cache selTeamsPtr[0..g_numSelectedTeams) + currentTeam).
+   Skipped: a record that is not a market club, the human's club or B team (w.human / human2), and any record with
+   careerTeam's team word (ct). The rest:
+   1. their key index entries in one SMW5 head pass, then every pid's PIDMAP loc in ONE PIDMAP pass (the scratch:
+      the engine arena's free tail - the sweep runs between engine calls and calls only q_skills / gen_pos, which take
+      no arena, so that tail is free at every sweep point; zeroed after). No room there, or the test switch
+      mkt_sweep_one: the per-club path, each club's own mkt_locs pass (the same locs: the same result);
+   2. fresh (a NEW CAREER start: the cache holds the shipped records, q as shipped): a club whose players are exactly
+      its shipped ones, each in the shipped slot he fills, is the identity - skipped, no file read;
+   3. every other: mkt_h3_team(t, sr), sr = the shipped record's slot roles (fresh: the record's own; else read from
+      the club's own team file, 32 one-byte cuts).
+   No Rand, no ticks. Returns the clubs rewritten, or the first MKT_E_* (swrc). */
+#if defined(MKT_H4) || !defined(MKT_SITES)
+__attribute__((section(".data"))) uint32_t mkt_sweep_one = 0;  /* (test switch, MC 16/11: force the per-club path) */
+#define MKT_SWEEP_ONE mkt_sweep_one
+#else
+#define MKT_SWEEP_ONE 0u
+#endif
+
+static int mkt_sr_file(MktCtx *x, const uint8_t *t, uint8_t *sr)  /* the shipped record's slot roles, from its file */
+{
+    MktCut cut[32];
+    uint8_t b[32];
+    uint32_t s, o = 2u + MKT_TEAM * t[1] + 76u;
+    int rc;
+    cut[0] = (MktCut){ MKT_SMW5_HEADER + MKT_FILE_ENTRY * (1u + t[0] - 101u), MKT_FILE_ENTRY, x->ent[1] };
+    if ((rc = mkt_head(x, cut, 1)))
+        return rc;
+    for (s = 0; s < 16; s++) {
+        cut[2 * s] = (MktCut){ o + MKT_PL * s + 3, 1, b + 2 * s };
+        cut[2 * s + 1] = (MktCut){ o + MKT_PL * s + 26, 1, b + 2 * s + 1 };
+    }
+    if ((rc = mkt_file_ok(x->ent[1], x->win, cut, 32)))
+        return rc;
+    for (s = 0; s < 16; s++)
+        sr[s] = b[2 * s] ? mkt_role8[b[2 * s + 1] >> 5] : MKT_NOJ;
+    return 0;
+}
+
+static int mkt_ident(uint32_t n, const uint32_t *lp, uint32_t here, const uint8_t *sr)
+{
+    uint32_t j, m = 0, s;
+    for (j = 0; j < n; j++) {               /* (every player shipped here: in a slot the record fills, once, or in */
+        s = lp[j] & 31;                     /*  the club's own XTRA block, 16.., hidden as shipped) */
+        if (lp[j] == MKT_NOLOC || (lp[j] & ~31u) != here || (s < 16 && (sr[s] == MKT_NOJ || m >> s & 1)))
+            return 0;
+        m |= s < 16 ? 1u << s : 0;
+    }
+    for (s = 0; s < 16; s++)                /* (and every slot it fills taken) */
+        if ((sr[s] != MKT_NOJ) != (m >> s & 1))
+            return 0;
+    return 1;
+}
+
+int mkt_sweep(uint8_t *const *rec, uint32_t n, const uint8_t *ct, uint32_t fresh)
+{
+    MktCtx *x = mkt_ctx;
+    uint8_t *z, sr[16], *t;
+    uint32_t *E, *K, *L = 0, k, j, c, m, tot = 0, npid = 0, one = MKT_SWEEP_ONE, done = 0, here, where, nz;
+    MktCut *cut;
+    const SmClub *cl;
+    int rc = 0;
+    if (!x)
+        return 0;
+    x->swruns++;
+    if (n > MKT_SW_MAX)
+        n = MKT_SW_MAX;
+    z = x->a.base + ((x->a.used + 15) & ~15u);
+    nz = x->a.size - (uint32_t)(z - x->a.base);
+    if (nz < n * (8 + sizeof(MktCut)))
+        return x->swrc = MKT_E_ROOM;        /* (never: the arena keeps >= SM_ARENA_MAX - its live part) */
+    E = (uint32_t *)z, K = E + n, cut = (MktCut *)(K + n);
+    for (k = m = 0; k < n; k++) {           /* 1. the key index entries */
+        E[k] = MKT_NOIDX;
+        if (rec[k][0] >= 101 && rec[k][0] < 101 + MKT_NCODE && !(rec[k][0] == ct[0] && rec[k][1] == ct[1]))
+            cut[m++] = (MktCut){ MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS + 4 * x->nc + 4 * (rec[k][0] - 101u), 4,
+                                 (uint8_t *)&E[k] };
+    }
+    if (m && (rc = mkt_head(x, cut, m)))
+        goto out;
+    for (k = 0; k < n; k++) {
+        E[k] = mkt_club_of(x, rec[k], E[k]);
+        K[k] = tot;
+        if (E[k] != MKT_NOIDX)
+            tot += x->w.cl[E[k]].n;
+    }
+    nz -= n * 8;
+    if (!one && nz >= (tot + 1) * sizeof(MktCut) + 4 * tot) {   /* the locs of all in one PIDMAP pass */
+        L = (uint32_t *)(cut + tot + 1);
+        cut[0] = (MktCut){ 16, 4, (uint8_t *)&npid };
+        for (k = 0; k < n; k++)
+            if ((c = E[k]) != MKT_NOIDX)
+                for (cl = &x->w.cl[c], j = 0; j < cl->n; j++) {
+                    L[K[k] + j] = MKT_NOLOC;
+                    cut[1 + K[k] + j] = (MktCut){ 32 + 3 * x->w.pl[cl->players[j]].pid, 3, (uint8_t *)&L[K[k] + j] };
+                }
+        if ((rc = mkt_file_ok(x->ent[0], x->win, cut, 1 + tot)))
+            goto out;
+        for (k = 0; k < n; k++)
+            if ((c = E[k]) != MKT_NOIDX)
+                for (cl = &x->w.cl[c], j = 0; j < cl->n; j++)
+                    if (x->w.pl[cl->players[j]].pid >= npid)
+                        L[K[k] + j] = MKT_NOLOC;
+    } else
+        one = 1;
+    x->swone += one;
+    for (k = 0; k < n; k++) {               /* 2-3. per club */
+        if ((c = E[k]) == MKT_NOIDX)
+            continue;
+        t = rec[k];
+        here = (uint32_t)(t[0] - 101u) << 16 | (uint32_t)t[1] << 5;
+        if (fresh) {
+            const uint32_t *lp = L ? L + K[k] : x->loc;
+            if (!L && (rc = mkt_locs(c, &where, x->hpid)) < 0)
+                goto out;
+            mkt_sr_of(t, sr);
+            if (mkt_ident(x->w.cl[c].n, lp, here, sr)) {
+                x->swskip++;
+                continue;
+            }
+        } else if ((rc = mkt_sr_file(x, t, sr)))
+            goto out;
+        if ((rc = mkt_h3_team(t, sr)) < 0)
+            goto out;
+        done++;
+    }
+    x->swdone += done;
+    rc = (int)done;
+out:
+    for (t = z; t < (L ? (uint8_t *)(L + tot) : (uint8_t *)(cut + n)); t++)
+        *t = 0;                             /* (the scratch zeroed after, MC 16/11: E, K, the cuts, the locs) */
+    if (rc < 0)
+        x->swrc = rc;
+    return rc;
+}
+
+#ifndef MKT_SITES                       /* (the host tests' cache: mkt_sw_rec[0..mkt_sw_n), careerTeam's word mkt_sw_ct) */
+__attribute__((section(".data"))) uint8_t *mkt_sw_rec[MKT_SW_MAX] = { 0 };
+__attribute__((section(".data"))) uint32_t mkt_sw_n = 0;
+__attribute__((section(".data"))) uint8_t mkt_sw_ct[2] = { 0, 0 };
+
+int mkt_h3_sweep(uint32_t fresh)
+{
+    return mkt_sweep(mkt_sw_rec, mkt_sw_n, mkt_sw_ct, fresh);
+}
+#endif
+
 /* H3-file (MC 15/11 Q1): GetTeamPointer's `call cseg_243BD` (the careerForeignMarketPlayers overrides over a team
    just found in teamFileBuffer, A0) chained - the previous target first, then mkt_h3_file: the market on and A0 a
    market club -> its 16 records rewritten by mkt_h3_team, sr from the loaded record's own positions (the shipped
@@ -558,10 +724,9 @@ void MKT_H3_PREV(void);
 
 int mkt_h3_file(void)
 {
-    static const uint8_t role[8] = { SM_G, SM_D, SM_D, SM_D, SM_M, SM_M, SM_M, SM_A };
     MktCtx *x = mkt_ctx;
     uint8_t *t = (uint8_t *)MKT_A0, sr[16];
-    uint32_t s, o;
+    uint32_t o;
     int rc;
     if (!x || !t)
         return 0;
@@ -573,10 +738,7 @@ int mkt_h3_file(void)
         mkt_h3_forget(x);
     else if (o < MKT_H3BITS && x->h3bits[o >> 5] >> (o & 31) & 1)
         return 0;
-    for (s = 0; s < 16; s++) {
-        const uint8_t *r = t + 76u + MKT_PL * s;
-        sr[s] = r[3] ? role[r[26] >> 5] : MKT_NOJ;
-    }
+    mkt_sr_of(t, sr);
     rc = mkt_h3_team(t, sr);
     if (rc < 0) {
         x->h3rc = rc;
@@ -591,4 +753,25 @@ int mkt_h3_file(void)
 
 __asm__(".globl mkt_h3_load\nmkt_h3_load:\n\tcall MKT_H3_PREV\n\tpushfl\n\tpushal\n\tcall mkt_h3_file\n\tpopal\n"
         "\tpopfl\n\tret\n");
+
+/* H3-cache in the exe: careerworld's team cache (selTeamsPtr -> g_numSelectedTeams records) + currentTeam (while
+   currentTeamNumber is not -1), careerTeam's word skipped (MKT_CT: careerTeam) */
+extern uint8_t *volatile MKT_SELP;      /* (the game's selTeamsPtr) */
+extern volatile uint16_t MKT_NSEL;      /* (g_numSelectedTeams) */
+extern volatile uint16_t MKT_CURN;      /* (currentTeamNumber) */
+extern uint8_t MKT_CURT[];              /* (currentTeam, a 684-B copy) */
+extern uint8_t MKT_CT[];
+
+int mkt_h3_sweep(uint32_t fresh)
+{
+    uint8_t *r[MKT_SW_MAX];
+    uint32_t n = MKT_NSEL, k;
+    if (n > MKT_SW_MAX - 1)
+        n = MKT_SW_MAX - 1;
+    for (k = 0; k < n; k++)
+        r[k] = MKT_SELP + MKT_TEAM * k;
+    if (MKT_CURN != 0xFFFFu)
+        r[n++] = MKT_CURT;
+    return mkt_sweep(r, n, MKT_CT, fresh);
+}
 #endif

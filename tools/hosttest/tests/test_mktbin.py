@@ -1853,3 +1853,192 @@ def test_mktbin_h3_file():
                   f'teamsLoaded 2; reload / clear -> the 5 again, the same bytes; a non-world team counted, untouched; '
                   f'SMW5 gone -> h3rc {err}, nothing marked; market off -> the previous target only; {n[0]} asks, '
                   f'previous target once each, eax / ZF / registers kept; MktCtx {O_["size_"]} B')
+
+
+def test_mktbin_h3_sweep():
+    """H3-cache (mkth3.c mkt_sweep / mkt_h3_sweep, MC 16/11; the host's cache mkt_sw_rec[0..mkt_sw_n), careerTeam's
+    word mkt_sw_ct). A cache of shipped records (market clubs of the biggest team files, the human's own record, a
+    non-world team, a currentTeam-like copy of a cached club):
+    (A) a new career (mkt_new_in, fresh): every record = mkt_h3_team on its shipped bytes (the oracle), the human's /
+        the non-world one byte-identical; the identity skips and the rewrites counted; the same bytes on the per-club
+        path (mkt_sweep_one) and with fresh 0 (sr from the team files, no identity skip); MKT0.dirty 0 after;
+    (B) after a summer window and the human signing a CPU club's player (sm_note_move): the sweep = the oracle on
+        every record, the per-club path the same bytes; every player still in his slot keeps his 38 B byte for byte
+        (the game bytes +27 / +33..+37 poked first); the human's records (its club, careerTeam's word) untouched;
+    (C) a clean pair (MKT0.dirty 0) loaded: no sweep (swruns 0), h3calls 0, dirty 0; a forced CPU move between two
+        cached clubs with its sweep withheld, saved with dirty 1 and loaded: the load sweeps (swruns 1), dirty 0, the
+        cache = the oracle on the loaded world (the mover gone from the seller's record); the scratch zeroed after."""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    import mkthook
+    files = {k: v for k, v in _w5_all().items() if k != 'src'}
+    smw5 = files['SMW5.DAT']
+    _, _, tmpl = _tmpl()
+    h = _host()
+    for k, v in files.items():
+        h.dos_files['DATA\\' + k.upper()] = bytes(v)
+    S = h.lsyms
+    h.uc.mem_write(B.LOADER_AT + B.TMPL_AT, tmpl)
+    O_ = mkthook.ctx_off('swruns', 'swdone', 'swskip', 'swone', 'swrc', 'h3calls')
+    nc = struct.unpack_from('<I', smw5, 16)[0]
+    cmo = 32 + 20 * (2 + 4 * 118)
+    byf = {}
+    for c in range(nc):
+        cm = smw5[cmo + 4 * c:cmo + 4 * c + 4]
+        if cm[0] < 118:
+            byf.setdefault(cm[0], []).append((cm[2] | cm[3] << 8, c))
+    ch, ctw = _club(smw5)[0][0]
+    ship = lambda f, o: files[f'TMW5.{101 + f:03d}'][2 + 684 * o:2 + 684 * (o + 1)]
+    pct = h.put_str(bytes(_careerteam(_w5_all(), ch)[0]))
+    h.uc.mem_write(S['mkt_seed_force'], struct.pack('<I', 0x5EED1234))
+    h.uc.mem_write(S['mkt_profile'], b'\x00')
+    recs = []                                           # (record bytes, club or None)
+    for f in sorted(byf, key=lambda k: (-len(byf[k]), k)):
+        for o, c in sorted(byf[f]):
+            if len(recs) < 150 and c != ch:
+                recs.append((ship(f, o), c))
+    hf, ho = ctw[0] - 101, ctw[1]
+    recs.append((ship(hf, ho), None))                   # (the human's own record: careerTeam's word)
+    other = bytearray(recs[0][0])
+    other[0] = 20
+    recs.append((bytes(other), None))                   # (a non-world team)
+    recs.append((recs[0][0], recs[0][1]))               # (currentTeam: a copy of a cached club, a filled one)
+    n = len(recs)
+    base = h.put_str(bytes(684 * n))
+    addr = [base + 684 * k for k in range(n)]
+    h.uc.mem_write(S['mkt_sw_rec'], struct.pack(f'<{n}I', *addr))
+    h.uc.mem_write(S['mkt_sw_n'], struct.pack('<I', n))
+    h.uc.mem_write(S['mkt_sw_ct'], bytes(ctw))
+    put = lambda bs: [h.uc.mem_write(a, b) for a, b in zip(addr, bs)]
+    get = lambda: [h.rd(a, 684) for a in addr]
+    role = [0, 1, 1, 1, 2, 2, 2, 3]
+    srs = [bytes(role[t[76 + 38 * s + 26] >> 5] if t[76 + 38 * s + 3] else 0xFF for s in range(16)) for t, _ in recs]
+    tb, sb = h.put_str(bytes(684)), h.put_str(bytes(16))
+
+    def oracle(cur):                                    # (mkt_h3_team on each record, sr = its shipped roles)
+        out = []
+        for k, t in enumerate(cur):
+            if recs[k][1] is None:
+                out.append(t)
+                continue
+            h.uc.mem_write(tb, t)
+            h.uc.mem_write(sb, srs[k])
+            assert h.call(S['mkt_h3_team'], tb, sb) >= 0
+            out.append(h.rd(tb, 684))
+        return out
+
+    ctr = lambda: {k: struct.unpack('<i', h.rd(x + O_[k], 4))[0] for k in ('swruns', 'swdone', 'swskip', 'swone', 'swrc')}
+    item = lambda: h.rd(S['mkt_item'], 8)
+    one = lambda v: h.uc.mem_write(S['mkt_sweep_one'], struct.pack('<I', v))
+    ship0 = [t for t, _ in recs]
+    put(ship0)
+    h.call(S['mkt_new_in'], 5, pct)
+    x = h.u32(S['mkt_ctx'])
+    assert x, B.MKT_ERR.get(h.u32(S['mkt_err']))
+    a = get()
+    cA = ctr()
+    assert item()[7] == 0 and cA['swruns'] == 1 and cA['swrc'] == 0 and cA['swone'] == 0, (item(), cA)
+    want = oracle(ship0)
+    bad = [k for k in range(n) if a[k] != want[k]]
+    assert not bad, ('(A) the fresh sweep != mkt_h3_team', bad[:5])
+    assert a[-3] == ship0[-3] and a[-2] == ship0[-2], '(A) the human / non-world record touched'
+    assert cA['swskip'] == n - 2 and cA['swdone'] == 0 and a == ship0, ('(A) a new career: not all identity', cA)
+    abi = h.u32(x)
+    note = h.u32(abi + 8 + 2 * NSZ + 4 * 5)             # (SmAbi.note_move)
+    W, ps = x + 4, 16                                   # (MktCtx.w; sizeof SmPlayer)
+    pls = lambda: [struct.unpack('<IHHHhHBB', h.rd(h.u32(W) + ps * i, ps)) for i in range(h.u32(W + 4))]
+    pl = pls()                                          # (a fresh world made non-identity: a CPU move recs[0] -> [1])
+    m0 = next(p for p in pl if p[4] == recs[0][1])
+    assert h.call(note, W, m0[0], recs[1][1], 0, recs[0][1], 0) == 0
+    want = oracle(ship0)
+    chg = [k for k in range(n) if want[k] != ship0[k]]
+    assert chg, '(A) the forced move changed no record'
+    for tag, (o1, fr) in (('fresh', (0, 1)), ('per-club', (1, 1)), ('fresh 0', (0, 0)), ('per-club fresh 0', (1, 0))):
+        put(ship0)
+        one(o1)
+        c0 = ctr()
+        assert h.call(S['mkt_h3_sweep'], fr) >= 0, tag
+        c1 = ctr()
+        assert get() == want, ('(A)', tag, 'not mkt_h3_team', [k for k in range(n) if get()[k] != want[k]][:5])
+        if fr:                                          # (the seller and the buyer: no identity; the rest skipped)
+            nid = sum(recs[k][1] in (recs[0][1], recs[1][1]) for k in range(n))
+            assert c1['swdone'] - c0['swdone'] == nid and c1['swskip'] - c0['swskip'] == n - 2 - nid, \
+                (tag, c0, c1, chg)
+    one(0)
+    a = want
+    changedA = len(chg)
+    # (B) a window + the human's own signing
+    sz = struct.unpack(f'<{NSZ}H', h.rd(abi + 8, 2 * NSZ))
+    A, MV = x + 4 + sz[0], x + 4 + sz[0] + sz[10]
+    assert h.call(h.u32(abi + 8 + 2 * NSZ + 4 * 2), x + 4, 0, 1, MV, A) == 0, 'window'
+    cur = [bytearray(t) for t in a]
+    for k, t in enumerate(cur):                         # (the game's own bytes: cards / injuries, goals, form)
+        for s in range(16):
+            t[76 + 38 * s + 27] = (k + s) & 0x7F
+            for i in range(5):
+                t[76 + 38 * s + 33 + i] = (k * 3 + s * 5 + i) & 0xFF
+    cur = [bytes(t) for t in cur]
+    sig = recs[5][1]
+    pl = pls()
+    mover = next(i for i, p in enumerate(pl) if p[4] == sig)
+    assert h.call(note, W, pl[mover][0], ch, 0, sig, 0) == 0, 'the human signs'
+    put(cur)
+    r0 = ctr()
+    assert h.call(S['mkt_h3_sweep'], 0) >= 0
+    b = get()
+    want = oracle(cur)
+    bad = [k for k in range(n) if b[k] != want[k]]
+    assert not bad, ('(B) the sweep != mkt_h3_team', bad[:5])
+    put(cur)
+    one(1)
+    assert h.call(S['mkt_h3_sweep'], 0) >= 0 and get() == b, '(B) per-club path: other bytes'
+    one(0)
+    assert b[-3] == cur[-3] and b[-2] == cur[-2], '(B) the human\'s record touched'
+    kept = moved = 0
+    key = lambda r: (r[0], r[3:25])
+    for k in range(n):
+        for s in range(16):
+            r0_, r1 = cur[k][76 + 38 * s:114 + 38 * s], b[k][76 + 38 * s:114 + 38 * s]
+            if r0_[3] and key(r0_) == key(r1):
+                assert r1 == r0_, ('(B) a staying player changed', k, s, r0_.hex(), r1.hex())
+                kept += 1
+            elif r0_[3]:
+                moved += 1
+    rB = ctr()
+    # (C) loads: a clean pair, then a dirty one
+    car = bytes((i * 131 + 7) & 0xFF for i in range(163689))
+    h.dos_files['SW.CAR'] = car
+    assert h.call(S['mkt_save_car'], h.put_str(b'SW.CAR')) == 0
+    seed = struct.unpack('<I', item()[:4])[0]
+    it = lambda d: h.uc.mem_write(S['mkt_item'], struct.pack('<IBBBB', seed, 0, 1, 0, d))
+    it(0)
+    assert h.call(S['mkt_load_car'], h.put_str(b'SW.CAR'), 5, pct) == 0
+    x = h.u32(S['mkt_ctx'])
+    c1 = ctr()
+    assert c1['swruns'] == 0 and item()[7] == 0 and h.u32(x + O_['h3calls']) == 0 and get() == b, ('(C) clean', c1)
+    W = x + 4
+    pl = pls()
+    sell, buy = recs[7][1], recs[9][1]
+    shown = {(t[0], t[3:25]) for t in (b[7][76 + 38 * s:114 + 38 * s] for s in range(16)) if t[3]}
+    mv = next(i for i, p in enumerate(pl) if p[4] == sell)
+    assert h.call(note, W, pl[mv][0], buy, 0, sell, 0) == 0, 'the forced CPU move'
+    h.dos_files['SW.CAR'] = car[::-1]
+    assert h.call(S['mkt_save_car'], h.put_str(b'SW.CAR')) == 0
+    it(1)
+    assert h.call(S['mkt_load_car'], h.put_str(b'SW.CAR'), 5, pct) == 0
+    x = h.u32(S['mkt_ctx'])
+    c2 = ctr()
+    d = get()
+    want = oracle(b)
+    assert c2['swruns'] == 1 and c2['swrc'] == 0 and item()[7] == 0, ('(C) dirty load', c2, item())
+    bad = [k for k in range(n) if d[k] != want[k]]
+    assert not bad and d[7] != b[7], ('(C) the dirty load\'s sweep != mkt_h3_team on the loaded world', bad[:5])
+    base_, used_ = h.u32(x + 4 + sz[0]), h.u32(x + 4 + sz[0] + 8)
+    tail = h.rd(base_ + ((used_ + 15) & ~15), 0x20000)
+    assert tail == bytes(len(tail)), '(C) the sweep scratch not zeroed'
+    h.call(S['mkt_stop'])
+    return True, (f'{n} cached records: (A) a new career: {cA["swskip"]} identity skips, 0 rewrites; a forced CPU '
+                  f'move: {changedA} changed = mkt_h3_team, the rest skipped, the same bytes per club / fresh 0; (B) window + human '
+                  f'signing: {rB["swdone"] - r0["swdone"]} rewrites = mkt_h3_team, per-club the same, {kept} staying '
+                  f'players byte for byte ({moved} replaced), the human\'s records untouched; (C) clean load: no sweep, '
+                  f'h3calls 0, dirty 0; forced CPU move + dirty save: the load sweeps = mkt_h3_team; scratch zeroed')

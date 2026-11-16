@@ -247,7 +247,7 @@ def patch(p):
 
 H3_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkth3.c')
 H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mkt_names', 'mkt_h3_team', 'mkt_h3_file',
-            'mkt_h3_load']
+            'mkt_h3_load', 'mkt_h3_sweep']
 
 
 def h3_patch(p, ext, flags, at):
@@ -266,16 +266,45 @@ def h3_patch(p, ext, flags, at):
     ext['MKT_H3_PREV'] = p.call_target(1, site)  # (H3-file: cseg_243BD, or an earlier hook's - chained)
     import careerworld
     ext['MKT_TLOADED'] = (2, careerworld.LABELS['sites']['teamsloaded'])   # (H3-file's memo mark, MC 16/11)
+    ext.update(sweep_sites(p))                  # (H3-cache: the team cache + currentTeam, MC 16/11)
     syms, end, bss = cobj.link(p, cobj.compile_c(H3_SRC, flags, sections=True), at, (4, 0), externs=ext,
-                               limit=swreg.MKTAGE_END, text_obj=4, roots=H3_ROOTS)
+                               limit=swreg.MKTAGE_END, text_obj=4, roots=H3_ROOTS + (['mkt_sweep_one'] if TEST else []))
     assert not bss, 'mkth3.c: no .bss'
-    assert end + 256 <= swreg.MKTAGE_END, ('mkth3: under the 256 B floor of MKTAGE_END (MC 15/11)', hex(end))
+    assert TEST or 'mkt_sweep_one' not in syms, 'mkth3: the per-club test switch in a release (MKT_TEST only, MC 16/11)'
+    assert end <= swreg.MKTAGE_END - 0x100, ('mkth3: under the 256 B floor of MKTAGE_END (MC 15/11)', hex(end))
     assert end > page_end() - 0x1000, ('mkth3: MKTAGE\'s last page unused (check_pages)', hex(end))
     LABELS.update(syms)
     p.branch(1, site, 0xE8, *syms['mkt_h3_load'][:2])       # GetTeamPointer's `call cseg_243BD`, then mkt_h3_file
     print(f'exe: CPU market h3 (mkth3.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTAGE_END - end} B left to '
           f'MKTAGE_END {swreg.MKTAGE_END:#x} for the age on screen); H3-file GetTeamPointer obj1+{site:#x}')
     return end
+
+
+def sweep_sites(p):
+    """H3-cache's game data (MC 16/11): selTeamsPtr / currentTeamNumber (careerworld.sel_sites), g_numSelectedTeams
+    (trailer's NUMSEL) and currentTeam - FindTeamInCache's first test: `mov ax, currentTeamNumber; cmp [D?], ax; jnz;
+    mov A0, offset currentTeam` (one match in each language; IT obj2+0x18782). MKT_SW_MAX = the cache's SEL_CAP + 1"""
+    import re
+    import struct
+    import careerworld
+    import sacups
+    import trailer
+    d1 = bytes(p.le.obj_bytes(1))
+    r = sacups.regs(d1)
+    hs = careerworld.sel_sites(p, r['A0'] - 32)
+    pk = lambda a: re.escape(struct.pack('<I', a))
+    v = [x for x in re.finditer(rb'\xe8(.{4})\x75\x01\xc3\xcc\xe8.{4}\xe8.{4}\xcc', d1, re.S)]   # (VerifyTeamLoaded's
+    assert len(v) == 1, ('mkth3 sweep: VerifyTeamLoaded', len(v))                 #  `call FindTeamInCache`, sel_sites')
+    ftic = v[0].start() + 5 + struct.unpack('<i', v[0].group(1))[0]
+    m = re.compile(rb'\x66\xa1' + pk(hs['ctn']) + rb'\x66\x39\x05.{4}\x75.\xc7\x05' + pk(r['A0']) + rb'(.{4})',
+                   re.S).match(d1, ftic)
+    assert m, ('mkth3 sweep: FindTeamInCache currentTeam', hex(ftic), d1[ftic:ftic + 24].hex())
+    curt = struct.unpack('<I', m.group(1))[0]
+    src = open(H3_SRC.replace('mkth3.c', 'mkthook.h')).read()
+    mx = int(re.search(r'#define MKT_SW_MAX\s+(\d+)u', src).group(1))
+    assert mx == careerworld.SEL_CAP + 1, ('mkth3 sweep: MKT_SW_MAX != SEL_CAP + 1', mx, careerworld.SEL_CAP)
+    return {'MKT_SELP': (2, hs['selptr']), 'MKT_NSEL': trailer.INFO['NUMSEL'], 'MKT_CURN': (2, hs['ctn']),
+            'MKT_CURT': (2, curt)}
 
 
 def ctx_off(*fields):
@@ -379,7 +408,8 @@ def load_patch(p, ext, flags):
     ext = dict(ext, swe_recover=swefile.LABELS['swe_recover'])
     ext.update({k: LABELS[k][:2] for k in ('mkt_ctx', 'mkt_err', 'mkt_line', 'mkt_item', 'mkt_car', 'mkt_from',
                                            'mkt_dpmi', 'mkt_pass', 'mkt_start', 'mkt_stop', 'mkt_hpid', 'mkt_car_name',
-                                           'mkt_name', 'mkt_profile', 'mkt_seed_force', 'mkt_rowseen', 'mkt_ageing')})
+                                           'mkt_name', 'mkt_profile', 'mkt_seed_force', 'mkt_rowseen', 'mkt_ageing',
+                                           'mkt_h3_sweep')})
     if TEST:
         ext['mkt_tk'] = LABELS['mkt_tk'][:2]
     ext.update(MKT_LOADFILE=p.call_target(1, site), MKT_ERRTEXT=ins['ERRTEXT'], MKT_A6R=ins['A6R'],
@@ -389,9 +419,10 @@ def load_patch(p, ext, flags):
     drawtext, smallt, delta, linadr, _ = quietend.draw_sites(p)
     ext.update(MKT_DRAWTEXT=(1, drawtext), MKT_SMALLT=smallt, MKT_DELTA=delta, MKT_LINADR=linadr)
     syms, end, bss = cobj.link(p, cobj.compile_c(LOAD_SRC, flags + ['-DMKT_BOX'], sections=True), at, (4, 0), externs=ext,
-                               limit=swreg.MKTLOAD_END, text_obj=4, roots=LOAD_ROOTS + (['mkt_wsnap', 'mkt_wvirt'] if TEST else []))
+                               limit=swreg.MKTLOAD_END, text_obj=4, roots=LOAD_ROOTS + (['mkt_wsnap', 'mkt_wvirt', 'mkt_test_mv', 'mkt_test_rc'] if TEST else []))
     assert not bss, 'mktload.c: no .bss'
-    assert TEST or 'mkt_wsnap' not in syms, 'mktload: the harness snapshot in a release'
+    assert TEST or not {'mkt_wsnap', 'mkt_test_mv', 'mkt_test_rc'} & set(syms), \
+        'mktload: the harness snapshot / forced move in a release (MKT_TEST only, MC 16/11)'
     assert end + 256 <= swreg.MKTLOAD_END, ('mktload: under the 256 B floor of MKTLOAD_END', hex(end))
     fr = LABELS['mkt_from'][:2]
     p.put(*fr, struct.pack('<I', syms['mkt_from_mkt'][1]))     # (season 0's reader: a pointer with its fixup)

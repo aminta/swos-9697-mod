@@ -492,10 +492,12 @@ def menu_patch(p, at, syms, lang):
 
 
 def check_pages(p):
-    """before the save: market linked => obj4 pages 18 .. page_end() in use (no empty page in a release)"""
+    """before the save: market linked => the market's own obj4 pages (MKTHOOK_AT's page .. page_end()) in use (no empty
+    page in a release, MC 13/11). 16/11: the pages below MKTHOOK are the 4.2 bands' (S7SWAP / SREG2 / TKUI gaps of the
+    4.2 release itself): tools/obj4check.py rule (a) checks the whole object for their owners"""
     import modver
+    import swreg
     if not on() or modver.is_test():
         return
-    for page in range(17, page_end() // 0x1000):  # (0-based: from page 18, 0x11000, through the last linked band: S7 +
-                                                  #  OBJ1MV fill 0x11800..0x16800, MKTHOOK, MKTLOAD; MC 14/11 order)
+    for page in range(swreg.MKTHOOK_AT // 0x1000, page_end() // 0x1000):
         assert any(p.get(4, page * 0x1000, 0x1000)), f'mkthook: obj4 page {page + 1} empty in a release (MC 13/11)'

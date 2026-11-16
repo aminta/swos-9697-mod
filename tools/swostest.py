@@ -36550,8 +36550,9 @@ def mkt_h3_world():
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import mkthook
     errs, info = [], []
-    b = mkt_build()
-    files = mkt_files(b)
+    b0 = mkt_build()
+    files = mkt_files(b0)
+    b = nop_league_int3('mkt_h3_world', b0)     # (the league match played for real: the game's own int 3 a NOP)
     sy = mkt_syms(b)
     off = mkthook.ctx_off('h3calls', 'h3done', 'h3rc')
     assert off['h3done'] == off['h3calls'] + 4 and off['h3rc'] == off['h3calls'] + 8, off

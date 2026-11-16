@@ -35937,6 +35937,112 @@ def mkt_h3_9697():
 
 
 @scenario
+def mkt_h3_world():
+    """4.3 h3 H3-file in a World 2026-27 career (MC 15-16/11): MKT_TEST build, a new career REALISTICO (MKT_TEAM),
+    saved, then the career played on (advance) through the first league match played for real (W8485_REALPLAY on the
+    league's fixture screen, one kick-off): at every step the counters H3-file keeps in MktCtx (h3calls, h3done, h3rc;
+    offsets from mkthook.ctx_off) and the game's currentTick / the BIOS tick. PASS: the market on, h3done > 0 (market
+    clubs rewritten at their loads), h3rc 0, and after the memo (MC 16/11) never more rewrites than calls per screen.
+    Reported (MC 16/11 cost): calls per currentTick on menu screens and in the match, the most in one step, rewrites
+    in all. IT only. MKT_H3W_STEPS: the advance's step cap (default 120)."""
+    x = it_only('mkt_h3_world')
+    if x:
+        return x
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkthook
+    errs, info = [], []
+    b = mkt_build()
+    files = mkt_files(b)
+    sy = mkt_syms(b)
+    off = mkthook.ctx_off('h3calls', 'h3done', 'h3rc')
+    assert off['h3done'] == off['h3calls'] + 4 and off['h3rc'] == off['h3calls'] + 8, off
+    tick_at = career_seed_sites(os.path.join(b, 'ITALIAN.EXE'))[2]
+    rows = []
+
+    def keep(s):
+        r = s.result
+        ctx = struct.unpack('<I', r.read(r.lin(sy['mkt_ctx']), 4))[0]
+        if not check(ctx, 'the market is off after the start (mkt_ctx 0)', errs):
+            return
+        rd = lambda: struct.unpack('<IIi', s.result.read(ctx + off['h3calls'], 12))
+        tk = lambda: (struct.unpack('<H', bytes(s.result.obj2(tick_at, 2)))[0], mkt_ticks(s))
+        start = rd()
+        info.append(f'after the start + save: h3calls {start[0]}, h3done {start[1]}, h3rc {start[2]}')
+        last = [rd(), tk()]
+        old = {k: os.environ.get(k) for k in ('W8485_REALPLAY', 'W8485_REALN')}
+        os.environ['W8485_REALPLAY'], os.environ['W8485_REALN'] = MKT_TEAM[1], '1'
+        seen = {'kick': 0}
+
+        def stop(scr):
+            c, t = rd(), tk()
+            (c0, t0) = last
+            rows.append((str(scr)[:40], bool(getattr(s, 'inmatch', False)), c[0] - c0[0], c[1] - c0[1],
+                         (t[0] - t0[0]) & 0xFFFF, t[1] - t0[1]))
+            last[:] = [c, t]
+            if getattr(s, 'rpkicks', 0) and not getattr(s, 'inmatch', False) and scr.entries:
+                seen['kick'] += 1
+            return seen['kick'] >= 3 or c[2] != 0
+        try:
+            ok, msg = advance(s, stop, int(os.environ.get('MKT_H3W_STEPS', '120')))
+        finally:
+            for k, v in old.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        end = rd()
+        info.append(f'advance: {msg}; h3calls {end[0]}, h3done {end[1]}, h3rc {end[2]}')
+        check(ok, f'advance: {msg}', errs)
+        check(end[2] == 0, f'h3rc {end[2]} (an H3-file rewrite failed)', errs)
+        check(end[1] > 0, 'h3done 0: no market club rewritten at its load', errs)
+        check(getattr(s, 'rpkicks', 0) >= 1, 'no match played for real', errs)
+        for inm in (False, True):
+            rr = [x for x in rows if x[1] == inm]
+            calls, ticks, bios = sum(x[2] for x in rr), sum(x[4] for x in rr), sum(x[5] for x in rr)
+            mx = max(rr, key=lambda x: x[2] / max(1, x[4]), default=None)
+            info.append(f'{"match" if inm else "menus"}: {len(rr)} steps, {calls} calls / {ticks} currentTick '
+                        f'({calls / max(1, ticks):.3f} per tick; {bios} BIOS ticks), rewrites {sum(x[3] for x in rr)}'
+                        + (f'; most {mx[2]} calls in {mx[4]} ticks on {mx[0]!r}' if mx else ''))
+        s.log.append('[h3w] ' + ' | '.join(f'{t} m{int(m)} c{c} d{d} t{tk_} b{bb}' for t, m, c, d, tk_, bb in rows))
+
+    got = mkt_career('mkt_h3_world', b, files, 0, keep, errs, info, timeout=1800)
+    check(got is not None, 'no career', errs)
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+def mkt_dpmi_free():
+    """4.3 (MC 16/11, SM_MEM_BUDGET +4 KB): a new World 2026-27 career REALISTICO on the MKT_TEST build; mkthook's
+    mkt_dfree = DPMI 0500h's largest free block just before / after the market's 0501h (SM_MEM_BUDGET + 16). Run it
+    at SWOSTEST_MEMSIZE=8 / 16 (the smallest machines: the EGA floor, DOSBox / ao486 / z486 16 MB) and the default 32.
+    PASS: the market on, before - after >= SM_MEM_BUDGET; reported: both, in bytes and KB. IT only."""
+    x = it_only('mkt_dpmi_free')
+    if x:
+        return x
+    errs, info = [], []
+    b = mkt_build()
+    sy = mkt_syms(b)
+    if not check('mkt_dfree' in sy, 'no mkt_dfree in the build (an MKT_TEST build of 16/11 or later)', errs):
+        return False, '; '.join(errs)
+    hdr = open(os.path.join(ROOT, 'tools', 'swce_market', 'swosmarket.h')).read()
+    budget = int(re.search(r'#define SM_MEM_BUDGET\s+(\d+)u', hdr).group(1))
+    got = {}
+
+    def keep(s):
+        r = s.result
+        got['ctx'] = struct.unpack('<I', r.read(r.lin(sy['mkt_ctx']), 4))[0]
+        got['free'] = struct.unpack('<II', r.read(r.lin(sy['mkt_dfree']), 8))
+    mkt_career('mkt_dpmi_free', b, mkt_files(b), 0, keep, errs, info)
+    if check('free' in got, 'no read after the start', errs):
+        f0, f1 = got['free']
+        check(got['ctx'], f'the market is off (largest free block before {f0} B)', errs)
+        check(f0 - f1 >= budget, f'before - after {f0 - f1} < SM_MEM_BUDGET {budget}', errs)
+        info.append(f'memsize {os.environ.get("SWOSTEST_MEMSIZE", "32")} MB: DPMI largest free {f0} B ({f0 // 1024} KB) '
+                    f'before the market, {f1} B ({f1 // 1024} KB) after; SM_MEM_BUDGET {budget} B')
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
 def mkt_spp_career():
     """4.3 MC 14/11, the stated SWOS++ choice: under SWOS++ 1.9.2.2 (SWOSTEST_UI=en, an English MKT_TEST build with
     SWOS++ installed as swefile_layer's) CAREER's screen has no CPU MARKET row, and a new World 2026-27 career still

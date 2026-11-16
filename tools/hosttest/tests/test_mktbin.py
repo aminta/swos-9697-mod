@@ -613,7 +613,7 @@ def test_mktbin_skills_exact():
 
 # ---- h2 (MC 13/11): cseg_5A6A1's AddCareerPoolPlayer appends off for the job change's old market club -----------
 SITE_EXT = {'MKT_SAVE_PREV': 0xF100, 'MKT_LOADFILE': 0xF180, 'MKT_A0': 0xF820, 'MKT_WORLD': 0xF830, 'MKT_CT': 0xF840,
-            'MKT_A1': 0xF850, 'MKT_D1': 0xF860, 'MKT_H3_PREV': 0xF200}   # (the other sites'
+            'MKT_A1': 0xF850, 'MKT_D1': 0xF860, 'MKT_H3_PREV': 0xF200, 'MKT_TLOADED': 0xF880}   # (the other sites'
                                                         # game symbols, in the same tail: test_mktbin_save_tail)
 H2_ACPP, H2_D0, H2_MARK = 0xF000, 0xF800, 0xF810       # (the image's unused tail: the game's AddCareerPoolPlayer
                                                         # stand-in, its pseudo register D0, the stand-in's call count)
@@ -1712,3 +1712,129 @@ def test_mktbin_h3_fallback():
             assert cands[k] in shown and st['fallback'] == 1, (c, k, cands, shown, st)
             out.append(f'club {c}: candidates 0-{k - 1} taken -> {cands[k]!r} (candidate {k})')
     return True, '; '.join(out) + ' = h3team byte for byte'
+
+
+H3F_MARK, H3F_ZF = 0xF890, 0xF8A0                     # (the image's tail: the previous target's calls, its ZF word;
+                                                        #  teamsLoaded = SITE_EXT's MKT_TLOADED)
+
+
+def test_mktbin_h3_file():
+    """mkt_h3_load / mkt_h3_file as the exe links them (-DMKT_SITES; MC 16/11 memo): GetTeamPointer's `call
+    cseg_243BD` chained - the previous target first (once per call; its eax / ZF and every register reach the caller
+    as it left them), then the rewrite. On a real World 2026-27 team file as teamFileBuffer, a list screen asking 5
+    market clubs of that file in turn, 3 times: 5 rewrites (one per team, = mkt_h3_team on the shipped record), then
+    none (teamsLoaded 2 + the ordinal's bit); a reload (the shipped bytes back, teamsLoaded 1) or a clear (0): the 5
+    again, the same bytes; a non-world team (file < 101): counted, never rewritten, teamsLoaded untouched; a failing
+    rewrite (SMW5.DAT gone): h3rc = its MKT_E_*, nothing marked, teamsLoaded untouched; the market off (mkt_ctx 0): only
+    the previous target"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    ext = dict(SITE_EXT, MKT_ACPP=H2_ACPP, MKT_D0=H2_D0)
+    img, syms, end = B.loader_image(('-DMKT_SITES',), B.ROOTS + ['mkt_h3_load', 'mkt_h3_file'], ext)
+    assert end <= SITE_EXT['MKT_SAVE_PREV'], hex(end)
+    A = {k: B.LOADER_AT + v for k, v in ext.items()}
+    mark, zfw = B.LOADER_AT + H3F_MARK, B.LOADER_AT + H3F_ZF
+    img = bytearray(img)
+    prev = (b'\xff\x05' + struct.pack('<I', mark) + b'\xb8' + struct.pack('<I', 0x1234)
+            + b'\x83\x3d' + struct.pack('<I', zfw) + b'\x01\xc3')   # inc [mark]; mov eax, 1234h; cmp [zfw], 1; ret
+    off = SITE_EXT['MKT_H3_PREV']
+    img[off:off + len(prev)] = prev
+    h = B.Host(B.market_bin(), (bytes(img), syms, end))
+    files = _w5_all()
+    _, _, tmpl = _tmpl()
+    h.uc.mem_write(B.LOADER_AT + B.TMPL_AT, tmpl)
+    smw5 = files['SMW5.DAT']
+    nc = struct.unpack_from('<I', smw5, 16)[0]
+    cmo = 32 + 20 * (2 + 4 * 118)
+    byf = {}
+    for c in range(nc):
+        cm = smw5[cmo + 4 * c:cmo + 4 * c + 4]
+        if cm[0] < 118:
+            byf.setdefault(cm[0], []).append(cm[2] | cm[3] << 8)
+    r, x = h.start({k: v for k, v in files.items() if k != 'src'}, seed=1, profile=1)
+    assert r == 0 and x, B.MKT_ERR.get(r, r)
+    abi = h.u32(x)                                      # (one summer window first: squads that changed, as h3_team)
+    sz = struct.unpack(f'<{NSZ}H', h.rd(abi + 8, 2 * NSZ))
+    win = h.u32(abi + 8 + 2 * NSZ + 4 * 2)
+    assert h.call(win, x + 4, 0, 1, x + 4 + sz[0] + sz[10], x + 4 + sz[0]) == 0
+    f = max(byf, key=lambda k: (len(byf[k]) >= 5, -k))
+    ords = sorted(byf[f])[:5]
+    ship = files[f'TMW5.{101 + f:03d}']
+    import mkthook
+    O_ = mkthook.ctx_off('h3calls', 'h3done', 'h3rc', 'h3bits')
+    buf = h.put_str(ship + bytes(16))
+    rec = lambda o: buf + 2 + 684 * o
+    ctr = lambda: (h.u32(x + O_['h3calls']), h.u32(x + O_['h3done']), struct.unpack('<i', h.rd(x + O_['h3rc'], 4))[0])
+    tl = lambda: struct.unpack('<H', h.rd(A['MKT_TLOADED'], 2))[0]
+    n = [0]
+
+    def ask(o, zf=True):
+        h.uc.mem_write(zfw, struct.pack('<I', int(zf)))
+        h.uc.mem_write(A['MKT_A0'], struct.pack('<I', rec(o)))
+        for k, rg in enumerate(('ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp')):
+            h.reg(rg, 0x01010000 * (k + 1))
+        m0 = h.u32(mark)
+        h.call(syms['mkt_h3_load'])
+        n[0] += 1
+        assert h.u32(mark) == m0 + 1 and h.reg('eax') == 0x1234 and bool(h.reg('eflags') & 0x40) == zf, \
+            ('the previous target once, as it left', o, zf)
+        assert all(h.reg(rg) == 0x01010000 * (k + 1) for k, rg in enumerate(('ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp')))
+
+    # the oracle of one rewrite: mkt_h3_team on the shipped record, sr from its positions (as mkt_h3_file)
+    role = [0, 1, 1, 1, 2, 2, 2, 3]
+    want = {}
+    for o in ords:
+        t = ship[2 + 684 * o:2 + 684 * (o + 1)]
+        sr = bytes(role[t[76 + 38 * s + 26] >> 5] if t[76 + 38 * s + 3] else 0xFF for s in range(16))
+        tb, sb = h.put_str(t), h.put_str(sr)
+        assert h.call(h.lsyms['mkt_h3_team'], tb, sb) >= 0
+        want[o] = h.rd(tb, 684)
+    assert any(want[o] != ship[2 + 684 * o:2 + 684 * (o + 1)] for o in ords), 'no squad changed: the reload proves nothing'
+    h.uc.mem_write(A['MKT_TLOADED'], struct.pack('<H', 1))     # (LoadTeamFile just ran)
+    c0 = ctr()
+    for rnd in range(3):
+        for zf, o in enumerate(ords):
+            ask(o, bool(zf & 1))
+    c1 = ctr()
+    assert c1[0] - c0[0] == 15 and c1[1] - c0[1] == 5 and c1[2] == 0 and tl() == 2, (c0, c1, tl())
+    assert all(h.rd(rec(o), 684) == want[o] for o in ords), 'the rewrite != mkt_h3_team on the shipped record'
+    for kind, v in (('reload', 1), ('clear', 0)):
+        h.uc.mem_write(buf, ship)              # (a reload: the shipped bytes back)
+        h.uc.mem_write(A['MKT_TLOADED'], struct.pack('<H', v))
+        a = ctr()
+        for rnd in range(2):
+            for o in ords:
+                ask(o)
+        b = ctr()
+        assert b[1] - a[1] == 5 and tl() == 2 and all(h.rd(rec(o), 684) == want[o] for o in ords), (kind, a, b)
+    # a non-world team: counted, not rewritten, teamsLoaded untouched
+    other = bytearray(ship[2:2 + 684])
+    other[0] = 20
+    ob = h.put_str(bytes(other))
+    h.uc.mem_write(A['MKT_TLOADED'], struct.pack('<H', 1))
+    a = ctr()
+    h.uc.mem_write(A['MKT_A0'], struct.pack('<I', ob))
+    h.call(syms['mkt_h3_load'])
+    b = ctr()
+    assert b[0] == a[0] + 1 and b[1] == a[1] and h.rd(ob, 684) == bytes(other) and tl() == 1, (a, b, tl())
+    # a failing rewrite: SMW5.DAT gone
+    h.uc.mem_write(buf, ship)
+    sm = h.dos_files.pop('DATA\\SMW5.DAT')
+    a = ctr()
+    ask(ords[0])
+    b = ctr()
+    h.dos_files['DATA\\SMW5.DAT'] = sm
+    assert b[1] == a[1] and b[2] < 0 and tl() == 1 and h.rd(rec(ords[0]), 684) == ship[2 + 684 * ords[0]:2 + 684 * (ords[0] + 1)], \
+        (a, b, tl())
+    err = B.MKT_ERR.get(b[2], b[2])
+    # the market off: the previous target only
+    h.call(h.lsyms['mkt_stop'])
+    m0 = h.u32(mark)
+    h.uc.mem_write(A['MKT_TLOADED'], struct.pack('<H', 1))
+    ask(ords[1])
+    assert h.u32(mark) == m0 + 1 and tl() == 1 and h.rd(rec(ords[1]), 684) == ship[2 + 684 * ords[1]:2 + 684 * (ords[1] + 1)]
+    changed = sum(want[o] != ship[2 + 684 * o:2 + 684 * (o + 1)] for o in ords)
+    return True, (f'TMW5.{101 + f:03d} ordinals {ords} ({changed} changed by the rewrite): 15 asks -> 5 rewrites, '
+                  f'teamsLoaded 2; reload / clear -> the 5 again, the same bytes; a non-world team counted, untouched; '
+                  f'SMW5 gone -> h3rc {err}, nothing marked; market off -> the previous target only; {n[0]} asks, '
+                  f'previous target once each, eax / ZF / registers kept; MktCtx {O_["size_"]} B')

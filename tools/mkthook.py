@@ -13,6 +13,7 @@ asserts, before the exe is saved, that obj4's pages 18-24 are in use when the ma
 (test builds only) and link the test switch MKT_H4 (h4's check: cached record vs SmWorld; never in a release -
 the build.log grep for 'MKT_H4' on the release exe is the gate)."""
 import os
+import re
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkthook.c')
 LOAD_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mktload.c')   # the load half (MKTLOAD band)
@@ -222,9 +223,9 @@ def patch(p):
                                       'mkt_save_rc', 'mkt_save_tail', 'mkt_save_car', 'mkt_rowseen', 'mkt_ageing',
                                       'mkt_dpmi', 'mkt_pass', 'mkt_car', 'mkt_car_name', 'mkt_from', 'mkt_wbuf',
                                       'mkt_waitp', 'mkt_name']
-                                     + (['mkt_tk'] if TEST else []))
+                                     + (['mkt_tk', 'mkt_dfree'] if TEST else []))
     assert not bss, 'mkthook.c: no .bss (its state is in .data or in the DPMI block)'
-    assert TEST or 'mkt_tk' not in syms, 'mkthook: the tick probes in a release build (MKT_TEST only, MC 14/11)'
+    assert TEST or not {'mkt_tk', 'mkt_dfree'} & set(syms), 'mkthook: the tick / DPMI probes in a release build (MKT_TEST only, MC 14/11)'
     p.branch(1, site['acpp'], 0xE8, *syms['mkt_h2'][:2])    # h2: cseg_5A6A1's `call AddCareerPoolPlayer`
     p.retarget(1, save_dd, *syms['mkt_save_tail'][:2])      # SaveCareerFile's WriteFile, then NAME.MKT
     engine.ITEM_AT[ITEM] = syms['mkt_item'][:2]
@@ -263,6 +264,8 @@ def h3_patch(p, ext, flags, at):
     ext['mkt_tmpl'] = (2, ts['tpb'])            #  the 16 x 8 templates: oracle_i's TMPL_SIZE bytes from the masks)
     site = h3_site(p)
     ext['MKT_H3_PREV'] = p.call_target(1, site)  # (H3-file: cseg_243BD, or an earlier hook's - chained)
+    import careerworld
+    ext['MKT_TLOADED'] = (2, careerworld.LABELS['sites']['teamsloaded'])   # (H3-file's memo mark, MC 16/11)
     syms, end, bss = cobj.link(p, cobj.compile_c(H3_SRC, flags, sections=True), at, (4, 0), externs=ext,
                                limit=swreg.MKTAGE_END, text_obj=4, roots=H3_ROOTS)
     assert not bss, 'mkth3.c: no .bss'
@@ -273,6 +276,24 @@ def h3_patch(p, ext, flags, at):
     print(f'exe: CPU market h3 (mkth3.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTAGE_END - end} B left to '
           f'MKTAGE_END {swreg.MKTAGE_END:#x} for the age on screen); H3-file GetTeamPointer obj1+{site:#x}')
     return end
+
+
+def ctx_off(*fields):
+    """{field: offset in MktCtx, 'size_': sizeof} (i486, the exe's layout) from the compiler itself: a char array of
+    offsetof + 1 per field, its size read back from clang -S (the harness / host tests: h3calls, h3done, h3rc ...)"""
+    import subprocess
+    import tempfile
+    import cobj
+    tools = os.path.dirname(os.path.abspath(__file__))
+    with tempfile.TemporaryDirectory() as td:
+        src = os.path.join(td, 'ctxoff.c')
+        open(src, 'w').write('#include <stddef.h>\n#include "%s/mkthook.h"\n' % tools
+                             + ''.join(f'char off_{f}[offsetof(MktCtx, {f}) + 1];\n' for f in fields)
+                             + 'char off_size_[sizeof(MktCtx) + 1];\n')
+        s = subprocess.run(['clang', *cobj.CFLAGS, '-Wno-error', '-I' + tools, '-S', '-o', '-', src],
+                           capture_output=True, text=True, check=True).stdout
+    got = {m.group(1): int(m.group(2)) - 1 for m in re.finditer(r'^off_(\w+):\s*\n\s*\.zero\s+(\d+)', s, re.M)}
+    return {f: got[f] for f in list(fields) + ['size_']}
 
 
 def h3_site(p):

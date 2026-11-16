@@ -124,6 +124,15 @@ __attribute__((section(".data"))) int (*mkt_from)(MktCtx *x) = 0;
 __attribute__((section(".data"))) void (*mkt_waitp)(uint32_t k) = 0;  /* (mktload.c's mkt_wait, mktload.py) */
 #ifdef MKT_H4
 __attribute__((section(".data"))) uint32_t mkt_tk[8] = { 0 };
+/* (MC 16/11, test builds only) DPMI 0500h's largest free block just before and just after mkt_start's 0501h: the
+   harness reads them at memsize 8 / 16 (the smallest machines the market runs on) */
+__attribute__((section(".data"))) uint32_t mkt_dfree[2] = { 0 };
+static uint32_t mkt_largest(void)
+{
+    uint32_t b[12], bx = 0, cx = 0, si = 0, di = (uint32_t)b;
+    b[0] = 0;
+    return mkt_dpmi(0x0500, &bx, &cx, &si, &di) ? 0 : b[0];
+}
 #endif
 
 void mkt_stop(void)
@@ -319,8 +328,14 @@ int mkt_start(uint32_t key, uint32_t seed, uint8_t profile, uint32_t season)
 {
     uint32_t bx = (SM_MEM_BUDGET + 16) >> 16, cx = (SM_MEM_BUDGET + 16) & 0xFFFF, si = 0, di = 0;   /* (+16: align) */
     mkt_stop();
+#ifdef MKT_H4
+    mkt_dfree[0] = mkt_largest();
+#endif
     if (mkt_dpmi(0x0501, &bx, &cx, &si, &di))
         return mkt_err = MKT_E_ALLOC;
+#ifdef MKT_H4
+    mkt_dfree[1] = mkt_largest();
+#endif
     mkt_handle = si << 16 | (di & 0xFFFF);
     mkt_err = mkt_start_in((uint8_t *)((bx << 16 | (cx & 0xFFFF)) + 15 & ~15u), key, seed, profile, season);
     if (mkt_err)

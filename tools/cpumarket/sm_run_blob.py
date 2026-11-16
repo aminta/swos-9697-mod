@@ -121,11 +121,13 @@ ROOTS = ['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err
          'mkt_new_in', 'mkt_save_car', 'mkt_item', 'mkt_profile', 'mkt_seed_force',
          'mkt_load_car', 'mkt_restart_in', 'mkt_from_mkt', 'mkt_from', 'mkt_load_rc', 'mkt_load_fnv', 'mkt_boxes', 'mkt_mk', 'mkt_wbuf',
          'mkt_car_hash', 'mkt_car_mem', 'mkt_wait', 'mkt_waits', 'mkt_waitp', 'mkt_rowseen', 'mkt_frame', 'mkt_names', 'mkt_h3_team',
-         'mkt_sweep', 'mkt_h3_sweep', 'mkt_sw_rec', 'mkt_sw_n', 'mkt_sw_ct', 'mkt_sweep_one']
+         'mkt_sweep', 'mkt_h3_sweep', 'mkt_sw_rec', 'mkt_sw_n', 'mkt_sw_ct', 'mkt_sweep_one',
+         'mkt_job_begin', 'mkt_job_end', 'mkt_job', 'mkt_job_team']
 HOST_ONLY = ('mkt_sw_rec', 'mkt_sw_n', 'mkt_sw_ct', 'mkt_sweep_one')   # (mkth3.c without MKT_SITES: the host cache + switch)
 
 
-MKT_SWEEP_EXT = {'MKT_SELP': 0xF900, 'MKT_NSEL': 0xF904, 'MKT_CURN': 0xF906, 'MKT_CURT': 0xF910}   # (to 0xFBBC)
+MKT_SWEEP_EXT = {'MKT_SELP': 0xF900, 'MKT_NSEL': 0xF904, 'MKT_CURN': 0xF906, 'MKT_CURT': 0xF910,   # (to 0xFBBC)
+                 'MKT_SEL': 0xFBC0, 'MKT_JOB_PREV': 0xF340, 'MKT_5DB56': 0xF360}   # (h1 / H3-job's game symbols)
 TMPL_AT = 0xFC00                        # (mkth3.c's mkt_tmpl, the exe's skill tables: the test writes them here)
 
 

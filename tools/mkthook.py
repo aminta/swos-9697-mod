@@ -247,7 +247,7 @@ def patch(p):
 
 H3_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkth3.c')
 H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mkt_names', 'mkt_h3_team', 'mkt_h3_file',
-            'mkt_h3_load', 'mkt_h3_sweep']
+            'mkt_h3_load', 'mkt_h3_sweep', 'mkt_h1', 'mkt_h3job', 'mkt_job_begin', 'mkt_job_end']
 
 
 def h3_patch(p, ext, flags, at):
@@ -267,6 +267,9 @@ def h3_patch(p, ext, flags, at):
     import careerworld
     ext['MKT_TLOADED'] = (2, careerworld.LABELS['sites']['teamsloaded'])   # (H3-file's memo mark, MC 16/11)
     ext.update(sweep_sites(p))                  # (H3-cache: the team cache + currentTeam, MC 16/11)
+    js = job_sites(p)                           # (h1 + H3-job, MC 16/11: the job change's two sites)
+    ext.update(MKT_SEL=(2, js['sel']), MKT_JOB_PREV=p.call_target(1, js['job']), MKT_5DB56=p.call_target(1, js['tail']),
+               **{k: LABELS[k][:2] for k in ('mkt_job', 'mkt_job_team', 'mkt_item')})
     syms, end, bss = cobj.link(p, cobj.compile_c(H3_SRC, flags, sections=True), at, (4, 0), externs=ext,
                                limit=swreg.MKTAGE_END, text_obj=4, roots=H3_ROOTS + (['mkt_sweep_one'] if TEST else []))
     assert not bss, 'mkth3.c: no .bss'
@@ -275,8 +278,11 @@ def h3_patch(p, ext, flags, at):
     assert end > page_end() - 0x1000, ('mkth3: MKTAGE\'s last page unused (check_pages)', hex(end))
     LABELS.update(syms)
     p.branch(1, site, 0xE8, *syms['mkt_h3_load'][:2])       # GetTeamPointer's `call cseg_243BD`, then mkt_h3_file
+    p.branch(1, js['job'], 0xE8, *syms['mkt_h1'][:2])       # cseg_942F2's `call cseg_5A6A1`: h1 first (xl_job after)
+    p.branch(1, js['tail'], 0xE9, *syms['mkt_h3job'][:2])   # its `jmp cseg_5DB56`: the new club, then H3-job
     print(f'exe: CPU market h3 (mkth3.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTAGE_END - end} B left to '
-          f'MKTAGE_END {swreg.MKTAGE_END:#x} for the age on screen); H3-file GetTeamPointer obj1+{site:#x}')
+          f'MKTAGE_END {swreg.MKTAGE_END:#x} for the age on screen); H3-file GetTeamPointer obj1+{site:#x}; h1 '
+          f'cseg_942F2 obj1+{js["job"]:#x}, H3-job jmp obj1+{js["tail"]:#x} (cseg_5DB56 callers {[hex(c) for c in js["calls"]]})')
     return end
 
 
@@ -305,6 +311,39 @@ def sweep_sites(p):
     assert mx == careerworld.SEL_CAP + 1, ('mkth3 sweep: MKT_SW_MAX != SEL_CAP + 1', mx, careerworld.SEL_CAP)
     return {'MKT_SELP': (2, hs['selptr']), 'MKT_NSEL': trailer.INFO['NUMSEL'], 'MKT_CURN': (2, hs['ctn']),
             'MKT_CURT': (2, curt)}
+
+
+def job_sites(p):
+    """the job change's sites in the original exe (MC 16/11 Q4): job = cseg_942F2's `call cseg_5A6A1` (xleft's pattern;
+    the call or an earlier hook's, chained), tail = its `mov ax, D7; mov D0, ax; jmp cseg_5DB56` jmp; cseg_5DB56 has
+    exactly two callers (InitCareer's call and this jmp: a third would be a path the market does not see); sel =
+    selTeamNumber, cseg_5A6A1's `mov ax, selTeamNumber; mov D0, ax; push D1; call GetPlayerAtIndex`"""
+    import re
+    import struct
+    import sacups
+    d1 = bytes(p.le.obj_bytes(1))
+    r = sacups.regs(d1)
+    D0, D7 = r['D7'] - 28, r['D7']
+    D1 = D0 + 4
+    pk = lambda a: re.escape(struct.pack('<I', a))
+    m = [x.start(1) for x in re.finditer(rb'\x66\xa1' + pk(D0) + rb'\x66\xa3' + pk(D7) + rb'\x66\xa1....\x66\x0b\xc0\x75.'
+                                         rb'\xff\x35' + pk(D1) + rb'\xff\x35' + pk(D7) + rb'(\xe8....)\x8f\x05' + pk(D7) +
+                                         rb'\x8f\x05' + pk(D1), d1, re.S)]
+    assert len(m) == 1, ('mkth3 job: cseg_942F2', m)
+    job = m[0]
+    t5a = job + 5 + struct.unpack_from('<i', d1, job + 1)[0]
+    m = [x.start() + 12 for x in re.finditer(rb'\x66\xa1' + pk(D7) + rb'\x66\xa3' + pk(D0) + rb'\xe9', d1[job:job + 0x140])]
+    assert len(m) == 1, ('mkth3 job: cseg_942F2 jmp cseg_5DB56', m)
+    tail = job + m[0]
+    t5d = tail + 5 + struct.unpack_from('<i', d1, tail + 1)[0]
+    calls = [i for i in range(len(d1) - 5) if d1[i] in (0xE8, 0xE9) and i + 5 + struct.unpack_from('<i', d1, i + 1)[0] == t5d]
+    assert len(calls) == 2 and tail in calls, ('mkth3 job: cseg_5DB56 callers (InitCareer + cseg_942F2 only)', calls)
+    m = [x.group(1) for x in re.finditer(rb'\x66\xa1(....)\x66\xa3' + pk(D0) + rb'\xff\x35' + pk(D1) + rb'\xe8',
+                                         d1[t5a:t5a + 0x80], re.S)]
+    assert len(m) == 1, ('mkth3 job: cseg_5A6A1 selTeamNumber', m)
+    for o, op in ((job, b'\xe8'), (tail, b'\xe9')):
+        assert bytes(p.get(1, o, 1)) == op, ('mkth3 job: site rewritten by another hook', hex(o), bytes(p.get(1, o, 5)).hex())
+    return {'job': job, 'tail': tail, 'sel': struct.unpack('<I', m[0])[0], 'calls': calls}
 
 
 def ctx_off(*fields):

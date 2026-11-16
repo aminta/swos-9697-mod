@@ -130,27 +130,28 @@ int mkt_records(uint32_t c, uint32_t *where, uint32_t *pid, uint8_t *rec, uint32
    first not yet taken SmWorld player whose shipped record has the same nationality and the same name (mkt_records:
    the PIDMAP locs; mercato-pid.md section 2). A slot no shipped record matches (a trialist, a player the vanilla
    game brought in before the restart, "*ERR*") stays SM_PID_NONE: the host never guesses a pid. The scratch (pids +
-   records, 1,344 B) is SmLeague's row array, unused here (no league leg open right after a start), zeroed again
-   after: the host part has 1,150 B left, not enough for a buffer of its own. Returns the slots matched, else
+   records, 1,344 B) is the engine arena's free tail (16/11: was SmLeague's rows; a job change can come with a leg
+   open), zeroed again after. mkt_hmatch(ct, 1) = h1's reconciliation (part 5). Returns the slots matched, else
    MKT_E_* (the hpid all SM_PID_NONE). A load (mkt_start season 0) keeps NAME.MKT's hpid as the save wrote it. */
 typedef char mkt_assert_hpid[SM_MKT_HPID == SM_SQUAD_CAP && SM_MKT_HPID <= 32 ? 1 : -1];   /* (the used / got masks) */
 
-int mkt_hpid(const uint8_t *ct)
+static int mkt_hmatch(const uint8_t *ct, uint32_t release)
 {
     MktCtx *x = mkt_ctx;
     uint32_t *pid, n, s, j, k, where, got, used = 0, m = 0;
     uint8_t *rec, *z;
     const uint8_t *p, *q;
-    int r = MKT_E_PID;
+    int r = MKT_E_PID, e;
     if (!x)
         return r;
     for (s = 0; s < SM_MKT_HPID; s++)
         x->h.hpid[s] = SM_PID_NONE;
     if (!x->w.human)
         return 0;
-    if (8u * x->nc < (4u + MKT_PL) * SM_SQUAD_CAP)  /* (World 2026-27: 2,226 clubs, 17,808 B) */
-        return r;
-    pid = (uint32_t *)x->lg.row;
+    pid = (uint32_t *)(x->a.base + ((x->a.used + 15) & ~15u));   /* (the scratch: the arena's free tail, as the
+                                           sweep's - a job change may come with a league leg open: SmLeague is saved) */
+    if (x->a.size - (uint32_t)((uint8_t *)pid - x->a.base) < (4u + MKT_PL) * SM_SQUAD_CAP)
+        return MKT_E_ROOM;
     rec = (uint8_t *)(pid + SM_SQUAD_CAP);
     r = mkt_records(x->w.human - 1u, &where, pid, rec, &got);
     for (n = r > 0 ? (uint32_t)r : 0, s = 0; s < SM_MKT_HPID; s++) {
@@ -170,9 +171,23 @@ int mkt_hpid(const uint8_t *ct)
             }
         }
     }
+    if (release && r >= 0)                  /* (h1, MC 16/11: a real player of the human club in no careerTeam slot */
+        for (j = 0; j < n; j++)             /*  left it - a sale, a free transfer: SM_FA; a generated one is kept) */
+            if (got >> j & 1 && !(used >> j & 1)) {
+                if ((e = x->abi->note_move(&x->w, pid[j], SM_FA, 0, (int32_t)x->w.human - 1, 0)))
+                    r = MKT_E_INIT, x->jobrc = e;
+                else
+                    x->hsell++;
+            }
+    x->hmatch += release ? m : 0;
     for (z = (uint8_t *)pid, k = 0; k < (4u + MKT_PL) * SM_SQUAD_CAP; k++)
         z[k] = 0;
     return r < 0 ? r : (int)m;
+}
+
+int mkt_hpid(const uint8_t *ct)
+{
+    return mkt_hmatch(ct, 0);
 }
 
 /* ---- part 1: the frame rule ------------------------------------------------------------------------------------ */
@@ -696,6 +711,58 @@ out:
     return rc;
 }
 
+/* ---- part 5: the job change (h1 + H3-job, MC 16/11) -----------------------------------------------------------
+   cseg_942F2 (ContinueCareerNextSeason's new job): `call cseg_5A6A1` (the old club's squad written back into its
+   record, skipped for the national selector) then `jmp cseg_5DB56` (the new club loaded: its caches rebuilt, careerTeam
+   = its record + XTRA). h1 = mkt_job_begin(careerTeam, the old club's team word) before the write-back: the human's
+   own transfers into SmWorld first (MC Q1: the real transfers win), then mkt_job / mkt_job_team (h2 keeps the old
+   club's 16 out of careerForeignMarketPlayers). H3-job = mkt_job_end(careerTeam) after cseg_5DB56: the new club is the
+   human (SMW5's club map; none = 0, the market stays on, MC Q3; human2 stays 0 in 4.3, Q2), its hpid, then the cache
+   swept (the old club now a CPU club: its SmWorld squad), dirty around it. During cseg_5DB56 the old club is still
+   the human: H3-file rewrites the new club's record from SmWorld before careerTeam is copied from it. */
+static uint32_t mkt_club_any(const uint8_t *t)   /* careerTeam's club in SMW5's map (+ 1), 0: not a market club */
+{
+    MktCtx *x = mkt_ctx;
+    uint32_t e = MKT_NOIDX, c;
+    MktCut cut = { MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS + 4 * x->nc + 4 * (t[0] - 101u), 4, (uint8_t *)&e };
+    if (t[0] < 101 || t[0] >= 101 + MKT_NCODE || mkt_head(x, &cut, 1) || e == MKT_NOIDX
+        || t[1] < (e >> 16 & 0xFF) || t[1] - (e >> 16 & 0xFF) > e >> 24)
+        return 0;
+    c = (e & 0xFFFF) + t[1] - (e >> 16 & 0xFF);
+    return c < x->w.nc ? c + 1 : 0;
+}
+
+int mkt_job_begin(const uint8_t *ct, uint32_t team)
+{
+    MktCtx *x = mkt_ctx;
+    int r = 0;
+    if (!x)
+        return 0;
+    mkt_item.dirty = 1;                 /* (a SmWorld write: the human's transfers) */
+    r = mkt_hmatch(ct, 1);              /* (the reconciliation; the buy / sale hooks: backlog-43 BLOCKER) */
+    mkt_job = x->w.human;
+    mkt_job_team = team & 0xFFFF;
+    x->jobrc = r;
+    return r;
+}
+
+int mkt_job_end(const uint8_t *ct)
+{
+    MktCtx *x = mkt_ctx;
+    int r;
+    if (!x)
+        return 0;
+    x->w.human = (uint16_t)mkt_club_any(ct);
+    mkt_item.dirty = 1;
+    if ((r = mkt_hpid(ct)) >= 0 && (r = mkt_h3_sweep(0)) >= 0)
+        mkt_item.dirty = 0;
+    mkt_job = mkt_job_team = 0;
+    x->jobs++;
+    if (r < 0)
+        x->jobrc = r;
+    return r;
+}
+
 #ifndef MKT_SITES                       /* (the host tests' cache: mkt_sw_rec[0..mkt_sw_n), careerTeam's word mkt_sw_ct) */
 __attribute__((section(".data"))) uint8_t *mkt_sw_rec[MKT_SW_MAX] = { 0 };
 __attribute__((section(".data"))) uint32_t mkt_sw_n = 0;
@@ -774,4 +841,17 @@ int mkt_h3_sweep(uint32_t fresh)
         r[n++] = MKT_CURT;
     return mkt_sweep(r, n, MKT_CT, fresh);
 }
+
+/* the job change's two sites (MC 16/11 Q4): cseg_942F2's `call cseg_5A6A1` (xleft's xl_job before us: MKT_JOB_PREV,
+   chained) -> mkt_h1 = mkt_job_begin(careerTeam, selTeamNumber) then the previous target; its `jmp cseg_5DB56` (the
+   tail; cseg_5DB56's only other caller is InitCareer, the new career: mkt_new_in) -> mkt_h3job = cseg_5DB56, then
+   mkt_job_end(careerTeam), returning to cseg_942F2's caller. Flags and registers kept around the C. */
+extern volatile uint16_t MKT_SEL;       /* (selTeamNumber: the career club's team word, cseg_5A6A1's D0 for h2) */
+void MKT_JOB_PREV(void);
+void MKT_5DB56(void);
+
+__asm__(".globl mkt_h1\nmkt_h1:\n\tpushfl\n\tpushal\n\tmovzwl MKT_SEL, %eax\n\tpushl %eax\n\tpushl $MKT_CT\n"
+        "\tcall mkt_job_begin\n\taddl $8, %esp\n\tpopal\n\tpopfl\n\tjmp MKT_JOB_PREV\n");
+__asm__(".globl mkt_h3job\nmkt_h3job:\n\tcall MKT_5DB56\n\tpushfl\n\tpushal\n\tpushl $MKT_CT\n\tcall mkt_job_end\n"
+        "\taddl $4, %esp\n\tpopal\n\tpopfl\n\tret\n");
 #endif

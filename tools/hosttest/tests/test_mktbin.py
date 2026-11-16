@@ -2042,3 +2042,176 @@ def test_mktbin_h3_sweep():
                   f'signing: {rB["swdone"] - r0["swdone"]} rewrites = mkt_h3_team, per-club the same, {kept} staying '
                   f'players byte for byte ({moved} replaced), the human\'s records untouched; (C) clean load: no sweep, '
                   f'h3calls 0, dirty 0; forced CPU move + dirty save: the load sweeps = mkt_h3_team; scratch zeroed')
+
+
+H1_KNOWN_GAP = True     # (MC 16/11 option B: no BUY hook yet - a player the human bought is not in SmWorld's human club,
+                        #  so after a job change the old club's squad lacks him. backlog-43 BLOCKER row; set False
+                        #  when the BUY / SALE hooks land: the "buys X" expectation flips to X present)
+
+
+def test_mktbin_h1():
+    """the job change (mkth3.c part 5, MC 16/11 option B): mkt_job_begin(careerTeam, the old club's team word) before
+    cseg_5A6A1 = the reconciliation (careerTeam vs the human club's SmWorld players by the shipped identity: a real
+    player in no careerTeam slot -> SM_FA; a slot with no / a wrong pid stays SM_PID_NONE) + mkt_job / mkt_job_team +
+    dirty; mkt_job_end(the new careerTeam) after cseg_5DB56 = the new club the human (SMW5's club map), its hpid, the
+    cache swept (the old club = mkt_h3_team on its shipped roles), dirty 0, mkt_job 0. Cases: the human sells Y (his
+    slot cleared) and buys X (a CPU club's player into Y's freed slot), changes job: Y a free agent in SmWorld and out
+    of the old club's cached record; X: H1_KNOWN_GAP (absent until the BUY hook); the new club's own record untouched;
+    a save right after: the load has dirty 0 and does not sweep; a job at a club outside the map (MC Q3): the market
+    stays on with human 0, one window runs, a job back into the map sets the human again"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    import mkthook
+    files = {k: v for k, v in _w5_all().items() if k != 'src'}
+    smw5 = files['SMW5.DAT']
+    _, _, tmpl = _tmpl()
+    h = _host()
+    for k, v in files.items():
+        h.dos_files['DATA\\' + k.upper()] = bytes(v)
+    S = h.lsyms
+    h.uc.mem_write(B.LOADER_AT + B.TMPL_AT, tmpl)
+    O_ = mkthook.ctx_off('jobs', 'hbuy', 'hsell', 'hmatch', 'jobrc', 'swruns', 'swdone', 'swrc')
+    nc = struct.unpack_from('<I', smw5, 16)[0]
+    cmo = 32 + 20 * (2 + 4 * 118)
+    word = {}
+    for c in range(nc):
+        cm = smw5[cmo + 4 * c:cmo + 4 * c + 4]
+        if cm[0] < 118:
+            word[c] = (cm[0], cm[2] | cm[3] << 8)
+    (old, otw), (new, ntw) = _club(smw5)[0]
+    ship = lambda c: files[f'TMW5.{101 + word[c][0]:03d}'][2 + 684 * word[c][1]:2 + 684 * (word[c][1] + 1)]
+    ct0, _ = _careerteam(_w5_all(), old)
+    ct = bytearray(ct0)
+    pct = h.put_str(bytes(ct))
+    h.uc.mem_write(S['mkt_seed_force'], struct.pack('<I', 0x5EED4321))
+    h.uc.mem_write(S['mkt_profile'], b'\x00')
+    # the cache: the old club, the new club, CPU clubs of the old club's file
+    cpu = [c for c in sorted(word) if word[c][0] == word[old][0] and c not in (old, new)][:20]
+    recs = [old, new] + cpu
+    n = len(recs)
+    base = h.put_str(bytes(684 * n))
+    addr = [base + 684 * k for k in range(n)]
+    h.uc.mem_write(S['mkt_sw_rec'], struct.pack(f'<{n}I', *addr))
+    h.uc.mem_write(S['mkt_sw_n'], struct.pack('<I', n))
+    put = lambda k, b: h.uc.mem_write(addr[k], bytes(b))
+    get = lambda k: h.rd(addr[k], 684)
+    for k, c in enumerate(recs):
+        put(k, ship(c))
+    h.uc.mem_write(S['mkt_sw_ct'], bytes(otw))
+    h.call(S['mkt_new_in'], 5, pct)
+    x = h.u32(S['mkt_ctx'])
+    assert x, B.MKT_ERR.get(h.u32(S['mkt_err']))
+    W, ps = x + 4, 16
+    rd = lambda k: struct.unpack('<i', h.rd(x + O_[k], 4))[0]
+    pls = lambda: [struct.unpack('<IHHHhHBB', h.rd(h.u32(W) + ps * i, ps)) for i in range(h.u32(W + 4))]
+    human = lambda: struct.unpack('<H', h.rd(W + HUMAN_AT, 2))[0]
+    assert human() == old + 1, ('the start: human', human(), old)
+    hp0, _ = _hpid(h, S)
+    key = lambda r: (r[0], bytes(r[3:25]))
+    # the human sells Y (slot ys) and buys X (CPU club cpu[0]'s slot 3) into Y's slot
+    ys = next(s for s in range(16) if hp0[s] != 0xFFFFFF)
+    y_rec = bytes(ct[76 + 38 * ys:114 + 38 * ys])
+    y_pid = hp0[ys]
+    x_rec = bytes(ship(cpu[0])[76 + 38 * 3:114 + 38 * 3])
+    assert x_rec[3], 'X: an empty slot'
+    ct[76 + 38 * ys:114 + 38 * ys] = x_rec
+    h.uc.mem_write(pct, bytes(ct))
+    c0 = {k: rd(k) for k in O_}
+    r = h.call(S['mkt_job_begin'], pct, otw[0] << 8 | otw[1])
+    assert r >= 0, ('mkt_job_begin', r, rd('jobrc'))
+    assert h.u32(S['mkt_job']) == old + 1 and h.u32(S['mkt_job_team']) == (otw[0] << 8 | otw[1]), 'mkt_job / team'
+    assert rd('hsell') - c0['hsell'] == 1, ('Y not released', rd('hsell'))
+    pl = {p[0]: p for p in pls()}
+    assert pl[y_pid][4] == -1, ('Y not a free agent in SmWorld', pl[y_pid])
+    assert h.rd(S['mkt_item'], 8)[7] == 1, 'dirty not set by the reconciliation'
+    # cseg_5A6A1: the old club's record = careerTeam's first 16 (the write-back); cseg_5DB56: the new careerTeam
+    wb = bytearray(ship(old))
+    wb[76:76 + 38 * 16] = ct[76:76 + 38 * 16]
+    put(0, wb)
+    nct, _ = _careerteam(_w5_all(), new)
+    pnct = h.put_str(bytes(nct))
+    new_before = get(1)
+    h.uc.mem_write(S['mkt_sw_ct'], bytes(ntw))
+    r = h.call(S['mkt_job_end'], pnct)
+    assert r >= 0, ('mkt_job_end', r, rd('jobrc'), rd('swrc'))
+    assert human() == new + 1 and rd('jobs') == 1 and h.u32(S['mkt_job']) == 0 and h.rd(S['mkt_item'], 8)[7] == 0, \
+        ('after the job end', human(), rd('jobs'), h.rd(S['mkt_item'], 8).hex())
+    assert get(1) == new_before, 'the new (human) club\'s record touched by the sweep'
+    oldr = get(0)
+    shown = {key(oldr[76 + 38 * s:114 + 38 * s]) for s in range(16) if oldr[76 + 38 * s + 3]}
+    assert key(y_rec) not in shown, 'Y still in the old club\'s cached record'
+    if H1_KNOWN_GAP:
+        assert key(x_rec) not in shown, 'X in the old club: the BUY hook landed? set H1_KNOWN_GAP = False'
+    else:
+        assert key(x_rec) in shown, 'X (bought) missing from the old club after the job change'
+    tb, sb = h.put_str(bytes(684)), h.put_str(bytes(16))
+    role = [0, 1, 1, 1, 2, 2, 2, 3]
+    sh = ship(old)
+    h.uc.mem_write(tb, bytes(wb))
+    h.uc.mem_write(sb, bytes(role[sh[76 + 38 * s + 26] >> 5] if sh[76 + 38 * s + 3] else 0xFF for s in range(16)))
+    assert h.call(S['mkt_h3_team'], tb, sb) >= 0 and h.rd(tb, 684) == oldr, 'the old club != mkt_h3_team'
+    hp1, _ = _hpid(h, S, b'HP2.CAR')
+    nh = sum(v != 0xFFFFFF for v in hp1)
+    assert nh >= 16, ('the new club\'s hpid', nh)
+    # a save right after: clean
+    car = bytes((i * 71 + 3) & 0xFF for i in range(163689))
+    h.dos_files['J.CAR'] = car
+    assert h.call(S['mkt_save_car'], h.put_str(b'J.CAR')) == 0
+    assert h.call(S['mkt_load_car'], h.put_str(b'J.CAR'), 5, pnct) == 0
+    x = h.u32(S['mkt_ctx'])
+    W = x + 4
+    assert rd('swruns') == 0 and h.rd(S['mkt_item'], 8)[7] == 0, ('the save after a job change: dirty load', rd('swruns'))
+    # MC Q3: a job outside the map, one window, back into the map
+    out = bytearray(nct)
+    out[0], out[1] = 20, 3
+    pout = h.put_str(bytes(out))
+    assert h.call(S['mkt_job_begin'], pnct, ntw[0] << 8 | ntw[1]) >= 0
+    assert h.call(S['mkt_job_end'], pout) >= 0 and h.u32(S['mkt_ctx']) == x and human() == 0, ('outside the map', human())
+    abi = h.u32(x)
+    sz = struct.unpack(f'<{NSZ}H', h.rd(abi + 8, 2 * NSZ))
+    A, MV = x + 4 + sz[0], x + 4 + sz[0] + sz[10]
+    assert h.call(h.u32(abi + 8 + 2 * NSZ + 4 * 2), W, 0, 1, MV, A) == 0, 'a window with human 0'
+    assert h.call(S['mkt_job_begin'], pout, 20 << 8 | 3) >= 0 and h.u32(S['mkt_job']) == 0, 'outside: mkt_job 0'
+    assert h.call(S['mkt_job_end'], pct) >= 0 and human() == old + 1, ('back into the map', human())
+    h.call(S['mkt_stop'])
+    return True, (f'clubs {old} -> {new}: Y released to SM_FA (hsell 1), out of the old club\'s record = mkt_h3_team; '
+                  f'X {"absent (KNOWN GAP: no BUY hook yet, backlog-43 BLOCKER)" if H1_KNOWN_GAP else "present"}; '
+                  f'human {new + 1}, new club untouched, hpid {nh} slots, dirty 0; save after: no sweep; outside the '
+                  f'map: human 0, market on, a window; back: human {old + 1}')
+
+
+def test_mktbin_h1_site():
+    """h1 / H3-job as the exe links them (-DMKT_SITES): mkt_h1 = mkt_job_begin then the previous target (jmp: its ret
+    returns to cseg_942F2), mkt_h3job = cseg_5DB56 (a call) then mkt_job_end, returning to cseg_942F2's caller; the
+    market off: the previous targets only, once each; flags and every register kept on both. The sites on each
+    original exe (IT EN FR DE, CD + GOG): cseg_942F2's `call cseg_5A6A1` and `jmp cseg_5DB56`, cseg_5DB56 with exactly
+    two callers (InitCareer + that jmp), selTeamNumber from cseg_5A6A1 (mkthook.job_sites' asserts)"""
+    import mkthook
+    from lepatch import LEPatch
+    JP, J5, M1, M2, SEL = 0xF300, 0xF320, 0xF8C0, 0xF8C4, 0xF8C8
+    img, syms, end = B.loader_image(('-DMKT_SITES',), B.ROOTS + ['mkt_h1', 'mkt_h3job'],
+                                    dict(SITE_EXT, MKT_ACPP=H2_ACPP, MKT_D0=H2_D0, MKT_JOB_PREV=JP, MKT_5DB56=J5, MKT_SEL=SEL))
+    assert end <= H2_ACPP, hex(end)
+    img = bytearray(img)
+    for at, mk in ((JP, M1), (J5, M2)):        # (stand-ins: inc [mark]; ret)
+        img[at:at + 7] = b'\xff\x05' + struct.pack('<I', B.LOADER_AT + mk) + b'\xc3'
+    h = B.Host(B.market_bin(), (bytes(img), syms, end))
+    w = lambda a, v: h.uc.mem_write(a, struct.pack('<I', v))
+    regs = ('ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp')
+    w(syms['mkt_ctx'], 0)
+    w(syms['mkt_job'], 7), w(syms['mkt_job_team'], 0x6503)
+    for i, fn in enumerate(('mkt_h1', 'mkt_h3job')):
+        w(B.LOADER_AT + M1, 0), w(B.LOADER_AT + M2, 0)
+        for k, r in enumerate(regs):
+            h.reg(r, 0x01010000 * (k + 3) + i)
+        h.call(syms[fn])
+        assert (h.u32(B.LOADER_AT + M1), h.u32(B.LOADER_AT + M2)) == ((1, 0) if i == 0 else (0, 1)), (fn, 'previous target')
+        assert all(h.reg(r) == (0x01010000 * (k + 3) + i) & 0xFFFFFFFF for k, r in enumerate(regs)), (fn, 'registers')
+    assert (h.u32(syms['mkt_job']), h.u32(syms['mkt_job_team'])) == (7, 0x6503), 'the market off: mkt_job touched'
+    out = []
+    for d in ('', 'gog'):
+        for lang in ('ITALIAN', 'ENGLISH', 'FRENCH', 'GERMAN'):
+            p = LEPatch(os.path.join(ORIG, d, lang + '.EXE'))
+            s = mkthook.job_sites(p)
+            out.append(f'{(d + " " if d else "")}{lang[:2]} {s["job"]:#x}/{s["tail"]:#x}')
+    return True, 'stubs: previous targets once, registers kept, the market off a no-op; sites ' + ', '.join(out)

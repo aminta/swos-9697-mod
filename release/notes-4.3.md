@@ -10,6 +10,9 @@
      [x] "DATI MERCATO CPU ASSENTI: RIPARTE A FINE STAGIONE" box only for careers with the market whose .MKT is
          missing or not theirs (Davide 14/11)
      [x] SWOS++: no row, the market on REALISTIC
+     [~] job change (MC 16/11, h1 + H3-job): the old club keeps the human's squad (sales out; purchases need the BUY
+         hook: backlog-43 rc BLOCKER), then a CPU club; a job outside the map: market on, no human (Q3);
+         B team = a CPU club in 4.3 (human2 0, Q2)
      [x] wait lines SAVING / LOADING (Davide 14/11) and PREPARING MARKET for a new career (Davide 15/11), 4 languages
      [~] ageing, retirements, youngsters, contract ends of the computer's clubs (rules.py; live with the C6
          season-end hooks)
@@ -139,6 +142,9 @@ the same full name; now and then such a name can be the same as a famous player'
   VORBEREITET).
 - The CPU transfer market needs at least 16 MB of memory (the DOSBox and MiSTer default). With less, the game runs
   with the market off, with no message; it starts by itself at a season end on a machine with enough memory.
+- When you take a job at another club, the club you leave keeps the players you had (the ones you sold are gone),
+  and from then on the computer's market runs it like any other club. A job at a club outside the World 2026-27
+  clubs keeps the market going for everybody else. A B team is a normal computer club for the market in 4.3.
 
 ## Italiano
 
@@ -243,3 +249,7 @@ famoso di un'altra squadra.
 - Il mercato CPU ha bisogno di almeno 16 MB di memoria (quella predefinita di DOSBox e del MiSTer). Con meno, il
   gioco va con il mercato spento, senza messaggi; il mercato parte da solo a una fine stagione su una macchina con
   abbastanza memoria.
+- Quando accetti un'offerta di un'altra squadra, quella che lasci tiene i giocatori che avevi (quelli che hai venduto
+  non ci sono più), e da lì in poi il mercato del computer la gestisce come tutte le altre. Se vai in una squadra
+  fuori dal Mondo 2026-27 il mercato continua per tutte le altre. Una squadra B, nella 4.3, per il mercato è una
+  squadra del computer come le altre.

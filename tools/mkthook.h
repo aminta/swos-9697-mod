@@ -66,6 +66,9 @@ typedef struct {
                                            world's identity skipped, sweeps on the per-club path (no arena tail / the
                                            test switch) - the harness's counters */
     int swrc;                           /* (the last sweep error, MKT_E_*; 0 none) */
+    uint32_t jobs, hbuy, hsell, hmatch; /* the job change (MC 16/11): job ends done; the human's transfers h1 fed
+                                           to SmWorld (players in, out) and slots already the club's */
+    int jobrc;                          /* (the last job change error, MKT_E_*; 0 none) */
 } MktCtx;
 
 static inline void mkt_h3_forget(MktCtx *x)    /* (the world replaced or changed: every memo entry stale) */
@@ -78,6 +81,8 @@ static inline void mkt_h3_forget(MktCtx *x)    /* (the world replaced or changed
 typedef struct { uint32_t off, n; uint8_t *dst; } MktCut;
 #define MKT_SW_MAX  161u                /* H3-cache: the cached records a sweep takes (careerworld's SEL_CAP 160 + currentTeam) */
 int mkt_h3_sweep(uint32_t fresh);       /* (mkth3.c; 0.. the clubs rewritten, or MKT_E_*) */
+int mkt_job_begin(const uint8_t *ct, uint32_t team);   /* (mkth3.c, h1: before cseg_5A6A1's write-back) */
+int mkt_job_end(const uint8_t *ct);                    /* (mkth3.c, H3-job: after cseg_5DB56, the new club) */
 typedef struct { uint32_t seed; uint8_t profile, on, ageing, dirty; } MktItem;   /* the 'MKT0' save item (ageing: bit 0 =
                                            SI, the AGEING row; the option's only home. dirty (+7, MC 16/11): bit 0 set
                                            right before the host writes SmWorld - sm_init at a start / restart, the
@@ -91,6 +96,7 @@ typedef struct { uint32_t seed; uint8_t profile, on, ageing, dirty; } MktItem;  
 extern MktCtx *mkt_ctx;
 extern int mkt_err, mkt_line;
 extern MktItem mkt_item;
+extern uint32_t mkt_job, mkt_job_team;    /* (mkthook.c: the job change in progress, h1 -> h2 -> H3-job) */
 extern uint16_t mkt_profile;              /* (the NEW CAREER row's value: 0 / 1 the engine's profile, 2 OFF) */
 extern uint16_t mkt_ageing;               /* (the NEW CAREER row INVECCHIAMENTO: 0 NO, 1 SI) */
 extern uint8_t mkt_rowseen;               /* (the row's default set in this NEW CAREER flow) */

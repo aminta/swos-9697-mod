@@ -29,6 +29,8 @@ enum { MKT_OK = 0, MKT_E_OPEN = -1, MKT_E_SHORT = -2, MKT_E_HEAD = -3, MKT_E_ABI
 #define MKT_NCO_MAX     128u                /* SMW1's countries / divisions (91 / 134 for World 2026-27) */
 #define MKT_NDV_MAX     256u
 #define MKT_FNV0        0x811C9DC5u
+#define MKT_H3MEMO      2u                  /* (H3-file's memo entries: GetTeamPointer per frame asks one team, two at
+                                               most; the host's part of SM_MEM_BUDGET has 46 B left without them) */
 #define MKT_NOKEY       0xFFFFFFFFu         /* mkt_start: no human club */
 
 typedef struct {
@@ -54,7 +56,19 @@ typedef struct {
     uint16_t hq[SM_SQUAD_CAP];          /* slot the record it found there: FNV-1a of nat +0 + name +3..+24, then */
     uint8_t hrole[SM_SQUAD_CAP], hout[16], hkeep[16][12];  /* +2, +27, +33..+37 (the game's bytes), held (name) */
     uint8_t hrec[SM_SQUAD_CAP - 14][MKT_PL];          /* (the hidden real players' records: their names, the clash rule) */
+    uint32_t h3k[MKT_H3MEMO], h3f[MKT_H3MEMO];        /* H3-file's memo: (file << 8 | ordinal) + 1 and the FNV-1a of its 16
+                                           records after the last rewrite - the same bytes again (the game's teamFileBuffer
+                                           kept, GetTeamPointer per frame): no rewrite. mkt_h3_forget at every world change */
+    uint32_t h3n, h3calls, h3done;      /* (the memo's next entry; H3-file calls, rewrites done: the harness's counters) */
+    int h3rc;                           /* (the last H3-file error, MKT_E_*: the harness reads it; 0 none) */
 } MktCtx;
+
+static inline void mkt_h3_forget(MktCtx *x)    /* (the world replaced or changed: every memo entry stale) */
+{
+    uint32_t i;
+    for (i = 0; i < MKT_H3MEMO; i++)
+        x->h3k[i] = 0;
+}
 
 typedef struct { uint32_t off, n; uint8_t *dst; } MktCut;
 typedef struct { uint32_t seed; uint8_t profile, on, ageing, pad; } MktItem;   /* the 'MKT0' save item (ageing: bit 0 = SI,

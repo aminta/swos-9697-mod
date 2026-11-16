@@ -539,3 +539,58 @@ int mkt_h3_team(uint8_t *t, const uint8_t *sr)
         }
     return (int)fl;
 }
+
+
+/* H3-file (MC 15/11 Q1): GetTeamPointer's `call cseg_243BD` (the careerForeignMarketPlayers overrides over a team
+   just found in teamFileBuffer, A0) chained - the previous target first, then mkt_h3_file: the market on and A0 a
+   market club -> its 16 records rewritten by mkt_h3_team, sr from the loaded record's own positions (the shipped
+   file's: +26 bits 5-7, GDDDMMMA; no name: no player). GetTeamPointer comes here at every cache miss (each frame on
+   some screens) while the game keeps the file in teamFileBuffer: a record whose 16 players are still the bytes of the
+   last rewrite (the memo) is left as it is. Flags and registers kept (the stub); the pseudo registers are pushed
+   around the call by GetTeamPointer itself. */
+#ifdef MKT_SITES                        /* (the exe only: the host tests call mkt_h3_team directly) */
+extern char *MKT_A0;                    /* (mkthook.c's: the game's pseudo register A0) */
+void MKT_H3_PREV(void);
+
+static uint32_t mkt_fnv16(const uint8_t *t)
+{
+    uint32_t h = MKT_FNV0, i;
+    for (i = 76u; i < MKT_TEAM; i++)
+        h = (h ^ t[i]) * 0x01000193u;
+    return h;
+}
+
+int mkt_h3_file(void)
+{
+    static const uint8_t role[8] = { SM_G, SM_D, SM_D, SM_D, SM_M, SM_M, SM_M, SM_A };
+    MktCtx *x = mkt_ctx;
+    uint8_t *t = (uint8_t *)MKT_A0, sr[16];
+    uint32_t k, f, s;
+    int rc;
+    if (!x || !t)
+        return 0;
+    x->h3calls++;
+    k = ((uint32_t)t[0] << 8 | t[1]) + 1u;
+    f = mkt_fnv16(t);
+    for (s = 0; s < MKT_H3MEMO; s++)
+        if (x->h3k[s] == k && x->h3f[s] == f)
+            return 0;
+    for (s = 0; s < 16; s++) {
+        const uint8_t *r = t + 76u + MKT_PL * s;
+        sr[s] = r[3] ? role[r[26] >> 5] : MKT_NOJ;
+    }
+    rc = mkt_h3_team(t, sr);
+    if (rc < 0) {
+        x->h3rc = rc;
+        return rc;
+    }
+    x->h3done++;
+    s = x->h3n++ % MKT_H3MEMO;
+    x->h3k[s] = k;
+    x->h3f[s] = mkt_fnv16(t);
+    return rc;
+}
+
+__asm__(".globl mkt_h3_load\nmkt_h3_load:\n\tcall MKT_H3_PREV\n\tpushfl\n\tpushal\n\tcall mkt_h3_file\n\tpopal\n"
+        "\tpopfl\n\tret\n");
+#endif

@@ -613,7 +613,7 @@ def test_mktbin_skills_exact():
 
 # ---- h2 (MC 13/11): cseg_5A6A1's AddCareerPoolPlayer appends off for the job change's old market club -----------
 SITE_EXT = {'MKT_SAVE_PREV': 0xF100, 'MKT_LOADFILE': 0xF180, 'MKT_A0': 0xF820, 'MKT_WORLD': 0xF830, 'MKT_CT': 0xF840,
-            'MKT_A1': 0xF850, 'MKT_D1': 0xF860}   # (the other sites'
+            'MKT_A1': 0xF850, 'MKT_D1': 0xF860, 'MKT_H3_PREV': 0xF200}   # (the other sites'
                                                         # game symbols, in the same tail: test_mktbin_save_tail)
 H2_ACPP, H2_D0, H2_MARK = 0xF000, 0xF800, 0xF810       # (the image's unused tail: the game's AddCareerPoolPlayer
                                                         # stand-in, its pseudo register D0, the stand-in's call count)

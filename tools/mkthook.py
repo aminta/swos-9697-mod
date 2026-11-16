@@ -245,7 +245,8 @@ def patch(p):
 
 
 H3_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkth3.c')
-H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mkt_names', 'mkt_h3_team']
+H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mkt_names', 'mkt_h3_team', 'mkt_h3_file',
+            'mkt_h3_load']
 
 
 def h3_patch(p, ext, flags, at):
@@ -254,17 +255,45 @@ def h3_patch(p, ext, flags, at):
     page_end (MKTAGE's last page, which check_pages wants in use)"""
     import cobj
     import swreg
+    import t3
     at = (at + 15) & ~15
     ext = dict(ext, **{k: LABELS[k][:2] for k in ('mkt_ctx', 'mkt_pass', 'mkt_file_ok', 'mkt_name')})
+    ts = t3.sites(p)                            # (cseg_567B5's tail: dseg_17A184 the 8 position masks, then dseg_17A1A4
+    assert ts['tpl'] == ts['tpb'] + 32, ('mkth3: the skill tables not adjacent', hex(ts['tpb']), hex(ts['tpl']))
+    ext['mkt_tmpl'] = (2, ts['tpb'])            #  the 16 x 8 templates: oracle_i's TMPL_SIZE bytes from the masks)
+    site = h3_site(p)
+    ext['MKT_H3_PREV'] = p.call_target(1, site)  # (H3-file: cseg_243BD, or an earlier hook's - chained)
     syms, end, bss = cobj.link(p, cobj.compile_c(H3_SRC, flags, sections=True), at, (4, 0), externs=ext,
                                limit=swreg.MKTAGE_END, text_obj=4, roots=H3_ROOTS)
     assert not bss, 'mkth3.c: no .bss'
     assert end + 256 <= swreg.MKTAGE_END, ('mkth3: under the 256 B floor of MKTAGE_END (MC 15/11)', hex(end))
     assert end > page_end() - 0x1000, ('mkth3: MKTAGE\'s last page unused (check_pages)', hex(end))
     LABELS.update(syms)
+    p.branch(1, site, 0xE8, *syms['mkt_h3_load'][:2])       # GetTeamPointer's `call cseg_243BD`, then mkt_h3_file
     print(f'exe: CPU market h3 (mkth3.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTAGE_END - end} B left to '
-          f'MKTAGE_END {swreg.MKTAGE_END:#x} for the age on screen)')
+          f'MKTAGE_END {swreg.MKTAGE_END:#x} for the age on screen); H3-file GetTeamPointer obj1+{site:#x}')
     return end
+
+
+def h3_site(p):
+    """obj1 site of H3-file in the original exe: GetTeamPointer's `call cseg_243BD` - after its search loop (add [A0],
+    2ACh (TeamFile); jmp short) the 15 pseudo-register pushes, the call, then pop [A6] (A6 = A0 + 24). Language-free (no
+    dseg constant): one match in each exe. The site is the original call or an earlier hook's (chained)."""
+    import re
+    import struct
+    import sacups
+    d1 = bytes(p.le.obj_bytes(1))
+    r = sacups.regs(d1)
+    pk = lambda a: re.escape(struct.pack('<I', a))
+    m = [x.start(1) for x in re.finditer(rb'\x81\x05' + pk(r['A0']) + rb'\xac\x02\x00\x00\xeb.(?:\xff\x35....){15}(\xe8....)'
+                                         rb'\x8f\x05' + pk(r['A0'] + 24), d1, re.S)]
+    assert len(m) == 1, ('mkthook h3: GetTeamPointer site', m)
+    at = m[0]
+    t = at + 5 + struct.unpack_from('<i', d1, at + 1)[0]
+    assert d1[t - 1] in (0xC3, 0xFE), ('mkthook h3: cseg_243BD not after a ret / jmp', hex(t))
+    cur = bytes(p.get(1, at, 5))
+    assert cur == d1[at:at + 5] or cur[0] == 0xE8, ('mkthook h3: site not a call', cur.hex())
+    return at
 
 
 # 4.3 the load half's warning box (MC 13/11 S3; texts to Davide via Regia 14/11): the small font, <= BOX_W px

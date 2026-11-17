@@ -5,8 +5,10 @@ obj4+swreg.TRRB_AT..TRRB_END (>= 256 B left, asserted); notes/4.2-trrb.md.
 - The table is trrb.c's TRRB_ROWS; APPROVED below is its second key: the build reads the rows back and REFUSES any
   table that is not exactly the approved one (check()). A new trait = a ROW_() line there + its line here, on MC's /
   Davide's ruling.
-- TRRB_FAM (the slots' side-symmetric families for the trait, per built-in tactic) is computed here at the build from
-  the exe's own tactics and fit table (families()) and written into the band.
+- The slots' side-symmetric families for the trait are computed IN THE EXE (trrb.c trrb_tf, lazily, for built-in and
+  edited tactics alike). families() here is the same rule in Python: at the build it computes the 18 tactics of the
+  exe as shipped (TRRB_FAM: LABELS 'FAM.<tactic>', 3 bits a slot) - the host test's ORACLE (in-exe == precomputed),
+  nothing of it is in the exe.
 - Linked in every build that has the RUOLI row (gameplay.roles()); every path of it is behind GP_RUOLI (0 at the
   program's start: RUOLI NO), SWOS++ and the training-game word, so no test switch is needed for a release build.
 - Structural OFF: TRRB_OFF=1 (a modver BUILD_SWITCH, cleared by buildrel.sh) = the exe without this module, byte-identical
@@ -27,12 +29,12 @@ APPROVED = (
     ('RB', 'RW', SK_ALL, 50),
     ('LB', 'LW', SK_ALL, 50),
 )
-NTAC = 12                                       # the built-in tactics (the edited ones, 12..17, have no family)
-ST, FAM, ROW = 8, 8, 4                          # the band: 8 B of state, TRRB_FAM (NTAC dwords), then the rows (trrb.c)
-TAB = FAM + 4 * NTAC
+NTAC = 18                                       # the game's tactics: 12 built-in + USER A..F
+ST, ROW = 8, 4                                  # the band: 8 B of state, then the rows (trrb.c)
+TAB = ST
 FLOOR = 256                                     # the band's free bytes after the link (MC 17/11)
 SWAP = (1, 0, 2, 4, 3, 5, 6)                    # the other side's position (RB LB D RW LW M A, 0-based)
-ROOTS = ['trrb_band', 'TRRB_FAM', 'TRRB_TAB', 'trrb_gpp_hook', 'trrb_sq_hook', 'trrb_pct_hook', 'trrb_ss_hook']
+ROOTS = ['trrb_band', 'TRRB_TAB', 'trrb_gpp_hook', 'trrb_sq_hook', 'trrb_pct_hook', 'trrb_ss_hook', 'trrb_tf']
 LABELS = {}
 GPP_PAT = (rb'\xff\x35(....)\x8b\x35\1\x8a\x46\x66\xa2(....)\x66\x81\x25\2\xe0\x00\x66\xc1\x2d\2\x05\x0f\xb7\x05\2'
            rb'\xbb\x23\x00\x00\x00\xf7\xe3')
@@ -102,7 +104,7 @@ def families(slots, spq, q2q):
 
 
 def fam_table(p, sym):
-    """TRRB_FAM's bytes: per built-in tactic a dword, 3 bits a slot (slot 1 lowest), from the exe as patched so far."""
+    """TRRB_FAM, the oracle: per tactic of the exe as patched so far a dword, 3 bits a slot (slot 1 lowest)."""
     spq = bytes(p.get(*sym['SPQ'], 7 * 35))
     q2q = bytes(p.get(*sym['Q2Q'], 256))
     out, fams = b'', []
@@ -194,7 +196,7 @@ def externs(p, s, sym):
     trg = difficulty.SYMS.get('TRG') or gkinj.find(p)['TRG']
     spp = difficulty.SYMS.get('SWOSPP') or controls.locate(p)['SWOSPP']
     sym.update(SWOSPP=tuple(spp), TRG=tuple(trg), GP_RUOLI=gameplay.gp_ruoli())
-    ext = {k: sym[k] for k in ('SWOSPP', 'TRG', 'GP_RUOLI')}
+    ext = {k: sym[k] for k in ('SPQ', 'TACT', 'Q2Q', 'SWOSPP', 'TRG', 'GP_RUOLI')}
     ext.update(REGS=sym['D0'], GPP=(1, s['GPP']), SS=(1, s['SS']), PCT=(1, s['PCT']))
     return ext
 
@@ -234,21 +236,21 @@ def patch(p):
     used = end - swreg.TRRB_AT
     assert room >= used + FLOOR, (f'trrb: the TRRB band is {room:#x} B (swreg.TRRB_AT..TRRB_END), the code {used} B: '
                                   f'{room - used} B left, under the {FLOOR} B floor - the band must be >= {used + FLOOR:#x} B (MC)')
-    assert syms['trrb_band'] == (4, swreg.TRRB_AT) and syms['TRRB_FAM'] == (4, swreg.TRRB_AT + FAM) and \
-        syms['TRRB_TAB'] == (4, swreg.TRRB_AT + TAB), ('trrb: the band starts with its state + tables', syms['trrb_band'])
+    assert syms['trrb_band'] == (4, swreg.TRRB_AT) and syms['TRRB_TAB'] == (4, swreg.TRRB_AT + TAB), \
+        ('trrb: the band starts with its state + table', syms['trrb_band'])
     tab = bytes(p.get(4, swreg.TRRB_AT + TAB, syms['trrb_sq_hook'][1] - swreg.TRRB_AT - TAB))
     got = check(tab)                                # (the linked bytes too)
     assert len(tab) == ROW * (len(got) + 1), ('trrb: the table\'s size', len(tab))
     ft, fams = fam_table(p, sym)
     for t, tf in enumerate(fams):                   # (side symmetry, asserted on what is written: as many RW as LW, RB as LB)
         assert tf.count(POS['RW']) == tf.count(POS['LW']) and tf.count(POS['RB']) == tf.count(POS['LB']), ('trrb: tactic', t, tf)
-    p.put(4, swreg.TRRB_AT + FAM, ft)
     for k, hook in HOOKS.items():
         p.branch(1, s[k], 0xE8, *syms[hook])
     LABELS.update(syms)
     LABELS.update({'X.' + k: v for k, v in sym.items()})
     LABELS.update({'S.' + k: (1, v) for k, v in s.items()})      # (hosttest: the sites, the game's routines and symbols)
     LABELS['@end'] = (4, end)
+    LABELS.update({f'FAM.{t}': struct.unpack_from('<I', ft, 4 * t)[0] for t in range(NTAC)})   # (the host test's oracle)
     wing = '; '.join(f'{t}: ' + ' '.join(f'{k + 1}{n}' for k, f in enumerate(tf) for n, v in (('R', POS['RW']), ('L', POS['LW'])) if f == v)
                      for t, tf in enumerate(fams))
     print(f'exe: trrb (position traits 4: {len(got)} approved rows, RB / LB half out-of-position loss): obj4+'

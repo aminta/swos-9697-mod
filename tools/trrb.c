@@ -27,17 +27,21 @@
    the price whose ratio is that value with no added points, at home:
        E = 100 - ((100 - max(ratio, 75)) x kept % + 50) / 100,   price = (E x file price + 50) / 100.
 
-   The slot's family FOR THE TRAIT is side-symmetric (MC 17/11) and comes from a table, TRRB_FAM: for each of the 12
-   built-in tactics 3 bits a slot (0 = none). trrb.py fills it at the build from the exe's own tables (trrb.families:
-   the game's fit of each position over the slot's 35 positions; a slot has a family only if its mirror slot - the
-   one whose fit, with the sides swapped, is nearest, and whose own mirror is this slot - has the other side's
-   family). So an RB in a slot and an LB in its mirror are always treated alike. An edited tactic (USER A..F) has no
-   table: no family, the game's own loss.
+   The slot's family FOR THE TRAIT is side-symmetric (MC 17/11), computed in the exe (trrb_tf) from the team's
+   tactic as it is at that moment - the 12 built-in tactics and the edited ones (USER A..F) alike:
+   fit(s) = the game's own fit table (skillsPerQuadrant) summed over slot s's 35 positions, for each of the 7
+   positions; the slot's own family = the highest (a tie: the lower position); mirror(s) = the slot whose fit, with
+   RB / LB and RW / LW swapped, is nearest (sum of absolute differences; a tie: the lower slot; it may be s itself).
+   s keeps its family only if mirror(mirror(s)) = s and mirror(s)'s own family is the other side's; else none (no
+   row applies). So an RB in s and an LB in mirror(s) are always treated alike; the game's tables are only read.
+   LAZY, no cache: trrb_tf runs only when the hook has a player with a loss whose position has a row (a full back,
+   at most a few times per kick-off / squad screen), so an edited tactic needs no hook on the tactics editor and
+   nothing can go stale. trrb.py's families() is the same rule in Python: the host test's oracle (test_trrb).
 
    Off = the original calls and nothing else: GP_RUOLI 0 (RUOLI NO or GAMEPLAY ORIGINALE: gameplay.py), SWOS++
    running, a training game. No .bss, no save item, nothing kept between matches.
 
-   All of it is the asm below (the band is 0x300 with a 256 B floor: the C version did not fit); trrb.py links it. */
+   All of it is the asm below (the C version did not fit the band with its 256 B floor); trrb.py links it. */
 
 /* ---- THE TABLE: position, slot family, skill mask, share of the loss kept (%). trrb.APPROVED is its other key.
         Positions / families: RB LB D RW LW M A. Mask: SK_PASSING SK_SHOOTING SK_HEADING SK_TACKLING SK_CONTROL
@@ -63,17 +67,15 @@ __asm__(
     ".set ST_MASK, 4\n.set ST_KEEP, 5\n"        /* the row's mask and share */
     ".set ST_RATIO, 6\n"                        /* his slot price x 100 / file price (< 100) */
     ".set ST_BASE, 7\n"                         /* D4 before the added points */
-    ".set FAM, 8\n.set NTAC, 12\n.set ROWS, FAM + 4 * NTAC\n"
+    ".set ROWS, 8\n"
     /* the game: D0..D7, A0..A6 from REGS; the player's record; the team's */
     ".set R_D2, 8\n.set R_D3, 12\n.set R_D4, 16\n.set R_D7, 28\n.set R_A0, 32\n.set R_A1, 36\n.set R_A5, 52\n"
     ".set PL_POS, 0x66\n.set PL_PRICE, 0x6C\n.set TM_CONTROL, 4\n.set TM_TACTICS, 0x18\n.set TEAM_COMPUTER, 1\n"
     ".text\n"
-    ".globl trrb_band\n.globl TRRB_FAM\n.globl TRRB_TAB\n.globl trrb_gpp_hook\n.globl trrb_sq_hook\n"
-    ".globl trrb_pct_hook\n.globl trrb_ss_hook\n"
+    ".globl trrb_band\n.globl TRRB_TAB\n.globl trrb_gpp_hook\n.globl trrb_sq_hook\n"
+    ".globl trrb_pct_hook\n.globl trrb_ss_hook\n.globl trrb_tf\n"
     "trrb_band:\n"
     "\t.long 0\n\t.byte 0, 0, 0, 0\n"
-    "TRRB_FAM:\n"                               /* per built-in tactic: 3 bits a slot, its family for the trait (trrb.py) */
-    "\t.fill NTAC, 4, 0\n"
     "TRRB_TAB:\n"
     TRRB_ROWS
     TRRB_XROW
@@ -109,18 +111,21 @@ __asm__(
     "\tcltd\n"
     "\tidivl %ecx\n"
     "\tpushl %eax\n"                            /* the game's ratio, 0..99 */
-    "\tmovzbl TM_TACTICS(%edi), %eax\n"
-    "\tcmpb $NTAC, %al\n"                       /* an edited tactic: no family */
-    "\tjae .Lpop\n"
-    "\tmovl FAM(%ebx,%eax,4), %eax\n"
-    "\tmovl 36(%esp), %ecx\n"
-    "\tleal -3(%ecx,%ecx,2), %ecx\n"
-    "\tshrl %cl, %eax\n"
-    "\tandl $7, %eax\n"
-    "\tmovb %al, %ah\n"                         /* ah = the slot's family, */
-    "\tmovb PL_POS(%esi), %al\n"
-    "\tshrb $5, %al\n"                          /* al = the player's position: a row's first two bytes */
+    "\tmovb PL_POS(%esi), %cl\n"
+    "\tshrb $5, %cl\n"                          /* the player's position */
     "\tleal ROWS(%ebx), %edx\n"
+    ".Lany:\n"                                  /* a row for his position at all? (else no family is computed) */
+    "\tcmpb $0, (%edx)\n"
+    "\tje .Lpop\n"
+    "\tcmpb %cl, (%edx)\n"
+    "\tje .Lfam1\n"
+    "\taddl $4, %edx\n"
+    "\tjmp .Lany\n"
+    ".Lfam1:\n"
+    "\tmovl 36(%esp), %eax\n"
+    "\tcall trrb_tf\n"
+    "\tmovb %al, %ah\n"                         /* ah = the slot's family, al = his position: a row's first two bytes */
+    "\tmovb %cl, %al\n"
     ".Lrow:\n"
     "\tcmpb $0, (%edx)\n"
     "\tje .Lpop\n"
@@ -232,5 +237,107 @@ __asm__(
     "\tpushl $125\n"
     "\tpopl %eax\n"
     "1:\tret\n"
+
+    /* the slot's family for the trait: eax = the slot (1..10), edi -> the team; out eax = 1..7, 0 = none. Every other
+       register kept. v = fit[10][7] (words) on the stack */
+    "trrb_tf:\n"
+    "\tpushal\n"
+    "\tsubl $140, %esp\n"
+    "\tmovzbl TM_TACTICS(%edi), %eax\n"
+    "\tmovl TACT(,%eax,4), %esi\n"
+    "\taddl $9, %esi\n"                         /* the tactic's 10 x 35 positions */
+    "\tmovl %esp, %edi\n"
+    "\tcld\n"
+    "\tpushl $70\n"
+    "\tpopl %ebp\n"
+    ".Lv:\n"
+    "\tmovl $SPQ, %ebx\n"                       /* the fit table: 7 positions x 35 quadrants */
+    ".Lp:\n"
+    "\txorl %edx, %edx\n"
+    "\tpushl $34\n"
+    "\tpopl %ecx\n"
+    ".Lq:\n"
+    "\tmovzbl (%esi,%ecx), %eax\n"
+    "\tmovzbl Q2Q(%eax), %eax\n"
+    "\tmovsbl (%ebx,%eax), %eax\n"
+    "\taddl %eax, %edx\n"
+    "\tdecl %ecx\n"
+    "\tjns .Lq\n"
+    "\txchgl %eax, %edx\n"
+    "\tstosw\n"
+    "\taddl $35, %ebx\n"
+    "\tdecl %ebp\n"
+    "\tjz .Lfull\n"
+    "\tcmpl $SPQ+245, %ebx\n"
+    "\tjne .Lp\n"
+    "\taddl $35, %esi\n"                        /* the next slot */
+    "\tjmp .Lv\n"
+    ".Lfull:\n"
+    "\tmovl %esp, %ebp\n"                       /* ebp -> v */
+    "\timull $14, 168(%esp), %eax\n"
+    "\tleal -14(%ebp,%eax), %esi\n"             /* esi -> the slot's fit */
+    "\tcall .Lown\n"
+    "\tpushl %eax\n"                            /* its own family (0..6) */
+    "\tcall .Lmir\n"
+    "\tpushl %esi\n"
+    "\tmovl %eax, %esi\n"                       /* esi -> the mirror's fit */
+    "\tcall .Lmir\n"
+    "\tpopl %edx\n"
+    "\tcmpl %edx, %eax\n"                       /* the mirror's mirror is the slot, */
+    "\tpopl %edx\n"
+    "\tjne .Lnone\n"
+    "\tcall .Lown\n"
+    "\tcmpb .Lswap(%edx), %al\n"                /* the mirror's family is the other side's */
+    "\tjne .Lnone\n"
+    "\tleal 1(%edx), %eax\n"
+    "\tjmp .Ltfret\n"
+    ".Lnone:\n"
+    "\txorl %eax, %eax\n"
+    ".Ltfret:\n"
+    "\taddl $140, %esp\n"
+    "\tmovl %eax, 28(%esp)\n"
+    "\tpopal\n"
+    "\tret\n"
+    ".Lown:\n"                                  /* eax = the position (0..6) with the highest fit at esi (the first) */
+    "\txorl %eax, %eax\n"
+    "\txorl %ecx, %ecx\n"
+    "1:\tmovw (%esi,%ecx,2), %bx\n"
+    "\tcmpw (%esi,%eax,2), %bx\n"
+    "\tjle 2f\n"
+    "\tmovl %ecx, %eax\n"
+    "2:\tincl %ecx\n"
+    "\tcmpb $7, %cl\n"
+    "\tjb 1b\n"
+    "\tret\n"
+    ".Lmir:\n"                                  /* eax -> the fit nearest to esi's with the sides swapped (the first) */
+    "\tmovl %ebp, %edi\n"
+    "\tpushl %edi\n"
+    "\torl $-1, %ebx\n"
+    ".Lt:\n"
+    "\txorl %edx, %edx\n"
+    "\txorl %ecx, %ecx\n"
+    ".Ld:\n"
+    "\tmovzbl .Lswap(%ecx), %eax\n"
+    "\tmovw (%esi,%eax,2), %ax\n"
+    "\tsubw (%edi,%ecx,2), %ax\n"
+    "\tjns 1f\n"
+    "\tnegw %ax\n"
+    "1:\tmovzwl %ax, %eax\n"
+    "\taddl %eax, %edx\n"
+    "\tincl %ecx\n"
+    "\tcmpb $7, %cl\n"
+    "\tjb .Ld\n"
+    "\tcmpl %ebx, %edx\n"
+    "\tjae 2f\n"
+    "\tmovl %edx, %ebx\n"
+    "\tmovl %edi, (%esp)\n"
+    "2:\taddl $14, %edi\n"
+    "\tleal 140(%ebp), %eax\n"
+    "\tcmpl %eax, %edi\n"
+    "\tjb .Lt\n"
+    "\tpopl %eax\n"
+    "\tret\n"
+    ".Lswap:\n"                                 /* the other side's position: RB LB D RW LW M A (0-based) */
+    "\t.byte 1, 0, 2, 4, 3, 5, 6\n"
 );
 #endif

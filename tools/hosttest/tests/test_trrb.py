@@ -11,8 +11,12 @@ The rule (E(x) = ScaleSkill's clamp of the percentage D4 to 75..125; "classic" =
 - test_trrb_grid: (a) every position x slot x tactic (18 x 10 x 7) through the price hook's own code: the rows hit as
   specified (WINGS below, written by hand), everything else the game's price; every file price x slot price;
   GP_RUOLI 0 / SWOS++ / a training game = the game's price; the real `call GetPlayerPrice` hooks in the 12 tactics.
-  MIRROR SYMMETRY over all 18 tactics: the band's TRRB_FAM = trrb.families() on the exe's tables; a slot with a side
-  family has a mirror with the other side's; an RB in s and an LB in mirror(s) get the same result (screen and match).
+  MIRROR SYMMETRY over all 18 tactics: the exe's own families (trrb_tf, run here) = the build's ORACLE (TRRB_FAM in the
+  syms, trrb.families() at the build) = trrb.families() on this image; a slot with a side family has a mirror with the
+  other side's; an RB in s and an LB in mirror(s) get the same result (screen and match).
+- test_trrb_user: edited tactics (USER A..F) and an edited built-in one, the data written into the image: a mirrored
+  edit gets the families (and the half loss); an asymmetric edit (the mirror slot has no / the same side's family) and
+  a non-mutual pairing = no family = the game's own loss; an edit reverted = as before. Exe = trrb.families() on all.
 - test_trrb_exact: (b) the ScaleSkill hook over ratio 0..99 x home / away x added points -45..+70 x the 7 skills: the
   percentage ScaleSkill receives is the formula above, the loss with the trait = 50 % +- 1 point of the classic loss,
   D4 is put back; file price x slot price -> the ratio the hook keeps.
@@ -69,17 +73,40 @@ class Ctx:
             tp = struct.unpack('<I', self.rd(self.at('X.TACT') + 4 * t, 4))[0]
             raw = self.rd(tp + 9, 350)
             self.fam[t], self.mir[t] = trrb.families([raw[35 * s:35 * s + 35] for s in range(10)], spq, q2q)
-        self.band_fam = [[struct.unpack('<I', self.rd(self.band + trrb.FAM + 4 * t, 4))[0] >> (3 * s) & 7 for s in range(10)]
-                         for t in range(trrb.NTAC)]
+        self.oracle = [[self.j[f'FAM.{t}'][1] >> (3 * s) & 7 for s in range(10)] for t in range(18)]   # (the build's TRRB_FAM)
+        self.uc.mem_write(BUF, bytes(684))
+        self.band_fam = [self.exe_fams(t) for t in range(18)]      # (the exe's own: trrb_tf)
         stub = self.at('trrb_gpp_hook')         # push 1 / push [D7] / call GetPlayerPrice / pushal ...
         code = self.rd(stub, 16)
         assert code[:2] == b'\x6a\x01' and code[8] == 0xE8 and code[13] == 0x60, code.hex()
         self.after = stub + 13
         self.gates(1)
 
+    def tp(self, tactic):
+        """-> the tactic's 10 x 35 position bytes"""
+        return struct.unpack('<I', self.rd(self.at('X.TACT') + 4 * tactic, 4))[0] + 9
+
+    def exe_fams(self, tactic):
+        """the 10 slots' families for the trait by the exe's trrb_tf (eax = the slot, edi -> the team), the tactic as it is now"""
+        from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EDI
+        keep = self.rd(BUF + 0x18, 1)
+        self.uc.mem_write(BUF + 0x18, bytes([tactic]))
+        out = []
+        for s in range(1, 11):
+            self.uc.reg_write(UC_X86_REG_EAX, s)
+            self.uc.reg_write(UC_X86_REG_EDI, BUF)
+            out.append(tr._call(self.uc, self.at('trrb_tf')))
+        self.uc.mem_write(BUF + 0x18, keep)
+        return out
+
+    def py_fams(self, tactic):
+        raw = self.rd(self.tp(tactic), 350)
+        return trrb.families([raw[35 * s:35 * s + 35] for s in range(10)], self.rd(self.at('X.SPQ'), 245),
+                             self.rd(self.at('X.Q2Q'), 256))
+
     def tf(self, tactic, slot):
-        """the slot's family for the trait, as the exe has it (0: none; an edited tactic: none)"""
-        return self.band_fam[tactic][slot - 1] if tactic < trrb.NTAC else 0
+        """the slot's family for the trait, as the exe has it for the tactics as shipped (0: none)"""
+        return self.band_fam[tactic][slot - 1]
 
     def reg(self, k, n=4):
         return struct.unpack('<i' if n == 4 else '<h', self.rd(self.R + 4 * k, n))[0]
@@ -160,7 +187,7 @@ def _ready():
     syms = EXE[:-4] + '.syms.json'
     if not os.path.exists(EXE) or not os.path.exists(syms):
         return f'{EXE} / its .syms.json missing (HT_TRRB_EXE)'
-    if 'trrb_pct_hook' not in json.load(open(syms)).get('trrb', {}):
+    if 'trrb_tf' not in json.load(open(syms)).get('trrb', {}):
         return f'SKIP: no trrb (17/11) in {EXE} (built before 42-trrb, or TRRB_OFF / no RUOLI row): HT_TRRB_EXE'
     return None
 
@@ -174,12 +201,12 @@ def test_trrb_grid():
     if c.rows != [(trrb.POS[p], trrb.POS[f], m, k) for p, f, m, k in trrb.APPROVED]:
         return False, f'the linked table {c.rows} is not trrb.APPROVED'
     # the families: the band's table = trrb.families() on this image; the wing slots = the hand-written WINGS
-    for t in range(trrb.NTAC):
-        if c.band_fam[t] != c.fam[t]:
-            errs.append(f'tactic {t}: TRRB_FAM {c.band_fam[t]}, families() {c.fam[t]}')
+    for t in range(18):
+        if not (c.band_fam[t] == c.oracle[t] == c.fam[t]):
+            errs.append(f'tactic {t}: the exe {c.band_fam[t]}, the build\'s oracle {c.oracle[t]}, families() {c.fam[t]}')
         got = ({s + 1 for s in range(10) if c.band_fam[t][s] == RW}, {s + 1 for s in range(10) if c.band_fam[t][s] == LW})
-        if got != WINGS[t]:
-            errs.append(f'tactic {t}: wing slots {got}, expected {WINGS[t]}')
+        if got != WINGS.get(t, (set(), set())):
+            errs.append(f'tactic {t}: wing slots {got}, expected {WINGS.get(t)}')
     # MIRROR SYMMETRY, all 18 tactics: a slot's family and its mirror's (the rule itself, on the edited tactics' data too)
     pairs = 0
     for t in range(18):
@@ -267,10 +294,73 @@ def test_trrb_grid():
         errs.append('the real hook changed no price (no RB / LB loss on a wing in the 12 tactics?)')
     return not errs, '; '.join(errs[:6]) or (
         f'{n} price-hook cases (18 tactics x 10 slots x 7 positions x screen / match x on / RUOLI NO / SWOS++ / training: '
-        f'{hits} row hits = RB in an RW slot, LB in an LW slot of WINGS, edited tactics none, the rest the game\'s price; 53 '
+        f'{hits} row hits = RB in an RW slot, LB in an LW slot of WINGS, the empty USER tactics none, the rest the game\'s price; in-exe families = the oracle on 18 tactics; 53 '
         f'file prices x 60 slot prices x row / no row); mirror symmetry over 18 tactics ({pairs} right-side slots, each with '
         f'its left mirror; RB in s = LB in mirror(s) everywhere; 4-4-2 slots 9 / 10: neither); {real} real hooks '
         f'(12 tactics, {hook_hits} screen prices changed, all = the model; RUOLI NO: none)')
+
+
+def test_trrb_user():
+    """edited tactics: the families follow the tactic's data as it is"""
+    why = _ready()
+    if why:
+        return why.startswith('SKIP'), why
+    c = Ctx()
+    errs, notes = [], []
+    FILE, HERE = 40, 10
+    c.team(0, HUMAN, {p: (p, 4, FILE) for p in range(1, 8)})
+    base = {t: c.rd(c.tp(t), 350) for t in range(18)}
+    sl = lambda raw, k: raw[35 * (k - 1):35 * k]
+
+    def put(raw, k, data):
+        return raw[:35 * (k - 1)] + data + raw[35 * k:]
+
+    def check(name, t, raw, want, hit_rb=(), hit_lb=()):
+        """tactic t := raw; want = {slot: family} that must hold; RB / LB slots that must get the half loss (the others not)"""
+        c.uc.mem_write(c.tp(t), raw)
+        c.uc.mem_write(BUF + 0x18, bytes([t]))
+        exe, (py, mir) = c.exe_fams(t), c.py_fams(t)
+        if exe != py:
+            errs.append(f'{name}: the exe {exe}, families() {py}')
+        for k, f in want.items():
+            if exe[k - 1] != f:
+                errs.append(f'{name}: slot {k} is {NAME.get(exe[k - 1], "none")}, wanted {NAME.get(f, "none")}')
+        for s in range(10):
+            f, m = exe[s], mir[s]
+            if f and (mir[m] != s or exe[m] != OTHER[f]):
+                errs.append(f'{name}: slot {s + 1} {NAME[f]} but its mirror {m + 1} is {NAME.get(exe[m], "none")}')
+        c.gates(1)
+        for pos, hits in ((RB, hit_rb), (LB, hit_lb)):
+            for k in range(1, 11):
+                got, gm = c.price(k, pos, HERE), c.price(k, pos, HERE, 1)
+                st = c.state()
+                want_p = c.screen_model(pos, RW if pos == RB else LW, FILE, HERE) if k in hits else HERE
+                if got != want_p or gm != (FILE if k in hits else HERE) or bool(st['mask']) != (k in hits):
+                    errs.append(f'{name}: {NAME[pos]} in slot {k}: screen {got} (wanted {want_p}), match {gm}, mask {st["mask"]}')
+        notes.append(f'{name}: {" ".join(NAME[x] if x else "-" for x in exe)}')
+
+    r442, r433 = base[0], base[5]
+    # USER A := 4-3-3 as it is (a mirrored tactic): its families, the half loss on 5 / 9 (RB) and 8 / 7 (LB)
+    check('USER A = 4-3-3', 12, r433, {5: RW, 9: RW, 8: LW, 7: LW, 1: RB, 4: LB}, (5, 9), (7, 8))
+    # USER B := 4-4-2 with the left wing moved inside (slot 8 = slot 7's positions): the right wing has no left mirror
+    check('USER B = 4-4-2, slot 8 moved inside (asymmetric)', 13, put(r442, 8, sl(r442, 7)), {5: 0, 8: 0})
+    # USER C := 4-4-2 with two right wings (slot 8 = slot 5's positions): the mirror has the same side's family
+    check('USER C = 4-4-2, slot 8 on the right too (same side)', 14, put(r442, 8, sl(r442, 5)), {5: 0, 8: 0})
+    # USER D := 4-4-2 with two identical left wings (slot 7 = slot 8's): 5 pairs with the first of them, the other is not mutual
+    check('USER D = 4-4-2, slots 7 and 8 both the left wing (non-mutual)', 15, put(r442, 7, sl(r442, 8)),
+          {5: RW, 7: LW, 8: 0}, (5,), (7,))
+    # USER E := 4-4-2 mirrored by hand (the two wings swapped): slot 8 is now the right wing, slot 5 the left one
+    check('USER E = 4-4-2, wings swapped', 16, put(put(r442, 5, sl(r442, 8)), 8, sl(r442, 5)), {8: RW, 5: LW}, (8,), (5,))
+    # a built-in tactic edited, then put back: classic while edited, as before after
+    check('4-4-2 edited (slot 8 moved inside)', 0, put(r442, 8, sl(r442, 7)), {5: 0, 8: 0})
+    check('4-4-2 put back', 0, r442, {5: RW, 8: LW, 9: 0, 10: 0}, (5,), (8,))
+    if c.exe_fams(0) != c.oracle[0]:
+        errs.append('4-4-2 put back: not the oracle')
+    for t in range(18):
+        c.uc.mem_write(c.tp(t), base[t])
+    return not errs, '; '.join(errs[:6]) or (
+        '7 edits (exe = trrb.families() on each, every side family with its mirror; RB / LB x 10 slots, screen and match): '
+        + '; '.join(notes))
 
 
 def test_trrb_exact():

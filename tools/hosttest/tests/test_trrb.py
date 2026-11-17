@@ -1,23 +1,28 @@
 """4.2 position traits, piece (4): the RB / LB half out-of-position loss (tools/trrb.c, trrb.py; notes/4.2-trrb.md), on
 the static image of HT_TRRB_EXE (default: the HTW fixture, a release-recipe exe with HOSTTEST_SYMS=1; SKIP while its
-build has no trrb). The game's own code runs in Unicorn (GetPlayerPrice, AdjustPlayerSkills, ScaleSkill, cseg_8FA09);
-the expected values come from a model written here from the rule, not from trrb.c:
+build has no trrb). The game's own code runs in Unicorn (GetPlayerPrice, AdjustPlayerSkills, ScaleSkill, cseg_8FA09).
 
-    row = (file position, slot family) in the table; slot family = the position with the highest sum of the game's fit
-    table over the slot's 35 positions in the team's tactic (the first on a tie);
-    full-mask row, RUOLI on, slot price < file price:  price = file - (file - max(slot price, file - file // 4)) * keep // 100
+The rule (E(x) = ScaleSkill's clamp of the percentage D4 to 75..125; "classic" = the game with RUOLI NO; "in position"
+= the game when the player's slot price is his file price):
+    a row's player, each skill of the row's mask:  E_trait = E_in - (keep x (E_in - E_classic) + 50) // 100
+    (keep 50: the loss with the trait is half of the classic loss, to the nearest point); other skills: D4 classic.
+    The squad screen's price: E = 100 - ((100 - max(ratio, 75)) x keep + 50) // 100, price = (E x file + 50) // 100.
 
-- test_trrb_grid: (a) every position x slot x tactic (18 tactics x 10 slots x 7 positions) through trrb_price, and
-  the real `call GetPlayerPrice` hook for the 12 built-in tactics: the rows hit as specified, everything else the
-  game's own price; the arithmetic over every file price x slot price; with GP_RUOLI 0 / SWOS++ / a training game
-  everything the game's own price.
-- test_trrb_adjust: (b) AdjustPlayerSkills (the percentage each ScaleSkill gets, the skills written) and the squad
-  screen's read (cseg_8FA09's byte) use ONE price; a partial-mask row (poked: no such row ships) moves only its
-  skills, never a computer team's, never a keeper's.
+- test_trrb_grid: (a) every position x slot x tactic (18 x 10 x 7) through the price hook's own code: the rows hit as
+  specified (WINGS below, written by hand), everything else the game's price; every file price x slot price;
+  GP_RUOLI 0 / SWOS++ / a training game = the game's price; the real `call GetPlayerPrice` hooks in the 12 tactics.
+  MIRROR SYMMETRY over all 18 tactics: the band's TRRB_FAM = trrb.families() on the exe's tables; a slot with a side
+  family has a mirror with the other side's; an RB in s and an LB in mirror(s) get the same result (screen and match).
+- test_trrb_exact: (b) the ScaleSkill hook over ratio 0..99 x home / away x added points -45..+70 x the 7 skills: the
+  percentage ScaleSkill receives is the formula above, the loss with the trait = 50 % +- 1 point of the classic loss,
+  D4 is put back; file price x slot price -> the ratio the hook keeps.
+- test_trrb_adjust: (b) the whole AdjustPlayerSkills, three runs with the same random numbers (classic / in position
+  / RUOLI SI), home and away, several seeds: each of the 7 percentages is the formula on the game's own two values;
+  the squad screen's byte (cseg_8FA09) = the price formula; a partial-mask row (poked) moves only its skills and leaves
+  the others at the classic D4; a computer team and a keeper: untouched.
 - test_trrb_badrow: (c) the build's check refuses any table that is not the approved one, with the row named.
-- test_trrb_structural: the three hooked calls are `call` + a self-relative fixup into the band and nothing else of
-  the four routines differs from the original exe; with HT_TRRB_OFF_EXE (a TRRB_OFF=1 build of the same tree) obj1
-  differs from it ONLY in those three rel32s and the OFF exe has the original calls."""
+- test_trrb_structural: the four hooked calls are `call` + a self-relative fixup into the band; with HT_TRRB_OFF_EXE
+  (a TRRB_OFF=1 build of the same tree) obj1 differs ONLY in those rel32s and the OFF exe has the original calls."""
 import json
 import os
 import struct
@@ -38,7 +43,13 @@ ORIG = os.path.join(HOME, 'swos-mod', 'orig', 'ITALIAN.EXE')
 BUF = 0x5100000                                 # our team file (684), the opponent's (+0x400), a game player (+0x800)
 RB, LB, D, RW, LW, M, A = 1, 2, 3, 4, 5, 6, 7
 NAME = {v: k for k, v in trrb.POS.items()}
+OTHER = {RB: LB, LB: RB, RW: LW, LW: RW, D: D, M: M, A: A}
 HUMAN, CPU = 2, 1
+# the wing slots of the 12 built-in tactics, by hand (notes/4.2-trrb.md): {tactic: (RW slots, LW slots)}; 4-4-2's and
+# 3-4-3's slot 9 is NOT one (its mirror is a striker's slot), DEFEND has none
+WINGS = {t: ({5}, {8}) for t in range(11)}
+WINGS.update({2: ({5, 9}, {7, 8}), 5: ({5, 9}, {7, 8}), 9: ({5, 9}, {7, 8}), 11: (set(), set())})
+E = lambda d: max(75, min(125, d))
 
 
 class Ctx:
@@ -50,14 +61,28 @@ class Ctx:
         self.R = self.at('X.D0')
         self.band = self.at('trrb_band')
         self.uc.mem_map(BUF, 0x10000)
-        self.tab0 = self.rd(self.band + trrb.ST, trrb.ROW * (len(trrb.APPROVED) + 1))
+        self.tab0 = self.rd(self.band + trrb.TAB, trrb.ROW * (len(trrb.APPROVED) + 1))
         self.rows = trrb.rows(self.tab0)
-        self.fit = self.rd(self.at('X.SPQ'), 7 * 35)
-        self.q2q = self.rd(self.at('X.Q2Q'), 256)
+        spq, q2q = self.rd(self.at('X.SPQ'), 7 * 35), self.rd(self.at('X.Q2Q'), 256)
+        self.fam, self.mir = {}, {}             # per tactic: trrb.families() on this image's tables (all 18)
+        for t in range(18):
+            tp = struct.unpack('<I', self.rd(self.at('X.TACT') + 4 * t, 4))[0]
+            raw = self.rd(tp + 9, 350)
+            self.fam[t], self.mir[t] = trrb.families([raw[35 * s:35 * s + 35] for s in range(10)], spq, q2q)
+        self.band_fam = [[struct.unpack('<I', self.rd(self.band + trrb.FAM + 4 * t, 4))[0] >> (3 * s) & 7 for s in range(10)]
+                         for t in range(trrb.NTAC)]
+        stub = self.at('trrb_gpp_hook')         # push 1 / push [D7] / call GetPlayerPrice / pushal ...
+        code = self.rd(stub, 16)
+        assert code[:2] == b'\x6a\x01' and code[8] == 0xE8 and code[13] == 0x60, code.hex()
+        self.after = stub + 13
         self.gates(1)
 
-    def reg(self, k):
-        return struct.unpack('<I', self.rd(self.R + 4 * k, 4))[0]
+    def tf(self, tactic, slot):
+        """the slot's family for the trait, as the exe has it (0: none; an edited tactic: none)"""
+        return self.band_fam[tactic][slot - 1] if tactic < trrb.NTAC else 0
+
+    def reg(self, k, n=4):
+        return struct.unpack('<i' if n == 4 else '<h', self.rd(self.R + 4 * k, n))[0]
 
     def setreg(self, k, v):
         self.uc.mem_write(self.R + 4 * k, struct.pack('<I', v & 0xFFFFFFFF))
@@ -80,58 +105,63 @@ class Ctx:
             t[o + 0x20] = price & 0xFF
         self.uc.mem_write(at, bytes(t))
 
-    def family(self, tactic, slot):
-        """the model's slot family: the first position with the highest fit sum"""
-        tp = struct.unpack('<I', self.rd(self.at('X.TACT') + 4 * tactic, 4))[0]
-        pp = self.rd(tp + 9 + 35 * (slot - 1), 35)
-        s = [sum(struct.unpack_from('b', self.fit, 35 * p + self.q2q[b])[0] for b in pp) for p in range(7)]
-        return 1 + s.index(max(s))
-
     def row(self, pos, fam, rows=None):
         for r in (self.rows if rows is None else rows):
             if r[0] == pos and r[1] == fam:
                 return r
         return None
 
-    def model(self, pos, fam, file, here, on=True, rows=None):
+    def screen_model(self, pos, fam, file, here, on=True, rows=None):
+        """the squad screen's price"""
         r = self.row(pos, fam, rows)
-        if not on or r is None or r[2] != trrb.SK_ALL:
+        if not on or r is None or r[2] != trrb.SK_ALL or here >= file:
             return here
-        loss = file - max(here, file - file // 4)
-        return file - loss * r[3] // 100 if loss > 0 else here
+        e = 100 - ((100 - max(here * 100 // file, 75)) * r[3] + 50) // 100
+        return (e * file + 50) // 100
 
-    def price_c(self, slot, pidx, here):
-        """trrb_price alone (the C part of the GetPlayerPrice hook) on a given slot price: D7 after it"""
+    def state(self):
+        key, mask, keep, ratio, base = struct.unpack('<IBBBB', self.rd(self.band, 8))
+        return dict(key=key, mask=mask, keep=keep, ratio=ratio, base=base)
+
+    def _enter(self, addr, words):
+        from unicorn import UC_HOOK_CODE
+        from unicorn.x86_const import UC_X86_REG_ESP
+        sp = tr.STACK - 0x100
+        self.uc.mem_write(sp, b''.join(struct.pack('<I', w & 0xFFFFFFFF) for w in words) + struct.pack('<I', tr.RET))
+        self.uc.reg_write(UC_X86_REG_ESP, sp)
+        h = self.uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: u.emu_stop(), begin=tr.RET, end=tr.RET)
+        self.uc.emu_start(addr, tr.RET, count=2_000_000)
+        self.uc.hook_del(h)
+        assert self.uc.reg_read(UC_X86_REG_ESP) == sp + 4 * len(words) + 4, 'the stub\'s stack'
+
+    def price(self, slot, pidx, here, match=0):
+        """the price hook's own code (after its `call GetPlayerPrice`) on a given slot price: D7 after it"""
         self.setreg(8, BUF)
         self.setreg(9, BUF + 38 * pidx)
         self.setreg(7, here)
-        tr._call(self.uc, self.at('trrb_price'), slot)
-        return struct.unpack('<h', self.rd(self.R + 28, 2))[0]
+        self._enter(self.after, [slot, match])
+        return self.reg(7, 2)
 
-    def hook(self, slot, pidx):
-        """the hooked `call GetPlayerPrice`: (the game's own price, the price after the hook)"""
+    def hook(self, slot, pidx, match=0):
+        """the hooked `call GetPlayerPrice` (the game's routine inside): (the game's own price, the price after the hook)"""
         from unicorn import UC_HOOK_CODE
-        stub = self.at('trrb_gpp_hook')
-        code = self.rd(stub, 0x20)
-        ret = stub + code.index(b'\xe8') + 5            # (right after `call GetPlayerPrice`)
         seen = []
-        h = self.uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: seen.append(struct.unpack('<h', self.rd(self.R + 28, 2))[0]),
-                             begin=ret, end=ret)
+        h = self.uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: seen.append(self.reg(7, 2)), begin=self.after, end=self.after)
         self.setreg(8, BUF)
         self.setreg(9, BUF + 38 * pidx)
         self.setreg(7, slot)
-        tr._call(self.uc, stub)
+        tr._call(self.uc, self.at('trrb_gpp_hook' if match else 'trrb_sq_hook'))
         self.uc.hook_del(h)
         assert len(seen) == 1, seen
-        return seen[0], struct.unpack('<h', self.rd(self.R + 28, 2))[0]
+        return seen[0], self.reg(7, 2)
 
 
 def _ready():
     syms = EXE[:-4] + '.syms.json'
     if not os.path.exists(EXE) or not os.path.exists(syms):
         return f'{EXE} / its .syms.json missing (HT_TRRB_EXE)'
-    if 'trrb_gpp_hook' not in json.load(open(syms)).get('trrb', {}):
-        return f'SKIP: no trrb in {EXE} (built before 42-trrb, or TRRB_OFF / no RUOLI row): HT_TRRB_EXE'
+    if 'trrb_pct_hook' not in json.load(open(syms)).get('trrb', {}):
+        return f'SKIP: no trrb (17/11) in {EXE} (built before 42-trrb, or TRRB_OFF / no RUOLI row): HT_TRRB_EXE'
     return None
 
 
@@ -141,34 +171,62 @@ def test_trrb_grid():
         return why.startswith('SKIP'), why
     c = Ctx()
     errs, n, hits = [], 0, 0
-    want_rows = [(trrb.POS[p], trrb.POS[f], m, k) for p, f, m, k in trrb.APPROVED]
-    if c.rows != want_rows:
+    if c.rows != [(trrb.POS[p], trrb.POS[f], m, k) for p, f, m, k in trrb.APPROVED]:
         return False, f'the linked table {c.rows} is not trrb.APPROVED'
-    # the families of the built-in tactics' wing slots (the note's table): slot 5 = RW, slot 8 = LW, but DEFEND
-    fams = {(t, s): c.family(t, s) for t in range(18) for s in range(1, 11)}
-    for t in range(11):
-        if (fams[(t, 5)], fams[(t, 8)]) != (RW, LW):
-            errs.append(f'tactic {t}: slots 5 / 8 are {NAME[fams[(t, 5)]]} / {NAME[fams[(t, 8)]]}, not RW / LW')
-    # (a1) position x slot x tactic through trrb_price, a slot price well under the file price
+    # the families: the band's table = trrb.families() on this image; the wing slots = the hand-written WINGS
+    for t in range(trrb.NTAC):
+        if c.band_fam[t] != c.fam[t]:
+            errs.append(f'tactic {t}: TRRB_FAM {c.band_fam[t]}, families() {c.fam[t]}')
+        got = ({s + 1 for s in range(10) if c.band_fam[t][s] == RW}, {s + 1 for s in range(10) if c.band_fam[t][s] == LW})
+        if got != WINGS[t]:
+            errs.append(f'tactic {t}: wing slots {got}, expected {WINGS[t]}')
+    # MIRROR SYMMETRY, all 18 tactics: a slot's family and its mirror's (the rule itself, on the edited tactics' data too)
+    pairs = 0
+    for t in range(18):
+        for s in range(10):
+            f, m = c.fam[t][s], c.mir[t][s]
+            if f and (c.mir[t][m] != s or c.fam[t][m] != OTHER[f]):
+                errs.append(f'tactic {t} slot {s + 1} ({NAME[f]}): mirror slot {m + 1} is {NAME.get(c.fam[t][m], 0)}')
+            if f in (RB, RW):
+                pairs += 1
+        for a, b in ((RW, LW), (RB, LB)):
+            if c.fam[t].count(a) != c.fam[t].count(b):
+                errs.append(f'tactic {t}: {c.fam[t].count(a)} {NAME[a]} slots, {c.fam[t].count(b)} {NAME[b]} slots')
+    # (a1) position x slot x tactic through the price hook's code (screen and match), a slot price under the file price
     FILE, HERE = 40, 10
     c.team(0, HUMAN, {p: (p, 4, FILE) for p in range(1, 8)})
+    res = {}
     for t in range(18):
         c.uc.mem_write(BUF + 0x18, bytes([t]))
         for s in range(1, 11):
             for p in range(1, 8):
                 c.gates(1)
-                got, want = c.price_c(s, p, HERE), c.model(p, fams[(t, s)], FILE, HERE)
-                hit = c.row(p, fams[(t, s)]) is not None
+                fam = c.tf(t, s)
+                hit = c.row(p, fam) is not None
+                want_hit = t in WINGS and ((p == RB and s in WINGS[t][0]) or (p == LB and s in WINGS[t][1]))
+                got, want = c.price(s, p, HERE), c.screen_model(p, fam, FILE, HERE)
+                gm = c.price(s, p, HERE, 1)
+                st = c.state()
+                wm = (FILE, 127) if hit else (HERE, 0)
+                res[(t, s, p)] = (got, gm, st['mask'], st['ratio'] if hit else 0)
                 hits += hit
-                n += 1
-                if got != want or (got != HERE) != hit:
-                    errs.append(f'tactic {t} slot {s} {NAME[p]} (family {NAME[fams[(t, s)]]}): {got}, model {want}')
+                n += 2
+                if hit != want_hit or got != want or (got != HERE) != hit or (gm, st['mask']) != wm or \
+                        (hit and (st['key'], st['keep'], st['ratio']) != (BUF + 38 * p, 50, HERE * 100 // FILE)):
+                    errs.append(f'tactic {t} slot {s} {NAME[p]} (family {NAME.get(fam, "-")}): screen {got} (model {want}), '
+                                f'match {gm}, state {st}')
                 for nm, g in (('RUOLI NO', (0,)), ('SWOS++', (1, 0)), ('training', (1, 0xFF, 1))):
                     c.gates(*g)
-                    got = c.price_c(s, p, HERE)
-                    n += 1
-                    if got != HERE:
+                    got = (c.price(s, p, HERE), c.price(s, p, HERE, 1), c.state()['mask'])
+                    n += 2
+                    if got != (HERE, HERE, 0):
                         errs.append(f'{nm}: tactic {t} slot {s} {NAME[p]}: {got}, the game\'s {HERE}')
+    # ... and the two sides alike: an RB in s = an LB in mirror(s), every tactic and slot
+    for t in range(18):
+        for s in range(10):
+            m = c.mir[t][s]
+            if c.mir[t][m] == s and res[(t, s + 1, RB)] != res[(t, m + 1, LB)]:
+                errs.append(f'tactic {t}: RB in slot {s + 1} {res[(t, s + 1, RB)]}, LB in its mirror {m + 1} {res[(t, m + 1, LB)]}')
     # (a2) the arithmetic: every file price x slot price, a row's case (RB, slot 5 of 4-4-2) and a no-row case (slot 6)
     c.gates(1)
     c.uc.mem_write(BUF + 0x18, bytes([0]))
@@ -176,11 +234,11 @@ def test_trrb_grid():
         c.uc.mem_write(BUF + 38 * RB + 0x6C, bytes([file & 0xFF]))
         for here in range(0, 60):
             for s in (5, 6):
-                got, want = c.price_c(s, RB, here), c.model(RB, fams[(0, s)], file, here)
+                got, want = c.price(s, RB, here), c.screen_model(RB, c.tf(0, s), file, here)
                 n += 1
                 if got != want:
                     errs.append(f'file {file} slot price {here} slot {s}: {got}, model {want}')
-    # (a3) the real hook (the game's GetPlayerPrice inside): 12 built-in tactics x 10 slots x RB / LB / RW / M, human
+    # (a3) the real hooks (the game's GetPlayerPrice inside): 12 built-in tactics x 10 slots x RB / LB / RW / M, human
     #      and (4-4-2) computer teams; RUOLI NO through the hook on 4-4-2
     real = hook_hits = 0
     for t in range(12):
@@ -190,46 +248,137 @@ def test_trrb_grid():
                 for p, file in ((RB, 30), (LB, 22), (RW, 30), (M, 26)):
                     c.gates(1)
                     orig, got = c.hook(s, p)
-                    want = c.model(p, fams[(t, s)], file, orig)
-                    real += 1
+                    want = c.screen_model(p, c.tf(t, s), file, orig)
+                    o1, gm = c.hook(s, p, 1)
+                    wm = file if c.row(p, c.tf(t, s)) and orig < file and ctl == HUMAN else orig
+                    real += 2
                     hook_hits += got != orig
-                    if got != want:
-                        errs.append(f'hook: tactic {t} slot {s} {NAME[p]} control {ctl}: game {orig} -> {got}, model {want}')
+                    if got != want or o1 != orig or gm != wm:
+                        errs.append(f'hook: tactic {t} slot {s} {NAME[p]} control {ctl}: game {orig} -> screen {got} '
+                                    f'(model {want}), match {gm} (wanted {wm})')
                     if t == 0 and ctl == HUMAN:
                         c.gates(0)
                         o2, g2 = c.hook(s, p)
-                        real += 1
-                        if (o2, g2) != (orig, orig):
-                            errs.append(f'hook, RUOLI NO: tactic {t} slot {s} {NAME[p]}: {o2} -> {g2}, the game\'s {orig}')
+                        o3, g3 = c.hook(s, p, 1)
+                        real += 2
+                        if (o2, g2, o3, g3) != (orig,) * 4:
+                            errs.append(f'hook, RUOLI NO: tactic {t} slot {s} {NAME[p]}: {(o2, g2, o3, g3)}, the game\'s {orig}')
     if not hook_hits:
         errs.append('the real hook changed no price (no RB / LB loss on a wing in the 12 tactics?)')
     return not errs, '; '.join(errs[:6]) or (
-        f'{n} trrb_price cases (18 tactics x 10 slots x 7 positions x on / RUOLI NO / SWOS++ / training: {hits} row hits = '
-        f'RB in an RW slot, LB in an LW slot, the rest the game\'s price; 53 file prices x 60 slot prices x row / no row), '
-        f'{real} real `call GetPlayerPrice` hooks (12 tactics, {hook_hits} prices changed, all = the model; RUOLI NO: none)')
+        f'{n} price-hook cases (18 tactics x 10 slots x 7 positions x screen / match x on / RUOLI NO / SWOS++ / training: '
+        f'{hits} row hits = RB in an RW slot, LB in an LW slot of WINGS, edited tactics none, the rest the game\'s price; 53 '
+        f'file prices x 60 slot prices x row / no row); mirror symmetry over 18 tactics ({pairs} right-side slots, each with '
+        f'its left mirror; RB in s = LB in mirror(s) everywhere; 4-4-2 slots 9 / 10: neither); {real} real hooks '
+        f'(12 tactics, {hook_hits} screen prices changed, all = the model; RUOLI NO: none)')
 
 
-def _adjust(c, slot, pidx, ruoli, snap, control=HUMAN, d2=None, state=None):
-    """AdjustPlayerSkills for the player in that slot: (the price it used, [D4 at each ScaleSkill], the 7 skills written)"""
+def test_trrb_exact():
+    """the ScaleSkill hook alone: every ratio x home / away x added points x skill"""
+    why = _ready()
+    if why:
+        return why.startswith('SKIP'), why
+    from unicorn import UC_HOOK_CODE
+    c = Ctx()
+    errs, n, worst = [], 0, 0
+    seen = []
+    h = c.uc.hook_add(UC_HOOK_CODE, lambda u, a, n_, d: seen.append(c.reg(4, 2)), begin=c.at('S.SS'), end=c.at('S.SS'))
+    key = BUF + 38 * RB
+    c.setreg(13, key)
+    c.setreg(12, c.at('X.TOPTEAM'))
+    c.uc.mem_write(c.at('X.T1APP'), struct.pack('<HH', 100, 100))
+    k = 0
+    for ratio in range(100):
+        for base in (100, 88):
+            for add in range(-45, 71):
+                for mask in (127, 8):
+                    skills = range(7) if ratio % 10 == 3 and add % 7 == 0 else (k % 7,)
+                    k += 1
+                    for d3 in skills:
+                        c.uc.mem_write(c.band, struct.pack('<IBBBB', key, mask, 50, ratio, base))
+                        c.setreg(2, 5)
+                        c.setreg(3, d3)
+                        c.setreg(0, 5)
+                        din = base + add
+                        c.setreg(4, din)
+                        del seen[:]
+                        tr._call(c.uc, c.at('trrb_ss_hook'))
+                        classic = max(ratio + base - 100, 0) + add
+                        loss = E(din) - E(classic)
+                        want = E(din) - (loss * 50 + 50) // 100 if mask >> d3 & 1 else classic
+                        n += 1
+                        if seen != [want] or c.reg(4, 2) != din:
+                            errs.append(f'ratio {ratio} base {base} added {add} skill bit {d3} mask {mask}: ScaleSkill got '
+                                        f'{seen}, wanted {want}; D4 after {c.reg(4, 2)} (was {din})')
+                        elif mask >> d3 & 1:
+                            dev = abs(2 * (E(din) - E(seen[0])) - loss)
+                            worst = max(worst, dev)
+                            if dev > 1:
+                                errs.append(f'ratio {ratio} base {base} added {add}: loss {E(din) - E(seen[0])} of {loss}')
+    # not pending, the keeper, another player: the game's D4
+    for nm, st, d2, a5 in (('no row', struct.pack('<IBBBB', key, 0, 50, 40, 100), 5, key),
+                           ('keeper', struct.pack('<IBBBB', key, 127, 50, 40, 100), 0, key),
+                           ('another player', struct.pack('<IBBBB', key, 127, 50, 40, 100), 5, key + 38)):
+        c.uc.mem_write(c.band, st)
+        c.setreg(2, d2)
+        c.setreg(13, a5)
+        c.setreg(3, 6)
+        c.setreg(4, 97)
+        del seen[:]
+        tr._call(c.uc, c.at('trrb_ss_hook'))
+        n += 1
+        if seen != [97] or c.reg(4, 2) != 97:
+            errs.append(f'{nm}: ScaleSkill got {seen}')
+    c.uc.hook_del(h)
+    # the ratio the price hook keeps (the match), every file price x slot price; the pct hook's byte
+    c.team(0, HUMAN, {RB: (RB, 4, 30)})
+    for file in range(1, 50):
+        c.uc.mem_write(BUF + 38 * RB + 0x6C, bytes([file]))
+        for here in range(0, file):
+            got = c.price(5, RB, here, 1)
+            st = c.state()
+            n += 1
+            if got != file or st['ratio'] != here * 100 // file or st['mask'] != 127:
+                errs.append(f'file {file} slot price {here}: match price {got}, state {st}')
+    for d4 in (100, 88):
+        c.setreg(4, d4)
+        c.uc.mem_write(c.at('X.FRIENDLY'), struct.pack('<H', 1))
+        tr._call(c.uc, c.at('trrb_pct_hook'))
+        if c.state()['base'] != d4:
+            errs.append(f'pct hook: base {c.state()["base"]}, D4 was {d4}')
+    return not errs, '; '.join(errs[:6]) or (
+        f'{n} cases: ratio 0..99 x home (100) / away (88) x added points -45..+70 x full / partial mask x skills: ScaleSkill '
+        f'receives E_in - (50 x (E_in - E_classic) + 50) // 100 for the row\'s skills (the loss with the trait = half the '
+        f'classic loss, worst deviation {worst / 2} point), the classic D4 for the others, D4 put back; no row / keeper / '
+        'another player: the game\'s D4; the kept ratio = slot price x 100 // file price for every price pair')
+
+
+def _adjust(c, slot, pidx, ruoli, snap, control=HUMAN, d2=None, state=None, away=False, inpos=None):
+    """AdjustPlayerSkills for the player in that slot: (the price it used, [D4 at each ScaleSkill], the 7 skills written).
+    inpos = a file price: the game's own run with that price forced as the slot price (the in-position reference)."""
     from unicorn import UC_HOOK_CODE
     c.uc.mem_write(tr.B2, snap)                  # (the same random numbers every run: obj2 as it was)
     c.gates(ruoli)
     c.uc.mem_write(BUF + 4, bytes([control]))
     c.uc.mem_write(c.at('X.FRIENDLY'), struct.pack('<H', 1))
+    c.uc.mem_write(c.at('X.PLG'), struct.pack('<H', 0))
     c.uc.mem_write(c.at('X.T1APP'), struct.pack('<HH', 100, 100))
     if state is not None:
         c.uc.mem_write(c.band, state)
     c.setreg(2, slot if d2 is None else d2)
     c.setreg(10, BUF)                           # A2 -> the team, A3 -> the opponent, A4 -> the team in the game
     c.setreg(11, BUF + 0x400)
-    c.setreg(12, c.at('X.TOPTEAM'))
+    c.setreg(12, c.at('X.BOTTOM' if away else 'X.TOPTEAM'))
     c.setreg(13, BUF + 38 * pidx)               # A5 -> the player (file), A6 -> the player (game)
     c.setreg(14, BUF + 0x800)
     d4, price = [], []
-    h1 = c.uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: d4.append(struct.unpack('<h', c.rd(c.R + 16, 2))[0]),
-                       begin=c.at('S.SS'), end=c.at('S.SS'))
-    h2 = c.uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: price.append(struct.unpack('<h', c.rd(c.R + 28, 2))[0]),
-                       begin=c.at('S.APS') + 5, end=c.at('S.APS') + 5)
+
+    def back(u, a, n, d):
+        price.append(c.reg(7, 2))
+        if inpos is not None:
+            c.uc.mem_write(c.R + 28, struct.pack('<H', inpos))
+    h1 = c.uc.hook_add(UC_HOOK_CODE, lambda u, a, n, d: d4.append(c.reg(4, 2)), begin=c.at('S.SS'), end=c.at('S.SS'))
+    h2 = c.uc.hook_add(UC_HOOK_CODE, back, begin=c.at('S.APS') + 5, end=c.at('S.APS') + 5)
     tr._call(c.uc, c.at('S.ADJ'))
     c.uc.hook_del(h1)
     c.uc.hook_del(h2)
@@ -255,77 +404,98 @@ def test_trrb_adjust():
     c = Ctx()
     errs, out = [], []
     c.team(0, CPU, {}, at=BUF + 0x400)
-    snap = c.rd(tr.B2, c.le.obj(2).vsize)
-    cases = [(0, 5, RB, 5, 30), (0, 5, RB, 2, 12), (0, 8, LB, 4, 24), (5, 5, RB, 6, 40), (0, 5, M, 4, 26), (0, 8, RB, 5, 30),
-             (0, 1, RB, 5, 30), (3, 8, LB, 3, 18)]
-    changed = 0
+    snaps = [c.rd(tr.B2, c.le.obj(2).vsize)]
+    c.team(0, HUMAN, {RB: (RB, 5, 30)})
+    for _ in range(5):                          # more seeds: the game's own random numbers move on with every run
+        _adjust(c, 5, RB, 0, snaps[-1])
+        s = bytearray(c.rd(tr.B2, c.le.obj(2).vsize))
+        snaps.append(bytes(s))
+    cases = [(0, 5, RB, 5, 30), (0, 5, RB, 2, 12), (0, 8, LB, 4, 24), (5, 9, RB, 6, 40), (5, 7, LB, 6, 40), (0, 5, M, 4, 26),
+             (0, 8, RB, 5, 30), (0, 9, RB, 5, 30), (0, 10, LB, 5, 30), (0, 1, RB, 5, 30), (3, 8, LB, 3, 18), (12, 5, RB, 5, 30)]
+    runs = changed = 0
+    adds = set()
     for t, slot, pos, sk, file in cases:
+        fam = c.tf(t, slot)
+        hit = c.row(pos, fam) is not None
+        tag = f'{NAME[pos]} (skills {sk}, price {file}) in slot {slot} of tactic {t} ({NAME.get(fam, "no family")})'
+        for snap in snaps:
+            for away in (False, True):
+                def run(ruoli, **kw):
+                    c.team(t, HUMAN, {pos: (pos, sk, file)})
+                    return _adjust(c, slot, pos, ruoli, snap, away=away, **kw)
+                p0, d0, s0 = run(0)
+                pi, di, si = run(0, inpos=file)
+                p1, d1, s1 = run(1)
+                runs += 1
+                if not (len(d0) == len(di) == len(d1) == 7):
+                    errs.append(f'{tag}: ScaleSkill calls {len(d0)} / {len(di)} / {len(d1)}')
+                    continue
+                loss = p0 < file
+                adds.add(di[0] - (88 if away else 100))
+                if not (hit and loss):
+                    if (p1, d1, s1) != (p0, d0, s0):
+                        errs.append(f'{tag}, away {away}: NO {p0} {d0} {s0} / SI {p1} {d1} {s1}')
+                    continue
+                want = [E(a) - ((E(a) - E(b)) * 50 + 50) // 100 for a, b in zip(di, d0)]
+                dev = max(abs(2 * (E(a) - E(x)) - (E(a) - E(b))) for a, b, x in zip(di, d0, d1))
+                if d1 != want or dev > 1 or p1 != file:
+                    errs.append(f'{tag}, away {away}: classic {d0}, in position {di}, SI {d1}, wanted {want} (price {p1})')
+                if any(not (a <= x <= b) for a, x, b in zip(s0, s1, si)):
+                    errs.append(f'{tag}, away {away}: skills classic {s0} / SI {s1} / in position {si}')
+                changed += d1 != d0
+                if d1 != d0 and len(out) < 1:
+                    out.append(f'{tag}: slot price {p0}; percentage classic {d0[0]} / in position {di[0]} / RUOLI SI {d1[0]} '
+                               f'(E {E(d0[0])} / {E(di[0])} / {E(d1[0])}), skills {s0} / {si} / {s1}')
         c.team(t, HUMAN, {pos: (pos, sk, file)})
         team = c.rd(BUF, 684)
-        fam = c.family(t, slot)
-        p0, d0, s0 = _adjust(c, slot, pos, 0, snap)
+        scr0 = _screen(c, slot, pos, 0, snaps[0])
         c.uc.mem_write(BUF, team)
-        p1, d1, s1 = _adjust(c, slot, pos, 1, snap)
-        c.uc.mem_write(BUF, team)
-        scr0 = _screen(c, slot, pos, 0, snap)
-        c.uc.mem_write(BUF, team)
-        scr1 = _screen(c, slot, pos, 1, snap)
-        want = c.model(pos, fam, file, p0)
-        tag = f'{NAME[pos]} (skills {sk}, price {file}) in slot {slot} of tactic {t} ({NAME[fam]})'
-        if len(d0) != 7 or len(d1) != 7:
-            errs.append(f'{tag}: ScaleSkill calls {len(d0)} / {len(d1)}')
-            continue
-        if p1 != want or scr1 != max(want, 1) or scr0 != max(p0, 1):
-            errs.append(f'{tag}: the game\'s price {p0}; RUOLI SI: match {p1}, screen {scr1}, model {want}; NO: screen {scr0}')
-        step = want * 100 // file - p0 * 100 // file
-        if [b - a for a, b in zip(d0, d1)] != [step] * 7 or len(set(d1)) != 1:
-            errs.append(f'{tag}: ScaleSkill percentages NO {d0} / SI {d1}, the step should be {step}')
-        if any(b < a for a, b in zip(s0, s1)) or (step == 0 and s0 != s1):
-            errs.append(f'{tag}: skills NO {s0} / SI {s1}')
-        changed += p1 != p0
-        if p1 != p0 and len(out) < 2:
-            lo = lambda d: max(75, min(125, d))
-            out.append(f'{tag}: price {p0} -> {p1} of {file} (screen {scr0} -> {scr1}), percentage {d0[0]} -> {d1[0]} '
-                       f'(ScaleSkill\'s {lo(d0[0])} -> {lo(d1[0])}), skills {s0} -> {s1}')
-    if changed != 5:
-        errs.append(f'{changed} of the 5 row cases changed the price')
+        scr1 = _screen(c, slot, pos, 1, snaps[0])
+        c.team(t, HUMAN, {pos: (pos, sk, file)})
+        p0 = _adjust(c, slot, pos, 0, snaps[0])[0]
+        if scr0 != max(p0, 1) or scr1 != max(c.screen_model(pos, fam, file, p0), 1) or (not hit and scr1 != scr0):
+            errs.append(f'{tag}: squad screen NO {scr0} / SI {scr1}; the game\'s price {p0}, model {c.screen_model(pos, fam, file, p0)}')
+        elif hit and scr1 != scr0 and len(out) < 2:
+            out.append(f'squad screen {scr0} -> {scr1} of {file}')
+    if not changed:
+        errs.append('no row case changed a percentage')
     # a partial-mask row (no such row ships: the table is poked): RB in an RW slot keeps half of the loss in TACKLING only
     tab = bytes([RB, RW, 8, 50]) + c.tab0[4:]
-    c.uc.mem_write(c.band + trrb.ST, tab)
-    rows = trrb.rows(tab)
+    c.uc.mem_write(c.band + trrb.TAB, tab)
     t, slot, pos, sk, file = 0, 5, RB, 5, 30
+    snap = snaps[0]
+
+    def run(ruoli, **kw):
+        c.team(t, HUMAN, {pos: (pos, sk, file)})
+        return _adjust(c, slot, pos, ruoli, snap, **kw)
+    p0, d0, s0 = run(0)
+    pi, di, si = run(0, inpos=file)
+    p1, d1, s1 = run(1)
     c.team(t, HUMAN, {pos: (pos, sk, file)})
-    team = c.rd(BUF, 684)
-    p0, d0, s0 = _adjust(c, slot, pos, 0, snap)
-    c.uc.mem_write(BUF, team)
-    p1, d1, s1 = _adjust(c, slot, pos, 1, snap)
-    c.uc.mem_write(BUF, team)
     scr1 = _screen(c, slot, pos, 1, snap)
-    delta = (file - max(p0, file - file // 4)) * 50 // file
-    wantd = [d + (delta if i == 3 else 0) for i, d in enumerate(d0)]
-    after = c.rd(c.band, 8)
-    if p1 != p0 or scr1 != p0 or d1 != wantd or delta <= 0 or after[:6] != struct.pack('<IBB', BUF + 38 * pos, 8, delta):
-        errs.append(f'partial row: price {p0} -> {p1} (screen {scr1}), percentages {d0} -> {d1}, wanted {wantd}; state {after.hex()}')
-    if c.model(pos, RW, file, p0, rows=rows) != p0:
-        errs.append('the model changes a partial row\'s price')
-    c.uc.mem_write(BUF, team)
-    pc, dc, _ = _adjust(c, slot, pos, 1, snap, control=CPU)       # a computer team: 100 for everybody, no points added
-    c.uc.mem_write(BUF, team)
-    pc0, dc0, _ = _adjust(c, slot, pos, 0, snap, control=CPU)
+    wantd = [E(a) - ((E(a) - E(b)) * 50 + 50) // 100 if i == 3 else b for i, (a, b) in enumerate(zip(di, d0))]
+    if d1 != wantd or scr1 != max(p0, 1) or wantd[3] == d0[3]:
+        errs.append(f'partial row: classic {d0}, in position {di}, SI {d1}, wanted {wantd}; screen {scr1} (the game\'s {p0})')
+    pc, dc, _ = run(1, control=CPU)             # a computer team: 100 for everybody, nothing changes
+    pc0, dc0, _ = run(0, control=CPU)
     if dc != dc0 or pc != pc0:
-        errs.append(f'partial row, computer team: {dc0} -> {dc}')
-    stale = struct.pack('<IBB', BUF + 38 * pos, 0x7F, 9) + b'\0\0'   # a keeper (slot 0) with a pending share left behind
-    c.uc.mem_write(BUF, team)
-    pk, dk, _ = _adjust(c, slot, pos, 1, snap, d2=0, state=stale)
-    c.uc.mem_write(BUF, team)
-    pk0, dk0, _ = _adjust(c, slot, pos, 0, snap, d2=0, state=bytes(8))
+        errs.append(f'computer team: {pc0} {dc0} -> {pc} {dc}')
+    c.uc.mem_write(c.band + trrb.TAB, c.tab0)
+    pc, dc, _ = run(1, control=CPU)             # (the shipped full row too)
+    if dc != dc0 or pc != pc0:
+        errs.append(f'computer team, full row: {pc0} {dc0} -> {pc} {dc}')
+    stale = struct.pack('<IBBBB', BUF + 38 * pos, 0x7F, 50, 40, 100)     # a keeper (slot 0) with a pending row left behind
+    pk, dk, _ = run(1, d2=0, state=stale)
+    pk0, dk0, _ = run(0, d2=0, state=bytes(8))
     if dk != dk0 or pk is not None or len(dk) != 7:
-        errs.append(f'keeper with a stale share: {dk0} -> {dk}')
-    c.uc.mem_write(c.band + trrb.ST, c.tab0)
+        errs.append(f'keeper with a stale row: {dk0} -> {dk}')
     return not errs, '; '.join(errs[:5]) or (
-        f'{len(cases)} cases NO / SI: AdjustPlayerSkills\' price = the model = the byte the squad screen stores; the 7 '
-        f'ScaleSkill percentages move by the same step, skills never lower; no row / no loss = identical. E.g. {out[0]}. '
-        f'Partial row (poked, TACKLING): price and screen unchanged, +{delta} for skill 4 only; computer team and keeper: nothing')
+        f'{len(cases)} cases x {len(snaps)} seeds x home / away = {runs} triples of AdjustPlayerSkills (classic / in position / '
+        f'RUOLI SI, the same random numbers; the game\'s added points seen: {min(adds)}..{max(adds)}): on a row hit each of the '
+        f'7 percentages = E_in - (50 x (E_in - E_classic) + 50) // 100, half the classic loss +- 1 point, skills between '
+        f'classic and in position; no row / no loss / 4-4-2 slots 9 and 10 / an edited tactic: identical to classic. E.g. '
+        f'{"; ".join(out)}. Partial row (poked, TACKLING): that skill only, the others the classic D4, the screen unchanged; '
+        'computer team, keeper: nothing')
 
 
 def test_trrb_badrow():
@@ -374,15 +544,17 @@ def test_trrb_structural():
         return why.startswith('SKIP'), why
     from le import LE
     import lepatch
+    import swreg
     j = json.load(open(EXE[:-4] + '.syms.json'))['trrb']
     new = lepatch.LEPatch(open(EXE, 'rb').read())
     o1, n1 = LE(open(ORIG, 'rb').read()).obj_bytes(1), new.le.obj_bytes(1)
     s = {k[2:]: v[1] for k, v in j.items() if k.startswith('S.')}
     errs = []
-    for k, to, hook in (('APS', 'GPP', 'trrb_gpp_hook'), ('SQD', 'GPP', 'trrb_gpp_hook'), ('SSC', 'SS', 'trrb_ss_hook')):
+    to = {'APS': 'GPP', 'SQD': 'GPP', 'PCC': 'PCT', 'SSC': 'SS'}
+    for k, hook in trrb.HOOKS.items():
         a = s[k]
-        if o1[a] != 0xE8 or a + 5 + struct.unpack_from('<i', o1, a + 1)[0] != s[to]:
-            errs.append(f'{k}: the original exe has no `call {to}` at obj1+{a:#x}')
+        if o1[a] != 0xE8 or a + 5 + struct.unpack_from('<i', o1, a + 1)[0] != s[to[k]]:
+            errs.append(f'{k}: the original exe has no `call {to[k]}` at obj1+{a:#x}')
         if n1[a:a + 5] != b'\xe8\0\0\0\0' or new.rel_target(1, a + 1) != tuple(j[hook]):
             errs.append(f'{k}: obj1+{a:#x} is not `call {hook}` ({n1[a:a + 5].hex()}, {new.rel_target(1, a + 1)})')
     # GetPlayerPrice and cseg_8FA09 whole (no other module patches them): the original bytes but the one call
@@ -391,24 +563,27 @@ def test_trrb_structural():
         d = [i for i in range(a, b) if o1[i] != n1[i] and i not in cover]
         if d:
             errs.append(f'{nm}: {len(d)} bytes differ from the original exe, first obj1+{d[0]:#x}')
-    msg = 'the three calls = `call` + a self-relative fixup to the band\'s hooks; GetPlayerPrice + cseg_8FA09 otherwise = the original exe'
+    used = j['@end'][1] - swreg.TRRB_AT
+    if swreg.TRRB_END - swreg.TRRB_AT - used < trrb.FLOOR:
+        errs.append(f'the band: {used} B used of {swreg.TRRB_END - swreg.TRRB_AT:#x}, under the {trrb.FLOOR} B floor')
+    msg = (f'the four calls = `call` + a self-relative fixup to the band\'s hooks; GetPlayerPrice + cseg_8FA09 otherwise = the '
+           f'original exe; band {used} of {swreg.TRRB_END - swreg.TRRB_AT:#x} B ({swreg.TRRB_END - swreg.TRRB_AT - used} left, floor {trrb.FLOOR})')
     if OFF_EXE:
         off = lepatch.LEPatch(open(OFF_EXE, 'rb').read())
         f1 = off.le.obj_bytes(1)
         d = trrb.structural(f1, n1, s)
         if d:
-            errs.append(f'TRRB_OFF exe: obj1 differs outside the three rel32s at {len(d)} bytes, first obj1+{d[0]:#x}')
-        for k in ('APS', 'SQD', 'SSC'):
+            errs.append(f'TRRB_OFF exe: obj1 differs outside the four rel32s at {len(d)} bytes, first obj1+{d[0]:#x}')
+        for k in trrb.HOOKS:
             if f1[s[k]:s[k] + 5] != o1[s[k]:s[k] + 5] or off.rel_target(1, s[k] + 1):
                 errs.append(f'TRRB_OFF exe: obj1+{s[k]:#x} is not the original call')
-        import swreg
         o4 = off.le.obj_bytes(4)
         if len(o4) > swreg.TRRB_AT and any(o4[swreg.TRRB_AT:swreg.TRRB_END]):
             errs.append('TRRB_OFF exe: the TRRB band is not empty')
         same = [n for n in (2, 3) if off.le.obj_bytes(n) != new.le.obj_bytes(n)]
         if same:
             errs.append(f'TRRB_OFF exe: obj {same} differ')
-        msg += f'; against the TRRB_OFF build ({os.path.basename(os.path.dirname(os.path.dirname(OFF_EXE)))}): obj1 equal but the 12 rel32 bytes, obj2 / obj3 equal, its three calls the original ones, its band empty'
+        msg += f'; against the TRRB_OFF build ({os.path.basename(os.path.dirname(os.path.dirname(OFF_EXE)))}): obj1 equal but the 16 rel32 bytes, obj2 / obj3 equal, its four calls the original ones, its band empty'
     else:
         msg += ' (HT_TRRB_OFF_EXE not set: the cmp against a TRRB_OFF=1 build not run)'
     return not errs, '; '.join(errs[:5]) or msg

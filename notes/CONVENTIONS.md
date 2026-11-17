@@ -248,6 +248,12 @@ with Fable and, where it helps, hand the work to Fable.
     - trrb.py (4.2 traits (4), notes/4.2-trrb.md): both `call GetPlayerPrice` (AdjustPlayerSkills; cseg_8FA09 = the squad
       screen's / CalculateViewResult's slot price) -> trrb_gpp_hook, AdjustPlayerSkills' `call ScaleSkill` -> trrb_ss_hook
       (obj4 TRRB band). A later out-of-position trait is a ROW of trrb.c's table (+ trrb.APPROVED), not another hook; any
+    - trrb.py (4.2 traits (4), notes/4.2-trrb.md): `call GetPlayerPrice` in AdjustPlayerSkills -> trrb_gpp_hook and in
+      cseg_8FA09 (the squad screen's / CalculateViewResult's slot price) -> trrb_sq_hook, AdjustPlayerSkills' `call
+      GetPlayerPricePercentageChange` -> trrb_pct_hook and `call ScaleSkill` -> trrb_ss_hook (obj4 TRRB band). A later out-of-position trait is a ROW of trrb.c's table (+ trrb.APPROVED), not another hook; any
+      other hook on these calls chains through lepatch.call_target. (difficulty.py's K1 / K2 are inside ScaleSkill /
+      AdjustPlayerSkills, not on these calls.)
+
       other hook on these calls chains through lepatch.call_target. (difficulty.py's K1 / K2 are inside ScaleSkill /
       AdjustPlayerSkills, not on these calls.)
 

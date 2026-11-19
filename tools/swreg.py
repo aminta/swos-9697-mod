@@ -94,6 +94,8 @@ MKTLOAD_AT = 0x27400                    # then MKTAGE (Mercato CPU); unlinked in
 MKTLOAD_END = 0x28400                   # carries an empty page for them). DIFF2 0x1A000..0x1A400 + SPX 0x1A400..0x1A800 stay free
 MKTAGE_AT = 0x28400                     # here for 42-drp / 42-sp (their swreg lines are taken verbatim)
 MKTAGE_END = 0x2D000                    # (42-bssat 17/11: FPML measured 0x1A00 -> the 4.3 block +0x200, then DRP8D 0x400 -0x100; its end kept page-aligned: 0x4C00, never shrinks; MC 17/11: after the 4.2 release tail DRP8D..FPML, the end page-aligned, 0x3D00; MC 16/11: +0x2000 behind FRND 0x1000 + FRCH 0x1000, page-aligned, 0x3C00; MC 15/11: 0x20500 -> 0x21500, Mercato measured 0x205FB + floor + h3_team + sweep; +0x800 after TKUI;
+STARS_AT = 0x2D800                      # 4.3 custom-team STARS editor (Shaved, MC 19/11: after PRESS2 0x2D000..0x2D800, a 4.3
+STARS_END = 0x2EC00                     #  band never linked in 4.2; >= 512 B free, code + data <= 4.5 KB; stars.py)
                                         # 16/11 Mercato: page-aligned end, -0x100 after the tail shift: check_pages wants code in the
                                         # last page, the 256 B floor wants none in a 0x100 tail - both hold only at a page end;
                                         # 16/11 MC: +0x200 behind S6 (now 4.2), the end page-aligned at 0x23000: 0x2D00, room for the H3-cache sweep)
@@ -322,7 +324,7 @@ assert DIFF_END <= KITS_AT < KITS_END <= S7SWAP_AT < S7SWAP_END <= OBJ1MV_AT < O
     DIFF2_END <= TAKERS_AT < TAKERS_END <= GAMEPLAY_AT < GAMEPLAY_END <= PRACTICE_AT < PRACTICE_END <= S3C_AT < S3C_END <= \
     R17_AT < R17_END <= GPLX_AT < GPLX_END <= SESTRIP_AT < SESTRIP_END <= SREG2_AT < SREG2_END <= TKUI_AT < TKUI_END <= S6_AT < S6_END <= TRHD_AT < TRHD_END <= TRRB_AT < TRRB_END <= TRDR_AT < TRDR_END <= FRND_AT < FRND_END <= \
     FRCH_AT < FRCH_END <= DRP8D_AT < DRP8D_END <= FPORT_AT < FPORT_END <= FPORT2_AT < FPORT2_END <= FPML_AT < FPML_END <= \
-    MKTHOOK_AT < MKTHOOK_END <= MKTLOAD_AT < MKTLOAD_END <= MKTAGE_AT < MKTAGE_END <= TEST_REGION, \
+    MKTHOOK_AT < MKTHOOK_END <= MKTLOAD_AT < MKTLOAD_END <= MKTAGE_AT < MKTAGE_END <= STARS_AT < STARS_END <= COS4_AT, \
     'swreg (4.2 freeze): the release bands in map order, then the 4.3 reservations (obj4pack, MC 15/11)'
 assert MKTAGE_END <= COS4_AT < COS4_END <= TEST_REGION, 'swreg: COS4 after the 4.3 market reservations, before the test region'
 assert TEST_REGION == SP_METER_AT < SP_METER_END == DIFF_TC_AT < DIFF_TC_END <= CDKN_AT < CDKN_END, \
@@ -331,7 +333,7 @@ assert TEST_REGION == SP_METER_AT < SP_METER_END == DIFF_TC_AT < DIFF_TC_END <= 
 # every NAME_AT / NAME_END pair is an obj4 band of one class: 'release' (linked in a release exe, or a release reserve),
 # '4.3' (a reservation, unlinked in 4.2) or 'test' (test-only builds). Release bands end before any 4.3 band starts, 4.3
 # bands before the test region: a release obj4 never carries a reservation's all-zero page (obj4check (a)).
-BAND_CLASS_43 = ('MKTHOOK', 'MKTLOAD', 'MKTAGE', 'COS4')   # (COS4: linked in every 4.3 build - 43-cos2 - but after the 4.2 tail)
+BAND_CLASS_43 = ('MKTHOOK', 'MKTLOAD', 'MKTAGE', 'STARS', 'COS4')   # (COS4: linked in every 4.3 build - 43-cos2 - but after the 4.2 tail)
 BAND_CLASS_TEST = ('CDKN', 'SP_METER', 'DIFF_TC', 'DRP8D_TC', 'PRESS2_TC')
 BAND_CLASS_50 = ('SWST', 'NTPORT', 'E2')   # 5.0 (MC 19/11): never linked in 4.2 / 4.3; after the 4.3 bands, before the test region
 def bands():

@@ -6341,6 +6341,124 @@ def edteam_right():
     return not errs, '; '.join(errs + notes)
 
 
+
+@scenario
+def stars_editor():
+    """4.3 custom-team STARS editor (stars.py, backlog-43, Gianfranco / Davide 19/11) on STARS_BUILD (else a harness
+    build with STARS=1). EDIT CUSTOM TEAMS -> 90 MINUTES XI: every row's name entry draws entry 58 = the game's star
+    sprite (0x71 + level of the price; after the draw entry 58 is invisible again). Row 3 (outfield): RIGHT on the
+    name (after a pause) keeps the cursor there and lights the box (green on the bar, x 134..161); UP, UP, DOWN = one
+    half-star level each: the record's bytes 28..32 = stars.step() (the Python reference: price = the level's floor,
+    skills rescaled to that sum, key bits kept); ESC = the record as before the box; UP + ENTER keeps one step; the
+    next RIGHT moves off the name (to the kits). Row 0 (keeper): UP = the price's next floor, skills unchanged.
+    OK + SAVE: CUSTOMS.EDT holds the edited team. Red twin: STARS_BUILD = a STARS-off build (42-int) FAILs (no box)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import stars
+    b = os.environ.get('STARS_BUILD') or build('stars', env={'STARS': '1'})
+    team, k = '90 MINUTES XI', 3
+    errs, notes = [], []
+
+    def rec(s, i):
+        return bytearray(et_team(s)[1][i])
+
+    def same(a, b_, what):
+        check(a[28:33] == b_[28:33], f'{what}: bytes 28..32 {list(a[28:33])} != {list(b_[28:33])}', errs)
+
+    with Session('stars_editor', b, {}, 'dump:3', 400) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        if not et_open(s, team, errs):
+            return False, '; '.join(errs)
+        s.send('dump:2')
+        s.shot('editor')
+        r = s.result
+        e58 = r.read(r.base2 + s.info['menu'] + 0x16 + 58 * 0x38, 0x38)
+        last = rec(s, 15)
+        check(struct.unpack_from('<H', e58, 0x26)[0] == stars.STAR0 + stars.level(last[32]) and e58[4] == 1,
+              f'entry 58 after the draw: sprite {struct.unpack_from("<H", e58, 0x26)[0]:#x} invisible {e58[4]} (row 15 price '
+              f'{last[32]} -> {stars.STAR0 + stars.level(last[32]):#x})', errs)
+        name = 39 + k
+        se_goto(s, name)
+        s.send('dump:3')
+        s.send('dump:3')
+        r0 = rec(s, k)
+        s.send('right dump:2')
+        check(s.screen().selected == name, f'RIGHT on the name: selected {s.screen().selected} (name {name})', errs)
+        s.shot('lit')
+        from PIL import Image
+        im = Image.open(os.path.join(s.run, 'shots', 'lit.png')).convert('RGB')
+        y0 = 22 + 10 * k
+        G = lambda c: c[2] == 0 and c[1] > 0x90 and c[1] > c[0] + 0x30   # (HL 0x0E: (109, 182, 0) here)
+        green = sum(G(im.getpixel((x, y))) for x in range(128, 168) for y in range(y0, y0 + 8))
+        check(green >= 40, f'the lit box: {green} green pixels at x 128..167 y {y0}', errs)
+        want = r0
+        trail = [r0[32]]
+        for key, d in (('up', 1), ('up', 1), ('down', -1)):
+            s.send(key + ' dump:2')
+            want = stars.step(want, d)
+            got = rec(s, k)
+            same(got, want, f'{key.upper()} (price {trail[-1]})')
+            vals = [stars.nib_get(got, j) & 7 for j in range(7)]
+            check(sum(vals) == got[32], f'{key.upper()}: skills {vals} sum {sum(vals)} != price {got[32]}', errs)
+            trail.append(got[32])
+        s.shot('stepped')
+        s.send('esc dump:2')
+        same(rec(s, k), r0, 'ESC')
+        check(s.screen().selected == name, f'ESC: selected {s.screen().selected}', errs)
+        s.send('down dump:1')                         # (off the name and back: the box opens again)
+        s.send('up dump:1')
+        s.send('dump:3')
+        s.send('dump:3')
+        check(s.screen().selected == name, f'back on the name: selected {s.screen().selected}', errs)
+        s.send('right dump:2')
+        s.send('up dump:2')
+        s.send('enter dump:2')
+        kept = stars.step(r0, 1)
+        same(rec(s, k), kept, 'UP + ENTER')
+        s.send('dump:2')
+        s.send('right dump:2')
+        check(s.screen().selected != name, f'RIGHT after the box: still on the name {name}', errs)
+        notes.append(f'row {k} price {" -> ".join(map(str, trail))}, ESC {r0[32]}, kept {kept[32]}, '
+                     f'then RIGHT -> {s.screen().selected}')
+        # the keeper (row 0): the price only
+        g0 = rec(s, 0)
+        check(g0[26] >> 5 == 0, f'row 0 is not a keeper ({g0[26] >> 5})', errs)
+        se_goto(s, 39)
+        s.send('dump:3')
+        s.send('dump:3')
+        s.send('right dump:2')
+        s.send('up dump:2')
+        s.send('enter dump:2')
+        g1 = rec(s, 0)
+        same(g1, stars.step(g0, 1), 'keeper UP')
+        check(g1[28:32] == g0[28:32], f'keeper skills changed {list(g0[28:32])} -> {list(g1[28:32])}', errs)
+        notes.append(f'keeper {g0[32]} -> {g1[32]}')
+        s.shot('after')
+        final = et_team(s)[0]
+        s.send('right dump:2')
+        press(s, s.screen(), 21, 3)                   # OK
+        for _ in range(8):                            # the save prompt (as edit_custom_teams)
+            scr = s.screen()
+            t = scr.texts()
+            sv = next((x for x in t if x.startswith(('SALVA', 'SAVE', 'SAUV', 'ENREG', 'SPEICH'))), None)
+            if sv and len(t) < 8:
+                press(s, scr, sv, 3)
+                break
+            if scr.find('ESCI') is not None:
+                press(s, scr, 'ESCI', 2)
+            else:
+                s.send('esc dump:2')
+        else:
+            errs.append(f'no save prompt ({s.screen()})')
+        game = s.result.game
+    path = os.path.join(game, 'CUSTOMS.EDT')
+    d = open(path, 'rb').read() if os.path.exists(path) else b''
+    slot = next((2 + i * 684 for i in range((len(d) - 2) // 684) if d[2 + i * 684 + 5:2 + i * 684 + 22].split(b'\0')[0]
+                 == team.encode()), None)
+    check(slot is not None and d[slot:slot + 684] == final,
+          f'CUSTOMS.EDT {team} != the edited team ({len(d)} B, slot {slot})', errs)
+    return not errs, '; '.join(errs + notes)
+
 IMP_PATH = ('EUROPA', 'ITALIA', 'SERIE A', 'INTER')   # (screen() reads the list's buttons in Italian in every UI)
 
 

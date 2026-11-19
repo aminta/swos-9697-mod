@@ -6357,7 +6357,7 @@ def stars_editor():
     OK + SAVE: CUSTOMS.EDT holds the edited team. Red twin: STARS_BUILD = a STARS-off build (42-int) FAILs (no box)."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import stars
-    b = os.environ.get('STARS_BUILD') or build('stars', env={'STARS': '1'})
+    b = ui_dir(os.environ.get('STARS_BUILD')) or build('stars', env={'STARS': '1'})
     team, k = '90 MINUTES XI', 3
     errs, notes = [], []
 

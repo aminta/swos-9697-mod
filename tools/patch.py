@@ -426,6 +426,9 @@ def patch_exe(src, dst, remap, lang='it'):
     import spmeter
     if spmeter.on():                                   # 4.2 set pieces M3: the corner meter, test builds only (SP_METER)
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, swreg.SP_METER_END // 0x1000)   # (swreg data, MC 17/11)
+    import stars                                       # 4.3 custom-team STARS editor (MC 19/11): obj4 STARS band, STARS=1 only
+    if stars.on():
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.STARS_END // 0x1000))
     import s7swap
     if s7swap.on():                                    # 4.2 S7: s7_load reads the two league files (the file layer)
         swe.SWEFILE = True
@@ -1183,6 +1186,8 @@ def patch_exe(src, dst, remap, lang='it'):
     benchx.link_w27(p)                           # (4.0.6 step 2.5: the friendlies' long bench by SWE_W27)
     import kits                                  # 4.2 K2 keepers + R1 referee (after swe: swe_match_w27)
     kits.patch(p)
+    import stars                                 # 4.3 STARS editor (obj4 STARS band; STARS=1 only, never in a 4.2 build)
+    stars.patch(p)
     if R17_ON[0]:
         import r17                               # 4.2 the row-17 hint ("+13"), after benchx (its counts) and kits
         r17.patch(p)

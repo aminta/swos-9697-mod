@@ -18,6 +18,7 @@ Routines (flat 32-bit, all registers kept):
   st_step    esi -> record, edx = +1 / -1: one level up / down (clamped), price = FLOOR[level], st_rescale
 """
 import os
+import re
 
 AVG = (5, 5, 6, 8, 10, 13, 15, 17, 20, 21, 23, 25, 26, 28, 30, 32, 34, 35, 37, 38, 39, 40, 41, 42, 43, 44, 45, 47, 48,
        49, 51, 53, 54, 56, 57, 58, 59, 61, 62, 63, 65, 66, 67, 68, 69, 70, 71, 73, 76, 76)   # the game's avgTeamValues
@@ -79,6 +80,215 @@ def rescale(rec, t):
 def step(rec, dirn):
     lv = min(max(level(rec[32]) + dirn, 0), NLEV - 1)
     return rescale(rec, FLOOR[lv])
+
+
+CTL_ASM = r"""
+st_mcc:                                 ; se_ctl's first `call MenuCheckControls` (the box runs before se_ctl's own)
+    call MCC
+    pushad
+    mov ebx, [CURMENU + 0Ch]            ; the selected entry; frames on it (a RIGHT that just brought the cursor
+    cmp ebx, [st_last]                  ; onto a name, or a held one, still only moves)
+    je .same
+    mov [st_last], ebx
+    mov byte [st_dwell], 0
+    mov dword [st_used], 0
+    jmp .cnt
+.same:
+    cmp byte [st_dwell], 255
+    je .cnt
+    inc byte [st_dwell]
+.cnt:
+    cmp byte [st_on], 0
+    jne .edit
+    cmp byte [st_hold], 0               ; after the box: wait until fire / left / right are released
+    je .idle
+    cmp word [FIRE], 0
+    jne .sw
+    cmp byte [LEFT], 0
+    jne .sw
+    cmp byte [RIGHT], 0
+    jne .sw
+    mov byte [st_hold], 0
+    jmp .idle
+.sw:
+    call st_clear
+    jmp .out
+.idle:
+    cmp word [MCD], 2                   ; RIGHT on a name opens the box
+    jne .out
+    cmp byte [SE_ON], 0                 ; (the number box lit)
+    jne .out
+    cmp byte [st_dwell], DWELL
+    jb .out
+    test ebx, ebx
+    jz .out
+    cmp ebx, [st_used]                  ; the box was used on this name: RIGHT is the menu's move (to the kits)
+    jne .open
+    mov dword [st_used], 0
+    jmp .out
+.open:
+    call st_row
+    jc .out
+    mov [st_rec], esi
+    mov [st_ent], ebx
+    mov eax, [esi + 28]                 ; ESC's copy: skills + price
+    mov [st_old], eax
+    mov al, [esi + 32]
+    mov [st_old + 4], al
+    mov byte [st_on], 1
+    call st_clear
+    jmp .out
+.edit:
+    cmp ebx, [st_ent]
+    jne .stop
+    movzx eax, word [LASTKEY]
+    cmp eax, 1                          ; ESC
+    je .esc
+    cmp eax, 1Ch                        ; ENTER
+    je .done
+    movsx eax, word [MCD]
+    test eax, eax
+    js .fire
+    mov esi, [st_rec]
+    mov edx, 1
+    test eax, eax                       ; UP: one level up
+    jz .stp
+    neg edx
+    cmp eax, 4                          ; DOWN
+    je .stp
+    cmp eax, 2
+    je .done
+    cmp eax, 6
+    je .done
+    jmp .eaten
+.stp:
+    call st_step
+    jmp .eaten
+.fire:
+    cmp word [FIRE], 0
+    jne .done
+    cmp word [SHORTFIRE], 0
+    jne .done
+    jmp .out
+.esc:
+    mov esi, [st_rec]
+    mov eax, [st_old]
+    mov [esi + 28], eax
+    mov al, [st_old + 4]
+    mov [esi + 32], al
+.done:
+    mov byte [st_on], 0
+    mov byte [st_hold], 1
+    mov [st_used], ebx
+.eaten:
+    mov word [LASTKEY], 0
+    call st_clear
+    jmp .out
+.stop:
+    mov byte [st_on], 0
+.out:
+    popad
+    ret
+
+st_clear:                               ; no move, no fire this frame
+    mov word [MCD], -1
+    mov word [FIRE], 0
+    mov word [SHORTFIRE], 0
+    ret
+
+st_row:                                 ; ebx = entry: an EDIT CUSTOM TEAMS name (39..54)? -> CF clear, esi = record
+    movzx eax, word [ebx + 2]
+    sub eax, 39
+    jb .no
+    cmp eax, 16
+    jae .no
+    cmp dword [ebx - 16 * 38h + 30h], EPBD   ; its row's face button (entries are 38h bytes, 16 apart)
+    jne .no
+    imul esi, eax, 38
+    add esi, ETT
+    add esi, 76
+    clc
+    ret
+.no:
+    stc
+    ret
+
+st_bd:                                  ; EditTeamsPlayersBeforeDraw's `jmp DrawMultipleItems` (A5 = entry 55, A6 =
+    pushad                              ; the row's player - 76): the row's name entry (drawn after the faces, its red
+    mov esi, [A5]                       ; bar would cover a star drawn here) gets st_ad as its afterDraw
+    mov eax, [A6]
+    sub eax, ETT
+    xor edx, edx
+    mov ecx, 38
+    div ecx                             ; the row 0..15
+    imul eax, eax, 38h
+    lea esi, [esi + eax - 16 * 38h]     ; entry 39 + row = entry 55 - 16 + row
+    mov dword [esi + 34h], st_ad
+    popad
+    jmp DMI
+
+st_ad:                                  ; a name entry's afterDraw (A5 = it): entry 58 = the game's star sprite of the
+    pushad                              ; player's price, drawn right on the bar (DrawMenuItem), then hidden again
+    mov esi, D0
+    mov edi, st_regs
+    mov ecx, 15
+    rep movsd                           ; (the game's D0..D7 / A0..A6: DrawMenu's loop lives in them)
+    mov ebx, [A5]
+    call st_row
+    jc .r
+    mov ecx, esi                        ; the record
+    movzx eax, byte [ecx + 32]
+    call st_level
+    add eax, STAR0
+    movzx edx, word [ebx + 2]
+    sub edx, 39
+    imul edx, edx, 38h
+    mov esi, ebx
+    sub esi, edx
+    add esi, 19 * 38h                   ; entry 58 (= entry 39 + 19)
+    mov word [esi + 4], 0
+    mov word [esi + 22h], 3             ; a sprite (cseg_3E04F's value entry)
+    mov word [esi + 24h], 0
+    mov [esi + 26h], ax
+    mov word [esi + 28h], 0
+    mov word [esi + 14h], SX
+    mov word [esi + 18h], SW
+    mov ax, [ebx + 16h]                 ; the name's y / height
+    mov [esi + 16h], ax
+    mov ax, [ebx + 1Ah]
+    mov [esi + 1Ah], ax
+    mov dword [esi + 30h], 0            ; (no before / after draw)
+    mov dword [esi + 34h], 0
+    mov word [esi + 1Ch], 0
+    cmp byte [st_on], 0
+    je .d
+    cmp ecx, [st_rec]
+    jne .d
+    mov word [esi + 1Ch], 2             ; the lit box: shirtedit's background
+    mov word [esi + 1Eh], HL
+.d: mov [A5], esi
+    push esi
+    call DMIT
+    pop esi
+    mov word [esi + 4], 1
+.r: mov esi, st_regs
+    mov edi, D0
+    mov ecx, 15
+    rep movsd
+    popad
+    ret
+
+st_rec: dd 0
+st_ent: dd 0
+st_last: dd 0
+st_used: dd 0
+st_old: dd 0, 0
+st_regs: times 15 dd 0
+st_on: db 0
+st_hold: db 0
+st_dwell: db 0
+"""
+SX, SW = 134, 28                        # the box: x 134..161 (the face background starts at x 164), sprite centred
 
 
 ASM = r"""
@@ -271,16 +481,53 @@ def data_asm():
             + '\nst_prof: db ' + ', '.join(str(x) for r in PROF for x in r) + '\n')
 
 
+def sites(p):
+    """se_ctl's `call MenuCheckControls` (its first instruction) and EditTeamsPlayersBeforeDraw's `jmp
+    DrawMultipleItems` (`mov word [D0], 6 / jmp`, after its 4th `add [A0], 56`)."""
+    import struct
+    import edteam
+    import shirtedit
+    s, e = shirtedit.INFO, edteam.sites(p)
+    so, se = p.call_target(1, s['MCC_SITE'])
+    assert so == 4 and p.get(so, se, 1) == b'\xe8' and p.rel_target(so, se + 1) == s['MCC'], ('stars: se_ctl', so, hex(se))
+    d1 = p.le.obj_bytes(1)
+    bd = e['EPBD'][1]
+    m = [bd + x.start() + 9 for x in re.finditer(rb'\x66\xc7\x05' + re.escape(struct.pack('<I', e['D0'][1])) + rb'\x06\x00\xe9',
+                                                 d1[bd:bd + 0x300])]
+    assert len(m) == 1, ('stars: BeforeDraw jmp DrawMultipleItems', m)
+    assert bytes(p.get(1, m[0], 5)) == d1[m[0]:m[0] + 5], 'stars: BeforeDraw jmp already patched'
+    dmi = (1, m[0] + 5 + struct.unpack_from('<i', d1, m[0] + 1)[0])
+    a0 = e['A0'][1]
+    pk = lambda x: re.escape(struct.pack('<I', x))
+    # DrawMultipleItems: push [D0]; push [A5]; call DrawBackAllItems; pop [A5]; pop [D0]; sub word [D0], 1;
+    #                    push [D0]; push [A5]; call DrawMenuItem
+    q = re.match(rb'\xff\x35' + pk(a0 - 32) + rb'\xff\x35' + pk(a0 + 20) + rb'\xe8....\x8f\x05' + pk(a0 + 20) + rb'\x8f\x05'
+                 + pk(a0 - 32) + rb'\x66\x83\x2d' + pk(a0 - 32) + rb'\x01\xff\x35' + pk(a0 - 32) + rb'\xff\x35' + pk(a0 + 20)
+                 + rb'\xe8(....)', d1[dmi[1]:dmi[1] + 64], re.S)
+    assert q, 'stars: DrawMultipleItems -> DrawMenuItem'
+    dmit = (1, dmi[1] + q.end() + struct.unpack('<i', q.group(1))[0])
+    sym = {k: s[k] for k in ('MCC', 'CURMENU', 'MCD', 'FIRE', 'SHORTFIRE', 'LEFT', 'RIGHT', 'LASTKEY')}
+    sym.update(EPBD=e['EPBD'], ETT=e['ETT'], A5=(2, e['A0'][1] + 20), A6=e['A6'], DMI=dmi, DMIT=dmit, D0=e['D0'],
+               SE_ON=(shirtedit.INFO.get('obj', 1), shirtedit.INFO['se_on']), HL=(0, shirtedit.HL_COLOR),
+               DWELL=(0, shirtedit.DWELL), STAR0=(0, STAR0), SX=(0, SX), SW=(0, SW))
+    return sym, (so, se), m[0]
+
+
 def patch(p):
     """stars at obj4 swreg.STARS_AT (only with STARS=1); returns the end."""
     import nasmcave
+    import shirtedit
     import swreg
     if not on():
         return None
     at = swreg.STARS_AT
     src = f'%define NLEV {NLEV}\n' + ASM + data_asm()
-    code, fix, rel = nasmcave.assemble_obj(src, at, {}, 4)
-    lab = nasmcave.labels(src, at, {})
+    sym, mcc, bdj = {}, None, None
+    if 'se_row' in shirtedit.INFO:                      # (the editor's hooks: only with shirtedit / edteam)
+        sym, mcc, bdj = sites(p)
+        src += CTL_ASM
+    code, fix, rel = nasmcave.assemble_obj(src, at, sym, 4)
+    lab = nasmcave.labels(src, at, sym)
     end = at + len(code)
     assert swreg.STARS_END - end >= 512, ('stars: the band floor (512 B free, MC 19/11)', hex(end))
     assert not any(p.get(4, at, len(code))), 'stars: obj4 band not free'
@@ -289,7 +536,11 @@ def patch(p):
         p.add_ptr(4, at + o, t_obj, t_off)
     for o, t_obj, t_off in rel:
         p.add_rel(4, at + o, t_obj, t_off)
+    if mcc:
+        p.branch(mcc[0], mcc[1], 0xE8, 4, lab['st_mcc'])
+        p.branch(1, bdj, 0xE9, 4, lab['st_bd'])
     LABELS.clear()
     LABELS.update({k: (4, v) for k, v in lab.items() if k.startswith('st_')})
-    print(f'exe: stars: obj4+{at:#x}..{end:#x} ({len(code)} B, {swreg.STARS_END - end} B left in STARS)')
+    print(f'exe: stars: obj4+{at:#x}..{end:#x} ({len(code)} B, {swreg.STARS_END - end} B left in STARS)'
+          + (f', se_ctl obj4+{mcc[1]:#x}, BeforeDraw obj1+{bdj:#x}' if mcc else ''))
     return end

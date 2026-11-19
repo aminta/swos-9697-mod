@@ -6541,9 +6541,20 @@ def et_reopen(s, face):
 
 def et_off_face(s):
     """Off a face button without touching its number (4.0.6: the first RIGHT on a face lights it, the second ends the
-    edit): before a path that may start with RIGHT (press / se_goto to OK)."""
+    edit): before a path that may start with RIGHT (press / se_goto to OK). 4.3 (stars.py): RIGHT on a name lights its
+    STARS box: a RIGHT that stays on the name (the box lit) gets a second one (done, nothing changed: the next RIGHT
+    moves to the kits)."""
     s.send('right dump:1')
     s.send('right dump:1')
+    sel = s.screen().selected
+    if 23 <= sel <= 38:                             # (still on the face: the box's RIGHT moves to the name now)
+        s.send('right dump:1')
+        sel = s.screen().selected
+    if 39 <= sel <= 54:
+        s.send('dump:1')
+        s.send('right dump:1')
+        if s.screen().selected == sel:
+            s.send('right dump:1')
 
 
 @scenario

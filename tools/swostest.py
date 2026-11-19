@@ -6351,6 +6351,9 @@ def stars_editor():
     half-star level each: the record's bytes 28..32 = stars.step() (the Python reference: price = the level's floor,
     skills rescaled to that sum, key bits kept); ESC = the record as before the box; UP + ENTER keeps one step; the
     next RIGHT moves off the name (to the kits). Row 0 (keeper): UP = the price's next floor, skills unchanged.
+    Panel B: FIRE on the lit box draws the panel over the first kit (skill 0 green); DOWN / UP = the skill, RIGHT / LEFT
+    = its value (stars.edit: 0..7, key kept, price = the sum), ESC = the record as the panel found it (back on the box),
+    FIRE + RIGHT + ENTER keeps; the keeper's panel: RIGHT / LEFT = his price.
     OK + SAVE: CUSTOMS.EDT holds the edited team. Red twin: STARS_BUILD = a STARS-off build (42-int) FAILs (no box)."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import stars
@@ -6433,6 +6436,56 @@ def stars_editor():
         same(g1, stars.step(g0, 1), 'keeper UP')
         check(g1[28:32] == g0[28:32], f'keeper skills changed {list(g0[28:32])} -> {list(g1[28:32])}', errs)
         notes.append(f'keeper {g0[32]} -> {g1[32]}')
+        # panel B (FIRE on the lit box): the 7 skills one by one, price = their sum (stars.edit), ESC = back to the box
+        se_goto(s, name)
+        s.send('dump:3')
+        s.send('dump:3')
+        p0 = rec(s, k)
+        s.send('right dump:2')
+        s.send('fire dump:3')
+        s.shot('panel')
+        im = Image.open(os.path.join(s.run, 'shots', 'panel.png')).convert('RGB')
+        py = stars.PY + 13                            # (HL 0x0E on a wide bar: a yellow-to-green ramp, (194..226, 226..242, 0))
+        YG = lambda c: c[2] == 0 and c[1] > 0xb0 and c[0] < c[1]
+        lit = [sum(YG(im.getpixel((x, y))) for x in range(stars.PX + 50, stars.PX + stars.PW - 24)
+                   for y in range(py + stars.RH * r_, py + stars.RH * r_ + 7)) for r_ in (0, 1)]
+        check(lit[0] >= 200 and lit[1] == 0, f'panel B: lit pixels skill 0 / 1 = {lit} (x {stars.PX + 50}.., y {py})', errs)
+        want = p0
+        for key, j, d in (('down', 1, 0), ('down', 2, 0), ('right', 2, 1), ('right', 2, 1), ('left', 2, -1), ('up', 1, 0),
+                          ('left', 1, -1)):
+            s.send(key + ' dump:2')
+            if d:
+                want = stars.edit(want, j, d)
+            got = rec(s, k)
+            same(got, want, f'panel {key.upper()} (skill {j})')
+            check(sum(stars.nib_get(got, i) & 7 for i in range(7)) == got[32], f'panel {key.upper()}: price != sum', errs)
+        edited = want[32]
+        s.send('esc dump:2')
+        same(rec(s, k), p0, 'panel ESC')
+        check(s.screen().selected == name, f'panel ESC: selected {s.screen().selected}', errs)
+        s.send('fire dump:3')
+        s.send('right dump:2')
+        s.send('enter dump:2')
+        kept = stars.edit(p0, 0, 1)
+        same(rec(s, k), kept, 'panel RIGHT + ENTER')
+        s.send('dump:2')
+        notes.append(f'panel price {p0[32]} -> {edited}, ESC {p0[32]}, kept {kept[32]}')
+        se_goto(s, 39)                                # the keeper's panel: LEFT / RIGHT = the price
+        s.send('dump:3')
+        s.send('dump:3')
+        g2 = rec(s, 0)
+        s.send('right dump:2')
+        s.send('fire dump:3')
+        s.send('right dump:2')
+        s.send('right dump:2')
+        s.send('left dump:2')
+        s.send('enter dump:2')
+        same(rec(s, 0), stars.edit(g2, 0, 1), 'keeper panel +2 -1')
+        se_goto(s, name)
+        s.send('dump:3')
+        s.send('dump:3')
+        s.send('right dump:2')
+        s.send('enter dump:2')
         s.shot('after')
         final = et_team(s)[0]
         s.send('right dump:2')

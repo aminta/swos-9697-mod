@@ -5,7 +5,9 @@ base 0 = flat), against the module's Python reference.
   exact = price, each skill <= 7, key bits and the unused nibble kept, keeper: the price only, all-zero skills: the
   position's profile + its 2 keys when it has none);
 - st_level = (avgTeamValues[price] - 1) >> 3 for every price; the levels' floors land on their level;
-- st_step up / down walks the 10 levels and clamps at both ends."""
+- st_step up / down walks the 10 levels and clamps at both ends;
+- st_edit (panel B) for every position x skill set x skill x +-1: the record = the reference's (value 0..7 clamped,
+  key bit kept, price = the sum; keeper: price +-1 in 0..49, skills untouched); red twins for it."""
 import os
 import random
 import struct
@@ -32,8 +34,8 @@ class M:
         self.uc.mem_map(0, 0x100000)
         self.uc.mem_write(ORG, self.code)
 
-    def call(self, name, eax=0, edx=0, rec=None):
-        from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_EDX, UC_X86_REG_ESI, UC_X86_REG_ESP
+    def call(self, name, eax=0, edx=0, rec=None, ecx=0):
+        from unicorn.x86_const import UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_EDX, UC_X86_REG_ESI, UC_X86_REG_ESP
         if rec is not None:
             self.uc.mem_write(REC, bytes(rec))
         sp = STACK - 4
@@ -41,6 +43,7 @@ class M:
         self.uc.reg_write(UC_X86_REG_ESP, sp)
         self.uc.reg_write(UC_X86_REG_EAX, eax)
         self.uc.reg_write(UC_X86_REG_EDX, edx & 0xffffffff)
+        self.uc.reg_write(UC_X86_REG_ECX, ecx)
         self.uc.reg_write(UC_X86_REG_ESI, REC)
         self.uc.emu_start(self.lab[name], self.lab['st_halt'], count=200000)
         return self.uc.reg_read(UC_X86_REG_EAX), bytearray(self.uc.mem_read(REC, 38))
@@ -131,3 +134,40 @@ def test_stars_levels_and_steps():
     if k2[32] != 34 or k2[28:32] != k[28:32]:
         errs.append(f'keeper step: {list(k2[28:33])}')
     return not errs, '; '.join(errs) or f'50 prices, 10 floors, {len(seen)} steps, keeper price only'
+
+
+def edit_check(m):
+    n = bad = 0
+    first = None
+    for pos, nibs in cases():
+        for price in ((sum(x & 7 for x in nibs),) if pos else (0, 1, 33, 48, 49)):
+            for j in range(7):
+                for d in (1, -1):
+                    r0 = rec_of(pos, nibs, price, unused=5)
+                    want = stars.edit(r0, j, d)
+                    _, got = m.call('st_edit', ecx=j, edx=d, rec=r0)
+                    n += 1
+                    if got != want:
+                        bad += 1
+                        first = first or (pos, nibs, price, j, d, list(want[28:33]), list(got[28:33]))
+    return n, bad, first
+
+
+EDIT_MUTANTS = (('    and ebp, 8\n', '    and ebp, 0\n', 'key bit dropped'), ('    cmp ebx, 7\n    ja .x\n', '', 'no clamp at 7'),
+                ('    mov [esi + 32], dl\n', '', 'price not the sum'), ('    cmp eax, 49\n    ja .x\n    mov [esi + 32], al\n',
+                                                                     '    mov [esi + 32], al\n', 'keeper price past 49'))
+
+
+def test_stars_edit_matches_reference():
+    n, bad, first = edit_check(M())
+    return not bad, f'{n} edits, {bad} wrong' + (f'; first {first}' if first else '')
+
+
+def test_stars_edit_red_twins():
+    out, ok = [], True
+    for a, b, why in EDIT_MUTANTS:
+        assert stars.ASM.count(a) == 1, a
+        _, bad, _ = edit_check(M(stars.ASM.replace(a, b)))
+        ok = ok and bad > 0
+        out.append(f'{why}: {bad} wrong')
+    return ok, '; '.join(out)

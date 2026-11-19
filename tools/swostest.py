@@ -6354,7 +6354,9 @@ def stars_editor():
     Panel B: FIRE on the lit box draws the panel over the first kit (skill 0 green); DOWN / UP = the skill, RIGHT / LEFT
     = its value (stars.edit: 0..7, key kept, price = the sum), ESC = the record as the panel found it (back on the box),
     FIRE + RIGHT + ENTER keeps; the keeper's panel: RIGHT / LEFT = his price.
-    OK + SAVE: CUSTOMS.EDT holds the edited team. Red twin: STARS_BUILD = a STARS-off build (42-int) FAILs (no box)."""
+    OK + SAVE: CUSTOMS.EDT holds the edited team. (2) stars_friendly: a friendly with it (SQUADRE MODIFICATE) shows the
+    edited stars on the pre-match team screen (the game's own star column, all 16 rows, + its red twin).
+    Red twin: STARS_BUILD = a STARS-off build (42-int) FAILs (no box)."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import stars
     b = ui_dir(os.environ.get('STARS_BUILD')) or build('stars', env={'STARS': '1'})
@@ -6510,6 +6512,157 @@ def stars_editor():
                  == team.encode()), None)
     check(slot is not None and d[slot:slot + 684] == final,
           f'CUSTOMS.EDT {team} != the edited team ({len(d)} B, slot {slot})', errs)
+    if slot is None:
+        return False, '; '.join(errs + notes)
+    keep = os.path.join(WORK, 'saves', f'STARS_CUSTOMS_{UI}.EDT')
+    shutil.copy(path, keep)
+    od = open(os.path.join(b, 'CUSTOMS.EDT'), 'rb').read()      # (the build's own list: the team before the edits)
+    orig = next(od[2 + i * 684:2 + (i + 1) * 684] for i in range((len(od) - 2) // 684)
+                if od[2 + i * 684 + 5:2 + i * 684 + 22].split(b'\0')[0] == team.encode())
+    ok_, msg = stars_friendly(b, keep, team, final, orig, k)
+    if not ok_:
+        errs.append(msg)
+    else:
+        notes.append(msg)
+    return not errs, '; '.join(errs + notes)
+
+
+def stars_sigs(im, ys, x0, w):
+    """The star strip of every team-screen row: its non-background pixels (the screen's background there is pure blue,
+    r = g = 0) as a set of (dx, dy, colour)."""
+    return [frozenset((x - x0, dy, im.getpixel((x, y + dy))) for x in range(x0, x0 + w) for dy in range(8)
+                      if im.getpixel((x, y + dy))[:2] != (0, 0)) for y in ys]
+
+
+def stars_rows_check(sigs, levels):
+    """[errors]: rows with the same expected level draw the same strip, rows with different levels different ones."""
+    errs, by = [], {}
+    for k, (sg, lv) in enumerate(zip(sigs, levels)):
+        by.setdefault(lv, []).append((k, sg))
+    first = {}
+    for lv, rows in sorted(by.items()):
+        bad = [k for k, sg in rows if sg != rows[0][1]]
+        if bad:
+            errs.append(f'level {lv}: rows {bad} draw another strip than row {rows[0][0]}')
+        first[lv] = rows[0]
+    lvs = sorted(first)
+    for i, a in enumerate(lvs):
+        for c in lvs[i + 1:]:
+            if first[a][1] == first[c][1]:
+                errs.append(f'levels {a} / {c}: rows {first[a][0]} / {first[c][0]} draw the same strip')
+    return errs
+
+
+def gp_rows(s, t):
+    """The team screen's row -> the team record's player (0..15) of the team at `t` (not the career club), as the game's
+    GetPlayerInfoBreakPosition: rows 0..10 = the places of the team's tactic (TeamFile +18h tactics -> g_tacticsTable ->
+    Tactics +171h ballOutOfPlayTactics -> positionsTable, 1-based), 11.. as they are; then GetPlayerAtIndex's
+    TeamFile.playerNumbers (+60). Tables: the two `mov A0, offset` in GetPlayerInfoBreakPosition (shirtedit GPIBP) of
+    the exe language's original (obj2 offsets: the same in the built exe)."""
+    if not hasattr(gp_rows, 'v'):
+        sys.path.insert(0, os.path.join(ROOT, 'tools'))
+        import lepatch
+        p = lepatch.LEPatch(os.path.join(ROOT, 'orig', UI_ORIG))
+        o, off = se_vars()['GPIBP']
+        d = p.le.obj_bytes(o)[off:off + 0xb0]
+        ms = [m.start() for m in re.finditer(re.escape(b'\xc7\x05' + d[16:20]), d)]
+        assert len(ms) >= 2 and d[26:29] == b'\x8a\x46\x18' and d[ms[0] + 0x25:ms[0] + 0x2b] == b'\x8a\x86\x71\x01\x00\x00', \
+            ('GetPlayerInfoBreakPosition', ms)
+        gp_rows.v = [p.target(o, off + m + 6) for m in ms[:2]]
+    r = s.result
+    (_, gtt), (_, pst) = gp_rows.v
+    u32 = lambda a: struct.unpack('<I', r.read(a, 4))[0]
+    i8 = lambda a: struct.unpack('<b', r.read(a, 1))[0]
+    tp = u32(r.base2 + gtt + 4 * i8(t + 0x18))
+    pos = r.read(u32(r.base2 + pst + 4 * i8(tp + 0x171)), 11)
+    num = r.read(t + 60, 16)
+    return [num[pos[j] - 1 if j < 11 else j] & 15 for j in range(16)]
+
+
+def stars_friendly(b, edt, team, final, orig, k):
+    """stars_editor (2): a friendly with SQUADRE MODIFICATE (the saved CUSTOMS.EDT), `team` human v A C ARTISAN ->
+    the pre-match team screen shows every player's stars from his edited price (the game's own cseg_3E04F: entry
+    'value' = STAR0 + stars.level(price)). The team screen's live record = the edited one (bytes 28..32 of all 16);
+    the stars template entry after the draw = the last row's level; the 16 rows' star strips (shot) group exactly by
+    stars.level of the edited prices (row j = the record's player gp_rows(): the tactic's places, then playerNumbers); the edited row `k`'s level differs from
+    the unedited team's, and the same strips checked against the unedited prices FAIL (the check's red twin)."""
+    import stars
+    errs, notes = [], []
+    with Session('stars_editor2', b, {'CUSTOMS.EDT': edt}, 'dump:3', 400) as s:
+        s.wait()
+        set_world(s, 0)
+        for t in ('AMICHEVOLE', 'OK'):
+            walk(s, t, 2)
+        scr = s.screen()
+        ch = scr.find('SCEGLI SQUADRE')
+        if ch is None:
+            ch = scr.find({'fr': 'CHOISIR LES EQUIPES', 'de': 'MANNSCHAFTEN W'}.get(UI, 'SCEGLI SQUADRE'))
+        if ch is None and UI == 'de' and scr.find('ESCI', exact=True):
+            ch = scr.find('ESCI', exact=True) - 1
+        if ch is None:
+            return False, f'friendly: no team choice entry ({scr})'
+        walk(s, ch, 2)
+        lab, scr = et_label('edited'), s.screen()
+        ie = next((i for i, t, inv, _ in scr.entries if lab in t and not inv), None)
+        if ie is None and UI == 'de' and scr.find('ESCI', exact=True):
+            ie = scr.find('ESCI', exact=True) - 1
+        if ie is None or press(s, scr, ie, 3) is None:
+            return False, f'friendly: {lab} not in the team choice ({s.screen()})'
+        scr = s.screen()
+        leg = [i for i in range(1, 8) if not scr.entries[i][1]][:3]
+        human = scr.colors[leg[1]] if len(leg) == 3 else None
+        walk(s, team, 2)
+        for _ in range(4):
+            scr = s.screen()
+            i = scr.find(team, exact=True)
+            if i is None or scr.colors[i] == human:
+                break
+            s.send('fire dump:2')
+        walk(s, 'A C ARTISAN', 2)
+        scr = s.screen()
+        if scr.find(FRIENDLY_PLAY) is None:
+            return False, f'friendly: no play button after the team choice ({scr})'
+        walk(s, FRIENDLY_PLAY, 4)
+        rows = se_rows(s)[:16]
+        if len(rows) < 16:
+            return False, f'friendly: no team screen ({s.screen()})'
+        s.send('dump:2')
+        s.shot('teamscreen')
+        r, scr = s.result, s.screen()
+        t = se_team(s)[0]
+        live = r.read(t, 684)
+        check(live[5:22].split(b'\0')[0] == team.encode(), f'friendly: team screen team {live[5:22]}', errs)
+        bad = [i for i in range(16) if live[76 + 38 * i + 28:76 + 38 * i + 33] != final[76 + 38 * i + 28:76 + 38 * i + 33]]
+        check(not bad, f'friendly: live players {bad} != the edited skills / price', errs)
+        order = gp_rows(s, t)
+        if sorted(order) != list(range(16)):
+            return False, f'friendly: rows -> players {order} (team {t:#x}) is not the 16'
+        price = lambda rec, i: rec[76 + 38 * i + 32]
+        m = r.base2 + s.info['menu'] + 0x16
+        tpl = None
+        for i in range(scr.n):                       # (the rows' stars template: a sprite entry, 32 wide, a star value)
+            e = r.read(m + i * 0x38, 0x38)
+            v = struct.unpack_from('<H', e, 0x26)[0]
+            if struct.unpack_from('<H', e, 0x22)[0] == 3 and scr.geom[i][2] == 32 and stars.STAR0 <= v < stars.STAR0 + 10:
+                tpl = (i, v)
+                break
+        want = stars.STAR0 + stars.level(price(live, order[15]))
+        check(tpl is not None and tpl[1] == want, f'friendly: stars template {tpl} != {want:#x} (last row, price '
+              f'{price(live, order[15])})', errs)
+        if tpl is None:
+            return False, '; '.join(errs)
+        from PIL import Image
+        im = Image.open(os.path.join(s.run, 'shots', 'teamscreen.png')).convert('RGB')
+        x0, w = scr.geom[tpl[0]][0], scr.geom[tpl[0]][2]
+        sigs = stars_sigs(im, [scr.geom[i][1] for i in rows], x0, w)
+        lv = [stars.level(price(live, order[j])) for j in range(16)]
+        errs += [f'friendly: {e}' for e in stars_rows_check(sigs, lv)]
+        lo = [stars.level(price(orig, order[j])) for j in range(16)]
+        check(stars.level(price(final, k)) != stars.level(price(orig, k)),
+              f'friendly: row {k} level unchanged by the edits ({price(orig, k)} -> {price(final, k)})', errs)
+        check(stars_rows_check(sigs, lo) != [], 'friendly: the strips also match the UNEDITED prices (red twin)', errs)
+        notes.append(f'friendly: 16 rows = levels {lv} (player {k}: {price(orig, k)} -> {price(final, k)}), '
+                     f'template {tpl[1]:#x}')
     return not errs, '; '.join(errs + notes)
 
 IMP_PATH = ('EUROPA', 'ITALIA', 'SERIE A', 'INTER')   # (screen() reads the list's buttons in Italian in every UI)

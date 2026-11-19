@@ -77,6 +77,21 @@ def rescale(rec, t):
     return rec
 
 
+def edit(rec, j, d):
+    """the reference of st_edit (panel B): skill j +d (0..7, key kept), price = sum; a keeper: price +d (0..49)"""
+    rec = bytearray(rec)
+    if rec[26] >> 5 == 0:
+        if 0 <= rec[32] + d <= 49:
+            rec[32] += d
+        return rec
+    n = nib_get(rec, j)
+    v = (n & 7) + d
+    if 0 <= v <= 7:
+        nib_put(rec, j, v | (n & 8))
+        rec[32] = sum(nib_get(rec, i) & 7 for i in range(7))
+    return rec
+
+
 def step(rec, dirn):
     lv = min(max(level(rec[32]) + dirn, 0), NLEV - 1)
     return rescale(rec, FLOOR[lv])
@@ -141,6 +156,8 @@ st_mcc:                                 ; se_ctl's first `call MenuCheckControls
 .edit:
     cmp ebx, [st_ent]
     jne .stop
+    cmp byte [st_on], 2
+    je .panel
     movzx eax, word [LASTKEY]
     cmp eax, 1                          ; ESC
     je .esc
@@ -164,12 +181,79 @@ st_mcc:                                 ; se_ctl's first `call MenuCheckControls
 .stp:
     call st_step
     jmp .eaten
-.fire:
+.fire:                                  ; FIRE on the lit box: panel B (the 7 skills one by one)
+    cmp word [FIRE], 0
+    jne .popen
+    cmp word [SHORTFIRE], 0
+    jne .popen
+    jmp .out
+.popen:
+    mov esi, [st_rec]
+    mov eax, [esi + 28]                 ; the panel's ESC copy
+    mov [st_pold], eax
+    mov al, [esi + 32]
+    mov [st_pold + 4], al
+    mov byte [st_on], 2
+    mov byte [st_fl], 1                 ; (the opening fire: wait for its release)
+    mov byte [st_sel], 0
+    jmp .eaten
+.panel:                                 ; panel B: UP / DOWN = the skill, LEFT / RIGHT = its value (a keeper: the
+    movzx eax, word [LASTKEY]           ; price), FIRE / ENTER = done, ESC = the skills as the panel found them, back
+    cmp eax, 1                          ; to the box
+    je .pesc
+    cmp eax, 1Ch
+    je .done
+    cmp byte [st_fl], 0
+    je .pfire
+    cmp word [FIRE], 0
+    jne .pmove
+    cmp word [SHORTFIRE], 0
+    jne .pmove
+    mov byte [st_fl], 0
+    jmp .pmove
+.pfire:
     cmp word [FIRE], 0
     jne .done
     cmp word [SHORTFIRE], 0
     jne .done
-    jmp .out
+.pmove:
+    movsx eax, word [MCD]
+    test eax, eax
+    js .eaten
+    mov esi, [st_rec]
+    movzx ecx, byte [st_sel]
+    test eax, eax
+    jz .pup
+    cmp eax, 4
+    je .pdown
+    mov edx, 1
+    cmp eax, 2
+    je .pchg
+    mov edx, -1
+    cmp eax, 6
+    je .pchg
+    jmp .eaten
+.pup:
+    test ecx, ecx
+    jz .eaten
+    dec byte [st_sel]
+    jmp .eaten
+.pdown:
+    cmp ecx, 6
+    jae .eaten
+    inc byte [st_sel]
+    jmp .eaten
+.pchg:
+    call st_edit
+    jmp .eaten
+.pesc:
+    mov esi, [st_rec]
+    mov eax, [st_pold]
+    mov [esi + 28], eax
+    mov al, [st_pold + 4]
+    mov [esi + 32], al
+    mov byte [st_on], 1
+    jmp .eaten
 .esc:
     mov esi, [st_rec]
     mov eax, [st_old]
@@ -267,10 +351,17 @@ st_ad:                                  ; a name entry's afterDraw (A5 = it): en
     mov word [esi + 1Ch], 2             ; the lit box: shirtedit's background
     mov word [esi + 1Eh], HL
 .d: mov [A5], esi
+    push ecx
     push esi
     call DMIT
     pop esi
-    mov word [esi + 4], 1
+    pop ecx                             ; (DrawMenuItem: ecx not kept)
+    cmp byte [st_on], 2
+    jne .h
+    cmp ecx, [st_rec]
+    jne .h
+    call st_panel
+.h: mov word [esi + 4], 1
 .r: mov esi, st_regs
     mov edi, D0
     mov ecx, 15
@@ -278,6 +369,95 @@ st_ad:                                  ; a name entry's afterDraw (A5 = it): en
     popad
     ret
 
+%macro ITEM 9                          ; x, y, w, h, background type, its colour, content type, string flags, fg
+    mov word [esi + 14h], %1
+    mov word [esi + 16h], %2
+    mov word [esi + 18h], %3
+    mov word [esi + 1Ah], %4
+    mov word [esi + 1Ch], %5
+    mov word [esi + 1Eh], %6
+    mov word [esi + 22h], %7
+    mov word [esi + 24h], %8
+    mov dword [esi + 26h], %9
+    call st_dr
+%endmacro
+
+st_dr:                                  ; DrawMenuItem on the scratch entry esi (58), all registers kept
+    pushad
+    mov word [esi + 4], 0
+    mov [A5], esi
+    call DMIT
+    popad
+    ret
+
+st_panel:                               ; panel B over the first kit (x 201..319, y 21..99): esi = entry 58 (scratch),
+    mov [st_prec], ecx                  ; ecx = the record
+    ITEM PX, PY, PW, PH, 2, 9, 0, 0, 0
+    mov ecx, [st_prec]
+    movzx edi, byte [ecx + 26]
+    shr edi, 5                          ; the position (0 = keeper)
+    mov edx, 0Ah
+    test edi, edi
+    jnz .h
+    mov edx, HL                         ; a keeper: the price line is the lit one
+.h: ITEM PX + 2, PY + 2, PW - 4, 10, 2, dx, 0, 0, 0
+    mov ecx, [st_prec]
+    movzx eax, byte [ecx + 32]
+    call st_level
+    add eax, STAR0
+    ITEM PX + 2, PY + 2, 44, 10, 0, 0, 3, 0, eax
+    mov ecx, [st_prec]
+    movzx eax, byte [ecx + 32]
+    ITEM PX + PW - 30, PY + 2, 26, 10, 0, 0, 6, 0, eax
+    xor ebx, ebx                        ; the 7 skills
+.row:
+    mov [st_prow], ebx
+    imul eax, ebx, RH
+    add eax, PY + 13
+    mov ebp, eax
+    mov ecx, ebx
+    push esi
+    mov esi, [st_prec]
+    call st_nib
+    pop esi
+    movzx eax, al
+    mov [st_pv], eax
+    mov edx, 0Ah                        ; the bar: red, the selected skill green (outfield)
+    test edi, edi
+    jz .c
+    cmp bl, [st_sel]
+    jne .c
+    mov edx, HL
+.c: mov ecx, 8000h                      ; the game's skill name, left: white, a key skill yellow, a keeper's gray
+    test edi, edi
+    jnz .k
+    mov ecx, 8001h
+    jmp .s
+.k: test byte [st_pv], 8
+    jz .s
+    mov ecx, 800Fh
+.s: mov eax, [st_skn + 4 * ebx]
+    ITEM PX + 2, bp, PW - 4, RH - 1, 2, dx, 2, cx, eax
+    mov eax, [st_pv]
+    and eax, 7
+    mov ecx, 0
+    test edi, edi
+    jnz .n
+    mov ecx, 1
+.n: ITEM PX + PW - 20, bp, 16, RH - 1, 0, 0, 6, cx, eax
+    mov ebx, [st_prow]
+    inc ebx
+    cmp ebx, 7
+    jb .row
+    ret
+
+st_prec: dd 0
+st_prow: dd 0
+st_pv: dd 0
+st_pold: dd 0, 0
+st_sel: db 0
+st_fl: db 0
+align 4
 st_rec: dd 0
 st_ent: dd 0
 st_last: dd 0
@@ -288,6 +468,8 @@ st_on: db 0
 st_hold: db 0
 st_dwell: db 0
 """
+PX, PY, PW, RH = 201, 21, 119, 9            # panel B: over the first kit and its title (x 201..319: the position letters end at 188); 7 skill rows
+PH = 13 + 7 * RH + 2
 SX, SW = 134, 28                        # the box: x 134..161 (the face background starts at x 164), sprite centred
 
 
@@ -317,6 +499,44 @@ st_step:                                ; esi -> record, edx = +1 / -1
     movzx eax, byte [st_floor + eax]
     call st_rescale
     pop eax
+    ret
+
+st_edit:                                ; panel B: esi -> record, ecx = skill 0..6, edx = +1 / -1: outfield: that
+    pushad                              ; skill's value (0..7, its key bit kept), price = the 7 skills' sum; a keeper
+    movzx ebx, byte [esi + 26]          ; (skills 0): the price (0..49)
+    shr ebx, 5
+    jnz .of
+    movzx eax, byte [esi + 32]
+    add eax, edx
+    js .x
+    cmp eax, 49
+    ja .x
+    mov [esi + 32], al
+    jmp .x
+.of:
+    call st_nib
+    movzx ebx, al
+    mov ebp, ebx
+    and ebp, 8
+    and ebx, 7
+    add ebx, edx
+    js .x
+    cmp ebx, 7
+    ja .x
+    or ebx, ebp
+    mov eax, ebx
+    call st_put
+    xor edx, edx                        ; price = the sum
+    xor ecx, ecx
+.sum:
+    call st_nib
+    and eax, 7
+    add edx, eax
+    inc ecx
+    cmp ecx, 7
+    jb .sum
+    mov [esi + 32], dl
+.x: popad
     ret
 
 st_rescale:                             ; esi -> record, eax = target price
@@ -509,8 +729,45 @@ def sites(p):
     sym = {k: s[k] for k in ('MCC', 'CURMENU', 'MCD', 'FIRE', 'SHORTFIRE', 'LEFT', 'RIGHT', 'LASTKEY')}
     sym.update(EPBD=e['EPBD'], ETT=e['ETT'], A5=(2, e['A0'][1] + 20), A6=e['A6'], DMI=dmi, DMIT=dmit, D0=e['D0'],
                SE_ON=(shirtedit.INFO.get('obj', 1), shirtedit.INFO['se_on']), HL=(0, shirtedit.HL_COLOR),
-               DWELL=(0, shirtedit.DWELL), STAR0=(0, STAR0), SX=(0, SX), SW=(0, SW))
+               DWELL=(0, shirtedit.DWELL), STAR0=(0, STAR0), SX=(0, SX), SW=(0, SW),
+               PX=(0, PX), PY=(0, PY), PW=(0, PW), PH=(0, PH), RH=(0, RH))
     return sym, (so, se), m[0]
+
+
+SK_ANCHOR = (b'PASSING*', b'PASSARE*', b'PASSER\0', b'PASSEN*')   # skill 0's name in the 4 exes (EN IT FR DE)
+
+
+def skill_names(p):
+    """the game's own 7 skill names (the transfer market's SKILLS criteria list: ANY + P V H T C S F, the record's
+    nibble order), '*' padding cut: found by the one obj2 pointer to skill 0's name, the 7 after it"""
+    import struct
+    d = p.le.obj_bytes(2)
+    at = [i for i in (d.find(a) for a in SK_ANCHOR) if i >= 0]
+    assert len(at) == 1, ('stars: skill 0 name', at)
+    refs = []
+    for gp, recs in enumerate(p.recs):
+        objn, base = p.page_obj[gp]
+        for r in recs:
+            if r[0] & 0x20 or r[0] & 0xf == 2:
+                continue
+            q = 4
+            tobj = struct.unpack_from('<H', r, q)[0] if r[1] & 0x40 else r[q]
+            q += 2 if r[1] & 0x40 else 1
+            if (tobj, struct.unpack_from('<I' if r[1] & 0x10 else '<H', r, q)[0]) == (2, at[0]):
+                refs.append((objn, base + struct.unpack_from('<h', r, 2)[0]))
+    assert len(refs) == 1 and refs[0][0] == 2, ('stars: the SKILLS list', refs)
+    out = []
+    for j in range(7):
+        t = p.target(2, refs[0][1] + 4 * j)
+        b = p.le.obj_bytes(t[0])
+        out.append(b[t[1]:b.index(b'\0', t[1])].rstrip(b'*'))
+    assert all(x and all(0x20 <= c < 0x7f for c in x) for x in out), out
+    return out
+
+
+def names_asm(names):
+    return ('align 4\nst_skn: dd ' + ', '.join(f'st_sk{j}' for j in range(7)) + '\n'
+            + ''.join(f'st_sk{j}: db ' + ', '.join(map(str, x)) + ', 0\n' for j, x in enumerate(names)))
 
 
 def patch(p):
@@ -525,7 +782,7 @@ def patch(p):
     sym, mcc, bdj = {}, None, None
     if 'se_row' in shirtedit.INFO:                      # (the editor's hooks: only with shirtedit / edteam)
         sym, mcc, bdj = sites(p)
-        src += CTL_ASM
+        src += CTL_ASM + names_asm(skill_names(p))
     code, fix, rel = nasmcave.assemble_obj(src, at, sym, 4)
     lab = nasmcave.labels(src, at, sym)
     end = at + len(code)

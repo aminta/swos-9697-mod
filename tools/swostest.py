@@ -6360,6 +6360,18 @@ def stars_editor():
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import stars
     b = ui_dir(os.environ.get('STARS_BUILD')) or build('stars', env={'STARS': '1'})
+    extra, timer = {}, False
+    if os.environ.get('SWOSPP_BUILD'):                # (SWOS++ 1.9.2.2, English only: SWOSPP_BUILD's ITALIAN.EXE = the
+        if UI != 'en':                                #  STARS English exe; as edit_custom_teams)
+            return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+        import swospp
+        pp = os.path.join(MAIN, 'internal', 'swospp-test')
+        b = xdir('stars_editor')
+        shutil.rmtree(b, ignore_errors=True)
+        shutil.copytree(os.environ['SWOSPP_BUILD'], b)
+        swospp.install(os.path.join(os.environ['SWOSPP_BUILD'], 'ITALIAN.EXE'), os.path.join(b, 'ITALIAN.EXE'))
+        extra = {'LOADER.BIN': os.path.join(pp, 'loader.bin'), 'SWOSPP.BIN': os.path.join(pp, 'swospp.bin')}
+        timer = True
     team, k = '90 MINUTES XI', 3
     errs, notes = [], []
 
@@ -6369,19 +6381,24 @@ def stars_editor():
     def same(a, b_, what):
         check(a[28:33] == b_[28:33], f'{what}: bytes 28..32 {list(a[28:33])} != {list(b_[28:33])}', errs)
 
-    with Session('stars_editor', b, {}, 'dump:3', 400) as s:
+    with Session('stars_editor', b, extra, 'dump:3', 400, timer=timer) as s:
         if s.wait().outcome != 'dump':
             return False, f'START: no first pause ({s.result})'
+        if timer:
+            on, why = swospp_on(s.result, os.path.join(b, 'ITALIAN.EXE'))
+            check(on, f'SWOS++ not running: {why}', errs)
+            notes.append('SWOS++ on' if on else why)
         if not et_open(s, team, errs):
             return False, '; '.join(errs)
         s.send('dump:2')
         s.shot('editor')
         r = s.result
         e58 = r.read(r.base2 + s.info['menu'] + 0x16 + 58 * 0x38, 0x38)
-        last = rec(s, 15)
-        check(struct.unpack_from('<H', e58, 0x26)[0] == stars.STAR0 + stars.level(last[32]) and e58[4] == 1,
+        last = rec(s, 15)                             # (SWOS++ redraws single rows: the last drawn one is any row's)
+        ok58 = {stars.STAR0 + stars.level(rec(s, i)[32]) for i in range(16)} if timer else {stars.STAR0 + stars.level(last[32])}
+        check(struct.unpack_from('<H', e58, 0x26)[0] in ok58 and e58[4] == 1,
               f'entry 58 after the draw: sprite {struct.unpack_from("<H", e58, 0x26)[0]:#x} invisible {e58[4]} (row 15 price '
-              f'{last[32]} -> {stars.STAR0 + stars.level(last[32]):#x})', errs)
+              f'{last[32]} -> {stars.STAR0 + stars.level(last[32]):#x}; ok {sorted(ok58)})', errs)
         name = 39 + k
         se_goto(s, name)
         s.send('dump:3')
@@ -6519,7 +6536,7 @@ def stars_editor():
     od = open(os.path.join(b, 'CUSTOMS.EDT'), 'rb').read()      # (the build's own list: the team before the edits)
     orig = next(od[2 + i * 684:2 + (i + 1) * 684] for i in range((len(od) - 2) // 684)
                 if od[2 + i * 684 + 5:2 + i * 684 + 22].split(b'\0')[0] == team.encode())
-    ok_, msg = stars_friendly(b, keep, team, final, orig, k)
+    ok_, msg = stars_friendly(b, keep, team, final, orig, k, extra, timer)
     if not ok_:
         errs.append(msg)
     else:
@@ -6579,7 +6596,7 @@ def gp_rows(s, t):
     return [num[pos[j] - 1 if j < 11 else j] & 15 for j in range(16)]
 
 
-def stars_friendly(b, edt, team, final, orig, k):
+def stars_friendly(b, edt, team, final, orig, k, extra=None, timer=False):
     """stars_editor (2): a friendly with SQUADRE MODIFICATE (the saved CUSTOMS.EDT), `team` human v A C ARTISAN ->
     the pre-match team screen shows every player's stars from his edited price (the game's own cseg_3E04F: entry
     'value' = STAR0 + stars.level(price)). The team screen's live record = the edited one (bytes 28..32 of all 16);
@@ -6588,21 +6605,22 @@ def stars_friendly(b, edt, team, final, orig, k):
     the unedited team's, and the same strips checked against the unedited prices FAIL (the check's red twin)."""
     import stars
     errs, notes = [], []
-    with Session('stars_editor2', b, {'CUSTOMS.EDT': edt}, 'dump:3', 400) as s:
+    with Session('stars_editor2', b, {**(extra or {}), 'CUSTOMS.EDT': edt}, 'dump:3', 400, timer=timer) as s:
         s.wait()
         set_world(s, 0)
         for t in ('AMICHEVOLE', 'OK'):
             walk(s, t, 2)
+        scr, lab = s.screen(), et_label('edited')
+        if not any(lab in t and not inv for _, t, inv, _ in scr.entries):   # (SWOS++: a fire carried over may already
+            ch = scr.find('SCEGLI SQUADRE')                                  #  have opened the team choice)
+            if ch is None:
+                ch = scr.find({'fr': 'CHOISIR LES EQUIPES', 'de': 'MANNSCHAFTEN W'}.get(UI, 'SCEGLI SQUADRE'))
+            if ch is None and UI == 'de' and scr.find('ESCI', exact=True):
+                ch = scr.find('ESCI', exact=True) - 1
+            if ch is None:
+                return False, f'friendly: no team choice entry ({scr})'
+            walk(s, ch, 2)
         scr = s.screen()
-        ch = scr.find('SCEGLI SQUADRE')
-        if ch is None:
-            ch = scr.find({'fr': 'CHOISIR LES EQUIPES', 'de': 'MANNSCHAFTEN W'}.get(UI, 'SCEGLI SQUADRE'))
-        if ch is None and UI == 'de' and scr.find('ESCI', exact=True):
-            ch = scr.find('ESCI', exact=True) - 1
-        if ch is None:
-            return False, f'friendly: no team choice entry ({scr})'
-        walk(s, ch, 2)
-        lab, scr = et_label('edited'), s.screen()
         ie = next((i for i, t, inv, _ in scr.entries if lab in t and not inv), None)
         if ie is None and UI == 'de' and scr.find('ESCI', exact=True):
             ie = scr.find('ESCI', exact=True) - 1

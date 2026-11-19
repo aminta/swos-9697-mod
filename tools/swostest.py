@@ -6354,7 +6354,8 @@ def stars_editor():
     Panel B: FIRE on the lit box draws the panel over the first kit (skill 0 green); DOWN / UP = the skill, RIGHT / LEFT
     = its value (stars.edit: 0..7, key kept, price = the sum), ESC = the record as the panel found it (back on the box),
     FIRE + RIGHT + ENTER keeps; the keeper's panel: RIGHT / LEFT = his price.
-    OK + SAVE: CUSTOMS.EDT holds the edited team. (2) stars_friendly: a friendly with it (SQUADRE MODIFICATE) shows the
+    After the edits every name field = as the editor opened (MiSTer 19/11), FIRE + ENTER on name 3 changes no byte of
+    its record. OK + SAVE: CUSTOMS.EDT holds the edited team. (2) stars_friendly: a friendly with it (SQUADRE MODIFICATE) shows the
     edited stars on the pre-match team screen (the game's own star column, all 16 rows, + its red twin).
     Red twin: STARS_BUILD = a STARS-off build (42-int) FAILs (no box)."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -6392,6 +6393,7 @@ def stars_editor():
             return False, '; '.join(errs)
         s.send('dump:2')
         s.shot('editor')
+        names0 = bytes(et_team(s)[0])
         r = s.result
         e58 = r.read(r.base2 + s.info['menu'] + 0x16 + 58 * 0x38, 0x38)
         last = rec(s, 15)                             # (SWOS++ redraws single rows: the last drawn one is any row's)
@@ -6507,7 +6509,17 @@ def stars_editor():
         s.send('enter dump:2')
         s.shot('after')
         final = et_team(s)[0]
-        s.send('right dump:2')
+        nm = lambda t: [bytes(t[76 + 38 * i + 3:76 + 38 * i + 26]) for i in range(16)]
+        bad = [i for i, (a, c) in enumerate(zip(nm(names0), nm(final))) if a != c]
+        check(not bad, f'names changed by the stars edits: rows {bad} {[nm(final)[i] for i in bad][:2]}', errs)
+        se_goto(s, 39 + k)                            # (MiSTer 19/11) FIRE on a name (the game's rename), ENTER: the
+        s.send('dump:3')                              #  whole 23-byte name field unchanged, the record too
+        s.send('fire dump:2')
+        s.send('enter dump:2')
+        got = rec(s, k)
+        check(bytes(got) == bytes(final[76 + 38 * k:76 + 38 * k + 38]), f'FIRE + ENTER on name {k}: record '
+              f'{bytes(got[3:33])!r} != {bytes(final[76 + 38 * k + 3:76 + 38 * k + 33])!r}', errs)
+        et_off_face(s)                                # (off the name: its box lit by a RIGHT gets a second one)
         press(s, s.screen(), 21, 3)                   # OK
         for _ in range(8):                            # the save prompt (as edit_custom_teams)
             scr = s.screen()

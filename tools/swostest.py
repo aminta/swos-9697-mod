@@ -35631,6 +35631,29 @@ def new_career(s, country, league, team, continent='EUROPA', original=False, men
     CARRIERA 2026-27 button exists - else a plain 'CARRIERA' takes the green one on such builds (the callers that
     rely on that: cpu_* / gk_inj / foreign_buy / fin_statement, I10p 05/11). menu(s): called on the NEW CAREER screen
     (after CARRIERA, before SCEGLI SQUADRA; 4.3 mkt_profile_menu: the MERCATO CPU row)."""
+    if WALK_SPP:                                # (4.3, SWOS++'s no-latch feed: every step one tap at a time - walk()'s own
+        path = ['CARRIERA', 'SCEGLI SQUADRA', continent, country] + ([league] if league else [])   # fire plan; the
+        for k, t in enumerate(path):            #  bare keys of the countries' loop below were lost (ITALIA not reached))
+            sc = s.screen()
+            if t == 'CARRIERA' and original:
+                t = career_entry(s, t)
+            walk(s, t, 3, nxt=path[k + 1:])
+            sc = s.screen()
+            if t == 'CARRIERA' and sc.find('SCEGLI SQUADRA', exact=True) is None and \
+                    sc.find('CONTINUA', exact=True) is not None and sc.find('ABBANDONA', exact=True) is not None:
+                walk(s, 'CONTINUA', 3)
+            if t == 'CARRIERA' and menu:        # (4.3: menu(s) on the NEW CAREER screen, before SCEGLI SQUADRA)
+                menu(s)
+        if team is None:
+            scr = s.screen()
+            team = next(i for i, t, inv, _ in scr.entries if t and not inv and i and scr.path(i) is not None)
+        sc = s.screen()
+        if sc.find(team, exact=True) is None and sc.find('CONTINUA', exact=True) is not None:
+            s.log.append('[spp skip] the fire on the league ran on into the club list: its first club taken')
+            return                              # (a doubled fire: the chairman's note is up, any club will do)
+        walk(s, team, 3)
+        s.send('fire dump:3')
+        return
     for t in ('CARRIERA', 'SCEGLI SQUADRA', continent):
         walk(s, career_entry(s, t) if original else t, 3)
         sc = s.screen()                         # (a career already held in this session: CARRIERA asks first -
@@ -36759,6 +36782,55 @@ def mkt_spp_career():
         info.append(mkt_check_pair(got[1], 0, errs, 'spp'))
         check(rc.get('mkt_save_rc') == 0 and rc.get('mkt_profile') == 0, f'spp: {rc}', errs)
     return not errs, '; '.join(errs + info)
+
+
+@scenario
+def spp_new_career():
+    """4.3 harness (MC 15/11, backlog-43): new_career under SWOS++ 1.9.2.2 with the no-latch feed (SWOSTEST_SPP_NOLATCH,
+    keys held SPP_HOLD ticks, taps one at a time = WALK_SPP): CAREER > PICK TEAM > EUROPE > ITALY > SERIE A > INTER >
+    the chairman's note -> the career menu (PROSS. PARTITA on screen), nothing played. SWOSTEST_UI=en (SWOS++ is English
+    only). SPP_NC_BUILD / SWOSTEST_BUILD = a release dir (c/RELxx/SWOS: SWOS++ installs on the release English exe only)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import swospp
+    if UI != 'en':
+        return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+    b = os.environ.get('SPP_NC_BUILD') or builds()['it']          # (a release dir via SWOSTEST_BUILD, UI en: its English exe)
+    pp = os.path.join(MAIN, 'internal', 'swospp-test')
+    out = xdir('spp_nc' + os.environ.get('SWOSTEST_TAG', ''))
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.copytree(b, out)
+    swospp.install(os.path.join(b, 'ITALIAN.EXE'), os.path.join(out, 'ITALIAN.EXE'))
+    errs = []
+    global SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP
+    keep = os.environ.get('SWOSTEST_SPP_NOLATCH')
+    os.environ['SWOSTEST_SPP_NOLATCH'] = '1'
+    SLOW_FIRE, hold0 = 3, HOLD
+    HOLD, SPP_FIRE_HOLD, WALK_SPP = SPP_CONTI_HOLD, SPP_TAP, True
+    try:
+        files = {'LOADER.BIN': os.path.join(pp, 'loader.bin'), 'SWOSPP.BIN': os.path.join(pp, 'swospp.bin'),
+                 'SETUP.DAT': setup_file('spp_nc', 0)}
+        with Session('spp_nc', out, files, 'dump:3', 900, timer=True) as s:
+            if s.wait().outcome != 'dump':
+                return False, f'START: no first pause ({s.result})'
+            on, why = swospp_on(s.result, os.path.join(out, 'ITALIAN.EXE'))
+            check(on, f'SWOS++ not running: {why}', errs)
+            new_career(s, 'ITALIA', 'SERIE A', 'INTER')
+            for _ in range(6):                  # (the chairman's notes: ESCI / CONTINUA until the career menu)
+                tx = s.screen().texts()
+                if 'PROSS. PARTITA' in tx:
+                    break
+                spp_go(s, 'CONTINUA', 3) or spp_go(s, 'ESCI', 3) or s.send('fire dump:2')
+            tx = s.screen().texts()
+            check('PROSS. PARTITA' in tx, f'the career menu is not up: {tx[:12]}', errs)
+            s.shot('career_menu')
+    finally:
+        SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP = 0, hold0, 0, False
+        if keep is None:
+            os.environ.pop('SWOSTEST_SPP_NOLATCH', None)
+        else:
+            os.environ['SWOSTEST_SPP_NOLATCH'] = keep
+    return not errs, '; '.join(errs) or 'SWOS++ on; new_career reached the career menu'
+
 
 def league_table(r, base, n):
     """Rows (played, won, drawn, lost, for, against, points) of a league slot's table (18-byte rows from +2B3h, in

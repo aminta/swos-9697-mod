@@ -496,8 +496,12 @@ def load_patch(p, ext, flags):
     d1 = bytes(p.le.obj_bytes(1))
     d7 = sacups.regs(d1)['D7']
     lf = p.call_target(1, site)                 # MC 14/11 C: the .CAR hashed right after LoadFile returns, so nothing may
-    assert lf == (1, site + 5 + struct.unpack_from('<i', d1, site + 1)[0]), \
-        ('mktload: LoadCareerFile call LoadFile already hooked: the hash would see its changes', lf)   # sit in between
+    import trailer                              # sit in between that changes the bytes. The one hook allowed under us: 4.2
+    tcl = trailer.LABELS.get('tc_lfile')        # team cache 1b+ tc_lfile (trailer.py, be904a6) - LSIZE, then `jmp LoadFile`,
+    assert lf == (1, site + 5 + struct.unpack_from('<i', d1, site + 1)[0]) or (tcl and lf == (1, tcl[1])), \
+        ('mktload: LoadCareerFile call LoadFile already hooked: the hash would see its changes', lf)   # the buffer as
+    #  read; a .CAR too long for the stage is not read (ZF = 1, a stale buffer hashed) and load_trailer refuses it before
+    #  EN_AFTER, so mkt_loaded never sees that hash (tc_lchk: the game's failure path; the next load's mkt_load_pre resets)
     ext = dict(ext, swe_recover=swefile.LABELS['swe_recover'])
     ext.update({k: LABELS[k][:2] for k in ('mkt_ctx', 'mkt_err', 'mkt_line', 'mkt_item', 'mkt_car', 'mkt_from',
                                            'mkt_dpmi', 'mkt_pass', 'mkt_start', 'mkt_stop', 'mkt_hpid', 'mkt_car_name',

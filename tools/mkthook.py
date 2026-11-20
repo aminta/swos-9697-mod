@@ -30,7 +30,7 @@ def on():
 def page_end():
     import swreg
     return (swreg.MKTAGE_END + 0xFFF) & ~0xFFF    # (MKTAGE, the last linked band: the NEW CAREER rows + mkth3.c, 15/11;
-                                                  #  check_pages: its last page must hold code - mkth3 crosses 0x20000)
+                                                  #  OBJ4_PAGES; trim_tail drops the pages past the code, MC 20/11 A)
 
 
 ITEM = 'MKT0'                                   # the save item {seed u32, profile u8, on u8, pad 2} (MC 13/11 S1)
@@ -253,8 +253,9 @@ H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mk
 
 def h3_patch(p, ext, flags, at):
     """mkth3.c (h3 + the records by pid + hpid) in MKTAGE after the NEW CAREER rows (MC 15/11), on mkthook.c's symbols,
-    before mktload.c (it calls mkt_hpid). MKTAGE keeps >= 256 B free (the age on screen, MC 15/11) and the code ends in
-    page_end (MKTAGE's last page, which check_pages wants in use)"""
+    before mktload.c (it calls mkt_hpid). MKTAGE keeps >= 256 B free (the age on screen, MC 15/11); MKTAGE's pages past
+    the code are trailing and patch.py's trim_tail drops them (MC 20/11 ruling A: check_pages asserts no empty page BELOW
+    the last linked byte)"""
     import cobj
     import swreg
     import t3
@@ -280,7 +281,6 @@ def h3_patch(p, ext, flags, at):
     assert not bss, 'mkth3.c: no .bss'
     assert TEST or 'mkt_sweep_one' not in syms, 'mkth3: the per-club test switch in a release (MKT_TEST only, MC 16/11)'
     assert end <= swreg.MKTAGE_END - 0x100, ('mkth3: under the 256 B floor of MKTAGE_END (MC 15/11)', hex(end))
-    assert end > page_end() - 0x1000, ('mkth3: MKTAGE\'s last page unused (check_pages)', hex(end))
     LABELS.update(syms)
     p.branch(1, site, 0xE8, *syms['mkt_h3_load'][:2])       # GetTeamPointer's `call cseg_243BD`, then mkt_h3_file
     p.branch(1, js['job'], 0xE8, *syms['mkt_h1'][:2])       # cseg_942F2's `call cseg_5A6A1`: h1 first (xl_job after)
@@ -620,12 +620,19 @@ def menu_patch(p, at, syms, lang):
 
 
 def check_pages(p):
-    """before the save: market linked => the market's own obj4 pages (MKTHOOK_AT's page .. page_end()) in use (no empty
-    page in a release, MC 13/11). 16/11: the pages below MKTHOOK are the 4.2 bands' (S7SWAP / SREG2 / TKUI gaps of the
-    4.2 release itself): tools/obj4check.py rule (a) checks the whole object for their owners"""
+    """before the save: market linked => the market's own obj4 pages (MKTHOOK_AT's page .. the page of obj4's last
+    linked byte, p.hi) in use (no empty page in a release, MC 13/11). MC 20/11 ruling A: the pages past the last linked
+    byte are trailing - patch.py's trim_tail (the ONE trim, after p.save) drops them from the file (vsize unchanged:
+    zero-filled as .bss), so they are no longer checked here; an empty page BELOW the last linked byte still FAILs (and
+    obj4check (a)). The day a band links after MKTAGE (PRESS2), MKTAGE's empty pages stop being trailing and this
+    FAILs: the 4.3 freeze's obj4pack step. 16/11: the pages below MKTHOOK are the 4.2 bands' (S7SWAP / SREG2 / TKUI gaps
+    of the 4.2 release itself): tools/obj4check.py rule (a) checks the whole object for their owners"""
     import modver
     import swreg
     if not on() or modver.is_test():
         return
-    for page in range(swreg.MKTHOOK_AT // 0x1000, page_end() // 0x1000):
-        assert any(p.get(4, page * 0x1000, 0x1000)), f'mkthook: obj4 page {page + 1} empty in a release (MC 13/11)'
+    hi = p.hi.get(4, 0)
+    assert hi > swreg.MKTAGE_AT, ('mkthook: market linked, obj4\'s last linked byte below MKTAGE', hex(hi))
+    for page in range(swreg.MKTHOOK_AT // 0x1000, -(-hi // 0x1000)):
+        assert any(p.get(4, page * 0x1000, 0x1000)), \
+            f'mkthook: obj4 page {page + 1} empty below the last linked byte obj4+{hi:#x} in a release (MC 13/11 + 20/11)'

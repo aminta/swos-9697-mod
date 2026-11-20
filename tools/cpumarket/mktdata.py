@@ -57,6 +57,23 @@ def write(data_dir, world_dir, registry=REGISTRY):
     return out
 
 
+def check_lineage(data_dir, registry=REGISTRY):
+    """a release (mkpatcher.world_entries) refuses the interim PIDMAP once data/pidreg/W5.tsv exists (MC 20/11: lineage
+    0043c0de must not ship): PIDMAP.W5's lineage = the registry's, never INTERIM_LINEAGE. No registry yet: the interim
+    is allowed (pre-freeze builds; the build log names it). -> the lineage"""
+    import struct
+    import pidmap
+    b = open(os.path.join(data_dir, f'PIDMAP.W{WORLD}'), 'rb').read()
+    assert b[:4] == b'PIDM', 'mktdata: PIDMAP.W5 is no PIDMAP'
+    lin = struct.unpack_from('<I', b, 8)[0]
+    if os.path.exists(registry):
+        want = pidmap.read_registry(registry)['lineage']
+        assert lin != INTERIM_LINEAGE and lin == want, \
+            f'mktdata: DATA PIDMAP.W5 lineage {lin:08x}, {os.path.relpath(registry, ROOT)} has {want:08x} - the interim ' \
+            f'({INTERIM_LINEAGE:08x}) or another registry\'s PIDMAP never ships once the registry exists (MC 20/11)'
+    return lin
+
+
 def main(argv):
     if len(argv) != 2:
         print(__doc__)

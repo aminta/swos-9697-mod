@@ -82,3 +82,41 @@ def test_mktdata_patcher_entries():
         else:
             raise AssertionError('world_entries accepted 3 of the 4 market files')
     return True, 'all four listed; 3 of 4 refused'
+
+
+def test_mktdata_lineage():
+    """MC 20/11: once data/pidreg/W5.tsv exists a release refuses the interim PIDMAP (lineage 0043c0de) and any PIDMAP of
+    another lineage; the registry's own passes; no registry: the interim passes (pre-freeze). mkpatcher.world_entries
+    runs the check (red twin through it)"""
+    if not _have():
+        return None, f'SKIP: no {DATA} / {WORLD} / engine checkout'
+    import mkpatcher
+    import pidmap
+    with tempfile.TemporaryDirectory() as t:
+        d = _copy(t, 'a')
+        reg = os.path.join(t, 'W5.tsv')
+        mktdata.write(d, WORLD, registry=reg)                    # (no registry: the interim)
+        assert mktdata.check_lineage(d, registry=reg) == mktdata.INTERIM_LINEAGE
+        r, _ = pidmap.update(None, pidmap.world_rows(WORLD), mktdata.WORLD, 0x12345678)
+        pidmap.write_registry(reg, r)
+        try:
+            mktdata.check_lineage(d, registry=reg)
+        except AssertionError as e:
+            assert 'never ships' in str(e), e
+        else:
+            raise AssertionError('the interim PIDMAP accepted with a registry present')
+        old = mktdata.REGISTRY
+        mktdata.check_lineage.__defaults__ = (reg,)
+        try:
+            try:
+                mkpatcher.world_entries(d)
+            except AssertionError as e:
+                assert 'never ships' in str(e), e
+            else:
+                raise AssertionError('mkpatcher.world_entries shipped the interim PIDMAP with a registry present')
+            mktdata.write(d, WORLD, registry=reg)                # (the registry's PIDMAP: ships)
+            assert mktdata.check_lineage(d) == 0x12345678
+            assert 'DATA/PIDMAP.W5' in {x[3] for x in mkpatcher.world_entries(d)}
+        finally:
+            mktdata.check_lineage.__defaults__ = (old,)
+    return True, 'interim refused with a registry (direct + mkpatcher), the registry\'s lineage ships, no registry: interim allowed'

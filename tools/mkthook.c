@@ -15,7 +15,8 @@
    int 31h 0501h (freed by mkt_stop: 0502h - a career exit, a new career, the load of another one), laid out:
        MARKET.BIN (image + .bss) | MktCtx (SmWorld, arena, moves, the stream state) | the read window (4 KB) |
        pl[SM_CAP_MAX] | cl[nc] | co / dv / lv (placed by the blob's SMW1 stream reader) | lst[SM_CAP_MAX] |
-       moves (SM_MOVES_MAX) | arena (the rest, >= SM_ARENA_MAX)
+       moves (SM_MOVES_MAX) | the side arrays + the game-origin store (SmWorld.game, SM_GAME_MEM; ABI 8) |
+       arena (the rest, >= SM_ARENA_MAX)
    DATA\SMW5.DAT (tools/cpumarket/mksmw5.py) is read once in window-sized chunks (any shorter DOS read works too):
    the header; the source-file table + club map, only their FNV-1a kept (h3 reads them again and checks it) and
    PIDMAP.W5's entry; the SMW1 snapshot fed to sm_smw_feed through the table (the engine's one reader, MC 13/11
@@ -281,7 +282,7 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
     side = at;
     if (!MKT_TAKE(x->w.lst, 4 * SM_CAP_MAX) || !MKT_TAKE(x->mv.m, 16 * SM_MOVES_MAX)
         || (side = at, !MKT_TAKE(x->wn.order, 2 * x->nc)) || !MKT_TAKE(x->wn.cap, 4 * x->w.nkeys)
-        || !MKT_TAKE(x->wn.need, 4 * SM_NEED_MAX)
+        || !MKT_TAKE(x->wn.need, 4 * SM_NEED_MAX) || !MKT_TAKE(x->w.game, SM_GAME_MEM)
         || !MKT_TAKE(x->se.smed, 4 * x->w.nkeys) || !MKT_TAKE(x->lg.row, 8 * x->nc) || !MKT_TAKE(x->lg.str, 2 * x->nc)
         || at + SM_ARENA_MAX > SM_MEM_BUDGET)
         FAIL;
@@ -290,6 +291,7 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
     for (i = 0; i < SM_MKT_HPID; i++)   /* (a fresh start: mkt_hpid fills them from careerTeam; a load: NAME.MKT's) */
         x->h.hpid[i] = SM_PID_NONE;
     x->h.world = 5;
+    x->w.game_cap = SM_GAME_MAX;        /* (ABI 8: the game-origin store, empty; a load: NAME.MKT's entries) */
     x->mv.max = SM_MOVES_MAX;
     e = MKT_E_INIT;
     MKT_TICK(4);

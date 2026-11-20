@@ -175,7 +175,7 @@ D 9 x 18 = 162 rows; the 36 stand-ins stay off-file, pool 253, as in 4.1) theref
 ## Not save room: the CPU market's sidecar NAME.MKT (4.3, Mercato CPU, 2026-11-12)
 
 - **NAME.MKT** (the career's sidecar next to its .CAR, plan item 5): **0 B of the .CAR (EN items) and 0 B of the
-  career cache.** Format 2 (ABI 7, 15/11; format 1 = ABI 6 is refused) = the engine's records as they are, little-endian:
+  career cache.** Format 3 (ABI 8, 20/11; format 2 = ABI 7 still read, format 1 = ABI 6 is refused) = the engine's records as they are, little-endian:
   - header + scalars (~128 B): 'SMK1', format and rules versions, **the .CAR's FNV-1a** (the pairing, below), seed,
     season, profile, q0, drift, base_min, next_pid, np, nc, open, the 'MK' byte's copy (the ageing option; the .CAR's
     value wins; ABI 7: 1 = NO, 2 = SI, 0 refused), the FNV-1a of SmLeague's `played` bytes; **+114 nnew** (u16, ABI 7:
@@ -200,6 +200,9 @@ D 9 x 18 = 162 rows; the 36 stand-ins stay off-file, pool 253, as in 4.1) theref
     window's weeks and A_max the profile's arrivals per window. World 2026-27: summer (W 8, A 8) **71 KB**, winter
     (W 4, A 2) **36 KB** at most; ~22 KB in a real summer week. The loader rejects a longer log (the fallback, never a
     crash);
+  - **the game-origin store** (format 3 / ABI 8, engine f1d9d3a, MC 20/11): the players the game created at a CPU
+    club (sm_note_game, SM_F_GAME), 42 B each = pid (4) + the game's 38-B record; count u16 at **+116**, at most
+    SM_GAME_MAX 128 (**5,376 B**). A format-2 file reads as format 3 with no store entries;
 - **World 2026-27, measured** (oracle v3i realistic, seed 1; nc 2,226, nkeys 121):
   - season 1: np 60,680 -> ~1.25 MB;
   - season 19: np 65,094, 59,540 in squads -> 1,041,504 + 309,392 + 5,456 + 22,268 + ~1,100 = **~1.38 MB**;

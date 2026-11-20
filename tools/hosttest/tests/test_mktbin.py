@@ -687,7 +687,9 @@ def test_mktbin_mkt_format():
     keeps the retired records, so the file's sm_hash is the oracle's golden trace's) saved at its end by the host
     build and by MARKET.BIN in Unicorn: the same bytes; mkt.py: encode(parse(file)) == file, its hashes = the golden
     trace's season-end 5 line; refused by mkt.py too: another world (nc / nkeys / start year), a byte flipped, a
-    truncated file; ABI 7 (format 2): a format-1 file, ageing 0 / 3, nnew past np, open 4"""
+    truncated file; ABI 7 (format 2): a format-1 file, ageing 0 / 3, nnew past np, open 4. ABI 8 (format 3, MC 20/11):
+    a format-2 file still read (encode(parse) == file), a game-origin entry round trip; refused: format 4, a format-2
+    file with a game section, a SM_F_GAME player without his entry, an entry twice"""
     if not _have():
         return True, 'SKIP: no engine checkout (SCE_DIR)'
     import mkt
@@ -734,9 +736,33 @@ def test_mktbin_mkt_format():
                     mkt.parse(x)
                 except mkt.Bad:
                     bad += 1
-            assert bad == 10, (tag, bad)
+            fix = lambda x: bytes(x[:-4]) + struct.pack('<I', mkt.fnv1a(bytes(x[:-4])))
+            assert d['head']['format'] == 3 and not d['game'], (tag, 'format 3, no game entries')
+            x = bytearray(b)
+            x[4] = 2
+            f2 = fix(x)
+            assert mkt.encode(mkt.parse(f2)) == f2, (tag, 'a format-2 file')
+            pl = list(d['players'])
+            i = next(i for i, p in enumerate(pl) if p[4] >= 0)
+            pl[i] = pl[i][:7] + (pl[i][7] | mkt.F_GAME,)
+            g = dict(d, players=pl, game=[(pl[i][0], bytes([7, 0, 12]) + b'GAME ORIGIN'.ljust(22, b'\0') + bytes(13))])
+            gb = mkt.encode(g)
+            gd = mkt.parse(gb)
+            assert mkt.encode(gd) == gb and gd['game'] == g['game'] and gb[116] == 1, (tag, 'a game entry round trip')
+            x = bytearray(b)
+            x[4] = 4
+            y = bytearray(gb)
+            y[4] = 2
+            for z in (fix(x), fix(y), mkt.encode(dict(g, game=[])), mkt.encode(dict(g, game=g['game'] * 2))):
+                try:
+                    mkt.parse(z)
+                except mkt.Bad:
+                    bad += 1
+            assert bad == 14, (tag, bad)
             out.append(f'{tag} {len(b)} B')
-    return True, ', '.join(out) + ': host = blob bytes, mkt.py round trip, hashes = the golden; 10 refusals each (ABI 7: format 1, ageing 0 / 3, nnew past np, open 4)'
+    return True, ', '.join(out) + ': host = blob bytes, mkt.py round trip, hashes = the golden; format 2 read, a game entry ' \
+        'round trip; 14 refusals each (ABI 7: format 1, ageing 0 / 3, nnew past np, open 4; ABI 8: format 4, format 2 + ' \
+        'game, a game player without his entry, an entry twice)'
 
 
 def _canon(d):
@@ -2225,10 +2251,11 @@ class _Trade:
     are Python's own: PIDMAP.W5 + the shipped files (rec_of / who) and mkt_h3_team on the bytes before a rewrite"""
     NONE = 0xFFFFFF
     FIELDS = ('jobs', 'hbuy', 'hsell', 'hmatch', 'jobrc', 'swruns', 'swdone', 'swrc', 'hmiss', 'trrc', 'only', 'touch',
-              'rmskip', 'hnew', 'hown', 'h.hpid')
+              'rmskip', 'hnew', 'hown', 'h.hpid', 'hgone', 'hgmiss')
 
     def __init__(self, red=False):
-        """red: the image built with -DMKT_RED_BUY (088157a's mkt_buy_end: the seller rewritten from SmWorld)"""
+        """red: the image built with -DMKT_RED_BUY (088157a's mkt_buy_end: the seller rewritten from SmWorld); a string:
+        that red twin's define (-DMKT_RED_GAME, -DMKT_RED_SALE: e65aae3's human2 swap / buyer rewrite)"""
         import mkthook
         import pidmap
         self.all = _w5_all()
@@ -2253,7 +2280,8 @@ class _Trade:
         cpu = [c for c in sorted(self.word) if self.word[c][0] == self.word[self.old][0] and c not in (self.old, self.new)]
         self.recs = [self.old, self.new] + cpu[:20]
         _, _, self.tmpl = _tmpl()
-        self.h = h = B.Host(B.market_bin(), B.loader_image(('-DMKT_RED_BUY',))) if red else _host()
+        self.h = h = B.Host(B.market_bin(), B.loader_image((red if isinstance(red, str) else '-DMKT_RED_BUY',))) \
+            if red else _host()
         for k, v in self.files.items():
             h.dos_files['DATA\\' + k.upper()] = bytes(v)
         self.S = h.lsyms
@@ -2342,6 +2370,15 @@ class _Trade:
     def note(self, pid, to, frm):
         abi = self.h.u32(self.x)
         return self.h.call(self.h.u32(abi + 8 + 2 * NSZ + 4 * 5), self.x + 4, pid, to, 0, frm, 0)
+
+    def abi(self, k, *a):
+        """the engine's table entry k (5 note_move, 6 note_new, 32 note_game, 33 note_gone, 34 game_rec) on SmWorld"""
+        return self.h.call(self.h.u32(self.h.u32(self.x) + 8 + 2 * NSZ + 4 * k), self.x + 4, *a)
+
+    def grec(self, pid):
+        """the game-origin store's record of pid (ABI 8 game_rec), or None"""
+        a = self.abi(34, pid) & 0xFFFFFFFF
+        return bytes(self.h.rd(a, 38)) if a else None
 
     def oracle(self, k, t):
         """mkt_h3_team on record bytes t of cache entry k, sr = its shipped roles"""
@@ -2436,9 +2473,8 @@ def test_mktbin_trade():
     """the BUY / SALE hooks' C (mkt_buy / mkt_buy_end / mkt_sale), the game's steps played by _Trade:
     (A) the human buys X (a CPU club's slot < 16) and sells Y to another CPU club: X at the human club in SmWorld, his
         careerTeam slot's hpid = his pid, Y at the buyer, his slot's hpid cleared; the seller's cached record = the
-        bytes the game left (its invented player kept and noted new, MC 20/11 ruling 4: no sweep), the buyer's =
-        mkt_h3_team on the bytes the game left (the sweep with x->only: one rewrite, the other records untouched),
-        MKT0.dirty 0; a save / load in between: no sweep, hpid as saved; the job change: the reconciliation releases
+        bytes the game left (its invented player kept and noted new, MC 20/11 ruling 4: no sweep), the buyer's = the
+        bytes the game left too (MC 20/11 c: no sweep; its overwritten player noted gone, hgone 1), MKT0.dirty 0; a save / load in between: no sweep, hpid as saved; the job change: the reconciliation releases
         nobody, the old club's record has X and not Y;
     (A') the control, the same steps without the hooks: X absent from the old club, Y a free agent (not at the buyer);
     (B) after a window: Y sold, X bought into Y's freed slot (hpid = X's pid); a stale hpid never decides (a trialist's
@@ -2488,7 +2524,8 @@ def test_mktbin_trade():
         if hook:
             assert rs == (1, 0), ('mkt_sale, then the removal', rs)
             assert T.pls()[py][4] == T.recs[kb] and T.hp()[ys] == N and T.cnt('hsell') == 1, 'Y not at the buyer'
-            assert T.get(kb) == T.oracle(kb, T.pre) and T.dirty() == 0 and T.cnt('swdone') == 1, 'the buyer\'s record'
+            assert T.get(kb) == T.pre and T.dirty() == 0 and T.cnt('swdone') == 0, 'the buyer\'s record != the game\'s'
+            assert (T.cnt('hgone'), T.cnt('hgmiss')) == (1, 0), ('the overwritten player not noted gone', T.cnt('hgmiss'))
             hp1 = T.hp()
             h.dos_files['TR.CAR'] = bytes((i * 37 + 5) & 0xFF for i in range(163689))
             assert h.call(S['mkt_save_car'], h.put_str(b'TR.CAR')) == 0
@@ -2658,4 +2695,174 @@ def test_mktbin_buy_repl():
     R.start()
     bad, _ = vec(R, True)
     out.append(f'red twin on (b): {"; ".join(bad) if bad else "passes (the frame put the same XTRA player there)"}')
+    return True, '; '.join(out)
+
+
+# ---- game-origin players and the SALE's overwritten one (MC 20/11 night a / b / c) --------------------------------
+def _seller16(T):
+    """a cache entry k whose club c has > 16 shipped players and no generated one, made a 16-man club (its hidden XTRA
+    players released to the free agents), and its shipped slot xs < 16 with player px: (k, c, xs, px)"""
+    k = next(i for i in range(2, len(T.recs)) if len(T.who(T.recs[i])) - 1 > 16 and not T.who(T.recs[i])[None])
+    c = T.recs[k]
+    w = T.who(c)
+    xt = lambda s: T.ref(T.word[c][0] << 16 | T.word[c][1] << 5 | s)
+    for p in [w[T.key(xt(s))] for s in range(16, 30) if xt(s) and T.key(xt(s)) in w]:
+        assert T.note(p, -1, c) == 0
+    assert len(T.squad(c)) == 16, len(T.squad(c))
+    t = T.get(k)
+    xs = next(s for s in range(16) if t[76 + 38 * s + 3] and T.key(t[76 + 38 * s:114 + 38 * s]) in w)
+    return k, c, xs, w[T.key(t[76 + 38 * xs:114 + 38 * xs])]
+
+
+GAME_F = lambda r: (r[0], bytes(r[3:27]), bytes(r[28:33]))   # (nat, name + position / face, skills + value)
+
+
+def _game_vec(T):
+    """(a) + (b) on one _Trade: a purchase from a 16-man seller; the invented player noted game-origin, then three sweeps
+    (the plain one, a dirty load's, the job change's). The failed checks"""
+    h, S = T.h, T.S
+    bad = []
+    k, c, xs, px = _seller16(T)
+    sq0 = set(T.squad(c))
+    sx, xrec, rv = T.buy(k, xs)
+    g = bytes(T.pre[76 + 38 * xs:114 + 38 * xs])         # (the game's invented record, as cseg_56615 left it)
+    new = sorted(set(T.squad(c)) - sq0)
+    P = T.pls()
+    if rv != (1, 1) or len(new) != 1:
+        return [f'the buy {rv} new {new} trrc {T.cnt("trrc")}'], None
+    pg = new[0]
+    if P[pg][7] & 0x41 != 0x41 or T.grec(pg) != g:
+        bad.append(f'(a) the invented player not game-origin: flags {P[pg][7]:#x}, store {T.grec(pg) and T.grec(pg)[:25]}')
+
+    def look(tag):
+        at = [(i, s, T.get(i)[76 + 38 * s:114 + 38 * s]) for i in range(len(T.recs)) for s in range(16)
+              if T.get(i)[76 + 38 * s + 3] and T.key(T.get(i)[76 + 38 * s:114 + 38 * s]) == T.key(g)]
+        if T.pls()[pg][4] != c or len(at) != 1 or at[0][0] != k or GAME_F(at[0][2]) != GAME_F(g):
+            bad.append(f'(b) after {tag}: club {T.pls()[pg][4]} shown {[(i, s, bytes(r[3:25]).rstrip(bytes(1))) for i, s, r in at]}'
+                       f', the seller\'s slot {bytes(T.get(k)[76 + 38 * xs + 3:76 + 38 * xs + 25]).rstrip(bytes(1))}')
+    if h.call(S['mkt_h3_sweep'], 0) < 0:
+        bad.append('sweep 1')
+    look('sweep 1 (plain)')
+    hm = h.rd(S['mkt_item'], 8)
+    h.uc.mem_write(S['mkt_item'] + 7, b'\x01')              # (a save that caught an unswept change: its load sweeps)
+    h.dos_files['GO.CAR'] = bytes((i * 29 + 3) & 0xFF for i in range(163689))
+    n0 = T.cnt('swruns')
+    r1 = h.call(S['mkt_save_car'], h.put_str(b'GO.CAR'))
+    r2 = h.call(S['mkt_load_car'], h.put_str(b'GO.CAR'), 5, T.pct)
+    T.x = h.u32(S['mkt_ctx'])
+    if (r1, r2) != (0, 0) or T.cnt('swruns') != 1 or T.grec(pg) != g:
+        bad.append(f'the dirty load: {r1} {r2} swruns {T.cnt("swruns")} (from {n0}) store {T.grec(pg) == g}')
+    look('sweep 2 (a dirty load: NAME.MKT format 3)')
+    (j1, j2), _ = T.job()
+    if j1 < 0 or j2 < 0:
+        bad.append(f'the job change {j1} {j2}')
+    look('sweep 3 (the job change)')
+    return bad, (k, c, pg, g)
+
+
+def test_mktbin_game_origin():
+    """MC 20/11 night (a) + (b): the game's invented player at the BUY's seller is a GAME-ORIGIN player.
+    (a) mkt_buy_end calls sm_note_game (no w.human2 swap): the new player is SM_F_GEN | SM_F_GAME and the store keeps
+        the game's 38-B record; the engine entries: sm_note_new on a CPU club still refused (SM_E_ARG), sm_note_game on
+        a CPU club takes, on the human's club / a club past nc refused;
+    (b) three sweeps (plain, a dirty load through NAME.MKT format 3, the job change): the seller's cached record shows
+        him once, in the bought slot, with the game's name and fields (nat, name, position / face, skills, value) - never
+        a NAMES.W5 name;
+    (c) the red twin -DMKT_RED_GAME (e65aae3: human2 swap + sm_note_new, a plain SM_F_GEN) FAILs (a) and (b)."""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    out = []
+    T = _Trade().start()
+    bad, info = _game_vec(T)
+    assert not bad, ('(a) / (b)', bad)
+    k, c, pg, g = info
+    out.append('(a) invented player = SM_F_GAME, the store = the game\'s record; (b) 3 sweeps (plain, dirty load, job): '
+               'the game\'s name and fields')
+    h = T.h
+    sc, rc = h.put_str(bytes(4)), h.put_str(g)
+    r = (T.abi(6, c, 1, 1999, 1, 300, sc), T.abi(32, T.human() - 1, rc, 1999, 1, 300, sc),
+         T.abi(32, 0xFFFF, rc, 1999, 1, 300, sc), T.abi(32, c, rc, 1999, 1, 320, sc))   # (0xFFFF: past nc)
+    assert r == (-1, -1, -1, 0), ('the engine entries (SM_E_ARG -1)', r)
+    p2 = struct.unpack('<I', h.rd(sc, 4))[0]
+    assert T.pls()[p2][4] == c and T.pls()[p2][7] & 0x40 and T.grec(p2) == g, 'sm_note_game on a CPU club'
+    out.append('note_new on a CPU club SM_E_ARG; note_game: human club / past nc SM_E_ARG, a CPU club 0')
+    R = _Trade(red='-DMKT_RED_GAME').start()
+    bad, _ = _game_vec(R)
+    assert bad, '(c) the red twin passed (a) / (b)'
+    out.append(f'(c) red twin (human2 swap + note_new) FAILs: {"; ".join(bad)}')
+    return True, '; '.join(out)
+
+
+def _sale_vec(T, xtra):
+    """(c) one sale of our outfield player Y to a CPU buyer (xtra False: made a 16-man club; True: one with hidden XTRA
+    players in SmWorld, the frame's tie-break) whose overwritten slot holds a shipped player Z. The failed checks"""
+    P, hp = T.pls(), T.hp()
+    bad = []
+    for kb in range(2, len(T.recs)):
+        b = T.recs[kb]
+        w = T.who(b)
+        xt = lambda s: T.ref(T.word[b][0] << 16 | T.word[b][1] << 5 | s)
+        hidden = [w[T.key(xt(s))] for s in range(16, 30) if xt(s) and T.key(xt(s)) in w]
+        if w[None] or len(T.squad(b)) >= 30 or (xtra and not hidden):
+            continue
+        ys = next((s for s in range(16) if hp[s] != T.NONE and P[hp[s]][6] in (1, 2, 3)), None)
+        t = T.get(kb)
+        y = T.slot(ys)
+        same = [i for i in range(16) if t[76 + 38 * i + 3] and t[76 + 38 * i + 26] >> 5 == y[26] >> 5] \
+            or [i for i in range(16) if t[76 + 38 * i + 3] and t[76 + 38 * i + 26] >> 5]
+        zs = min(same, key=lambda i: (t[76 + 38 * i + 32], i))
+        pz = w.get(T.key(t[76 + 38 * zs:114 + 38 * zs]))
+        if pz is not None:
+            break
+    else:
+        raise AssertionError(f'no buyer (xtra {xtra})')
+    if not xtra:
+        for p in hidden:
+            assert T.note(p, -1, b) == 0
+    py = hp[ys]
+    yk = T.key(T.slot(ys))
+    g0, m0 = T.cnt('hgone'), T.cnt('hgmiss')
+    rs = T.sale(ys, kb)
+    P = T.pls()
+    if rs != (1, 0):
+        bad.append(f'mkt_sale {rs} trrc {T.cnt("trrc")}')
+    if T.get(kb) != T.pre:
+        bad.append('the buyer\'s record != the game\'s')
+    if P[pz][4] != -2:
+        bad.append(f'the overwritten player Z at {P[pz][4]} (in a club: >= 0, a free agent: -1)')
+    shown = sum(T.key(r[76 + 38 * s:114 + 38 * s]) == yk for r in (T.get(i) for i in range(1, len(T.recs)))
+                for s in range(16) if r[76 + 38 * s + 3])
+    ours = sum(T.key(T.slot(s)) == yk for s in range(32) if T.slot(s)[3])
+    if P[py][4] != b or shown != 1 or ours:
+        bad.append(f'Y not once at the buyer (SmWorld {P[py][4]}, CPU cached records {shown}, careerTeam {ours})')
+    if (T.cnt('hgone'), T.cnt('hgmiss')) != (g0 + 1, m0):
+        bad.append(f'hgone {T.cnt("hgone") - g0} hgmiss {T.cnt("hgmiss") - m0}')
+    T.window()
+    P = T.pls()
+    if P[pz][4] != -2:
+        bad.append(f'Z back after a window: {P[pz][4]}')
+    return bad
+
+
+def test_mktbin_sale_gone():
+    """MC 20/11 night (c): the SALE keeps the buyer's slots as cseg_56129 leaves them (our player in, no rewrite from
+    SmWorld) and notes the buyer's overwritten player GONE (sm_note_gone: in no club, not a free agent - SM_RETIRED -,
+    still so after a window), resolved by identity after the overwrite (mkt_gone: the buyer's SmWorld players no other
+    slot shows; more than one - its hidden players - the frame's). Two buyers: a 16-man one (one candidate) and one
+    with hidden XTRA players (the frame's tie-break). Y exists once: at the buyer in SmWorld and in its cached record,
+    not in careerTeam. The red twin -DMKT_RED_SALE (e65aae3: the buyer rewritten from SmWorld, nothing noted gone)
+    FAILs the vector."""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    out = []
+    for xtra in (False, True):
+        T = _Trade().start()
+        bad = _sale_vec(T, xtra)
+        assert not bad, (f'(c) xtra {xtra}', bad)
+        out.append(f'(c) {"a buyer with hidden players" if xtra else "a 16-man buyer"}: the game\'s slots kept, Z gone '
+                   '(no club, no free agent, also after a window), Y once at the buyer')
+    R = _Trade(red='-DMKT_RED_SALE').start()
+    bad = _sale_vec(R, True)
+    assert bad, '(c) the red twin passed'
+    out.append(f'red twin (buyer rewritten from SmWorld) FAILs: {"; ".join(bad)}')
     return True, '; '.join(out)

@@ -39,6 +39,11 @@ enum { SM_G = 0, SM_D = 1, SM_M = 2, SM_A = 3, SM_ROLES = 4 };
                                          end ages him: his country's, or the native end's for free agents, clubs with
                                          no league and movers into countries that already ended). sm_init sets it to
                                          (season - 1) & 1 for everyone; a new player gets (his first season - 1) & 1 */
+#define SM_F_GAME    64u              /* game-origin (ABI 8, MC 20/11): a player the GAME created (sm_note_game:
+                                         cseg_56615's invented replacement at a CPU seller). His identity - the game's
+                                         38-B record, name and fields - is kept in SmWorld.game (sm_game_rec); the host
+                                         shows that record, never a generated one (NAMES.W5 names only the market's own
+                                         players). Kept for life (moves, releases, NAME.MKT); set with SM_F_GEN */
 
 typedef struct {
     uint32_t pid;                     /* the player's id, never reused: moves, hashes and draws name it. pl[] is in
@@ -130,6 +135,11 @@ typedef struct {
                                           256) of its last season end; sm_init sets season - 1, every season end its
                                           countries'. NULL: no per-country ends (every season end is a native one
                                           for the whole world, cset NULL) */
+    uint8_t   *game;                   /* host (ABI 8, MC 20/11): game_cap entries of SM_GAME_REC B - the game-origin
+                                          players' records (u32 pid LE + the game's 38-B record), ngame used, in the
+                                          order sm_note_game made them; saved in NAME.MKT (format 3). NULL / cap 0: no
+                                          store (sm_note_game makes plain generated players, SM_MORE) */
+    uint16_t   ngame, game_cap;        /* (sm_init sets ngame 0; the NAME.MKT reader sets it from the file) */
 } SmWorld;
 
 enum { SM_K_SUMMER, SM_K_WINTER, SM_K_SUMMER_FREE, SM_K_WINTER_FREE, SM_K_FREE, SM_K_YOUTH, SM_K_FILLER,
@@ -262,6 +272,25 @@ int  sm_note_move(SmWorld *w, uint32_t pid, int32_t to, int32_t price, int32_t f
    no draw, no SmMove (the host logs it), noted in the week order with sm_note_move. SM_E_ARG: not a human club or a
    bad role / q; SM_E_FULL: no room in pl (cap); SM_E_STATE: the club is full; SM_E_OPEN in a season end. */
 int  sm_note_new(SmWorld *w, uint32_t club, uint16_t nat, uint16_t born, uint8_t role, uint16_t q, uint32_t *pid);
+/* a player the GAME created in a CPU club (ABI 8, MC 20/11): cseg_56615's invented replacement at the seller of the
+   human's purchase. As sm_note_new otherwise - pid next_pid (*pid out), last in the club's arrival order, SM_F_GEN
+   (+ SM_F_NEW in an open window, nnew), no draw, no SmMove - plus SM_F_GAME: rec (the game's 38-B record: nat +0,
+   name +3..+24, the fields) is kept in w->game, so the host shows him with the game's identity for life. The store
+   full: an entry of a player no longer in the world (retired / gone / compacted) is reused, else he is made a plain
+   generated player and SM_MORE is returned (the host's names). SM_E_ARG: a club past nc or a HUMAN club (its players
+   come in through sm_note_new), no rec / no name (+3 == 0), a bad role / q; SM_E_FULL: no room in pl; SM_E_STATE: the
+   club is full; SM_E_OPEN in a season end or with a buyer half done. */
+int  sm_note_game(SmWorld *w, uint32_t club, const uint8_t *rec, uint16_t born, uint8_t role, uint16_t q, uint32_t *pid);
+/* a CPU club's player the GAME deleted (ABI 8, MC 20/11): cseg_56129 writes the human's sold player over the buyer's
+   weakest same-position slot, and the player there ceases to exist. pid leaves club from_seen (a CPU club: not the
+   human's / B team) and the world: club SM_RETIRED (in no club, no free-agent pool, no list; sm_compact drops him),
+   his game-origin entry dropped. No SmMove (the host logs it). SM_E_ARG: an unknown / retired pid, from_seen not a
+   CPU club; SM_E_STATE: he is not at from_seen; SM_E_OPEN in a season end or with a buyer half done (open 3). */
+int  sm_note_gone(SmWorld *w, uint32_t pid, int32_t from_seen);
+/* a game-origin player's 38-B record (the store's copy), or 0: not one / not in the store */
+const uint8_t *sm_game_rec(const SmWorld *w, uint32_t pid);
+#define SM_GAME_REC   42u             /* a store entry: u32 pid LE + the game's 38-B record */
+#define SM_GAME_MAX   128u            /* the store's entries in the exe (SM_GAME_MEM in the budget below) */
 /* a season end (C6, c-calendar-contract.md; MC 15/11): the countries in cset (bits by league country index; NULL:
    every country not ended in cs yet) end career season cs, each from its tables (t: only theirs) - places, brands,
    promotions - then, a country after the other in index order, on its own substreams (seed, cs, purpose, its
@@ -365,7 +394,7 @@ int sm_smw_end(SmSmw *s, uint32_t *used);
 int sm_q_skills(uint16_t q, uint8_t pos, const uint8_t *tmpl, const uint8_t *old, uint8_t *out);
 int sm_gen_pos(uint8_t role, uint32_t pid, const uint8_t *cnt);
 
-/* ---- NAME.MKT v1, the market's save (sm_mkt.c; MC 13/11 Q1: one format for the exe, the host runner and the Mod's
+/* ---- NAME.MKT (format 3 since ABI 8), the market's save (sm_mkt.c; MC 13/11 Q1: one format for the exe, the host runner and the Mod's
    mkt.py). sm_mkt_save writes the world + the open window / season end / league leg + the block log (the CPU moves
    not shown yet) + the host's block through put(ctx, p, n) (< 0: an error, returned at once - nothing more is
    written: the caller's atomic save drops the file); the reader takes the file in chunks of any size into a world
@@ -414,10 +443,12 @@ int sm_mkt_end(SmMkt *s);
    exe calls the market ONLY through this table (sm_abi, the image's first bytes), and the blob calls nothing in the
    exe: its data comes in as pointer arguments. SM_ABI_VERSION goes up with any change to the table or to a record
    the host shares (the sz_* fields let the loader check its own header against the blob's). */
-#define SM_ABI_VERSION 7u                 /* (2: the SMW1 stream, MC 13/11 option b; 3: q_skills, gen_pos; 4: NAME.MKT;
+#define SM_ABI_VERSION 8u                 /* (2: the SMW1 stream, MC 13/11 option b; 3: q_skills, gen_pos; 4: NAME.MKT;
                                              5: sm_init's season; 6: C6, the per-country season ends;
                                              7: item 3b's need slices (SmWin kn / nn / need, open 3), nnew, the
-                                             ageing tri-state; NAME.MKT format 2) */
+                                             ageing tri-state; NAME.MKT format 2;
+                                             8: game-origin players (MC 20/11): note_game, note_gone, game_rec,
+                                             SmWorld game / ngame / game_cap, SM_F_GAME; NAME.MKT format 3) */
 typedef struct {
     uint32_t abi, size;                /* SM_ABI_VERSION, sizeof(SmAbi) */
     uint16_t sz[14];                   /* SM_ABI_SIZES: SmWorld, SmPlayer, SmClub, SmMove, SmMoves, SmWin, SmSeasonEnd,
@@ -459,6 +490,10 @@ typedef struct {
                       SwcArena *a);
     int  (*mkt_feed)(SmMkt *s, const uint8_t *p, uint32_t n);
     int  (*mkt_end)(SmMkt *s);
+    int  (*note_game)(SmWorld *w, uint32_t club, const uint8_t *rec, uint16_t born, uint8_t role, uint16_t q,
+                      uint32_t *pid);
+    int  (*note_gone)(SmWorld *w, uint32_t pid, int32_t from_seen);
+    const uint8_t *(*game_rec)(const SmWorld *w, uint32_t pid);
 } SmAbi;
 #define SM_ABI_SIZES { sizeof(SmWorld), sizeof(SmPlayer), sizeof(SmClub), sizeof(SmMove), sizeof(SmMoves), \
                        sizeof(SmWin), sizeof(SmSeasonEnd), sizeof(SmLeague), sizeof(SmTable), sizeof(SmPidMap), \
@@ -470,8 +505,9 @@ extern const SmAbi sm_abi;             /* (sm_abi.c, i486 blob builds only) */
    buffer, the window / season-end arrays. The caps below are World 2026-27's measured maxima with their room
    (60,680 players shipped, np max 69,498 over 20 seasons + the youth room; 2,226 clubs); sm_init refuses a world
    past them with SM_E_NOMEM (the exe's "market off" path), so no career ever runs past the budget. */
-#define SM_MEM_BUDGET   2520678u            /* 2.4 MiB + 4 KB (MC 16/11: the host's part for 4.3's
-                                               remaining items; the caps kept, DPMI only) */
+#define SM_MEM_BUDGET   2526054u            /* 2.4 MiB + 4 KB (MC 16/11: the host's part for 4.3's
+                                               remaining items; the caps kept, DPMI only) + SM_GAME_MEM (ABI 8,
+                                               MC 20/11: the game-origin store, 5,376 B; DPMI only) */
 #define SM_BLOB_MAX     (50u * 1024u)       /* image + .bss (mkmarketbin.py refuses more; 47,748 B at ABI 4, 49,988 B
                                                at ABI 6 with C6). The most the table allows: SM_MEM_BUDGET -
                                                (SM_MEM_SUM - SM_BLOB_MAX) - the host's need (MC 13/11: raised when C6
@@ -493,13 +529,16 @@ extern const SmAbi sm_abi;             /* (sm_abi.c, i486 blob builds only) */
 #define SM_PLAYERS_MEM  (20u * SM_CAP_MAX)  /* SmPlayer 16 B + the kept role lists 4 B */
 #define SM_CLUBS_MEM    (160u * SM_NC_MAX)
 #define SM_MOVES_MEM    (16u * SM_MOVES_MAX)
-#define SM_MEM_SUM      (SM_BLOB_MAX + SM_PLAYERS_MEM + SM_CLUBS_MEM + SM_ARENA_MAX + SM_MOVES_MEM + SM_SIDE_MAX)
+#define SM_GAME_MEM     (SM_GAME_REC * SM_GAME_MAX)   /* SmWorld.game (ABI 8): 5,376 B */
+#define SM_MEM_SUM      (SM_BLOB_MAX + SM_PLAYERS_MEM + SM_CLUBS_MEM + SM_ARENA_MAX + SM_MOVES_MEM + SM_SIDE_MAX \
+                         + SM_GAME_MEM)
 #define SM_HOST_MIN     12288u              /* the host's own part at least (the Mod's mkthook.c: its context, the read
                                                window, the snapshot's country / division / level arrays; it asserts
                                                its measured need <= SM_MEM_HOST) */
 #define SM_MEM_HOST     (SM_MEM_BUDGET - SM_MEM_SUM)   /* the rest: the host's own */
 /* the table holds together (MC 13/11): no entry grows without another shrinking or the budget rising */
 typedef char sm_assert_budget[SM_MEM_SUM + SM_HOST_MIN <= SM_MEM_BUDGET ? 1 : -1];
-typedef char sm_assert_parts[SM_MEM_SUM == 51200u + 1535820u + 368640u + 303104u + 215040u + 29868u ? 1 : -1];
+typedef char sm_assert_parts[SM_MEM_SUM == 51200u + 1535820u + 368640u + 303104u + 215040u + 29868u + 5376u ? 1 : -1];
+typedef char sm_assert_host[SM_MEM_HOST == 17006u ? 1 : -1];   /* (ABI 8: the store came with its own budget) */
 
 #endif

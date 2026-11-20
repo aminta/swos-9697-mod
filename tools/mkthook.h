@@ -82,6 +82,9 @@ typedef struct {
     uint32_t hmiss;                     /* purchases the resolver gave no pid (a player from outside the world, a slot
                                            the caches show but SmWorld does not): hpid stays SM_PID_NONE, never guessed */
     int trrc;                           /* (the last BUY / SALE hook error: MKT_E_*, or the engine's SM_E_*; 0 none) */
+    uint32_t hgone, hgmiss;             /* the SALE's overwritten player (MC 20/11 c): the buyer's player cseg_56129
+                                           wrote ours over, noted gone (sm_note_gone: out of the world); sales to a
+                                           market club where no such player was resolved (nothing noted gone) */
 } MktCtx;
 
 static inline void mkt_h3_forget(MktCtx *x)    /* (the world replaced or changed: every memo entry stale) */

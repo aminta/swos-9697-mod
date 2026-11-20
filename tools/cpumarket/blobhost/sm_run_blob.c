@@ -37,5 +37,8 @@ const SmAbi *sm_abi_p;
 #define sm_mkt_begin        (sm_abi_p->mkt_begin)
 #define sm_mkt_feed         (sm_abi_p->mkt_feed)
 #define sm_mkt_end          (sm_abi_p->mkt_end)
+#define sm_note_game        (sm_abi_p->note_game)
+#define sm_note_gone        (sm_abi_p->note_gone)
+#define sm_game_rec         (sm_abi_p->game_rec)
 
 #include "sm_run.c"

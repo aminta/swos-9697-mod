@@ -113,14 +113,22 @@ int mkt_fetch(uint32_t n, const uint32_t *pid, uint8_t *const *dst, uint32_t *go
 int mkt_records(uint32_t c, uint32_t *where, uint32_t *pid, uint8_t *rec, uint32_t *got)
 {
     uint8_t *dst[SM_SQUAD_CAP];
-    uint32_t j;
+    const uint8_t *g;
+    uint32_t j, k;
     int n = mkt_locs(c, where, pid);
     *got = 0;
     if (n < 0)
         return n;
     for (j = 0; j < (uint32_t)n; j++)
         dst[j] = rec + MKT_PL * j;
-    return mkt_fetch((uint32_t)n, pid, dst, got);
+    n = mkt_fetch((uint32_t)n, pid, dst, got);
+    for (j = 0; n > 0 && j < (uint32_t)n; j++)  /* (a game-origin player, ABI 8: the game's record, his identity) */
+        if (!(*got >> j & 1) && (g = mkt_ctx->abi->game_rec(&mkt_ctx->w, pid[j]))) {
+            for (k = 0; k < MKT_PL; k++)
+                dst[j][k] = g[k];
+            *got |= 1u << j;
+        }
+    return n;
 }
 
 /* ---- hpid (h1-h4 step 1, MC 15/11): careerTeam's 32 slots -> the human club's pids ------------------------------
@@ -405,7 +413,10 @@ int mkt_names(uint32_t n, const uint32_t *pid, const uint16_t *nat, uint8_t *out
    delta rule); a generated one: nationality, name (mkt_names' candidates: the first whose full name no real player
    of the club - shown or hidden - and no generated one placed before it in slot order has; none: candidate 0, a
    duplicate the host test asserts never happens), +26 = gen_pos << 5 | face << 3 (gen_pos over the 16's positions:
-   the real ones, then the generated ones in slot order), skills + value of a made player, the rest 0. The same
+   the real ones, the game-origin ones, then the generated ones in slot order), skills + value of a made player, the
+   rest 0; a game-origin one (SM_F_GAME, ABI 8, MC 20/11 b): the game's own record from the engine's store (sm_game_rec)
+   - name, nationality, position / face, the fields -, skills + value from q by the delta rule on his own record (as
+   the game made them while q is the one sm_note_game got), never a NAMES.W5 name. The same
    player the slot held (nationality + name, by FNV-1a): its +27, +33..+37 kept. Shirt numbers (MC 15/11): a slot
    that held a player keeps its number (his, or the leaver's for his replacement); one that held none: a goalkeeper
    1 if free, else the lowest free from 12 up, 2..11 only when 12..99 are used. An empty slot (flagged; only when a
@@ -506,9 +517,21 @@ int mkt_h3_team(uint8_t *t, const uint8_t *sr)
         cnt[r[26] >> 5]++;
         done |= 1u << s;
     }
-    for (s = 0; s < 16; s++)                    /* the generated ones, in slot order (g: their slots) */
-        if ((j = x->hout[s]) != MKT_NOJ && x->loc[j] == MKT_NOLOC)
-            g[ng++] = (uint8_t)s;
+    for (s = 0; s < 16; s++)                    /* the generated ones, in slot order (g: their slots); a game-origin */
+        if ((j = x->hout[s]) != MKT_NOJ && x->loc[j] == MKT_NOLOC) {   /* one (ABI 8): the game's record, skills by q */
+            const uint8_t *gr = x->w.pl[cl->players[j]].flags & SM_F_GAME ? x->abi->game_rec(&x->w, x->hpid[j]) : 0;
+            if (!gr) {
+                g[ng++] = (uint8_t)s;
+                continue;
+            }
+            r = t + 76 + MKT_PL * s;
+            for (k = 0; k < MKT_PL; k++)
+                r[k] = gr[k];
+            if (x->abi->q_skills(x->hq[j], r[26] >> 5, mkt_tmpl, r + 28, r + 28))
+                return MKT_E_SRC;
+            cnt[r[26] >> 5]++;
+            done |= 1u << s;
+        }
     for (b = 0; b < ng; b += MKT_GB) {
         nb = ng - b < MKT_GB ? ng - b : MKT_GB;
         for (k = 0; k < nb; k++)
@@ -791,7 +814,8 @@ int mkt_job_end(const uint8_t *ct)
      invented player (cseg_56615, the default) - sm_note_new at the seller with the game's record: nat +0, role from
      +26 bits 5-7, q16 = min(SM_Q_MAX16, value +32 x 16) - the rule the world's shipped players got their q by
      (oracle_i: price x Q16) -, born MKT_BORN_MISSING + season - 1 (the age a shipped player with no birth year has),
-     hnew. sm_note_new takes a human club only: the seller borrows human2 for that one call (0 in 4.3; put back). A
+     hnew - through sm_note_game (ABI 8, MC 20/11 a: a player the GAME created at a CPU club, no w.human2 swap): he is
+     game-origin, the engine keeps the game's record and every later sweep shows it (part 3). A
      purchase from an XTRA slot (>= 16) gets no replacement from the game: nothing pending. MKT0.dirty is put back to
      what it was: the caches already show the game's bytes, no sweep is owed (a load sweeping here would differ from
      the same career not saved).
@@ -799,10 +823,14 @@ int mkt_job_end(const uint8_t *ct)
      our slot; the record still in careerTeam) or - buyer MKT_NOKEY - any removal (cseg_52EA6's entry: free transfers,
      leavers, a B-team player sent back). The player = the human club's SmWorld player with the slot record's identity,
      else hpid[slot] when that pid is a player of the club with no shipped record (a generated one bought earlier); a
-     stale hpid (slot reuse, an old save) never decides. hpid[slot] is cleared in every case. The buyer a market club:
-     sm_note_move to it (full - 30 players: to the free agents) and its cached copies rewritten; else SM_FA.
+     stale hpid (slot reuse, an old save) never decides. hpid[slot] is cleared in every case. The buyer a market club
+     (MC 20/11 c, the BUY's rule): its slots stay as cseg_56129 left them (our player over its weakest same-position
+     one; no rewrite from SmWorld, MKT0.dirty put back), the player the game overwrote is noted GONE (mkt_gone by
+     identity, then sm_note_gone: out of the world, no club, no free agent - hgone; none resolved: hgmiss), then
+     sm_note_move to it (full - 30 players: to the free agents); else SM_FA.
    - mkt_callup(careerTeam, the B record's slot record, the B team's word, slot): a B-team call-up is the same resolver
      from human2 (price 0, never the frame). human2 is 0 in 4.3 (MC 16/11 Q2): 0, nothing touched - bt_add has no site.
+   Every player's identity: his shipped record, or a game-origin player's stored one (mkt_records gives both).
    Market off (no ctx), not a market club, any MKT_E_*: the game's path as it was (the hooks only read and note).
    price: the engine's money units - the sites pass 0 until the game's fee (offerAmount x 1000) has an agreed
    conversion (open question to MC). Counters: hbuy / hsell (notes done), hmiss, trrc. */
@@ -834,8 +862,8 @@ static int mkt_who(MktCtx *x, uint32_t c, const uint8_t *r, uint32_t hint, uint3
         for (j = 0; j < n; j++)
             x->hq[j] = x->w.pl[x->w.cl[c].players[j]].q, x->hrole[j] = x->w.pl[x->w.cl[c].players[j]].role;
         mkt_frame(n, pid, x->loc, x->hq, x->hrole, (where & 0xFFFF0000u) | (where & 0xFFFF) << 5, sr, 1, x->hout);
-        if ((j = x->hout[fs]) != MKT_NOJ && x->loc[j] == MKT_NOLOC)
-            *out = pid[j];
+        if ((j = x->hout[fs]) != MKT_NOJ && x->loc[j] == MKT_NOLOC && !(got >> j & 1))
+            *out = pid[j];                  /* (a generated player: no identity of his own; a game-origin one has) */
     }
     for (j = 0; e >= 0 && *out == SM_PID_NONE && hint != SM_PID_NONE && j < n; j++)
         if (pid[j] == hint && !(got >> j & 1))
@@ -845,6 +873,7 @@ static int mkt_who(MktCtx *x, uint32_t c, const uint8_t *r, uint32_t hint, uint3
     return e < 0 ? e : 0;
 }
 
+#if defined(MKT_RED_BUY) || defined(MKT_RED_SALE)   /* (the red twins only: the game's bytes are never rewritten) */
 static int mkt_only(MktCtx *x, uint32_t word, uint32_t d0)   /* one club's cached copies rewritten; then dirty = d0 */
 {
     int r;
@@ -855,10 +884,17 @@ static int mkt_only(MktCtx *x, uint32_t word, uint32_t d0)   /* one club's cache
         mkt_item.dirty = (uint8_t)d0;
     return r;
 }
+#endif
 
 #define MKT_BORN_MISSING 1999u         /* (tools/cpumarket/rules.py BORN_MISSING: a shipped player with no birth year) */
 #if defined(MKT_RED_BUY) && defined(MKT_SITES)
 #error "MKT_RED_BUY: the host tests' red twin of 088157a (the seller rewritten from SmWorld), never in an exe"
+#endif
+#if defined(MKT_RED_GAME) && defined(MKT_SITES)
+#error "MKT_RED_GAME: the host tests' red twin of e65aae3 (the invented player via w.human2 + sm_note_new), never in an exe"
+#endif
+#if defined(MKT_RED_SALE) && defined(MKT_SITES)
+#error "MKT_RED_SALE: the host tests' red twin of e65aae3's SALE (the buyer rewritten from SmWorld), never in an exe"
 #endif
 
 static int mkt_take(const uint8_t *ct, const uint8_t *sr, uint32_t team, uint32_t slot, int32_t price, uint32_t b)
@@ -931,14 +967,22 @@ int mkt_buy_end(const uint8_t *sr)
         if (pid != SM_PID_NONE) {       /* (FROM SQUAD: his own player, SmWorld has him there) */
             x->hown++;
             e = 1;
-        } else {                        /* (the invented player: a new one of the seller's) */
+        } else {                        /* (the invented player: a game-origin one of the seller's, ABI 8) */
             q = sr[32] * 16u;
             mkt_item.dirty = 1;
+#ifdef MKT_RED_GAME                     /* (e65aae3: the seller borrows human2 for a human-only sm_note_new) */
             h2 = x->w.human2;
             x->w.human2 = (uint16_t)c;
             e = x->abi->note_new(&x->w, c - 1, sr[0], (uint16_t)(MKT_BORN_MISSING + x->w.season - 1u),
                                  mkt_role8[sr[26] >> 5], (uint16_t)(q > SM_Q_MAX16 ? SM_Q_MAX16 : q), &pid);
             x->w.human2 = (uint16_t)h2;
+#else
+            (void)h2;
+            e = x->abi->note_game(&x->w, c - 1, sr, (uint16_t)(MKT_BORN_MISSING + x->w.season - 1u),
+                                  mkt_role8[sr[26] >> 5], (uint16_t)(q > SM_Q_MAX16 ? SM_Q_MAX16 : q), &pid);
+            if (e == SM_MORE)           /* (the store full: a plain generated player, the h3 names) */
+                e = 0;
+#endif
             if (e)
                 x->trrc = e, e = MKT_E_INIT;
             else {
@@ -954,11 +998,85 @@ int mkt_buy_end(const uint8_t *sr)
 #endif
 }
 
+/* the SALE's overwritten player (MC 20/11 c): cseg_56129 wrote our sold player over buyer c's weakest same-position
+   slot (word: its team word, our: our record). The overwritten record is gone by the SALE site (cseg_56129's last
+   call: the copy and AddCareerPoolPlayer are behind it), so he is found by identity, after the overwrite: t = the
+   buyer's cached record that shows our player in exactly one slot so (the game wrote that copy); c's SmWorld players
+   (shipped and game-origin: their records, mkt_records; generated: their NAMES.W5 candidates, mkt_names) that no other
+   slot of t shows are the hidden ones + the overwritten one. One such player: him; else the one the frame (mkt_frame,
+   the shipped roles) shows - the only frame-shown one among them, or the one in slot so. None: SM_PID_NONE (nothing
+   noted gone, hgmiss). Returns 0 or MKT_E_*; the scratch (the arena's tail, loc .. ent) as mkt_h3_team's. */
+static uint32_t mkt_cache(uint8_t **r);
+
+#ifndef MKT_RED_SALE
+static int mkt_gone(MktCtx *x, uint32_t c, uint32_t word, const uint8_t *our, uint32_t *out)
+{
+    uint8_t *rl[MKT_SW_MAX], *t = 0, *rec, *z, *o = (uint8_t *)x->loc, sr[16], face[MKT_GB];
+    uint32_t *pid = mkt_tail(x), n, k, s, so = 16, m, j, a, b, nb, where, got, unm, fs, gp[MKT_GB];
+    uint16_t gn[MKT_GB];
+    int e = 0;
+    *out = SM_PID_NONE;
+    if (!pid)
+        return MKT_E_ROOM;
+    for (n = mkt_cache(rl), k = 0; k < n && !t; k++)
+        if ((rl[k][0] | (uint32_t)rl[k][1] << 8) == (word & 0xFFFF)) {
+            for (s = m = 0; s < 16; s++)
+                if (rl[k][76 + MKT_PL * s + 3] && mkt_same(rl[k] + 76 + MKT_PL * s, our))
+                    so = s, m++;
+            t = m == 1 ? rl[k] : 0;
+        }
+    if (!t)
+        return 0;
+    rec = (uint8_t *)(pid + SM_SQUAD_CAP);
+    if ((e = mkt_records(c, &where, pid, rec, &got)) < 0 || (n = (uint32_t)e, e = mkt_sr_file(x, t, sr)))
+        goto out;
+    for (j = 0; j < n; j++)
+        x->hq[j] = x->w.pl[x->w.cl[c].players[j]].q, x->hrole[j] = x->w.pl[x->w.cl[c].players[j]].role;
+    mkt_frame(n, pid, x->loc, x->hq, x->hrole, (where & 0xFFFF0000u) | (where & 0xFFFF) << 5, sr, 1, x->hout);
+    unm = n >= 32 ? ~0u : (1u << n) - 1;
+    for (j = 0; j < n; j++)                     /* (the shipped and game-origin ones: their records' identity) */
+        for (s = 0; got >> j & 1 && s < 16; s++)
+            if (s != so && t[76 + MKT_PL * s + 3] && mkt_same(t + 76 + MKT_PL * s, rec + MKT_PL * j))
+                unm &= ~(1u << j);
+    for (j = 0; j < n; j = b) {                 /* (the generated ones: any of their candidates, MKT_GB a pass) */
+        for (nb = 0, b = j; b < n && nb < MKT_GB; b++)
+            if (!(got >> b & 1))
+                gp[nb] = pid[b], gn[nb] = x->w.pl[x->w.cl[c].players[b]].nat, nb++;
+        if (nb && (e = mkt_names(nb, gp, gn, o, face, (MktCut *)(o + MKT_NBYTES * MKT_GB))))
+            goto out;
+        for (k = 0, m = j; k < nb; m++) {
+            if (got >> m & 1)
+                continue;
+            for (a = 0; a < MKT_NCAND; a++)
+                for (s = 0; s < 16; s++)
+                    if (s != so && t[76 + MKT_PL * s + 3] && t[76 + MKT_PL * s] == (uint8_t)gn[k]
+                        && mkt_sname(o + MKT_NAMEB * (MKT_NCAND * k + a), t + 76 + MKT_PL * s + 3))
+                        unm &= ~(1u << m);
+            k++;
+        }
+    }
+    for (fs = s = 0; s < 16; s++)               /* (the frame's shown ones among them) */
+        if (x->hout[s] != MKT_NOJ && unm >> x->hout[s] & 1)
+            fs |= 1u << x->hout[s];
+    j = unm && !(unm & (unm - 1)) ? unm : fs && !(fs & (fs - 1)) ? fs
+        : x->hout[so] != MKT_NOJ && unm >> x->hout[so] & 1 ? 1u << x->hout[so] : 0;
+    for (k = 0; j && !(j >> k & 1); k++)
+        ;
+    if (j)
+        *out = pid[k];
+    e = 0;
+out:
+    for (z = (uint8_t *)pid, j = 0; j < (4u + MKT_PL) * SM_SQUAD_CAP; j++)
+        z[j] = 0;
+    return e < 0 ? e : 0;
+}
+#endif
+
 int mkt_sale(const uint8_t *ct, uint32_t buyer, uint32_t slot, int32_t price)
 {
     MktCtx *x = mkt_ctx;
     uint8_t t2[2] = { (uint8_t)buyer, (uint8_t)(buyer >> 8) };
-    uint32_t c, pid, h, d0, skip;
+    uint32_t c, pid, h, d0, skip, g;
     int32_t to = SM_FA;
     int e;
     if (!x || slot >= SM_MKT_HPID)
@@ -977,6 +1095,20 @@ int mkt_sale(const uint8_t *ct, uint32_t buyer, uint32_t slot, int32_t price)
         to = (int32_t)c - 1;
     d0 = mkt_item.dirty;
     mkt_item.dirty = 1;
+#ifndef MKT_RED_SALE
+    if (to >= 0) {                      /* (the buyer's player the game wrote ours over: out of the world, MC 20/11 c) */
+        if ((e = mkt_gone(x, (uint32_t)to, buyer, ct + 76u + MKT_PL * slot, &g)) < 0)
+            x->trrc = e, g = SM_PID_NONE;
+        if (g != SM_PID_NONE && (e = x->abi->note_gone(&x->w, g, to)))
+            x->trrc = e, g = SM_PID_NONE;
+        if (g == SM_PID_NONE)
+            x->hgmiss++;
+        else
+            x->hgone++;
+    }
+#else
+    (void)g;
+#endif
     e = x->abi->note_move(&x->w, pid, to, to < 0 ? 0 : price, (int32_t)x->w.human - 1, 0);
     if (e == SM_E_STATE && to >= 0)     /* (the buyer has SM_SQUAD_CAP players in SmWorld: he leaves all the same) */
         e = x->abi->note_move(&x->w, pid, to = SM_FA, 0, (int32_t)x->w.human - 1, 0);
@@ -987,10 +1119,14 @@ int mkt_sale(const uint8_t *ct, uint32_t buyer, uint32_t slot, int32_t price)
     }
     x->hsell++;
     mkt_h3_forget(x);
+#ifdef MKT_RED_SALE                     /* (e65aae3: the buyer's cached copies rewritten from SmWorld) */
     if (to < 0)
-        mkt_item.dirty = (uint8_t)d0;   /* (no cached record shows the free agents) */
+        mkt_item.dirty = (uint8_t)d0;
     else if ((e = mkt_only(x, buyer, d0)) < 0)
         return x->trrc = e;
+#else
+    mkt_item.dirty = (uint8_t)d0;       /* (the buyer's slots are the game's: no sweep owed, as the BUY's seller) */
+#endif
     return 1;
 }
 
@@ -1002,6 +1138,14 @@ __attribute__((section(".data"))) uint8_t mkt_sw_ct[2] = { 0, 0 };
 int mkt_h3_sweep(uint32_t fresh)
 {
     return mkt_sweep(mkt_sw_rec, mkt_sw_n, mkt_sw_ct, fresh);
+}
+
+__attribute__((unused)) static uint32_t mkt_cache(uint8_t **r)  /* (the sweep's records: the host tests' cache) */
+{
+    uint32_t k;
+    for (k = 0; k < mkt_sw_n && k < MKT_SW_MAX; k++)
+        r[k] = mkt_sw_rec[k];
+    return k;
 }
 #endif
 
@@ -1060,9 +1204,8 @@ extern volatile uint16_t MKT_CURN;      /* (currentTeamNumber) */
 extern uint8_t MKT_CURT[];              /* (currentTeam, a 684-B copy) */
 extern uint8_t MKT_CT[];
 
-int mkt_h3_sweep(uint32_t fresh)
+static uint32_t mkt_cache(uint8_t **r)  /* (the sweep's records: careerworld's cache + currentTeam) */
 {
-    uint8_t *r[MKT_SW_MAX];
     uint32_t n = MKT_NSEL, k;
     if (n > MKT_SW_MAX - 1)
         n = MKT_SW_MAX - 1;
@@ -1070,7 +1213,13 @@ int mkt_h3_sweep(uint32_t fresh)
         r[k] = MKT_SELP + MKT_TEAM * k;
     if (MKT_CURN != 0xFFFFu)
         r[n++] = MKT_CURT;
-    return mkt_sweep(r, n, MKT_CT, fresh);
+    return n;
+}
+
+int mkt_h3_sweep(uint32_t fresh)
+{
+    uint8_t *r[MKT_SW_MAX];
+    return mkt_sweep(r, mkt_cache(r), MKT_CT, fresh);
 }
 
 /* the job change's two sites (MC 16/11 Q4): cseg_942F2's `call cseg_5A6A1` (xleft's xl_job before us: MKT_JOB_PREV,

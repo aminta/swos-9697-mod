@@ -61,3 +61,49 @@ def test_mktpages_trailing():
     assert 'below the last linked byte' in m1 and 'below the last linked byte' in m2 and 'below MKTAGE' in m3, (m1, m2, m3)
     return True, f'{trailing} trailing empty page(s) accepted; empty page at obj4+{swreg.MKTAGE_AT + 0x1000 & ~0xFFF:#x} / ' \
                  f'obj4+{swreg.MKTHOOK_AT + 0x1000 & ~0xFFF:#x} below the last byte refused; end below MKTAGE refused'
+
+
+def test_mktpages_load_prev():
+    """mkthook.load_prev (442c44e, MC 20/11): LoadCareerFile's `call LoadFile` may lead to the original LoadFile or to
+    4.2 team cache 1b+ tc_lfile (trailer.LABELS); red twin: any other target -> mktload's assert (the build FAILs)"""
+    import struct
+    import trailer
+    site, lf0, tcl = 0x2319E, 0xA1000, 0xA3682
+    d1 = bytearray(site + 16)
+    d1[site] = 0xE8
+    struct.pack_into('<i', d1, site + 1, lf0 - (site + 5))
+
+    class P:
+        def __init__(self, t):
+            self.t = t
+
+        def call_target(self, objn, off):
+            assert (objn, off) == (1, site)
+            return self.t
+
+    old = dict(trailer.LABELS)
+    try:
+        trailer.LABELS.clear()
+        assert mkthook.load_prev(P((1, lf0)), site, bytes(d1)) == (1, lf0)          # (no trailer: the original only)
+        trailer.LABELS['tc_lfile'] = (0, tcl)
+        assert mkthook.load_prev(P((1, lf0)), site, bytes(d1)) == (1, lf0)
+        assert mkthook.load_prev(P((1, tcl)), site, bytes(d1)) == (1, tcl)
+        bad = []
+        for t in ((1, tcl + 4), (4, 0x27400), (1, lf0 + 1)):
+            try:
+                mkthook.load_prev(P(t), site, bytes(d1))
+            except AssertionError as e:
+                assert mkthook.TC_LFILE_SHA in str(e), e
+                bad.append(t)
+        assert len(bad) == 3, ('load_prev accepted', bad)
+        trailer.LABELS.clear()
+        try:
+            mkthook.load_prev(P((1, tcl)), site, bytes(d1))
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError('load_prev accepted tc_lfile\'s address with no trailer linked')
+    finally:
+        trailer.LABELS.clear()
+        trailer.LABELS.update(old)
+    return True, f'LoadFile + tc_lfile ({mkthook.TC_LFILE_SHA}) accepted; 3 other targets and tc_lfile without trailer refused'

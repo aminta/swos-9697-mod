@@ -471,6 +471,25 @@ def load_site(p):
     return at
 
 
+TC_LFILE_SHA = 'be904a6'                         # (4.2 team cache 1b+: trailer.py tc_lfile; a change there = re-review)
+
+
+def load_prev(p, site, d1):
+    """LoadCareerFile's `call LoadFile` previous target (MC 14/11 C: the .CAR hashed right after LoadFile returns, so
+    nothing may sit in between that changes the bytes). Allowed: the original LoadFile, or 4.2 team cache 1b+ tc_lfile
+    (trailer.py, be904a6: LSIZE, then `jmp LoadFile` - the buffer as read; a .CAR too long for the stage is not read,
+    ZF = 1 on a stale buffer, and load_trailer refuses it before EN_AFTER, so mkt_loaded never sees that hash; the next
+    load's mkt_load_pre resets). Anything else asserts (MC 20/11: red twin test_mktpages_load_prev)."""
+    import struct
+    import trailer
+    lf = p.call_target(1, site)
+    tcl = trailer.LABELS.get('tc_lfile')
+    assert lf == (1, site + 5 + struct.unpack_from('<i', d1, site + 1)[0]) or (tcl and lf == (1, tcl[1])), \
+        ('mktload: LoadCareerFile call LoadFile already hooked by neither LoadFile nor tc_lfile (4.2 team cache 1b+, '
+         f'{TC_LFILE_SHA}): the hash would see its changes - re-review (MC 20/11)', lf)
+    return lf
+
+
 def load_patch(p, ext, flags):
     """mktload.c at obj4+MKTLOAD_AT (MC 14/11), on mkthook.c's symbols (LABELS): mkt_from = its .MKT reader, the
     career load's callback mkt_loaded (engine.after_process), LoadCareerFile's `call LoadFile` -> mkt_load_name (the
@@ -495,13 +514,7 @@ def load_patch(p, ext, flags):
     ins = instcheck.sites(p)
     d1 = bytes(p.le.obj_bytes(1))
     d7 = sacups.regs(d1)['D7']
-    lf = p.call_target(1, site)                 # MC 14/11 C: the .CAR hashed right after LoadFile returns, so nothing may
-    import trailer                              # sit in between that changes the bytes. The one hook allowed under us: 4.2
-    tcl = trailer.LABELS.get('tc_lfile')        # team cache 1b+ tc_lfile (trailer.py, be904a6) - LSIZE, then `jmp LoadFile`,
-    assert lf == (1, site + 5 + struct.unpack_from('<i', d1, site + 1)[0]) or (tcl and lf == (1, tcl[1])), \
-        ('mktload: LoadCareerFile call LoadFile already hooked: the hash would see its changes', lf)   # the buffer as
-    #  read; a .CAR too long for the stage is not read (ZF = 1, a stale buffer hashed) and load_trailer refuses it before
-    #  EN_AFTER, so mkt_loaded never sees that hash (tc_lchk: the game's failure path; the next load's mkt_load_pre resets)
+    lf = load_prev(p, site, d1)
     ext = dict(ext, swe_recover=swefile.LABELS['swe_recover'])
     ext.update({k: LABELS[k][:2] for k in ('mkt_ctx', 'mkt_err', 'mkt_line', 'mkt_item', 'mkt_car', 'mkt_from',
                                            'mkt_dpmi', 'mkt_pass', 'mkt_start', 'mkt_stop', 'mkt_hpid', 'mkt_car_name',

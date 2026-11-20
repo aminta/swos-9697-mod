@@ -35934,9 +35934,14 @@ def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False
     x2 = TRANQUILLO, 2 FIRE x3 = the whole cycle back to DISATTIVATO), then
     the timed save NAME (mkt_timed_save) at CYCLES = MKT_CYCLES. keep(s) after the save (the session still up).
     Returns (ticks, .CAR path) or None."""
-    global SPP_STEP
+    global SPP_STEP, SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP
     old, old_step = os.environ.get('CYCLES'), SPP_STEP
     os.environ['CYCLES'] = old or MKT_CYCLES
+    nl = spp and bool(os.environ.get('MKT_SPP_NOLATCH'))     # (4.3 harness: MKT_SPP_NOLATCH=1 = the no-latch flow (keys held
+    nl_old = (os.environ.get('SWOSTEST_SPP_NOLATCH'), SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP)   # SPP_HOLD, one tap at a time,
+    if nl:                                      #  as euro_swospp), the default stays the latch flow + its ESCI-back)
+        os.environ['SWOSTEST_SPP_NOLATCH'] = '1'
+        SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP = 3, SPP_CONTI_HOLD, SPP_PM_HOLD, True
     files = dict(files, **{'SETUP.DAT': setup_file(name, 0)})   # (World 2026-27 the default: CARRIERA's world)
     SPP_STEP = SPP_STEP or spp                  # (SWOS++: press() one tap at a time, as tac_name_swospp)
     try:
@@ -35983,6 +35988,12 @@ def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False
             return ticks, car
     finally:
         SPP_STEP = old_step
+        if nl:
+            SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP = nl_old[1:]
+            if nl_old[0] is None:
+                os.environ.pop('SWOSTEST_SPP_NOLATCH', None)
+            else:
+                os.environ['SWOSTEST_SPP_NOLATCH'] = nl_old[0]
         if old is None:
             os.environ.pop('CYCLES', None)
         else:

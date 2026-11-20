@@ -201,6 +201,10 @@ def world_entries(data_dir=None):
         names = sorted(set(names) | {'STRMAP41.DAT'})              # buildrel.sh writes it once the 4.1 names are pinned)
     if os.path.exists(os.path.join(data_dir, 'FRSS.DAT')):       # (4.2 frstr.py: the friendlies' strength tables, every
         names = sorted(set(names) | {'FRSS.DAT'})                  # world; patch_exe writes it, buildrel.sh asserts it)
+    mkt = [n for n in ('MARKET.BIN', 'PIDMAP.W5', 'NAMES.W5', 'SMW5.DAT') if os.path.exists(os.path.join(data_dir, n))]
+    assert len(mkt) in (0, 4), f'4.3 market DATA files: all four or none, {data_dir} has {mkt}'
+    names = sorted(set(names) | set(mkt))                          # (4.3 cpumarket/mktdata.py: the CPU market's files,
+    #                                                                 a build that links the market; buildrel.sh writes them)
     names = sorted(set(names) | {n for n in os.listdir(data_dir)      # (4.0.6 stadium.py: the stadium names, one
                                  if re.fullmatch(r'STAD(TEAM|TMW\d)\.DAT', n)})   # file per team-file namespace)
     rows = [(n, None, os.path.relpath(os.path.join(data_dir, n), ROOT), 'DATA/' + n) for n in names

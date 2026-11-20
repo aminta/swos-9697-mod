@@ -24501,6 +24501,62 @@ def lineup_roles():
     return (not errs), msg + ('' if not errs else '; ' + ' | '.join(errs)[:600])
 
 
+def market_buy(s, mode, market, errs, info):
+    """(foreign_buy's steps, shared with mkt_rel_buy) TRASFERIMENTI > ACQUISTA GIOCATORE > VISUAL. MERCATO <market> >
+    ELENCA, the first listed player (FOREIGNBUY_ROW), FAI UN'OFFERTA > CONFERMA OFFERTA (OFFRI DI PIU' until accepted),
+    back to the career menu. -> {'offer': the offer screen's entries, 'seller': its club}, or {'fail': (False, msg)} when
+    the game exited at the pick"""
+    import re as _re
+    walk(s, 'TRASFERIMENTI', 3)
+    walk(s, 2, 3)                              # ACQUISTA GIOCATORE
+    scr = s.screen()
+    walk(s, next(e[0] for e in scr.entries if e[1] and ('VISUAL. MERCATO ' + market) in e[1]), 3)
+    walk(s, 7, 3)                              # ELENCA
+    scr = s.screen()
+    row = int(os.environ.get('FOREIGNBUY_ROW', 0)) or next(e[0] for e in scr.entries if 10 <= e[0] < 20 and not e[2])
+    who = f'list row {row}'
+    for k in (scr.path(row) or []):
+        s.send(k + ' dump:0.5')
+    try:
+        s.send('fire dump:4')
+    except AssertionError as e:
+        return {'fail': (False, f'{mode}: the game exited at the pick of the first foreign-market player ({who}): {e}')}
+    if s.result.outcome != 'dump':
+        return {'fail': (False, f'{mode}: the game exited at the pick of the first foreign-market player ({who}): {s.result.outcome}')}
+    tx = s.screen().texts()
+    check("FAI UN'OFFERTA" in tx, f'{mode}: no offer screen after the pick ({who}): {tx[:6]}', errs)
+    info.append(f'{mode}: picked {who}')
+    offer = [e[1] for e in s.screen().entries if e[0] >= 20 and e[1] and e[1] != 'STDMENUTEXT']
+    seller = next((x[3:].split(' IN CAMBIO')[0] for x in tx if x.startswith('DA ')), None)
+    info.append(f'{mode}: offer screen: {offer}, seller {seller}')
+    raise_n = 10
+    for _ in range(10):                        # a generous bid (fire+right = +100,000 each), CONFERMA OFFERTA; a counter
+        scr = s.screen()                       # ('A MENO CHE L'OFFERTA AUMENTI DI L300,000M'): OFFRI DI PIU' + that much
+        tx = scr.texts()
+        if "FAI UN'OFFERTA" in tx:
+            s.send(' '.join(['fire+right'] * raise_n) + ' dump:1')
+            info.append(f'{mode}: bid {next((e[1] for e in s.screen().entries if e[0] == 9), None)}')
+            walk(s, s.screen().find('CONFERMA OFFERTA', exact=True), 3)
+            raise_n = 0
+            continue
+        more = next((_re.search(r'AUMENTI DI L([\d,]+)M', x) for x in tx if 'AUMENTI DI' in x), None)
+        if "OFFRI DI PIU'" in tx:
+            raise_n = (int(more.group(1).replace(',', '')) // 100000 + 1) if more else 5
+            walk(s, scr.find("OFFRI DI PIU'", exact=True), 3)
+            continue
+        break
+    ans = s.screen().texts()
+    info.append(f'{mode}: answer {ans[:6]}')
+    said = next((_re.search(r"IL CLUB (.+) E' LIETO", x) for x in ans if "E' LIETO" in x), None)
+    if said and seller:
+        check(said.group(1) == seller, f'{mode}: the offer was to {seller}, the answer comes from {said.group(1)}', errs)
+    for _ in range(6):                         # leave the market screens
+        if 'PROSS. PARTITA' in s.screen().texts():
+            break
+        press(s, s.screen(), 'CONTINUA', 3) or press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+    return {'offer': offer, 'seller': seller}
+
+
 def foreign_buy(exe, mode, market='STRANIERO'):
     """A market purchase on a RELEASE exe (market STRANIERO = the foreign one, NAZIONALE; mode '2627': the World 2026-27 career at INTER; '9697': a real 1996-97
     JUVENTUS career): TRASFERIMENTI > ACQUISTA GIOCATORE > VISUAL. MERCATO STRANIERO > ELENCA, the first listed player,
@@ -24548,53 +24604,10 @@ def foreign_buy(exe, mode, market='STRANIERO'):
             want_season = 'CAMP. 2026/27'
         check(any(x.startswith(want_season) for x in s.screen().texts()), f'{mode}: career screen {s.screen().texts()[:4]}', errs)
         n0 = squad_n(s)
-        walk(s, 'TRASFERIMENTI', 3)
-        walk(s, 2, 3)                              # ACQUISTA GIOCATORE
-        scr = s.screen()
-        walk(s, next(e[0] for e in scr.entries if e[1] and ('VISUAL. MERCATO ' + market) in e[1]), 3)
-        walk(s, 7, 3)                              # ELENCA
-        scr = s.screen()
-        row = int(os.environ.get('FOREIGNBUY_ROW', 0)) or next(e[0] for e in scr.entries if 10 <= e[0] < 20 and not e[2])
-        who = f'list row {row}'
-        for k in (scr.path(row) or []):
-            s.send(k + ' dump:0.5')
-        try:
-            s.send('fire dump:4')
-        except AssertionError as e:
-            return False, f'{mode}: the game exited at the pick of the first foreign-market player ({who}): {e}'
-        if s.result.outcome != 'dump':
-            return False, f'{mode}: the game exited at the pick of the first foreign-market player ({who}): {s.result.outcome}'
-        tx = s.screen().texts()
-        check("FAI UN'OFFERTA" in tx, f'{mode}: no offer screen after the pick ({who}): {tx[:6]}', errs)
-        info.append(f'{mode}: picked {who}')
-        offer = [e[1] for e in s.screen().entries if e[0] >= 20 and e[1] and e[1] != 'STDMENUTEXT']
-        seller = next((x[3:].split(' IN CAMBIO')[0] for x in tx if x.startswith('DA ')), None)
-        info.append(f'{mode}: offer screen: {offer}, seller {seller}')
-        raise_n = 10
-        for _ in range(10):                        # a generous bid (fire+right = +100,000 each), CONFERMA OFFERTA; a counter
-            scr = s.screen()                       # ('A MENO CHE L'OFFERTA AUMENTI DI L300,000M'): OFFRI DI PIU' + that much
-            tx = scr.texts()
-            if "FAI UN'OFFERTA" in tx:
-                s.send(' '.join(['fire+right'] * raise_n) + ' dump:1')
-                info.append(f'{mode}: bid {next((e[1] for e in s.screen().entries if e[0] == 9), None)}')
-                walk(s, s.screen().find('CONFERMA OFFERTA', exact=True), 3)
-                raise_n = 0
-                continue
-            more = next((_re.search(r'AUMENTI DI L([\d,]+)M', x) for x in tx if 'AUMENTI DI' in x), None)
-            if "OFFRI DI PIU'" in tx:
-                raise_n = (int(more.group(1).replace(',', '')) // 100000 + 1) if more else 5
-                walk(s, scr.find("OFFRI DI PIU'", exact=True), 3)
-                continue
-            break
-        ans = s.screen().texts()
-        info.append(f'{mode}: answer {ans[:6]}')
-        said = next((_re.search(r"IL CLUB (.+) E' LIETO", x) for x in ans if "E' LIETO" in x), None)
-        if said and seller:
-            check(said.group(1) == seller, f'{mode}: the offer was to {seller}, the answer comes from {said.group(1)}', errs)
-        for _ in range(6):                         # leave the market screens
-            if 'PROSS. PARTITA' in s.screen().texts():
-                break
-            press(s, s.screen(), 'CONTINUA', 3) or press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+        x = market_buy(s, mode, market, errs, info)
+        if 'fail' in x:
+            return x['fail']
+        offer = x['offer']
         n1 = squad_n(s)
         info.append(f'{mode}: squad {n0} -> {n1}')
         if n0 is not None and n1 is not None:
@@ -40208,6 +40221,57 @@ def mkt_h3_9697():
             f'with the same seed - noise)' if ui_skip else ' (dseg_D6F98 included: the same in two plain runs)')
             if not diff else '')
     return not errs, '; '.join(errs + [i for i in info if i])
+
+
+@scenario
+def mkt_rel_buy():
+    """4.3 rc (MC 20/11 ruling A proof + the BUY hook on a release exe): MKT_BUILD = a RELEASE SWOS dir (buildrel.sh with
+    swe.MARKET: obj4's trailing pages trimmed, the four market DATA files from cpumarket/mktdata.py) whose ITALIAN.EXE has
+    ITALIAN.syms.json beside it (the same exe rebuilt with HOSTTEST_SYMS, cmp-identical); MKT_DATA = its DATA. A new
+    World 2026-27 career REALISTICO (mkt_career, MKT_TEAM), on the career menu a NATIONAL market purchase (market_buy:
+    the first listed player, foreign_buy's steps), then SALVA CARRIERA (the timed save). PASS: the market on after the
+    start (mkt_ctx != 0), the offer accepted, the BUY hook noted it (MktCtx hbuy >= 1, or hmiss for a player outside
+    the world - reported), trrc 0. IT only; SKIP without MKT_BUILD."""
+    x = it_only('mkt_rel_buy')
+    if x:
+        return x
+    if not os.environ.get('MKT_BUILD'):
+        return True, 'SKIP: MKT_BUILD (a market release SWOS dir with ITALIAN.syms.json) not set'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkthook
+    errs, info = [], []
+    b = mkt_build()
+    if not os.path.exists(os.path.join(b, 'ITALIAN.syms.json')):
+        return False, f'{b}: no ITALIAN.syms.json (rebuild ITALIAN.EXE with HOSTTEST_SYMS=1, cmp-identical)'
+    files = mkt_files(b)
+    sy = mkt_syms(b)
+    off = mkthook.ctx_off('hbuy', 'hsell', 'hmiss', 'trrc')
+    got = {}
+
+    def started(s):
+        x = market_buy(s, '2627', 'NAZIONALE', errs, info)
+        got.update(x)
+        if 'fail' in x:
+            errs.append(x['fail'][1])
+        tx = s.screen().texts()
+        info.append(f'back on {tx[:3]}')
+
+    def keep(s):
+        r = s.result
+        ctx = struct.unpack('<I', r.read(r.lin(sy['mkt_ctx']), 4))[0]
+        if not check(ctx, 'the market is off after the start (mkt_ctx 0)', errs):
+            return
+        hb, hs, hm, rc = (struct.unpack('<I', r.read(ctx + off[k], 4))[0] for k in ('hbuy', 'hsell', 'hmiss', 'trrc'))
+        rc = rc - (1 << 32) if rc >= 1 << 31 else rc
+        info.append(f'MktCtx: hbuy {hb}, hsell {hs}, hmiss {hm}, trrc {rc}')
+        check(hb + hm >= 1, 'the BUY hook saw no purchase (hbuy + hmiss 0)', errs)
+        check(rc == 0, f'trrc {rc} (a BUY / SALE hook error)', errs)
+
+    r = mkt_career('mkt_rel_buy', b, files, 0, keep, errs, info, timeout=1200, started=started)
+    check(r, 'the career start / save did not complete', errs)
+    if got.get('offer'):
+        info.append(f'bought {got["offer"]} from {got.get("seller")}')
+    return not errs, '; '.join(errs + info)
 
 
 @scenario

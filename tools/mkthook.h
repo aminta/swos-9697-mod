@@ -85,7 +85,17 @@ typedef struct {
     uint32_t hgone, hgmiss;             /* the SALE's overwritten player (MC 20/11 c): the buyer's player cseg_56129
                                            wrote ours over, noted gone (sm_note_gone: out of the world); sales to a
                                            market club where no such player was resolved (nothing noted gone) */
+    uint32_t hgfull;                    /* the BUY's invented players sm_note_game refused (MC 20/11: the store full,
+                                           SM_E_FULL): the seller's slot keeps the game's record, unnoted - never a
+                                           plain generated player (a NAMES.W5 name would rename him) */
+    uint32_t gpick, gslot, gat, gpid;   /* the SALE's pick (MC 20/11, item 2): cseg_56129's own choice, read where it
+                                           has chosen and not yet copied - the buyer's team word + 1 (0: none pending),
+                                           the slot it overwrites (| MKT_GEMPTY: an empty one), that record's address,
+                                           its player's pid by identity (SM_PID_NONE: not resolved) */
+    uint32_t hgslot;                    /* (self-check: sales where the pick's slot is not the one slot of that record
+                                           showing our player after the game's copy) */
 } MktCtx;
+#define MKT_GEMPTY 0x100u
 
 static inline void mkt_h3_forget(MktCtx *x)    /* (the world replaced or changed: every memo entry stale) */
 {

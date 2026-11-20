@@ -138,7 +138,7 @@ typedef struct {
     uint8_t   *game;                   /* host (ABI 8, MC 20/11): game_cap entries of SM_GAME_REC B - the game-origin
                                           players' records (u32 pid LE + the game's 38-B record), ngame used, in the
                                           order sm_note_game made them; saved in NAME.MKT (format 3). NULL / cap 0: no
-                                          store (sm_note_game makes plain generated players, SM_MORE) */
+                                          store (sm_note_game refuses: SM_E_FULL, MC 20/11) */
     uint16_t   ngame, game_cap;        /* (sm_init sets ngame 0; the NAME.MKT reader sets it from the file) */
 } SmWorld;
 
@@ -276,10 +276,11 @@ int  sm_note_new(SmWorld *w, uint32_t club, uint16_t nat, uint16_t born, uint8_t
    human's purchase. As sm_note_new otherwise - pid next_pid (*pid out), last in the club's arrival order, SM_F_GEN
    (+ SM_F_NEW in an open window, nnew), no draw, no SmMove - plus SM_F_GAME: rec (the game's 38-B record: nat +0,
    name +3..+24, the fields) is kept in w->game, so the host shows him with the game's identity for life. The store
-   full: an entry of a player no longer in the world (retired / gone / compacted) is reused, else he is made a plain
-   generated player and SM_MORE is returned (the host's names). SM_E_ARG: a club past nc or a HUMAN club (its players
-   come in through sm_note_new), no rec / no name (+3 == 0), a bad role / q; SM_E_FULL: no room in pl; SM_E_STATE: the
-   club is full; SM_E_OPEN in a season end or with a buyer half done. */
+   full: an entry of a player no longer in the world (retired / gone / compacted) is reused, else the call is REFUSED
+   (SM_E_FULL, nothing made: MC 20/11 - never a plain generated player, whose host name would rename the game's; the
+   host leaves the game's record unnoted and counts it). SM_E_ARG: a club past nc or a HUMAN club (its players come in
+   through sm_note_new), no rec / no name (+3 == 0), a bad role / q; SM_E_FULL: no room in pl, or the store full / no
+   store; SM_E_STATE: the club is full; SM_E_OPEN in a season end or with a buyer half done. */
 int  sm_note_game(SmWorld *w, uint32_t club, const uint8_t *rec, uint16_t born, uint8_t role, uint16_t q, uint32_t *pid);
 /* a CPU club's player the GAME deleted (ABI 8, MC 20/11): cseg_56129 writes the human's sold player over the buyer's
    weakest same-position slot, and the player there ceases to exist. pid leaves club from_seen (a CPU club: not the

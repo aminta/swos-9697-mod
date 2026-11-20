@@ -248,7 +248,7 @@ def patch(p):
 H3_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkth3.c')
 H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mkt_names', 'mkt_h3_team', 'mkt_h3_file',
             'mkt_h3_load', 'mkt_h3_sweep', 'mkt_h1', 'mkt_h3job', 'mkt_job_begin', 'mkt_job_end',
-            'mkt_sold', 'mkt_sale_s', 'mkt_rm_s', 'mkt_buy', 'mkt_buy_end', 'mkt_sale']
+            'mkt_sold', 'mkt_sale_s', 'mkt_rm_s', 'mkt_pick_s', 'mkt_buy', 'mkt_buy_end', 'mkt_sale', 'mkt_sale_pick']
 
 
 def h3_patch(p, ext, flags, at):
@@ -288,10 +288,12 @@ def h3_patch(p, ext, flags, at):
     p.branch(1, tr['sold'], 0xE8, *syms['mkt_sold'][:2])    # cseg_56379's tail (SOLD_SITE): BUY first, the chain after
     p.branch(1, tr['sale'], 0xE8, *syms['mkt_sale_s'][:2])  # cseg_56129's `call cseg_52EA6`: SALE, then the removal
     p.branch(1, tr['rm'], 0xE8, *syms['mkt_rm_s'][:2], 6)   # cseg_52EA6's first instruction (xleft's call): any removal
+    p.remove(1, tr['pick'] + 1)                             # cseg_56129's `mov eax, A2` (its absolute address) -> call
+    p.branch(1, tr['pick'], 0xE8, *syms['mkt_pick_s'][:2])  #  mkt_pick_s: the slot it overwrites, then that mov
     print(f'exe: CPU market h3 (mkth3.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTAGE_END - end} B left to '
           f'MKTAGE_END {swreg.MKTAGE_END:#x} for the age on screen); H3-file GetTeamPointer obj1+{site:#x}; h1 '
           f'cseg_942F2 obj1+{js["job"]:#x}, H3-job jmp obj1+{js["tail"]:#x} (cseg_5DB56 callers {[hex(c) for c in js["calls"]]}); '
-          f'BUY cseg_56379 obj1+{tr["sold"]:#x}, SALE cseg_56129 obj1+{tr["sale"]:#x}, removal cseg_52EA6 obj1+{tr["rm"]:#x}')
+          f'BUY cseg_56379 obj1+{tr["sold"]:#x}, SALE cseg_56129 obj1+{tr["sale"]:#x} pick obj1+{tr["pick"]:#x}, removal cseg_52EA6 obj1+{tr["rm"]:#x}')
     return end
 
 
@@ -363,8 +365,19 @@ def trade_sites(p):
     assert use and all(b[e[0] + u - 2:e[0] + u] == b'\x66\xa1' for u in use), ('mkth3 trade: cseg_56129 writes D6', use)
     for o in (mk['sold'], sale):
         assert bytes(p.get(1, o, 1)) == b'\xe8', ('mkth3 trade: site rewritten by another hook', hex(o))
+    # pick (MC 20/11, item 2): cseg_56129's end of its search - `cmp byte D3, 0FFh; jz <next position>` (D3 0FFh: no
+    # slot of this position) then `mov eax, A2; mov A0, eax; mov eax, A3; mov A1, eax` (the copy from our record A2
+    # into the chosen one A3; D1 = its slot): the `mov eax, A2`, the one place the game has chosen and not yet written
+    A0 = r['A0']
+    A1, A2, A3 = A0 + 4, A0 + 8, A0 + 12
+    D3 = D0 + 12
+    pick = [sale - 0x260 + x.start(1) for x in re.finditer(rb'\x80\x3d' + pk(D3) + rb'\xff(?:\x0f\x84....|\x74.)(\xa1' + pk(A2)
+                                                       + rb')\xa3' + pk(A0) + rb'\xa1' + pk(A3) + rb'\xa3' + pk(A1), b, re.S)]
+    assert len(pick) == 1 and sale - 0x260 + e[0] < pick[0] < sale, ('mkth3 trade: cseg_56129 pick', [hex(x) for x in pick])
+    assert bytes(p.get(1, pick[0], 5)) == b'\xa1' + struct.pack('<I', A2) and p.target(1, pick[0] + 1) == (2, A2), \
+        ('mkth3 trade: the pick site rewritten by another hook', hex(pick[0]), bytes(p.get(1, pick[0], 5)).hex())
     return {'sold': mk['sold'], 'getplayer': gp, 'sale': sale, 'rm': rm, 'rm_call': bytes(p.get(1, rm, 1)) == b'\xe8',
-            'D0': D0}
+            'D0': D0, 'pick': pick[0]}
 
 
 def job_sites(p):

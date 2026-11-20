@@ -122,7 +122,8 @@ ROOTS = ['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err
          'mkt_load_car', 'mkt_restart_in', 'mkt_from_mkt', 'mkt_from', 'mkt_load_rc', 'mkt_load_fnv', 'mkt_boxes', 'mkt_mk', 'mkt_wbuf',
          'mkt_car_hash', 'mkt_car_mem', 'mkt_wait', 'mkt_waits', 'mkt_waitp', 'mkt_rowseen', 'mkt_frame', 'mkt_names', 'mkt_h3_team',
          'mkt_sweep', 'mkt_h3_sweep', 'mkt_sw_rec', 'mkt_sw_n', 'mkt_sw_ct', 'mkt_sweep_one',
-         'mkt_job_begin', 'mkt_job_end', 'mkt_job', 'mkt_job_team', 'mkt_buy', 'mkt_buy_end', 'mkt_sale', 'mkt_callup']
+         'mkt_job_begin', 'mkt_job_end', 'mkt_job', 'mkt_job_team', 'mkt_buy', 'mkt_buy_end', 'mkt_sale', 'mkt_callup',
+         'mkt_sale_pick']
 HOST_ONLY = ('mkt_sw_rec', 'mkt_sw_n', 'mkt_sw_ct', 'mkt_sweep_one')   # (mkth3.c without MKT_SITES: the host cache + switch)
 
 

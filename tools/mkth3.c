@@ -896,6 +896,12 @@ static int mkt_only(MktCtx *x, uint32_t word, uint32_t d0)   /* one club's cache
 #if defined(MKT_RED_SALE) && defined(MKT_SITES)
 #error "MKT_RED_SALE: the host tests' red twin of e65aae3's SALE (the buyer rewritten from SmWorld), never in an exe"
 #endif
+#if defined(MKT_RED_GFULL) && defined(MKT_SITES)
+#error "MKT_RED_GFULL: the host tests' red twin of f1d9d3a's full store (a plain generated player), never in an exe"
+#endif
+#if defined(MKT_RED_PICK) && defined(MKT_SITES)
+#error "MKT_RED_PICK: the host tests' red twin of 8b03902's SALE (the overwritten player guessed by the frame), never in an exe"
+#endif
 
 static int mkt_take(const uint8_t *ct, const uint8_t *sr, uint32_t team, uint32_t slot, int32_t price, uint32_t b)
 {
@@ -977,13 +983,25 @@ int mkt_buy_end(const uint8_t *sr)
                                  mkt_role8[sr[26] >> 5], (uint16_t)(q > SM_Q_MAX16 ? SM_Q_MAX16 : q), &pid);
             x->w.human2 = (uint16_t)h2;
 #else
-            (void)h2;
             e = x->abi->note_game(&x->w, c - 1, sr, (uint16_t)(MKT_BORN_MISSING + x->w.season - 1u),
                                   mkt_role8[sr[26] >> 5], (uint16_t)(q > SM_Q_MAX16 ? SM_Q_MAX16 : q), &pid);
-            if (e == SM_MORE)           /* (the store full: a plain generated player, the h3 names) */
-                e = 0;
+#ifdef MKT_RED_GFULL                    /* (f1d9d3a's fallback: the store full -> a plain generated player) */
+            if (e == SM_E_FULL) {
+                h2 = x->w.human2;
+                x->w.human2 = (uint16_t)c;
+                e = x->abi->note_new(&x->w, c - 1, sr[0], (uint16_t)(MKT_BORN_MISSING + x->w.season - 1u),
+                                     mkt_role8[sr[26] >> 5], (uint16_t)(q > SM_Q_MAX16 ? SM_Q_MAX16 : q), &pid);
+                x->w.human2 = (uint16_t)h2;
+            }
+#else
+            (void)h2;
 #endif
-            if (e)
+#endif
+            if (e == SM_E_FULL) {       /* (MC 20/11: refused - the slot keeps the game's record, unnoted: he exists
+                                           once, in the game's bytes, never renamed by a NAMES.W5 name) */
+                x->hgfull++;
+                e = 1;
+            } else if (e)
                 x->trrc = e, e = MKT_E_INIT;
             else {
                 x->hnew++;
@@ -998,17 +1016,17 @@ int mkt_buy_end(const uint8_t *sr)
 #endif
 }
 
-/* the SALE's overwritten player (MC 20/11 c): cseg_56129 wrote our sold player over buyer c's weakest same-position
-   slot (word: its team word, our: our record). The overwritten record is gone by the SALE site (cseg_56129's last
-   call: the copy and AddCareerPoolPlayer are behind it), so he is found by identity, after the overwrite: t = the
-   buyer's cached record that shows our player in exactly one slot so (the game wrote that copy); c's SmWorld players
-   (shipped and game-origin: their records, mkt_records; generated: their NAMES.W5 candidates, mkt_names) that no other
-   slot of t shows are the hidden ones + the overwritten one. One such player: him; else the one the frame (mkt_frame,
-   the shipped roles) shows - the only frame-shown one among them, or the one in slot so. None: SM_PID_NONE (nothing
-   noted gone, hgmiss). Returns 0 or MKT_E_*; the scratch (the arena's tail, loc .. ent) as mkt_h3_team's. */
+/* the SALE's overwritten player (MC 20/11 c; item 2 of MC's ruling on 8b03902): cseg_56129 writes our sold player over
+   buyer c's weakest same-position slot. mkt_sale_pick runs inside cseg_56129 where the game has CHOSEN that slot and
+   not yet copied (its `mov eax, A2` after the search: D1 = the slot, A3 + 76 = its record, D6 = the buyer's word): the
+   slot and the record's address are recorded as the game has them, and the player in it is resolved by identity on
+   the record itself, before it is overwritten (mkt_whose: club c's SmWorld players - shipped / game-origin by their
+   records, generated ones by their NAMES.W5 candidates; exactly one match, else SM_PID_NONE: nothing noted gone,
+   hgmiss - never a guess, CONVENTIONS 14a). mkt_sale (the SALE site, after the copy) notes him gone; its self-check:
+   the recorded record now shows our player, in that one slot of its team record (else hgslot). */
 static uint32_t mkt_cache(uint8_t **r);
 
-#ifndef MKT_RED_SALE
+#ifdef MKT_RED_PICK                    /* (8b03902's mkt_gone: the overwritten player guessed after the copy) */
 static int mkt_gone(MktCtx *x, uint32_t c, uint32_t word, const uint8_t *our, uint32_t *out)
 {
     uint8_t *rl[MKT_SW_MAX], *t = 0, *rec, *z, *o = (uint8_t *)x->loc, sr[16], face[MKT_GB];
@@ -1072,11 +1090,69 @@ out:
 }
 #endif
 
+/* club c's player whose identity record r shows: shipped / game-origin players by their records (mkt_same), generated
+   ones by any of their NAMES.W5 candidates (nationality + name); *out = the one match, else SM_PID_NONE (none, or more
+   than one: never chosen). Returns 0 or MKT_E_*; the scratch as mkt_who's */
+static int mkt_whose(MktCtx *x, uint32_t c, const uint8_t *r, uint32_t *out)
+{
+    uint8_t *rec, *z, *o = (uint8_t *)x->loc, face[MKT_GB];
+    uint32_t *pid = mkt_tail(x), n, j, b, k, a, nb, m = 0, where, got, gp[MKT_GB];
+    uint16_t gn[MKT_GB];
+    int e;
+    *out = SM_PID_NONE;
+    if (!pid)
+        return MKT_E_ROOM;
+    rec = (uint8_t *)(pid + SM_SQUAD_CAP);
+    if ((e = mkt_records(c, &where, pid, rec, &got)) < 0)
+        goto out;
+    n = (uint32_t)e, e = 0;
+    for (j = 0; j < n; j++)
+        if (got >> j & 1 && mkt_same(r, rec + MKT_PL * j))
+            *out = pid[j], m++;
+    for (j = 0; j < n; j = b) {                 /* (the generated ones: MKT_GB a pass) */
+        for (nb = 0, b = j; b < n && nb < MKT_GB; b++)
+            if (!(got >> b & 1))
+                gp[nb] = pid[b], gn[nb] = x->w.pl[x->w.cl[c].players[b]].nat, nb++;
+        if (nb && (e = mkt_names(nb, gp, gn, o, face, (MktCut *)(o + MKT_NBYTES * MKT_GB))))
+            goto out;
+        for (k = 0; k < nb; k++)
+            for (a = 0; a < MKT_NCAND; a++)
+                if (r[0] == (uint8_t)gn[k] && mkt_sname(o + MKT_NAMEB * (MKT_NCAND * k + a), r + 3)) {
+                    *out = gp[k], m++;
+                    break;
+                }
+    }
+    if (m != 1)
+        *out = SM_PID_NONE;
+out:
+    for (z = (uint8_t *)pid, j = 0; j < (4u + MKT_PL) * SM_SQUAD_CAP; j++)
+        z[j] = 0;
+    return e < 0 ? e : 0;
+}
+
+int mkt_sale_pick(uint32_t buyer, uint32_t slot, const uint8_t *r)
+{
+    MktCtx *x = mkt_ctx;
+    uint8_t t2[2] = { (uint8_t)buyer, (uint8_t)(buyer >> 8) };
+    uint32_t c;
+    int e;
+    if (!x)
+        return 0;
+    x->gpick = 0, x->gpid = SM_PID_NONE;
+    if (slot >= 16 || !r || !(c = mkt_club_any(t2)) || c == x->w.human || c == x->w.human2)
+        return 0;
+    x->gpick = (buyer & 0xFFFF) + 1, x->gslot = slot | (r[3] ? 0 : MKT_GEMPTY), x->gat = (uint32_t)(uintptr_t)r;
+    if (r[3] && (e = mkt_whose(x, c - 1, r, &x->gpid)) < 0)
+        x->trrc = e;
+    return 1;
+}
+
 int mkt_sale(const uint8_t *ct, uint32_t buyer, uint32_t slot, int32_t price)
 {
     MktCtx *x = mkt_ctx;
     uint8_t t2[2] = { (uint8_t)buyer, (uint8_t)(buyer >> 8) };
-    uint32_t c, pid, h, d0, skip, g;
+    uint32_t c, pid, h, d0, skip, g, s, m, so;
+    const uint8_t *t;
     int32_t to = SM_FA;
     int e;
     if (!x || slot >= SM_MKT_HPID)
@@ -1097,18 +1173,33 @@ int mkt_sale(const uint8_t *ct, uint32_t buyer, uint32_t slot, int32_t price)
     mkt_item.dirty = 1;
 #ifndef MKT_RED_SALE
     if (to >= 0) {                      /* (the buyer's player the game wrote ours over: out of the world, MC 20/11 c) */
+#ifdef MKT_RED_PICK
         if ((e = mkt_gone(x, (uint32_t)to, buyer, ct + 76u + MKT_PL * slot, &g)) < 0)
             x->trrc = e, g = SM_PID_NONE;
-        if (g != SM_PID_NONE && (e = x->abi->note_gone(&x->w, g, to)))
+        (void)s, (void)m, (void)so, (void)t;
+#else
+        g = SM_PID_NONE;                /* (the pick's record: our player now, in its one slot - else hgslot) */
+        if (x->gpick == (buyer & 0xFFFF) + 1) {
+            t = (const uint8_t *)(uintptr_t)x->gat - 76u - MKT_PL * (x->gslot & 0xFF);
+            for (so = 16, m = s = 0; s < 16; s++)
+                if (t[76u + MKT_PL * s + 3] && mkt_same(t + 76u + MKT_PL * s, ct + 76u + MKT_PL * slot))
+                    so = s, m++;
+            if (m != 1 || so != (x->gslot & 0xFF))
+                x->hgslot++;
+            g = x->gslot & MKT_GEMPTY ? MKT_NOKEY : x->gpid;
+        }
+#endif
+        if (g != SM_PID_NONE && g != MKT_NOKEY && (e = x->abi->note_gone(&x->w, g, to)))
             x->trrc = e, g = SM_PID_NONE;
         if (g == SM_PID_NONE)
             x->hgmiss++;
-        else
+        else if (g != MKT_NOKEY)        /* (an empty slot overwritten: nobody left) */
             x->hgone++;
     }
 #else
-    (void)g;
+    (void)g, (void)s, (void)m, (void)so, (void)t;
 #endif
+    x->gpick = 0;
     e = x->abi->note_move(&x->w, pid, to, to < 0 ? 0 : price, (int32_t)x->w.human - 1, 0);
     if (e == SM_E_STATE && to >= 0)     /* (the buyer has SM_SQUAD_CAP players in SmWorld: he leaves all the same) */
         e = x->abi->note_move(&x->w, pid, to = SM_FA, 0, (int32_t)x->w.human - 1, 0);
@@ -1240,7 +1331,8 @@ __asm__(".globl mkt_h3job\nmkt_h3job:\n\tcall MKT_5DB56\n\tpushfl\n\tpushal\n\tp
    16.., the call cseg_56615 makes next), every pseudo register put back -, the chain (cpurefill -> xleft -> xtra ->
    cseg_56615), then mkt_buy_end on that slot read again by GetPlayer (only when a replacement is pending: touch).
    mkt_sale_s = cseg_56129's `pop D1; call cseg_52EA6` (D6 the buyer's word, D1 our
-   slot), mkt_rm_s = cseg_52EA6's first instruction (xleft's 6-byte call, chained): mkt_sale, then the previous
+   slot), mkt_pick_s = cseg_56129's `mov eax, A2` right after its search (the slot it overwrites: mkt_sale_pick, then
+   that mov - no previous target, the site is not a call), mkt_rm_s = cseg_52EA6's first instruction (xleft's 6-byte call, chained): mkt_sale, then the previous
    target. The market off: the previous targets only (no GetPlayer). Flags and registers kept around the C. */
 extern uint32_t MKT_REGS[15];           /* (the game's pseudo registers D0..D7, A0..A6) */
 void MKT_GETPLAYER(void);
@@ -1273,10 +1365,17 @@ int mkt_buy_end_site(void)              /* (the seller's slot again, after the c
     return t ? mkt_buy_end(mkt_gplayer((t & 0x1FFFF) - 1, t >> 18 & 31)) : 0;
 }
 
+int mkt_pick_site(void)                 /* (cseg_56129 after its search: D6 the buyer, D1 the slot, A3 + 76 its record) */
+{
+    return mkt_sale_pick(MKT_REGS[6] & 0xFFFF, MKT_REGS[1] & 0xFFFF, (const uint8_t *)(uintptr_t)MKT_REGS[11] + 76);
+}
+
 __asm__(".globl mkt_sold\nmkt_sold:\n\tpushfl\n\tpushal\n\tcall mkt_buy_site\n\tpopal\n\tpopfl\n\tcall MKT_SOLD_PREV\n"
         "\tpushfl\n\tpushal\n\tcall mkt_buy_end_site\n\tpopal\n\tpopfl\n\tret\n");
 __asm__(".globl mkt_sale_s\nmkt_sale_s:\n\tpushfl\n\tpushal\n\tpushl $0\n\tcall mkt_sale_site\n\taddl $4, %esp\n\tpopal\n"
         "\tpopfl\n\tjmp MKT_SALE_PREV\n");
+__asm__(".globl mkt_pick_s\nmkt_pick_s:\n\tpushfl\n\tpushal\n\tcall mkt_pick_site\n\tpopal\n\tpopfl\n"
+        "\tmovl MKT_REGS+40, %eax\n\tret\n");   /* (then the replaced `mov eax, A2`) */
 __asm__(".globl mkt_rm_s\nmkt_rm_s:\n\tpushfl\n\tpushal\n\tpushl $1\n\tcall mkt_sale_site\n\taddl $4, %esp\n\tpopal\n"
         "\tpopfl\n\tjmp MKT_RM_PREV\n");
 #endif

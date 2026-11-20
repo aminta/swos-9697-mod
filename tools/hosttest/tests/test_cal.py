@@ -89,7 +89,7 @@ def test_cal_window_at_and_data():
     return not bad, '; '.join(bad) or f'{len(cases)} lookups, data override, 2 refusals, defaults'
 
 
-MISSING_TW = {'fro'}                      # Faroe Islands: no FIFA calendar, no federation dates found (sources CSV)
+MISSING_TW = set()                        # (fro found 20/11: the FSF player regulation 2024, sources CSV)
 PARTIAL_TW = {'kos': ('winter',)}         # Kosovo: only the winter window (FIFA has none; 2025-26 pattern)
 
 

@@ -2281,8 +2281,13 @@ class _Trade:
         cpu = [c for c in sorted(self.word) if self.word[c][0] == self.word[self.old][0] and c not in (self.old, self.new)]
         self.recs = [self.old, self.new] + cpu[:20]
         _, _, self.tmpl = _tmpl()
-        self.h = h = B.Host(B.market_bin(), B.loader_image((red if isinstance(red, str) else '-DMKT_RED_BUY',))) \
-            if red else _host()
+        if isinstance(red, tuple):              # (('bin', path): another MARKET.BIN - an engine red twin - same image;
+            _host()                             #  the career start reads DATA\MARKET.BIN: that one)
+            self.h = h = B.Host(red[1], _LOADER)
+            self.files['MARKET.BIN'] = open(red[1], 'rb').read()
+        else:
+            self.h = h = B.Host(B.market_bin(), B.loader_image((red if isinstance(red, str) else '-DMKT_RED_BUY',))) \
+                if red else _host()
         for k, v in self.files.items():
             h.dos_files['DATA\\' + k.upper()] = bytes(v)
         self.S = h.lsyms
@@ -2921,6 +2926,97 @@ def _gfull_vec(T):
     if P[px][4] != T.old:
         bad.append('the bought player not at the human club')
     return bad, cap
+
+
+def _evict_vec(T):
+    """MC 20/11 Q2, vector 1: the store filled to game_cap (clubs outside the cache), then ONE entry departs - its player
+    released (a free agent: in no club or list) - and a purchase's invented player (call game_cap + 1) evicts that dead
+    entry: noted (hnew +1, hgfull +0, game-origin, the store = the game's record), the released player retired with it
+    (never back at a club renamed), ngame still game_cap. The failed checks"""
+    h = T.h
+    bad = []
+    k, c, xs, px = _seller16(T)
+    cap = T.u16('w.game_cap')
+    rec = bytearray(T.get(k)[76:114])
+    sc, rc = h.put_str(bytes(4)), h.put_str(bytes(38))
+    clubs = (i for i in range(T.nc) if i not in T.recs and i + 1 != T.human())
+    fill = []
+    while T.u16('w.ngame') < cap:
+        i = next(clubs)
+        rec[3:25] = (b'FILLER %d' % i).ljust(22, b'\0')
+        h.uc.mem_write(rc, bytes(rec))
+        if T.abi(32, i, rc, 1999, 1, 320, sc) == 0:
+            fill.append((struct.unpack('<I', h.rd(sc, 4))[0], i))
+    pd, cd = fill[len(fill) // 2]
+    assert T.note(pd, -1, cd) == 0 and T.pls()[pd][4] == -1, 'the departing filler not released'
+    sq0, n0 = set(T.squad(c)), (T.cnt('hnew'), T.cnt('hgfull'))
+    sx, xrec, rv = T.buy(k, xs)
+    g = bytes(T.pre[76 + 38 * xs:114 + 38 * xs])
+    P = T.pls()
+    new = sorted(set(T.squad(c)) - sq0)
+    if rv != (1, 1) or (T.cnt('hnew'), T.cnt('hgfull')) != (n0[0] + 1, n0[1]):
+        bad.append(f'not noted: hooks {rv}, hnew +{T.cnt("hnew") - n0[0]}, hgfull +{T.cnt("hgfull") - n0[1]}')
+    if len(new) != 1 or not P[new[0]][7] & 0x40 or T.grec(new[0]) != g:
+        bad.append(f'the invented player not game-origin at the seller: {[(p, P[p][7]) for p in new]}')
+    if P[pd][4] != -2 or T.grec(pd) or T.u16('w.ngame') != cap:
+        bad.append(f'the dead entry not evicted: the released player at {P[pd][4]}, his entry {bool(T.grec(pd))}, '
+                   f'ngame {T.u16("w.ngame")}')
+    if any(not T.grec(p) for p, _ in fill if p != pd):
+        bad.append('a live entry evicted')
+    return bad, cap
+
+
+_NOEVICT = {}
+
+
+def _noevict_bin():
+    """MARKET.BIN with the engine's red twin -DSM_RED_NOEVICT (no eviction: a full store refuses): sm_market.c compiled
+    with the blob's own command (make -n) into the cache, the other objects as built"""
+    import shlex
+    import mkmarketbin
+    if 'bin' in _NOEVICT:
+        return _NOEVICT['bin']
+    objs = mkmarketbin.objects(B.SCE)
+    cmd = [l for l in subprocess.run(['make', '-n', '-B', '-C', B.SCE, 'build/market_blob/sm_market.o'], capture_output=True,
+                                     text=True, check=True).stdout.splitlines() if ' -c -o ' in l]
+    assert len(cmd) == 1, cmd
+    a = shlex.split(cmd[0])
+    os.makedirs(B.CACHE, exist_ok=True)
+    o = os.path.join(B.CACHE, f'sm_market-noevict.{os.getpid()}.o')
+    a[a.index('-o') + 1] = o
+    subprocess.run(a[:1] + ['-DSM_RED_NOEVICT'] + a[1:], cwd=B.SCE, check=True)
+    out = os.path.join(B.CACHE, f'MARKET-noevict.{os.getpid()}.BIN')
+    mkmarketbin.write([o if os.path.basename(x) == 'sm_market.o' else x for x in objs], out)
+    os.remove(o)
+    _NOEVICT['bin'] = out
+    return out
+
+
+def test_mktbin_game_evict():
+    """MC 20/11 Q2 ((c) rejected: a player who vanishes is as bad as a rename): a full store EVICTS a dead entry before
+    it refuses. Vector 1 (_evict_vec): one filler's player released -> his entry evicted (he retires with it), the
+    purchase's invented player noted, hgfull +0. Vector 2 = test_mktbin_game_full's (every entry live: refused, hgfull
+    +1). The red twin: MARKET.BIN built with -DSM_RED_NOEVICT (no eviction) FAILs vector 1."""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    out = []
+    T = _Trade().start()
+    bad, cap = _evict_vec(T)
+    assert not bad, ('Q2 vector 1', bad)
+    out.append(f'store full ({cap}), one released player: his entry evicted (he retires), the invented player noted, '
+               'hgfull +0')
+    bin_ = _noevict_bin()
+    try:
+        R = _Trade(red=('bin', bin_)).start()
+        bad, _ = _evict_vec(R)
+    finally:
+        for p in (bin_, os.path.splitext(bin_)[0] + '.syms.json'):
+            if os.path.exists(p):
+                os.remove(p)
+        _NOEVICT.clear()
+    assert bad, 'Q2: the red twin (no eviction) passed vector 1'
+    out.append(f'red twin (-DSM_RED_NOEVICT) FAILs: {"; ".join(bad)}')
+    return True, '; '.join(out)
 
 
 def test_mktbin_game_full():

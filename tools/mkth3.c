@@ -997,8 +997,9 @@ int mkt_buy_end(const uint8_t *sr)
             (void)h2;
 #endif
 #endif
-            if (e == SM_E_FULL) {       /* (MC 20/11: refused - the slot keeps the game's record, unnoted: he exists
-                                           once, in the game's bytes, never renamed by a NAMES.W5 name) */
+            if (e == SM_E_FULL) {       /* (the store full of LIVE entries - the engine evicts dead ones first, MC
+                                           20/11 Q2; a guard the 20-season stress count never reaches: refused, the
+                                           slot keeps the game's record unnoted, never renamed by a NAMES.W5 name) */
                 x->hgfull++;
                 e = 1;
             } else if (e)

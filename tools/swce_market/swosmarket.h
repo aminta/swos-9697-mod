@@ -276,9 +276,10 @@ int  sm_note_new(SmWorld *w, uint32_t club, uint16_t nat, uint16_t born, uint8_t
    human's purchase. As sm_note_new otherwise - pid next_pid (*pid out), last in the club's arrival order, SM_F_GEN
    (+ SM_F_NEW in an open window, nnew), no draw, no SmMove - plus SM_F_GAME: rec (the game's 38-B record: nat +0,
    name +3..+24, the fields) is kept in w->game, so the host shows him with the game's identity for life. The store
-   full: an entry of a player no longer in the world (retired / gone / compacted) is reused, else the call is REFUSED
-   (SM_E_FULL, nothing made: MC 20/11 - never a plain generated player, whose host name would rename the game's; the
-   host leaves the game's record unnoted and counts it). SM_E_ARG: a club past nc or a HUMAN club (its players come in
+   full: a DEAD entry is evicted (MC 20/11 Q2) - a player no longer in the world (retired / gone / compacted) first,
+   else a released one (a free agent, in no club or list: he retires with it, never back renamed) -, else the call is REFUSED
+   (SM_E_FULL, nothing made: every entry's player is at a club; never a plain generated player, whose host name would
+   rename the game's; the host counts it). SM_E_ARG: a club past nc or a HUMAN club (its players come in
    through sm_note_new), no rec / no name (+3 == 0), a bad role / q; SM_E_FULL: no room in pl, or the store full / no
    store; SM_E_STATE: the club is full; SM_E_OPEN in a season end or with a buyer half done. */
 int  sm_note_game(SmWorld *w, uint32_t club, const uint8_t *rec, uint16_t born, uint8_t role, uint16_t q, uint32_t *pid);

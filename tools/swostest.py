@@ -6398,6 +6398,14 @@ def stars_editor():
         e58 = r.read(r.base2 + s.info['menu'] + 0x16 + 58 * 0x38, 0x38)
         last = rec(s, 15)                             # (SWOS++ redraws single rows: the last drawn one is any row's)
         ok58 = {stars.STAR0 + stars.level(rec(s, i)[32]) for i in range(16)} if timer else {stars.STAR0 + stars.level(last[32])}
+        waits = 0                                     # (SWOS++: its timer redraws the rows after the editor opens - 3 of 4 runs on
+        while timer and e58[4] != 1 and waits < 4:    #  42-int 900681f read entry 58 one frame early, the screen right; 20/11)
+            s.send('dump:1')
+            waits += 1
+            r = s.result
+            e58 = r.read(r.base2 + s.info['menu'] + 0x16 + 58 * 0x38, 0x38)
+        if waits:
+            notes.append(f'entry 58 lit after {waits} more dump(s)' if e58[4] == 1 else f'entry 58 still unlit after {waits} more dumps')
         check(struct.unpack_from('<H', e58, 0x26)[0] in ok58 and e58[4] == 1,
               f'entry 58 after the draw: sprite {struct.unpack_from("<H", e58, 0x26)[0]:#x} invisible {e58[4]} (row 15 price '
               f'{last[32]} -> {stars.STAR0 + stars.level(last[32]):#x}; ok {sorted(ok58)})', errs)

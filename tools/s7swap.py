@@ -299,12 +299,15 @@ def patch(p, ssyms, rsyms, gsyms, pgsyms, fsyms, risyms):
         assert len(d) == 2 + 684 * nrec[f] and d[0] << 8 | d[1] == nrec[f], ('s7swap: team file as built', f, len(d), nrec[f])
     stem = mkseason.ns_stem(pk.world).upper()
     names = [f'DATA\\{stem}.{f:03d}' for f in (fa, fb)]
-    ext = {'S7X': gsyms['S7X'], 'SREG_REG': rsyms['SREG_REG'], 'sreg_get': rsyms['sreg_get'], 'SREG_FLAGS': rsyms['SREG_FLAGS'],
+    ext = {'S7X': gsyms['S7X'], 'SREG_REG': rsyms['SREG_REG'], 'sreg_get': rsyms['sreg_get'], 'sreg_load': rsyms['sreg_load'], 'SREG_FLAGS': rsyms['SREG_FLAGS'],
            'SWE_ARENA_AT': ssyms['SWE_ARENA_AT'], 'cstack_call': ssyms['cstack_call'], 'S7_ORIG': ssyms['S7_ORIG']}
     ext.update({k: fsyms[k] for k in ('swe_fopen_r', 'swe_fread', 'swe_fclose')})
     import trailer
     ext.update({'S7_NUMSEL': trailer.INFO['NUMSEL'], 'S7_SELBASE': (1, trailer.INFO['selbasev']),
                 'S7_ENI': (1, trailer.INFO['en_items']), 'S7_CFB': trailer.INFO['CAREER']})
+    import bigtables
+    assert bigtables.ON[0] and 'SOME' in bigtables.LABELS, 's7swap: someLeaguesTable not moved (bigtables)'
+    ext['S7_SLT'] = bigtables.LABELS['SOME']             # (someLeaguesTable, live: size_refuse - a refusal keeps today's divisions)
     import careerworld
     import dplay
     import gplay
@@ -317,6 +320,10 @@ def patch(p, ssyms, rsyms, gsyms, pgsyms, fsyms, risyms):
         import modver
         assert modver.is_test()
         flags += (f"-DS7_LDFAIL={int(os.environ['S7_LDFAIL'])}",)
+    if os.environ.get('S7_SIZEFORCE'):                  # (test builds, modver BUILD_SWITCH: s7_season pushes one extra club into a Serie C group (1), and
+        import modver                                   # one into a Serie D group (2) before its size check - world_s7sizeforce; bits 8..: only from that season stamp on - world_s7sizeforce2)
+        assert modver.is_test()
+        flags += (f"-DS7_SIZEFORCE={int(os.environ['S7_SIZEFORCE'])}",)
     if os.environ.get('S7_NOSWAP'):                     # (test builds: the season end swaps nothing - the control career)
         import modver
         assert modver.is_test()
@@ -335,16 +342,17 @@ def patch(p, ssyms, rsyms, gsyms, pgsyms, fsyms, risyms):
     sfo, srows = cupd.other_strengths(pk, fb)
     assert sfo == fa and 0 < len(srows) <= 256, ('s7swap: other_strengths', sfo, fa, len(srows))
     flags += (f'-DS7RI_NSTR={len(srows)}',)
-    gobj = cobj.compile_c(SRC_GEO, (), sections=True)    # (4.2 geography: its own band, linked first: s7ri.c's reset of the log is an extern)
+    gobj = cobj.compile_c(SRC_GEO, ('-Oz',), sections=True)    # (4.2 geography: its own band, linked first: s7ri.c's reset of the log is an extern;
+    #  -Oz since the redraw merge: s7rd_rule / s7rd_level + s7trap's s7rd_near in one band, -Os left 88 B, -Oz ~420 B >= the 256 B floor)
     gsy, gend, gbss = cobj.link(p, gobj, swreg.S7GEO_AT, (4, 0), limit=swreg.S7GEO_END - 256, text_obj=4,
-                                roots=['s7geochain', 's7geo_ll', 'S7GEO_NEIGH', 'S7GEO_ON', 'S7GEO_LOG', 'S7GEO_NLOG', 'S7GEO_BAD', 'S7GEO_XY', 'S7GEO_HAVE',
-                                       'S7GEO_FILE', 'S7GEO_BASE', 'S7GEO_IDENT'])
+                                roots=['s7geo_ll', 's7rd_near', 'S7GEO_NEIGH', 'S7GEO_ON', 'S7GEO_LOG', 'S7GEO_NLOG', 'S7GEO_BAD', 'S7GEO_XY', 'S7GEO_HAVE',
+                                       'S7GEO_FILE', 'S7GEO_BASE', 'S7GEO_IDENT', 's7rd_level', 'S7RD_SEC', 'S7RD_LOG'])
     assert not gbss, ('s7geo.c: no .bss', gbss)
     ext['S7GEO_NLOG'] = gsy['S7GEO_NLOG'][:2]
     obj = cobj.compile_c(SRC, flags, sections=True)
     syms, end, bss = cobj.link(p, obj, swreg.S7SWAP_AT, (4, 0), externs=ext, limit=swreg.S7SWAP_END, text_obj=4,
-                               roots=['s7_season', 's7_load', 's7_home_word', 's7_ident', 's7_poolk', 's7ri_pool', 's7ri_cdstr', 'S7RI_STR', 'S7RI_STRF', 's7_snap', 'S7_DIR', 'S7_NDIR', 'RI_MOVES', 'RI_NMOVES', 'RI_S7_BAD', 'RI_HINTN', 'RI_HINTMAP', 'RI_FRESH', 'S7_POOL0', 'S7_NPOOL', 'S7_RIPOOL', 'S7_RSNAME', 'S7_RIMV', 's7_flush', 'S7_HRUN', 'S7_FNV', 'S7_WLOG', 'S7_CLOG', 'WSITES', 'WS_KEYS', 'S7_ENN', 'S7_CFBLEN', 'S7_NAME', 'S7_OAT', 'S7_ONREC', 'S7_LD', 'S7_FA', 'S7_FB', 'S7_NUP', 'S7_NLO', 'S7_UP', 'S7_LO', 'S7_GB',
-                                      'S7_AREA', 'S7_LOG', 's7_imp_walk', 'S7_AREG'] + LIB)
+                               roots=['s7_season', 's7_itload', 's7_load', 's7_home_word', 's7_ident', 's7_poolk', 's7ri_pool', 's7ri_cdstr', 'S7RI_STR', 'S7RI_STRF', 's7_snap', 'S7_DIR', 'S7_NDIR', 'RI_MOVES', 'RI_NMOVES', 'RI_S7_BAD', 'RI_HINTN', 'RI_HINTMAP', 'RI_FRESH', 'S7_POOL0', 'S7_NPOOL', 'S7_RIPOOL', 'S7_RSNAME', 'S7_RIMV', 's7_flush', 'S7_HRUN', 'S7_FNV', 'S7_WLOG', 'S7_CLOG', 'WSITES', 'WS_KEYS', 'S7_ENN', 'S7_CFBLEN', 'S7_NAME', 'S7_OAT', 'S7_ONREC', 'S7_LD', 'S7_FA', 'S7_FB', 'S7_NUP', 'S7_NLO', 'S7_UP', 'S7_LO', 'S7_GB',
+                                      'S7_AREA', 'S7_LOG', 's7_imp_walk', 'S7_AREG', 'S7RD_PTR'] + LIB)
     assert not bss, ('s7swap.c: no .bss (it would land on swe.c\'s)', bss)
     p.put(*syms['S7_FA'], bytes((fa,)))
     p.put(*syms['S7RI_STRF'], struct.pack('<H', sfo))
@@ -373,6 +381,9 @@ def patch(p, ssyms, rsyms, gsyms, pgsyms, fsyms, risyms):
     p.put(*syms['S7_ONREC'], struct.pack('<HH', lay[0][1], lay[1][1]))
     cobj.add_ptr(p, risyms['S7_LPTR'][1], *syms['s7_load'], 1)     # (ri_load's dword in obj1 -> obj4)
     cobj.add_ptr(p, pgsyms['S7_PTR'][1], *syms['s7_season'], 1)   # (pg_fix's dword in obj1 -> obj4)
+    assert not any(p.get(4, ssyms['SREG_FN'][1] + 8, 4)), 's7swap: SREG_FN[2] already set (sreg.py s7_load_hook)'
+    cobj.add_ptr(p, ssyms['SREG_FN'][1] + 8, *syms['s7_itload'], 4)   # (swe.c it_load's load call: sreg_load, then rdiv from the live table;
+                                                                       #  sreg.py leaves SREG_FN[2] to us: sreg.s7_load_hook)
     cobj.add_ptr(p, rsyms['SREG_CHG'][1], *syms['s7_flush'], rsyms['SREG_CHG'][0])   # (a load / new career: the word caches)
     if 'S7_HPTR' in risyms:                             # (ri_home, xtra_readto's hook: a crossed club's XTRA block)
         cobj.add_ptr(p, risyms['S7_HPTR'][1], *syms['s7_home_word'], 1)
@@ -392,11 +403,24 @@ def patch(p, ssyms, rsyms, gsyms, pgsyms, fsyms, risyms):
         assert len(xy) <= NID, ('s7swap: coordinates past S7_NID', len(xy))
         p.put(*gsy['S7GEO_XY'], b''.join(struct.pack('<hh', *v) for v in xy))
         p.put(*gsy['S7GEO_HAVE'], b'\x01')
+    # 4.2 S7 redraw (s7-redraw.md; Davide 15/11): the second teams per ident (clubs.csv second_of), the rule's pointer. Off only under
+    # the test switch S7_REDRAW_OFF (the crossers' place() groups, the pre-redraw control) and in a pack without coordinates.
+    rows = list(pk.clubs.values())
+    sec = bytearray((NID + 7) // 8)
+    for i, r in enumerate(rows):
+        if (r.get('second_of') or '').strip():
+            sec[i >> 3] |= 1 << (i & 7)
+    p.put(*gsy['S7RD_SEC'], bytes(sec))
+    if xy is not None and not os.environ.get('S7_REDRAW_OFF'):
+        cobj.add_ptr(p, syms['S7RD_PTR'][1], *gsy['s7rd_level'][:2], 4)
+    print(f"exe: S7 redraw {'OFF (S7_REDRAW_OFF)' if os.environ.get('S7_REDRAW_OFF') else 'on' if xy is not None else 'OFF (no coordinates)'}: "
+          f"s7rd_level obj4+{gsy['s7rd_level'][1]:#x}, {sum(bin(b).count('1') for b in sec)} second teams; S7GEO band obj4+{swreg.S7GEO_AT:#x}..{gend:#x} "
+          f"({swreg.S7GEO_END - gend} B left, floor 256)")
     for k, f in (('GP_RIPOOL', 's7ri_pool'), ('GP_CDSTR', 's7ri_cdstr'), ('GP_S7SNAP', 's7_snap')):   # (gplay.c's two S7 hooks -> s7ri.c, Panchina's:
         assert k in gplay.LABELS, ('s7swap: gplay.c without', k)       # MC ruling (b), S7-only logic in obj4)
         cobj.add_ptr(p, gplay.LABELS[k][1], *syms[f], gplay.LABELS[k][0])
     assert 'GP_GEOCH' in gplay.LABELS, 's7swap: gplay.c without GP_GEOCH'     # (4.2 geography: gplay.c's pg_one hook -> the S7GEO band)
-    cobj.add_ptr(p, gplay.LABELS['GP_GEOCH'][1], *gsy['s7geochain'][:2], gplay.LABELS['GP_GEOCH'][0])
+    # (4.2 S7 redraw: GP_GEOCH stays 0 - the chain movers are removed, s7-redraw.md 3; pg_one's own placement, then the redraw)
     import stadium
     if 'st_hptr' in stadium.LABELS:                     # (st_find: a crossed club's stadium by its home word, obj3)
         cobj.add_ptr(p, stadium.LABELS['st_hptr'][1], *syms['s7_home_word'], stadium.LABELS['st_hptr'][0])
@@ -421,13 +445,14 @@ def patch(p, ssyms, rsyms, gsyms, pgsyms, fsyms, risyms):
         WNL = {}
     LABELS.clear()
     LABELS.update(syms)
-    LABELS.update({k: v for k, v in gsy.items() if k.startswith('S7GEO_')})   # (the S7GEO band's data: the harness's chain log)
+    LABELS.update({k: v for k, v in gsy.items() if k.startswith(('S7GEO_', 'S7RD_'))})   # (the S7GEO band's data: the harness's chain log, the redraw's tables / log)
+    LABELS['S7GEO_NEAR'] = gsy['s7rd_near']             # (42-s7trap: sreg2.c's call; not 's7geo_ll' - cdkn.py would start reading that key)
     LABELS.update(WNL)
     if 'st_cur' in stadium.LABELS:
         LABELS.update(ST_FIND=stadium.LABELS['st_find'], ST_GT1=stadium.LABELS['GT1'], ST_TOP=stadium.LABELS['TOP'])
         LABELS['ST_CUR'] = stadium.LABELS['st_cur']    # (world_s7cross_*: the versus screen's current / home word pair)
     LABELS.update({k: ext[k] for k in ('S7_NUMSEL', 'S7_SELBASE', 'S7_CFB', 'S7_ENI', 'S7_SELTEAM', 'S7_CTLEAGUE', 'S7_CTEAM')})   # (host tests)
     print(f'exe: S7 swap builder (s7swap.c) obj4+{swreg.S7SWAP_AT:#x}..{end:#x} of {swreg.S7SWAP_END:#x}: structs '
-          f'{fa} / {fb}, boundary levels {up} / {lo}, globals {gb}, {len(area)} idents (homes {hr}); S7_LOG obj4+{syms["S7_LOG"][1]:#x}; load apply: {names[0]} / {names[1]} '
+          f'{fa} / {fb}, boundary levels {up} / {lo}, globals {gb}, {len(area)} idents (homes {hr}); S7_LOG obj4+{syms["S7_LOG"][1]:#x}; S7_SZ obj4+{syms["S7_SZ"][1]:#x}; load apply: {names[0]} / {names[1]} '
           f'({nrec[fa]} / {nrec[fb]} records) in S7_ORIG, S7_LD obj4+{syms["S7_LD"][1]:#x}')
     return end

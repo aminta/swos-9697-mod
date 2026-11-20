@@ -1,7 +1,8 @@
 """obj4check (tools/obj4check.py, MC 15/11: the 4.2 rc freeze's obj4 release-shape checker) on synthetic obj4 images
 built from this checkout's swreg bands - a clean release shape PASSes, and each control is caught:
 - (a) a planted all-zero page (and an --allow'ed one only reported);
-- (b) a band overflow: PRACTICE filled to 100 B under its end (floor 256), and a linked band past OBJ4_PAGES;
+- (b) a band overflow: PRACTICE filled to 100 B under its end (floor 256), and a linked extent past the file pages (a band
+  past them is only info: the file ends at the highest linked byte, MC 17/11);
 - (b) a log extent (a zero-filled table the build reports) counts as used;
 - (c) a test-only band (CDKN) and a 4.3 reservation (MKTHOOK) with bytes in a release exe;
 - the nested band rule (SLOW owns up to NAMEFIT), the log parser per exe ('OK <path>' sections, '... zero' skipped);
@@ -94,13 +95,16 @@ def test_obj4check_control_overflow():
     o[a:e - 100] = b'\x90' * (e - 100 - a)
     f, _, _ = oc.check_obj4(o, BL)
     assert any(x.startswith('(b) band PRACTICE') and '100 B free' in x for x in f), f
-    o2 = clean()[:(a // 0x1000 + 1) * 0x1000]           # (OBJ4_PAGES cut inside PRACTICE)
-    f2, _, _ = oc.check_obj4(o2, BL)
-    assert any('PRACTICE' in x and 'crosses OBJ4_PAGES' in x for x in f2), f2
+    cut = (a // 0x1000 + 1) * 0x1000                    # (MC 17/11: the file ends at the highest LINKED byte - a band past
+    o2 = clean()[:cut]                                  # the file pages is the norm, only its USED end must be inside)
+    f2, i2, _ = oc.check_obj4(o2, BL)
+    assert not any('PRACTICE' in x for x in f2) and any('band PRACTICE' in x and 'file pages end at' in x for x in i2), (f2, i2)
+    f2, _, _ = oc.check_obj4(o2, BL, extents=[(a, cut + 0x40)])   # (a linked table the log reports, past the file pages)
+    assert any(x.startswith('(b) band PRACTICE') and 'past the file pages' in x for x in f2), f2
     o3 = clean()
     f3, _, _ = oc.check_obj4(o3, BL, extents=[(B['KITS'][0], B['KITS'][1] - 64)])
     assert any(x.startswith('(b) band KITS') and '64 B free' in x for x in f3), f3
-    return True, 'PRACTICE 100 B free caught, PRACTICE past OBJ4_PAGES caught, a log extent counted (KITS 64 B)'
+    return True, 'PRACTICE 100 B free caught, a band past the file end info only, a linked extent past it caught, a log extent counted (KITS 64 B)'
 
 
 def test_obj4check_control_test_only():
@@ -242,30 +246,39 @@ def test_obj4check_live_item_page():
 
 def test_obj4check_market_linked():
     """43-mktbin-rb (MC 16/11): in a build whose log links the market (mkt_loaded), swreg.MKT_RELEASE bands are release
-    bands - bytes allowed, the 256 B floor checked; without that log line they stay 4.3 ((c) on any byte); DRP8D stays
-    4.3 either way."""
+    bands - bytes allowed, the 256 B floor checked; without that log line they stay 4.3 ((c) on any byte); a 4.3 band
+    outside MKT_RELEASE stays 4.3 either way (20/11: since 42-bssat the MKT bands are obj4's last, DRP8D a 4.2 band
+    before them - the 'stays 4.3' witness is the map's first other 4.3 band)."""
     rel = tuple(getattr(swreg, 'MKT_RELEASE', ()))
     if not rel:
         return True, 'SKIP: no swreg.MKT_RELEASE on this branch'
     on = 'exe: .CAR trailer C7 (...; after load / new: st_ovr, mkt_loaded, tr_new; before save: tk_save)\n'
     assert oc.market_linked(on) and not oc.market_linked('exe: .CAR trailer C7 (after load / new: st_ovr, tr_new)\n')
+    BF = {n: (a, e) for n, a, e in BLF}                        # (clean() is the freeze's shape: test bands at 0x30000+)
+    other = next(n for n, a, e in BLF if oc.kind(n) == 'unlinked (4.3)' and n not in rel)
     o = clean()
     n0 = len(o)
-    o += bytes(max(0, -(-B['DRP8D'][1] // 0x1000) * 0x1000 - len(o)))
-    for p in range(n0 // 0x1000, len(o) // 0x1000):             # (the added pages: a byte in each, outside MKTHOOK's
-        if not (B['MKTHOOK'][0] <= p * 0x1000 + 0x10 < B['MKTHOOK'][1]):  # floor test; (a) is not this test's)
-            o[p * 0x1000 + 0x10] = 0x90 if not (B['DRP8D'][0] <= p * 0x1000 + 0x10 < B['DRP8D'][1]) else 0
-    a, e = B['MKTHOOK']
+    o += bytes(max(0, -(-max(BF[n][1] for n in rel) // 0x1000) * 0x1000 - len(o)))
+
+    def k_at(x):                                                # (the innermost band holding x, its class with rel linked)
+        hold = [(e - a, n) for n, a, e in BLF if a <= x < e]
+        return oc.kind(min(hold)[1], rel) if hold else 'release'
+    for p in range(n0 // 0x1000, len(o) // 0x1000):             # (the added pages: a byte in each, where a release byte
+        x = p * 0x1000 + 0x10                                   #  is allowed, outside MKTHOOK's floor test; (a) is not
+        if not (BF['MKTHOOK'][0] <= x < BF['MKTHOOK'][1]) and k_at(x) == 'release':   # this test's)
+            o[x] = 0x90
+    a, e = BF['MKTHOOK']
     o[a:a + 0x400] = b'\x90' * 0x400
-    f0, _, _ = oc.check_obj4(o, BL)
+    f0, _, _ = oc.check_obj4(o, BLF)
     assert any(x.startswith('(c) unlinked (4.3) band MKTHOOK') for x in f0), f0
-    f1, _, rows = oc.check_obj4(o, BL, linked43=rel)
+    f1, _, rows = oc.check_obj4(o, BLF, linked43=rel)
     assert not any('MKTHOOK' in x for x in f1 if not x.startswith('(a)')), f1
+    assert not any(x.startswith('(c)') for x in f1), f1
     assert dict((n, k) for n, k, *_ in rows)['MKTHOOK'] == 'release', rows
-    o[e - 0x80:e] = b'\x90' * 0x80                               # (128 B under its end: under the floor)
-    f2, _, _ = oc.check_obj4(o, BL, linked43=rel)
+    o[e - 0x80:e] = b'\x90' * 0x80                              # (128 B under its end: under the floor)
+    f2, _, _ = oc.check_obj4(o, BLF, linked43=rel)
     assert any(x.startswith('(b) band MKTHOOK') and '0 B free' in x for x in f2), f2
-    o[B['DRP8D'][0] + 4] = 0xC3
-    f3, _, _ = oc.check_obj4(o, BL, linked43=rel)
-    assert any(x.startswith('(c) unlinked (4.3) band DRP8D') for x in f3), f3
-    return True, f'{", ".join(rel)}: release when the market is linked (floor caught), 4.3 otherwise; DRP8D stays 4.3'
+    o[BF[other][0] + 4] = 0xC3
+    f3, _, _ = oc.check_obj4(o, BLF, linked43=rel)
+    assert any(x.startswith(f'(c) unlinked (4.3) band {other}') for x in f3), f3
+    return True, f'{", ".join(rel)}: release when the market is linked (floor caught), 4.3 otherwise; {other} stays 4.3'

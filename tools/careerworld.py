@@ -43,15 +43,13 @@ SITES = {}                                           # sites(p) of the last care
 B_TFB, TFB_SIZE = 0x31000, 0x2B000
 # The game's team cache g_selectedTeams holds 100 teams (68400 B) and the pseudo registers D0..A6 follow it: a 101st
 # team overwrites them (A0 = a player name -> LoadFile on garbage -> exit to DOS; world 2026-27: an English
-# 2nd-division club's 64-club cup + a 36-club league phase). A big world's cache moves to B_SEL (SEL_N teams, every
+# 2nd-division club's 64-club cup + a 36-club league phase). A big world's cache moves to B_SEL (SEL_CAP teams, every
 # fixup into the old one retargeted, big_sel_buffer); the .CAR keeps its layout (fixed part + N records + trailer), so
 # SaveCareerFile writes it from B_STAGE (fixed part copied before the records) and LoadCareerFile reads it there
 # (trailer.LOADCOPY -> w_loadcopy spreads it). Old saves (N <= 100) load unchanged.
-SEL_CAP, SEL_N = 160, 159        # the cache's memory (160 records) / what a save budgets for (4.2 A1: the trailer's room
-                                 # is checked at 159 records, +684 B for 'EN'; a save with 160 cached drops 'EN' as any
-                                 # save past ROOMV, trailer.EN_SAVE; every save seen caches <= 124)
-SEL_N_FP = 155                   # 4.2 fixture port P5 (MC option A): builds with the EN item 'FP' (fpad.SAVE_SIZE) budget
-                                 # 155 - a save caching 156..160 teams drops 'EN' (as 160 does without it)
+SEL_CAP = 160                    # the cache's memory (160 records): tcache's memory cap; the save budget TC_CAP (159,
+                                 # 155 with 'FP') is computed by trailer.py from the blocks (tcache.py: the rule; every
+                                 # save seen caches <= 124)
 B_SEL, SEL_ROOM = 0x5C000, SEL_CAP * TEAM_SIZE + 0x4000 + 0x280  # (+ the trailer's blocks after the records: the main
                                                                # one + the engine block 'EN': ~14.6 KB in 4.0.1: 0x4000;
                                                                # 4.1 S2b: + 0x280, the two gaps around B_STAGE - B_UQ and
@@ -72,7 +70,7 @@ B_TMD, B_CUPS, B_LISTS = 0, 128 * TEAM_SIZE, 128 * TEAM_SIZE + 3 * 160      # cu
 # The game's team cache g_selectedTeams holds 100 teams (68400 B) and the pseudo registers D0..A6 follow it: a 101st
 # team overwrites them (A3 / D0 garbage -> LoadTeamFile builds data/team.254 -> exit to DOS; world 1984-85: an English
 # club in the FA Cup (64 clubs, 42 of them cup-only) and the UEFA Cup (64) caches ~124 teams at the season end; also
-# FRG, NOR, GRE). Big-world careers use a cache of SEL_N teams at B_SEL (3.3.3, from world-2025-26 4cb687b): the .CAR
+# FRG, NOR, GRE). Big-world careers use a cache of SEL_CAP teams at B_SEL (3.3.3, from world-2025-26 4cb687b): the .CAR
 # keeps its layout (fixed part + N records + trailer), so SaveCareerFile writes it from B_STAGE (fixed part copied
 # before the records) and LoadCareerFile reads it there (trailer.LOADCOPY -> w_loadcopy spreads it). A new career in a
 # big world takes the big cache and its saves carry BIGC (the last dword of the 80-record area, after the W1 block); a
@@ -84,7 +82,7 @@ B_TMD, B_CUPS, B_LISTS = 0, 128 * TEAM_SIZE, 128 * TEAM_SIZE + 3 * 160      # cu
 # the game keeps only its first 32 records (21888 B in DOS memory at dosMemOfs60c00h), the simulated contest reuses
 # the cache, so records 32+ come back as the simulated clubs (a 64-club national cup lost its second half -> the
 # season end's VerifyTeamLoaded on a finalist -> exit to DOS; world 1984-85, 2026-10-10). A big world parks all its
-# records (count word + SEL_N x 684 B) at B_SAVE.
+# records (count word + SEL_CAP x 684 B) at B_SAVE.
 B_SAVE, SAVE_SIZE = 0x16000, 2 + SEL_CAP * TEAM_SIZE
 assert B_LISTS + 224 <= B_SAVE and B_SAVE + SAVE_SIZE <= B_TFB and B_TFB + TFB_SIZE <= B_SEL
 assert B_SEL + SEL_ROOM <= B_STAGE and B_STAGE + 95153 + SEL_ROOM <= B_UQ
@@ -442,7 +440,7 @@ W_YEAR w_year95, 1995
 
 w_noaway:                               ; ZF = 1 in a career of a world from 2021-22 on (UEFA abolished away goals in
     push ebx                            ; 2021-22, and every 2026-27 two-legged round's rule has none: the data's
-    cmp word [GAMETYPE], 4              ; two_legs_2627.json); 1984-85 / 1996-97 keep them (real then)
+    call w_gt                           ; two_legs_2627.json); 1984-85 / 1996-97 keep them (real then)
     jne .away
     call w_rec
     jz .away
@@ -624,7 +622,7 @@ w_tmap:                                 ; eax = team file number (80..85) -> the
     ja .r
     push ebx
     movzx ebx, byte [W_FNAT]            ; (step 2.5: outside a career, the friendly / DIY nationals' world, swe.c;
-    cmp word [GAMETYPE], 4              ; a career: its world byte - stale outside a career)
+    call w_gt                           ; a career: its world byte - stale outside a career)
     jne .f
     movzx ebx, byte [SLT + WORLD_BYTE]
 .f:
@@ -1121,6 +1119,19 @@ w_tcache:                               ; replaces `mov al, [lastLoadedExtNumber
     ret
 WTPHYS: db 0
 W_FNAT: db 0                            ; (swe.c FNAT: 0, or the 1984-85 world for its nationals)
+W_SEAW: db 0                            ; (S6a: s6sea.c s6_sea_pre - the world whose lists the SEASON picker showed, 0)
+
+w_gt:                                   ; S6a (4.3, MC 15/11): the world rules' gate (W_GT, every module's `call W_GT`
+    cmp word [GAMETYPE], 4              ; where it had `cmp word [GAMETYPE], 4` - s6a-audit.md's W sites): ZF = 1 in a
+    je .r                               ; career or a world SEASON (gameType 3 with a world byte), else ZF = 0 - a
+    cmp word [GAMETYPE], 3              ; 1996-97 / STAG. STORICHE season (byte 0: 42-seaw) as before. Registers and
+    jne .r                              ; the other flags' meaning: the sites test ZF only (je / jne / setne)
+    cmp byte [SLT + WORLD_BYTE], 0
+    jne .y
+    or esp, esp                         ; (ZF = 0: esp is never 0)
+    ret
+.y: cmp eax, eax
+.r: ret
 
 w_holders:                              ; replaces `call cseg_92BBF`: in a world the holders get a place of their own
     push ebx                            ; (appended to the list + record), the game replaces a random qualifier
@@ -2090,15 +2101,18 @@ def patch(p, worlds, at, nasmcave, comp, ct, cont_rec):
                 + rb'\x02(\xc7\x05.{4}\x80\x55\x00\x00)')):
             m = _one(pat, d1, ('SaveSelectedTeams', 'RestoreSelectedTeams')[k])
             src_site, len_site = m.start(), m.start(1)
-            stubs += [f'ws{k}:', '    mov eax, [SVMEM]', '    pushfd', '    call w_big', '    jz .o',
+            # (4.2 team cache 1b: parked by the career's cache, not by the world - a 1996-97 career in the big cache
+            # gets all its records back after a simulated contest, not only the game's 32)
+            stubs += [f'ws{k}:', '    mov eax, [SVMEM]', '    pushfd', '    cmp dword [SELPTR], NEWSEL', '    jne .o',
                       '    mov eax, WSAVE', '.o:', '    popfd', '    ret',
-                      f'wl{k}:', '    mov dword [SVD0], 21888', '    pushfd', '    call w_big', '    jz .o',
-                      '    mov dword [SVD0], 68400', '    push eax', '    mov eax, [SELPTR]', '    cmp eax, NEWSEL',
-                      '    pop eax', '    jne .o', f'    mov dword [SVD0], {SEL_CAP * TEAM_SIZE}', '.o:', '    popfd',
-                      '    ret']
+                      f'wl{k}:'] + (['    call [TCV_CS]'] if k else []) + ['    mov dword [SVD0], 21888', '    pushfd',
+                      '    cmp dword [SELPTR], NEWSEL', '    jne .o', f'    mov dword [SVD0], {SEL_CAP * TEAM_SIZE}', '.o:',
+                      '    popfd', '    ret']
             bsym.update({'SVMEM': p.target(1, src_site + 1), 'SVD0': p.target(1, len_site + 2)})
             saves.append((src_site, f'ws{k}', len_site, f'wl{k}'))
         bsym['WSAVE'] = (2, b + B_SAVE)
+        stubs += ['align 4', 'TCV_CS: dd TCPH']  # (RestoreSelectedTeams wrote the parked count: tcache's clamp, bound
+        bsym['TCPH'] = (1, 0)                    # by tcache.ref once it is placed in obj3 - never a literal address)
         hs = sel_sites(p, rg['A0'] - 32)
         bsym.update({'SELPTR': (2, hs['selptr']), 'NEWSEL': (2, b + B_SEL)})
         stubs += ['align 4', 'WCLIST: dd ' + ', '.join(f'CL{k}' for k in range(len(s['clist'])))
@@ -2110,6 +2124,7 @@ def patch(p, worlds, at, nasmcave, comp, ct, cont_rec):
     ns = NS.get('info')                          # several worlds: a country namespace each (mkseason.ns_emit)
     if ns:
         maxw = max(w['n'] for w in worlds)
+        NS['maxw'] = maxw                        # (S6a: w_loadcopy's WNSB bound)
         bits = bytearray(32 * (maxw + 1))
         for w in worlds:
             for f in ns['files'][w['n']]:
@@ -2179,6 +2194,9 @@ def patch(p, worlds, at, nasmcave, comp, ct, cont_rec):
     p.put(1, at, code)
     for off, tobj, toff in fix:
         p.add_ptr(1, at + off, tobj, toff)
+    if 'TCV_CS' in labels:
+        import tcache
+        tcache.ref(p, 1, labels['TCV_CS'], 'tc_clamp_sel')
 
     def hook(site, length, label, fixups):
         for f in fixups:
@@ -2255,6 +2273,7 @@ def patch(p, worlds, at, nasmcave, comp, ct, cont_rec):
             p.retarget(1, ref, 1, labels['WCLIST'])
     LABELS.clear()
     LABELS.update(labels)
+    nasmcave.GLOBAL['W_GT'] = (1, labels['w_gt'])    # (S6a: the modules' W sites; careerworld's call w_gt)
     LABELS['big'] = anybig
     LABELS['sites'] = s
     LABELS['end'] = (at + len(code) + 3) & ~3
@@ -2263,11 +2282,10 @@ def patch(p, worlds, at, nasmcave, comp, ct, cont_rec):
 
 TAILS_ASM = '''
 w_save_tail:                            ; SaveCareerFile after save_trailer (trailer.SAVE_TAIL)
+    pushad
     call w_big
-    jnz .w
-    jmp WRITEFILE
-.w:
-    pushad                              ; the fixed part's 80-record area (tmdFileBuffer, unused in a big world) gets
+    jz .sel                             ; (4.2 team cache 1b: a 1996-97 career has no W1 block, its file from the stage)
+                                        ; the fixed part's 80-record area (tmdFileBuffer, unused in a big world) gets
     mov edi, TMDBUF                     ; the W1 block: the 3 cups + per record its (file, ordinal) word + VAROFF bytes
     mov word [edi], WMARK
     add edi, 2
@@ -2307,10 +2325,13 @@ w_save_tail:                            ; SaveCareerFile after save_trailer (tra
     mov esi, WCWC + 92
     mov ecx, 28
     call w_copy
-    mov dword [TMDBUF + BIGC_AT], 0     ; BIGC: this career uses the big cache (3.3.3)
+    mov dword [TMDBUF + BIGC_AT], 0     ; BIGC: this career uses the big cache (3.3.3; 4.0 / 4.1 exes read it)
+    cmp dword [SELBASEV], NEWSEL
+    jne .plain
+    mov dword [TMDBUF + BIGC_AT], BIGC
+.sel:
     cmp dword [SELBASEV], NEWSEL        ; a big-cache career: the file from the stage (its cache is not after the
     jne .plain                          ; fixed part): the fixed part, then the records and the trailer
-    mov dword [TMDBUF + BIGC_AT], BIGC
     mov esi, CAREER
     mov edi, STAGE
     mov ecx, FIXED
@@ -2320,7 +2341,22 @@ w_save_tail:                            ; SaveCareerFile after save_trailer (tra
     jbe .ns
     mov esi, NEWSEL
     call w_copy
-.ns:
+.ns:                                    ; CANONICAL form (team cache 1b, design 1.4): the file is what a game-cache
+    mov dword [STAGE + 1739Ch], OLDSEL  ; career would write - selTeamsPtr = the game's cache, and every competition
+    mov edx, CAREER + 0DB80h            ; dword that is careerTeam - NEWSEL (exact) becomes careerTeam - OLDSEL
+    mov ebx, edx                        ; (records are 684 k from the cache: never equal, see w_loadcopy's arithmetic).
+    sub edx, NEWSEL                     ; The load (w_loadcopy) maps it back from the saved selTeamsPtr; 3.x exes and
+    sub ebx, OLDSEL                     ; external tools read it as an old save
+    mov esi, STAGE + 0F77Eh
+    mov ecx, 16ABCh - 0F77Eh
+.cf:
+    cmp [esi], edx
+    jne .cn
+    mov [esi], ebx
+.cn:
+    inc esi
+    dec ecx
+    jnz .cf
     mov dword [A1R], STAGE
 .plain:
     popad
@@ -2328,12 +2364,45 @@ w_save_tail:                            ; SaveCareerFile after save_trailer (tra
 
 w_loadcopy:                             ; trailer LOADCOPY: LoadCareerFile read the file into the stage: the fixed part
     pushad                              ; to careerFileBuffer, the records + trailer to the career's cache
+    cmp byte [SWSEA], 0                 ; 4.2 team cache 1b (design 1.5): a .CAR is checked IN THE STAGE before memory
+    jne .ok                             ; is touched (a .SEA: as before) - its count <= SEL_CAP, the file holds its
+    mov byte [TC_LOADERR], 2            ; (1b+: w_lsize found it longer than the stage before LoadFile: not read, the
+    cmp byte [TC_LONG], 0               ;  stage holds nothing of it)
+    jne .bad
+    movzx ebx, word [STAGE + 173AFh]    ; records, and no more than the cache's room after them (before: a long file
+    mov byte [TC_LOADERR], 3            ; was cut silently at ROOMV). A refusal: TC_LOADERR, nothing copied,
+    cmp ebx, SEL_CAP                    ; load_trailer returns to LoadCareerFile's failure path
+    ja .bad
+    imul ebx, ebx, 684
+    add ebx, FIXED
+    mov byte [TC_LOADERR], 1
+    cmp [D1R], ebx
+    jb .bad
+    mov byte [TC_LOADERR], 2
+    cmp dword [D1R], FIXED + SEL_ROOM
+    ja .bad
+    mov byte [TC_LOADERR], 0
+.ok:
     mov esi, STAGE
     mov edi, CAREER
     mov ecx, FIXED
     call w_copy
-    cmp byte [SWSEA], 0                 ; 4.2 (MC 15/11): a .SEA is a 1996-97 season (no world seasons yet): world 0,
-    je .nsea                            ; whatever byte a 4.2 / 4.1.x save kept from an earlier world career
+    cmp byte [SWSEA], 0                 ; 4.2 (MC 15/11): a .SEA of a 1996-97 season is world 0, whatever byte a 4.2 /
+    je .nsea                            ; 4.1.x save kept from an earlier world career
+%if SEAW_ON
+    movzx eax, byte [SLTW]              ; S6a (4.3): a world SEASON's .SEA keeps its world - its clubs are that world's
+    test eax, eax                       ; (the first record's team file in world w's namespace files, WNSB: disjoint
+    jz .nsea                            ; from the 1996-97 files and the historic season packs' - a stale career byte
+    cmp eax, WNS_MAX                    ; over a 1996-97 / STAG. STORICHE season fails it)
+    ja .w0
+    cmp dword [D1R], FIXED              ; (bytes read: no records -> world 0)
+    jbe .w0
+    movzx ebx, byte [STAGE + FIXED]
+    shl eax, 5
+    bt [WNSBV + eax], ebx
+    jc .nsea
+.w0:
+%endif
     mov word [SLTW], 0                  ; (+ its balance byte: the table keeps summing to 0)
 .nsea:
 %if NS_ON
@@ -2375,62 +2444,24 @@ w_loadcopy:                             ; trailer LOADCOPY: LoadCareerFile read 
 .x:
     popad
     ret
-
-w_setbase:                              ; a loaded career's cache: the big one for a big world's save marked BIGC, a
-    push eax                            ; league-phase world's, or one caching more than UPGRADE_N teams (upgraded:
-    mov dword [SELBASEV], OLDSEL        ; saved with BIGC from now on); else the game's (100 teams)
-    mov dword [ROOMV], OLDROOM
-    call w_big
-    jz .r
-%if LPW_ON
-    call W_LPW
-    je .n
-%endif
-    cmp dword [TMDBUF + BIGC_AT], BIGC
-    je .n
-    cmp word [NUMSEL], UPGRADE_N
-    jbe .r
-.n:
-    mov dword [SELBASEV], NEWSEL
-    mov dword [ROOMV], SEL_ROOM
-.r:
-    pop eax
+.bad:
+    popad
     ret
 
-w_switch:                               ; InitCareer's start (w_entry): a club of a big world (its country in WMAP)
-    pushad                              ; takes the big cache, before any team is loaded
+w_setbase:                              ; 4.2 (team cache 1b, MC 16/11): a loaded career's cache is the big one, for
+    mov dword [SELBASEV], NEWSEL        ; every world (BIGC / UPGRADE_N no longer decide: the 3.3.3 upgrade path is the
+    mov dword [ROOMV], SEL_ROOM         ; only one); a .SEA (SWSEA, a 1996-97 season, not a career) keeps the game's
+    cmp byte [SWSEA], 0
+    je .r
     mov dword [SELBASEV], OLDSEL
     mov dword [ROOMV], OLDROOM
-%if NS_ON
-    movzx eax, byte [WSEL]              ; several worlds: the club's country in the namespace the selector showed
-    movzx esi, byte [WCURV]             ; (as w_load1; country numbers repeat across worlds, WMAP is ambiguous)
-    shl esi, 5
-    bt [WNSBV + esi], eax
-    jnc .s
-    movzx ebx, byte [WCURV]
-%else
-    mov al, [WSEL]
-    mov esi, WMAP
-.l:
-    cmp byte [esi], 0FFh
-    je .s
-    cmp [esi], al
-    je .f
-    add esi, 2
-    jmp .l
-.f:
-    movzx ebx, byte [esi + 1]
-%endif
-    imul ebx, ebx, REC
-    add ebx, WTAB - REC
-    cmp byte [ebx + 48], 0              ; (w_big's test)
-    je .s
-    mov dword [SELBASEV], NEWSEL
+.r:
+    ret
+
+w_switch:                               ; InitCareer's start (w_entry): 4.2 (team cache 1b, MC 16/11) every new career
+    mov dword [SELBASEV], NEWSEL        ; takes the big cache before any team is loaded, whatever its world
     mov dword [ROOMV], SEL_ROOM
-.s:
-    mov eax, [SELBASEV]
-    mov [SELPTR], eax
-    popad
+    mov dword [SELPTR], NEWSEL
     ret
 
 w_pcf:                                  ; ProcessCareerFile's `mov selTeamsPtr, offset g_selectedTeams`: the career's
@@ -2695,6 +2726,20 @@ sw_init:                                ; SeasonMenu's `call InitNewSeason` (4.2
     pop edi
     pop ecx
 .go:
+%if SEAW_ON
+    cmp byte [SWW], 0                   ; S6a (4.3): a world SEASON - the picker showed world SWW's lists (swe.c
+    je .n                               ; s6sea.c s6_sea_pre) and the path left its namespace (a STAG. STORICHE pack from the
+    push eax                            ; same picker leaves the base one: world 0). The world byte + its balance byte
+    mov al, [SWW]                       ; (the tables sum to 0) in someLeaguesTable, as InitCareer's w_load1 - not
+    cmp al, [WCURV]                     ; leaguesTableCopy (UnpackMenu's buffer outside a career season end) -
+    jne .w0                             ; before InitNewSeason: its national cup draws / byes read it (lib97 WORLDB,
+    mov [SLTW], al                      ; historic DRAW_W)
+    neg al
+    mov [SLTW + 1], al
+.w0:
+    pop eax
+.n:
+%endif
     jmp SW_INIT_NEXT
 
 sw_load:                                ; LoadOldCompetitionMenu's .SEA `call j_LoadCareerFile`: w_loadcopy sees SWSEA
@@ -2703,6 +2748,41 @@ sw_load:                                ; LoadOldCompetitionMenu's .SEA `call j_
     mov byte [SWSEA], 0                 ; (mov keeps LoadCareerFile's ZF: the caller's jnz)
     ret
 SWSEA: db 0
+TC_LONG: db 0
+
+w_lsize:                                ; trailer LSIZE (4.2 team cache 1b+, MC 16/11): before LoadCareerFile's LoadFile,
+    pushad                              ; a .CAR (not a .SEA) longer than the stage (FIXED + SEL_ROOM) -> TC_LONG, CF:
+    mov byte [TC_LONG], 0               ; it is not read (it would run past the stage into B_UQ). The size from DOS
+    cmp byte [SWSEA], 0                 ; (open, seek to the end, close); a failed open: as before (LoadFile's path)
+    jne .no
+    mov edx, [A0R]
+    mov ax, 3D00h
+    int 21h
+    jc .no
+    movzx ebx, ax
+    mov ax, 4202h
+    xor ecx, ecx
+    xor edx, edx
+    int 21h
+    setc cl
+    movzx eax, ax
+    shl edx, 16
+    or edx, eax
+    mov esi, edx
+    mov ah, 3Eh
+    int 21h
+    test cl, cl
+    jnz .no
+    cmp esi, FIXED + SEL_ROOM
+    jbe .no
+    mov byte [TC_LONG], 1
+    popad
+    stc
+    ret
+.no:
+    popad
+    clc
+    ret
 '''
 
 
@@ -2776,10 +2856,10 @@ def patch_tails(p, at, nasmcave):
     assert orig[mmc] == 0xe8, orig[mmc:mmc + 5].hex()
     sym['MMIX'] = (1, mmc + 5 + struct.unpack_from('<i', orig, mmc + 1)[0])
     sym.update({'WTMD': (2, b + B_TMD), 'WCC': (2, b + B_CUPS), 'WCWC': (2, b + B_CUPS + 160),
-                'WUEFA': (2, b + B_CUPS + 320), 'STAGE': (2, b + B_STAGE), 'NEWSEL': (2, b + B_SEL),
-                'SEL_ROOM': (0, SEL_ROOM), 'A1R': (2, A0 + 4), 'OLDSEL': (2, hs['old']), 'OLDROOM': (0, 68400),
+                'WUEFA': (2, b + B_CUPS + 320), 'STAGE': (2, b + B_STAGE), 'NEWSEL': (2, b + B_SEL), 'UQBUF': (2, b + B_UQ),
+                'SEL_ROOM': (0, SEL_ROOM), 'SEL_CAP': (0, SEL_CAP), 'A1R': (2, A0 + 4), 'A0R': (2, A0), 'OLDSEL': (2, hs['old']), 'OLDROOM': (0, 68400),
                 'SELPTR': (2, hs['selptr']), 'CTICK': (2, hs['ctick']), 'CTN': (2, hs['ctn']),
-                'SELBASEV': (1, t['selbasev']), 'ROOMV': (1, t['roomv']), 'WSEL': (1, LABELS['WSEL']),
+                'SELBASEV': (1, t['selbasev']), 'ROOMV': (1, t['roomv']), 'TC_LOADERR': (1, t['tc_loaderr']), 'WSEL': (1, LABELS['WSEL']),
                 'WMAP': (1, LABELS['WMAP']), 'WTAB': (1, LABELS['WTAB']), 'REC': (0, REC),
                 'BIGC': (0, BIGC), 'BIGC_AT': (0, BIGC_AT), 'UPGRADE_N': (0, UPGRADE_N)})
     sym['W_LPW'] = (1, LABELS['w_lpw']) if 'w_lpw' in LABELS else (0, 0)
@@ -2796,6 +2876,10 @@ def patch_tails(p, at, nasmcave):
     sym['SW_PICK_NEXT'] = p.call_target(1, sea['pick'])
     sym['WCURV'] = (1, LABELS['WCUR']) if 'WCUR' in LABELS else (0, 0)
     sym['WNSBV'] = (1, LABELS['WNSB']) if 'WNSB' in LABELS else (0, 0)
+    import swreg                                 # (S6a: world SEASONs - the picker's world, W_SEAW, s6sea.c sets it)
+    sym['SEAW_ON'] = (0, int(swreg.SEASON_WORLDS and 'W_SEAW' in LABELS and 'WCUR' in LABELS))
+    sym['SWW'] = (1, LABELS['W_SEAW']) if 'W_SEAW' in LABELS else (0, 0)
+    sym['WNS_MAX'] = (0, NS.get('maxw', 0))
     src = TAILS_ASM
     if os.environ.get('DIAG'):                   # diagnostic build: int 3 handler writes DIAG.BIN
         src = f"%define DIAG\n%define DIAG_TICKS {int(os.environ.get('DIAG_TICKS', 364))}\n" + nasmcave.sub(src, '.w:\n    pushad\n    mov esi, TMDBUF', '.w:\n    ' + ('times 5 nop' if os.environ.get('DIAG_NOINST') else 'call diag_install') + '\n    pushad\n    mov esi, TMDBUF')   # (DIAG_NOINST: the same layout, no handlers)
@@ -2810,6 +2894,10 @@ def patch_tails(p, at, nasmcave):
     p.retarget(1, save_dd, 1, labels['w_save_tail'])
     p.retarget(1, load_dd, 1, labels['w_load_tail'])
     p.retarget(1, t['loadcopy'], 1, labels['w_loadcopy'])    # (.CAR read into the stage, then spread: 3.3.3)
+    p.retarget(1, t['lsize'], 1, labels['w_lsize'])          # (1b+: a .CAR longer than the stage not read)
+    LABELS['tails'] = {k: labels[k] for k in ('w_loadcopy', 'w_save_tail', 'w_setbase', 'w_switch', 'SWSEA', 'w_lsize', 'TC_LONG')}   # (hosttest:
+    LABELS['tsym'] = {k: sym[k] for k in ('STAGE', 'NEWSEL', 'OLDSEL', 'CAREER', 'D1R', 'A1R', 'TC_LOADERR', 'WRITEFILE', 'WSAVE', 'SVMEM',   # test_tc1b)
+                                          'SELBASEV', 'ROOMV', 'SELPTR', 'FIXED', 'SEL_ROOM', 'SEL_CAP', 'UQBUF') if k in sym}
     assert p.target(1, t['load_a1']) == t['CAREER'], p.target(1, t['load_a1'])
     p.retarget(1, t['load_a1'], 2, b + B_STAGE)
     for at_, n_, stub in ((hs['pcf'], 10, 'w_pcf'), (hs['cmenu'], 6, 'w_cmenu')):
@@ -2822,7 +2910,7 @@ def patch_tails(p, at, nasmcave):
     for k, stub in (('pick', 'sw_pick'), ('init', 'sw_init'), ('load', 'sw_load')):   # (4.2: a SEASON / .SEA is world 0)
         p.branch(1, sea[k], 0xE8, 1, labels[stub])
     print(f"exe: SEASON world 0: SeasonMenu picker obj1+{sea['pick']:#x} -> sw_pick, InitNewSeason obj1+{sea['init']:#x} -> sw_init ({sym['SLT_N'][1]} B table), .SEA load obj1+{sea['load']:#x} -> sw_load")
-    print(f'exe: big world: team cache of {SEL_CAP} (saves budgeted at {SEL_N}) at obj2+{b + B_SEL:#x} (stage obj2+{b + B_STAGE:#x}, mark BIGC)')
+    print(f'exe: big world: team cache of {SEL_CAP} (saves budgeted by trailer.py: tcache TC_CAP) at obj2+{b + B_SEL:#x} (stage obj2+{b + B_STAGE:#x}, mark BIGC)')
     print(f'exe: big world .CAR block W1 ({WBLOCK} B, in the 80-record area) @ obj1+{at:#x}, records moved to obj2+{b:#x}')
     return (at + len(code) + 3) & ~3
 

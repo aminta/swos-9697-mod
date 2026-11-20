@@ -4,6 +4,13 @@ These are the mod's settled design rules (Davide's decisions, 2026-10). Every se
 **reuses the shared code named here instead of writing a new variant**, and adds a line here when Davide settles a
 new rule. If a rule seems wrong for a case, ask the regia session; don't silently deviate.
 
+**Rule 0 - general, scalable solutions only (Davide, 2026-11-16, standing rule for ALL SWOS work).** Always choose the
+general, scalable solution that lets the mod extend later at low cost, never a local stopgap that must be reworked
+(e.g. a limit such as the team cache is fixed once at the root, as one mechanism for every world/career with a bound
+check and old-save compatibility, and every feature reuses it). Every design gets a Fable check for scalability
+before coding; the brief and the review say which general mechanism the change uses or adds. In every task check
+with Fable and, where it helps, hand the work to Fable.
+
 ## Screens and text
 1. **Font characters only, everything fits.** Titles and names use only the game font's glyphs and fit their bar:
    35-byte title field; calendar labels ≤ 70 px before the (C)/(F) marker, **both lines** of a two-line cup entry.
@@ -66,17 +73,39 @@ new rule. If a rule seems wrong for a case, ask the regia session; don't silentl
     then takes the fewest same-country pairs a legal field allows ('fewest', per region), nothing more. Everything else
     (Elite league stage, CAF, CONMEBOL, OFC, UEFA) refuses. CONMEBOL's rule for clubs coming from the qualifying round
     is a fixed class, not a relaxation. Sources and article numbers: internal/handoff/nota-draw-rules.md.
-14c. **S7 crossings: Serie D groups by area, an approximation** (Davide via Regia, 2026-11-13). The LND recomposes the
-    Serie D groups every year; the mod does not. A club relegated from Serie C goes into the Serie D group of its
-    clubs.csv area (else the nearest group with room), taking the place of a club promoted from that group, so every
-    group keeps its size; a promoted club takes the Serie C group by area the same way. Direct relegations first, then
-    play-out losers. Not exact: declared in the release notes (EN + IT) and in "Rebuilt exactly" as approximated.
-    Unequal counts or a bad snapshot = the season's crossings refused and logged (S7_LOG), never guessed.
+14c. **S7 groups: Serie C and Serie D drawn again every summer by one fixed rule** (MC design internal/handoff/s7-redraw.md;
+    Davide 15/11 "regola attuale al 78% e basta"; replaces the 13/11 groups by area and the S7GEO chain movers). Season 1
+    keeps the real 2026-27 groups (data). At every season end, after the crossings (relegated clubs placed first by their
+    clubs.csv area, place(), only to give the levels their sizes), s7swap.c redraws BOTH levels through s7geo.c s7rd_level:
+    anchors = last season's group centroids, travel points (island clubs from their mainland port), cost isqrt((4 dlat)^2 +
+    (3 dlon)^2) in 1/100 degree minus STAY 540 for a club's last group, the integer Hungarian on the group slots (tie order =
+    the registry ident). Serie C second teams (clubs.csv second_of): never two in a group, never in last season's group,
+    the arrangement drawn by seed = (the career club's word * 2654435761) ^ (the season * 0x9E3779B9). The C equals the oracle tools/s7redraw.py byte for
+    byte (host tests test_s7redraw_golden / _exe). No per-club exceptions. The rule's version is in the 'IT' flags bits 4..7
+    (S7RD_RULE_VER 1); a save with a newer version keeps its groups (place() only). Fallback, logged (S7RD_LOG status 2):
+    the redraw refusing, S7_REDRAW_OFF or a pack without coordinates = the crossers' place() groups by area. Validation
+    (gate 1): Serie C 92%, Serie D 78% of clubs in their real 2026-27 group (control 2024-25 -> 2025-26: D 75%), declared
+    with the honest line in the notes and README (EN + IT). Unequal counts or a bad snapshot = the season's crossings
+    refused and logged (S7_LOG), never guessed.
 14d. **A crossing of the career club is not a job change** (MC 13/11, option B): when the career club crosses between
     Serie C and Serie D, its squad (all of it, 17..30 included), its funds and the job count are kept, no reserves are
     invented and no squad is written back to a club record. Only the club's place changes: selTeamNumber,
     careerTeamLeague and careerTeam's own bytes (word, global number, league), as a team record in memory has them;
     the new season then takes its league from the club's new team file, as natively.
+14e. **Continental cups: the world's associations come from ONE function** (MC + Davide 16/11, 42-ctworld). Team files
+    are a per-world namespace and the conti spec carries the World 2026-27's map: conti.c `ct_wassoc(a)` (the league
+    file of association a in the ACTIVE world, CT_W = the save's world byte; -1 = not in this world) is the only place
+    that says which associations a world has. ct_country / ct_go (the feed of CT_IN) and ct_wcups (a cup none of whose
+    associations is in the world plays no edition, every confederation; a holders' cup follows the cups that feed it)
+    go through it; never compare a team file with `afile` directly when an edition is MADE (a saved edition
+    replays as made: assoc_of), never test a world number. The later item (the
+    cups in every world with that world's clubs) changes this function only. A group round (ED_S editions) with fewer clubs than
+    groups is not a stage and is not played: it never reaches the refused-draw path (14a stays for real fields).
+    **"None" is never a team-file value**: team files are 0..255 and every one is real (TEAM.000 = the 1996-97 Albania,
+    team.255 exists in the 2026-27 data), so the spec's per-association file is a u16 with 0xFFFF = no league in this
+    build's world (guests, an association with no pack; the build asserts real files <= 255) and ct_wassoc returns
+    -1. Callers compare with the file (`ct_wassoc(a) == (word & 0xFF)`) or test `>= 0`, never truthiness. ctview's
+    byte table (no room for a u16 in obj3) uses a byte no team file of the build's world has.
 
 ## Tests
 15. Result-dependent cases are **forced** (pokes / *_FORCE / CONTI_GPLACE ...), never re-run hoping. Test switches
@@ -90,6 +119,9 @@ new rule. If a rule seems wrong for a case, ask the regia session; don't silentl
     season ends, saves) must be exercised on the RELEASE recipe (buildrel.sh exes + release DATA), not only on
     scenario-built test exes; a scenario that builds its own exe gets a release-exe variant (SWOSTEST_BUILD = c/RELxx).
     A new data file / pool / pseudo file number needs a test that loads it through every engine path that can.
+17b. **Content-keyed caches are not build inputs** (MC 19/11): the source stamp (tools/srcstamp.py STAMP_ROOTS)
+    covers every file a build reads except the caches named by the hash of stamped inputs (srcstamp.CONTENT_CACHES:
+    internal/swostest/cobj, internal/drawgate); a new cache goes in that list, never in STAMP_ROOTS.
 
 ## Known engine pitfalls
 18. (Under investigation, not a rule yet) The game's type-2 group contest hung with New Zealand's single 11-club group;
@@ -143,6 +175,20 @@ new rule. If a rule seems wrong for a case, ask the regia session; don't silentl
     - Layout: obj3's file pages (mod pages, benchx first, then the C engine's code, PLAN §19 step O) stay below
       patch.OBJ3_ARENA = 0x20000 (buildrel.sh fails over 32 pages). The engine's arena + spec buffer go at 0x20000 as
       zero-filled vsize; the engine zeroes it itself (DOS/4GW zeroes no tail).
+      4.2 x3all (MC / Shaved 16/11, internal/handoff/motore-gplay-x3all.md): the limit is swreg.OBJ3_MAX_PAGES (48;
+      the ONE named limit: patch.OBJ3_ARENA and buildrel.sh read it). obj3's layout is pinned: the chain
+      0..swreg.OBJ3_LT 0xe000, the longtable page 0xe000..0xf000, then the **GP3 band swreg.OBJ3_GP3 0xf000..0x1f000 =
+      ALL of gplay.c** (code + .rodata + .data, the same object as before, -Os; its .bss stays in obj2, so GP_ST and
+      every saved / harness address is where it was), >= 512 B left. gplay's obj1 pages hold ONLY asm glue + spec
+      tables (>= 256 B free in every build, gplay.GLUE_FLOOR); obj1 is not shifted: the 13 pages gplay.c left are the
+      free band **OBJ1FREE** (swreg.OBJ1FREE_PAGES; patch.py prints it and asserts it all-zero, buildrel.sh's
+      `GPLAY GLUE OK` line sums it up; a claim goes through MC and internal/handoff/obj1-room.md).
+      The glue reaches the C through ONE table of bound dwords made by the generator tcache uses (tools/bound.py:
+      gplay.BOUND; `call [GPCT_name]`, slots generated by gplay.ct_asm); gplay.c's GP_SCDONE -> gplay3.c's sc_done is
+      a slot of the same table. gplay.bound_check before save: every slot bound, inside its entry's room; the harness's
+      x3_check reads every slot at run time. The table is generated from gplay.c's own symbol table (one slot per global
+      function) and so are the obj1 thunks other modules call (`gpx_name: jmp [GPCT_name]`; gplay.entry(name), and
+      LABELS[name] for the exported ones; the C address is LABELS['csyms'][name]) - nothing is hand-listed. New gplay C code goes into gplay.c itself: never again a function moved out one at a time.
     - No obj3 address is ever stored in a save, so obj3 may grow and move freely.
     - Cross-object control transfer: self-relative fixups (type 8, lepatch.add_rel / branch), as the game's own 42
       obj1 <-> obj2 calls. Code is assembled with nasmcave.assemble_obj(src, org, sym, 3); its rel32s into the game
@@ -177,6 +223,8 @@ new rule. If a rule seems wrong for a case, ask the regia session; don't silentl
       namefit.py's code + 16 x 24 B row buffers (menu names cut by pixels); 3 obj1 call sites + the scorers' obj2 one = type-8 fixups into obj4;
       slow's link limit is NAMEFIT_AT.
     - 4.2.y T3: obj4 page 14, T3_AT 0xD000 (swreg.T3_AT..T3_END 0xE000; t3.py / t3.c, Mercato CPU; MC 12/11).
+    - 4.2 (MC 16/11): the friendlies chooser page, band FRCH (swreg.FRCH_AT 0x1FF00 .. FRCH_END 0x20F00, frchoose.py):
+      the engine's FRND calls its fixed slot FRCH_AT + 8; its texts are in the band (one language per exe).
     - No obj4 address is ever stored in a save (engine state = 'EN' items, rule 21), so obj4 may grow and move freely.
     - Calls between the game / obj3 and obj4: self-relative fixups (type 8) as rule 23; cobj.link(text_obj=4).
     - The harness finds obj4 by its header (Result.base4: the magic + the self pointer), not by a game pointer.
@@ -195,3 +243,44 @@ new rule. If a rule seems wrong for a case, ask the regia session; don't silentl
     `__asm__` in a Mod C file that the engine's host tests compile (rules-check includes gplay.c; the host suite's cc
     is arm64) goes under `#if defined(__i386__)` with a host stub that keeps the C path working (a DOS call: -1 = no
     file / not found, as 9f33156 / sm_dos). The release objects stay byte-identical (check the exes' md5s).
+    - frchoose.py (4.2, the friendlies chooser): chooseTeamsFriendlyMenu's header (obj2), initFunc AND onReturn (both the
+      game's ChooseTeamsFriendlyInitFinish, a plain retn at its end: no call to retarget) -> fc_lhook (obj4 FRCH) = the
+      previous target (p.target), then the list's colours while the chooser browses (nothing otherwise). A later hook
+      of the club list chains the same way.
+
+26. **Adding teams to the team cache: tc_room / tc_reserve / TC_CAP, never a constant** (MC 16/11, team cache 1a,
+    tools/tcache.py). One rule for both caches (the game's 100 records, the big cache's careerworld.SEL_CAP): a
+    MEMORY CAP that stops the game ("TEAM CACHE FULL (n) - PLEASE REPORT") instead of overwriting what follows the
+    cache, and a SAVE BUDGET (trailer.py: nmax for the game's cache, TC_CAP for the big one) = the most records with
+    which the whole trailer still fits the save. The game's 6 inserts are hooked (the memory cap); every OPTIONAL
+    feature that adds clubs (friendlies, contest views, supercups, any future loader) first asks tc_reserve(list, n) /
+    tc_room() and skips itself cleanly on "no" - never a hand-written count (ctgame.c's 160 is gone). A world whose
+    late MANDATORY installs need room sets tcache.RESERVE[world]. A count written without an insert goes through
+    tc_clamp. tcache's code is in obj3 (23 / 23bis: mod code, not the engine's obj4); a caller reaches it ONLY through a
+    dword of its own bound by tcache.ref (careerworld's wl stub, ctgame.c's TC_ROOMP / TC_CLAMPP, the trailer's
+    after_process slot through engine.CALL_AT) - never a literal address; tcache.check fails the build on an unbound
+    one. 21's SEL_N is replaced by TC_CAP (computed per build from the blocks).
+    **TC_FLOOR** (MC 16/11): TC_CAP may only ever GROW across versions, never shrink - a build asserts TC_CAP >=
+    tcache.TC_FLOOR (159; TC_FLOOR_FP 155 with 'FP'), so a career saved at the floor by an earlier exe loads in every
+    later one. A trailer item that breaks it fails the build: its owner finds room elsewhere (never lowers the floor).
+    **1b** (team cache 1b, design 1.4-1.6): EVERY career - 1996-97 included - lives in the big cache (w_switch for a
+    new career, w_setbase for any .CAR; a .SEA keeps the game's). Saves come from the stage in CANONICAL form
+    (selTeamsPtr = the game's cache, careerTeam's competition dwords relative to it): the file is what a game-cache
+    career would write. A load is checked IN THE STAGE before memory is touched (count <= SEL_CAP, the records all
+    there, nothing past the room): a refusal sets TC_LOADERR, processes nothing, and tc_lchk - LoadCareerFile's own
+    call after ProcessCareerFile, so any wrapper of load_trailer is fine - takes the game's failure path. The
+    season-end parking (ws / wl stubs) follows selTeamsPtr == NEWSEL, never the world.
+27. **Mini-league stages on the fixture port: one pack row, no competition in the code** (Supercoppa Serie C, 17/11;
+    notes/4.2-supercoppa-c.md). A small round robin among clubs taken from final tables is ONE row of the league
+    competition's `mini_leagues` in pack.json (entrants `[division, place]`, `schedule`, `points`, `tiebreak`, `units` =
+    offsets from the league's last unit); fpad.py compiles it into FP_MLT and fpml.c (obj4 FPML) runs it with the
+    engine's sr_mini_sched / sr_rr_table. Nothing in C names a division, a file or a club. Rules that follow:
+    (a) an entrant of a mini-league is NOT in its division's season-end play-offs: while its stage runs, the slot-4
+    windows open to the season's end (fport's `[L, END]` dplay / play-off / play-out windows) are off for that club
+    (fpad.c h_windows asks fpml.c fp_ml_busy) - never a per-competition exception; a row whose entrant place can reach
+    a play-off is a data error. (b) The port is in a build when the data has a producer (a `mini_leagues` row) or
+    FPORT=1 (test builds); a build without either holds no byte of it. (c) The career club's matches are port
+    fixtures (level NONE: a level score stands), one at a time, the next one queued only after the result; every other
+    match is scored by the producer; a stage with no instance at the season end (the career club not an entrant, an
+    older save) is opened, simulated and closed there. (d) State = the FP item's ML block (v2: 'ML', version 1, 2 x 56 B
+    at +36); a new mini-league = a new row (a third instance = +56 B: a new FP item version).

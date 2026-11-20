@@ -68,14 +68,19 @@ SLOW = False               # 4.2 MATCH SPEED (slow.py) PARKED (Davide 13/11 via 
                            # env var can turn it on in a release. PERS2 imports it (one switch for both builds).
 ITALY_BASE = 1850          # free global numbers: ~1794..1999
 OBJ1_NEW_VSIZE = 0xa6000     # + five added pages (lepatch.add_object_page)
-OBJ3_ARENA = 0x20000         # 4.0.6 obj3 (mod code after obj2, CONVENTIONS 23): its file pages (mod pages, then the C
+OBJ3_ARENA = 0x1000 * __import__('swreg').OBJ3_MAX_PAGES   # (0x20000 = 32 pages until 4.2 x3all, MC 16/11)
+                             # 4.0.6 obj3 (mod code after obj2, CONVENTIONS 23): its file pages (mod pages, then the C
                              # engine's code, PLAN §19 step O) stay below this; the engine arena + spec buffer go here,
                              # zero-filled (vsize only, the engine zeroes it: DOS/4GW does not)
-OBJ3_PAGES = 15              # (15 from 4.2, MC 14/11: >= 256 B obj3 room per language, asserted below) obj3+0: benchx (the long benches), code + data; then (4.0.6) kittrain, squadnum, mk_keep,
+OBJ3_PAGES = __import__('swreg').OBJ3_GP3[1] // 0x1000   # (31 = 15 + the GP3 band's 16, 4.2 x3all; 15 from 4.2, MC 14/11: >= 256 B obj3 room per language, asserted below) obj3+0: benchx (the long benches), code + data; then (4.0.6) kittrain, squadnum, mk_keep,
                              # oppl, cpucards, whitehair, finance, kbd2, stoppage, xleft, usc_snap (bteam, then ctview:
                              # the COPPE CONTINENTALI view, <= 0x1200; then option C's builder, ctgame; then gkinj, s1, bteam, cpurefill, ffp, edteam (the chain's end); 13 for every branch, the Integratore 03/11; 14 from 4.0.6 I10p: keytext (after kbfirst) + edteam (after ffp), 04/11); the LAST page (LT3_AT): zones' ring +
                              # bskip, longtable, mainbtn in a build with gplay (patched before the chain: gplay's room)
-LT3_AT = 0x1000 * OBJ3_PAGES - 0x1000
+LT3_AT = __import__('swreg').OBJ3_LT   # (0xE000, PINNED - 4.2 x3all: was 0x1000 * OBJ3_PAGES - 0x1000)
+assert LT3_AT + 0x1000 == __import__('swreg').OBJ3_GP3[0] and 0x1000 * OBJ3_PAGES <= OBJ3_ARENA
+GP3_AT, GP3_END = __import__('swreg').OBJ3_GP3   # (4.2 x3all: the GP3 band after the longtable page: gplay.c; ctgame's scratch
+                             # CG_BSS, vsize only, follows at 0x1000 * OBJ3_PAGES - Shaved's condition-2 exception, MC 16/11)
+assert GP3_END == 0x1000 * OBJ3_PAGES
 SA_CAVE = 0xa1000            # first added page: South American cups
 WORLD_CAVE = 0xa2000         # second added page: new countries, CAF cups (Roadmap 2)
 NZ_CAVE = 0xa4000            # fourth added page (2.1): NSSL shoot-out (the world cave may grow into page 3)
@@ -206,6 +211,7 @@ def cave_pages():
 
 
 LT_SPACE = []
+OBJ1FREE = []                                   # [start, end) in obj1 (4.2 x3all: swreg.OBJ1FREE_PAGES of gplay's pages)
 OBJ1MV_ON = [False]                             # 4.2: modules moved out of obj1 to obj4 swreg.OBJ1MV_AT (MC 13/11)
 R17_ON = [False]                                 # 4.2 row-17 hint (r17.py): career-world builds
 OBJ1MV_NEXT = [None]                            # (the band's next free offset)
@@ -220,6 +226,8 @@ CAREER_END = [None]                # the career cave's end after its code (4.0.1
 
 
 def patch_exe(src, dst, remap, lang='it'):
+    __import__('gphooks').reset()                # (4.2: the gplay hook registry, per exe)
+    __import__('tempmark').reset()               # (MC 17/11: the TEMP markers of this exe)
     CAREER_END[0] = None
     LT_SPACE.clear()
     LR_ROOM.clear()
@@ -278,6 +286,11 @@ def patch_exe(src, dst, remap, lang='it'):
         import takers                            # 4.2 takers (MC 15/11 option 1): the career club's lists, 9 x {file index + 1,
         engine.save_item('TK', takers.TK_SV_SIZE)   # name hash}; an old save / a stale pick = the original taker
         engine.before_save('tk_save')            # (tk_load: from setpieces' sp_load_j, TKUI_AT + 0)
+    import gameplay                              # 4.2 GAMEPLAY (Davide 15/11): the mask's state, 5 B (gameplay.py: GM_W + the parked
+    if gameplay.on():                            # CPU cards / injuries / keeper injuries while ORIGINALE)
+        engine.save_item('GM', gameplay.GM_SIZE)
+        engine.after_load('gm_load')
+        engine.after_new('gm_new')
     import swe
     import sreg                                  # 4.2 N7: SWC1 + the club registry's section 'IT' (0 dormant: no
     swe.SWC1_SIZE = swe.SWC1_BASE + sreg.section_bytes()   # registry shape, 32 B as before; the trailer's room sums it)
@@ -387,7 +400,7 @@ def patch_exe(src, dst, remap, lang='it'):
     swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.KITS_END + 0xFFF) // 0x1000)   # 4.2 kits (MC 12/11): page 16 + KEEPKIT's 17th
     if os.environ.get('DIFF_TC') and os.environ.get('DIFF_TRACE'):    # (DIFF_TC test builds: the counters' page)
         import difficulty as _df
-        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, _df.TCX_AT // 0x1000 + 1)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.DIFF_TC_END // 0x1000))   # (swreg data, MC 17/11)
     swe.SWEFILE = True                                 # (4.2 KEEPKIT.DAT, kits.py: the engine's file layer, page 18)
     if xtra_on:                                        # 4.2.y T3 PRIMAVERA (MC 12/11, 23bis): its own page, the 14th
                                                        # (the pages between stay zero)
@@ -400,12 +413,22 @@ def patch_exe(src, dst, remap, lang='it'):
     import setpieces
     if setpieces.on():                                 # 4.2 set pieces (MC 14/11): the SETPIECE band, page 0x16 (no new page)
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.SETPIECE_END + 0xFFF) // 0x1000, (swreg.SPX_END + 0xFFF) // 0x1000)
+    import trhead
+    if trhead.on():                                    # 4.2 POSITION TRAITS (1)-(3): the TRHD band (TRHD_RUOLI until GP_RUOLI)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.TRHD_END // 0x1000))
     import spmeter
     if spmeter.on():                                   # 4.2 set pieces M3: the corner meter, test builds only (SP_METER)
-        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, spmeter.SPM_END // 0x1000)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, swreg.SP_METER_END // 0x1000)   # (swreg data, MC 17/11)
     import s7swap
     if s7swap.on():                                    # 4.2 S7: s7_load reads the two league files (the file layer)
         swe.SWEFILE = True
+    import s6sea
+    if s6sea.on():                                     # 4.2 S6 (MC 16/11): world seasons' band after TKUI (0x1E pages)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, s6sea.page_end() // 0x1000)
+    import frnd
+    if frnd.on():                                      # 4.2 friendlies (frnd.py): FRSS.DAT through the file layer, the
+        swe.SWEFILE = True                             # FRND band's pages
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.FRND_END + 0xFFF) // 0x1000)
     import mkthook                                     # 4.3 the CPU market's hooks (MC 13/11): page 20, needs the file layer
     mkthook.prepare()
     if mkthook.on():
@@ -425,8 +448,8 @@ def patch_exe(src, dst, remap, lang='it'):
         engine.after_process('fp_load')
         engine.save_item('FP', fpad.SAVE_SIZE, world_only=True)   # P5 (MC option A): the port's queue + the tie in
         engine.before_save('fp_save')                  # progress with the career (fpsave.c fp_save / fpad.c fresh's load)
-        careerworld.SEL_N = careerworld.SEL_N_FP       # (its room: a big world's save budgets 155 teams, not 159)
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.FPORT2_END + 0xFFF) // 0x1000)   # (P5: fpsave.c's band, MC 15/11)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.FPML_END + 0xFFF) // 0x1000)     # (fpml.c: the mini-league producer)
     OBJ1MV_ON[0] = bool(mkseason.worlds())             # 4.2 OBJ1MV (MC 13/11): every build with worlds (shirtedit +
     if OBJ1MV_ON[0]:                                   # instcheck; the SEASON WINNERS page when fmtpage has it)
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.OBJ1MV_END + 0xFFF) // 0x1000)   # (its band's pages, out of obj1)
@@ -442,6 +465,12 @@ def patch_exe(src, dst, remap, lang='it'):
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.R17_END // 0x1000))
     if setpieces.on():                                 # 4.2 takers UI (Shaved 15/11, 42-tkui): the TKUI band
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.TKUI_END // 0x1000))
+    import frchoose                                    # 4.2 friendlies chooser (FRCH band, MC 16/11)
+    if frchoose.on():
+        fr_end = swreg.FRCH_END if __import__('frnd').on() else frchoose.band(True)[1]   # (swreg data, MC 17/11)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-fr_end // 0x1000))
+    import tcache                                      # 4.2 team cache bound (MC 16/11): its code in obj3's chain (option A);
+    tcache.register()                                  # here: the load's count check (after_process), the refs reset
     swe.OBJ4_PAGES = sreg.obj4_pages(swe.OBJ4_PAGES)   # (4.2 N7 / 42-s7import: + the old-save import's band, SREG2)
     if lr_tabs:                                        # (the career league's head-to-head block)
         engine.save_item('LR', lrank.LR_SIZE, world_only=True)
@@ -576,6 +605,7 @@ def patch_exe(src, dst, remap, lang='it'):
         info['structs'] += cq
         info['kinds'] += ck
     info['new_career_ptr'] = world              # dword filled below: sacups is assembled before the trailer code
+    info['ic_worlds'] = conti.ic_worlds() if ct_pg else set()   # 4.2: the worlds whose Intercontinental conti plays
     world += 4
     cave = sacups.patch(p, pool, SA_CAVE, info)
     arg97.late(p)                               # 2.1: Argentina aggregate table before sacups' qualifiers
@@ -652,8 +682,11 @@ def patch_exe(src, dst, remap, lang='it'):
     if gp_on:                                   # knockout play-offs (C, tools/gplay.c; chained after dplay's hooks)
         import gplay                            # and the parallel groups' season-end fix (pg_season, pgroups.py)
         gp_at = hist2 + h2 + 0x1000 * (lpb - cos_pg - gplay.GP_PAGES - xpg - ri_pg)
-        gp_end = gplay.patch(p, gp_at, gp_at + 0x1000 * gplay.GP_PAGES, gp_tabs, careerworld.BSS[0] + careerworld.BSS_SIZE, area, lang)
-        LT_SPACE[:] = [(gp_end + 15) & ~15, gp_at + 0x1000 * gplay.GP_PAGES]   # (4.0: longtable's code after gplay's)
+        gl_end = gp_at + 0x1000 * (gplay.GP_PAGES - __import__('swreg').OBJ1FREE_PAGES)   # (4.2 x3all: gplay's obj1 pages = the glue's, then
+        OBJ1FREE[:] = [gl_end, gp_at + 0x1000 * gplay.GP_PAGES]            #  swreg's OBJ1FREE band, free in place)
+        gp_end = gplay.patch(p, gp_at, gl_end, gp_tabs, careerworld.BSS[0] + careerworld.BSS_SIZE, area, lang,
+                             c_room=(3, GP3_AT, GP3_END))        # (4.2 x3all: gplay.c in obj3's GP3 band)
+        LT_SPACE[:] = [(gp_end + 15) & ~15, gl_end]              # (4.0: longtable's code after gplay's)
         if rs_tabs:
             engine.ITEM_AT['RS'] = gplay.LABELS['RS_STATE']
         if ri_tabs:
@@ -794,7 +827,7 @@ def patch_exe(src, dst, remap, lang='it'):
     else:
         cos = longtable.patch(p, cos, area, lang)                # 4.0: tables over 24 clubs scroll (ARG / MLS 30: no drawing past the screen)
     if cos_pg:
-        assert cos <= hist2 + h2 + 0x1000 * lpb, hex(cos)
+        assert cos <= hist2 + h2 + 0x1000 * lpb, (hex(cos), "the cosmetics chain past its room", hex(hist2 + h2 + 0x1000 * lpb))
     else:
         world = cos
     if xtra_pg:                                                  # extended career squads (packs with "extra";
@@ -955,8 +988,13 @@ def patch_exe(src, dst, remap, lang='it'):
     if sc_on:                                    # 4.0.6 the UEFA Super Cup: the holders' snapshot at the season end,
         st_end = supercup.patch_usc(p, (st_end + 15) & ~15)   # obj3 after xleft
         assert st_end <= LT3_AT, hex(st_end)
+    if 'X3' in gplay.LABELS:                          # 4.2 X3 (MC 16/11, CONVENTIONS 23): gplay3.c (sc_done), out of gplay's
+        st_end = gplay.x3_patch(p, (st_end + 15) & ~15)      # full obj1 pages, in obj3 after usc_snap
+        assert st_end <= LT3_AT, hex(st_end)
     import stadium                               # 4.0.6 (Davide 02/11): the home club's stadium name (a final: its
     st_end = stadium.patch(p, (st_end + 15) & ~15)           # venue) on the versus screen, in obj3 after usc_snap
+    assert st_end <= LT3_AT, hex(st_end)
+    st_end = tcache.patch(p, (st_end + 15) & ~15)            # 4.2 team cache bound (every build; before ctgame, its caller)
     assert st_end <= LT3_AT, hex(st_end)
     import ctview                                # 4.0.6 COPPE CONTINENTALI (Gianmarco): the other confederations'
     if conti.enabled() and fmtpage.WN and 'CV9_VIS' in gplay.LABELS:   # cups viewed, the obj3 chain's end (<= 0x1800)
@@ -970,6 +1008,10 @@ def patch_exe(src, dst, remap, lang='it'):
         cg_bss = 0
     import gkinj                                 # 4.0.6 (Davide): goalkeeper injuries after a match (an OPTIONS row,
     st_end = gkinj.patch(p, (st_end + 15) & ~15, lang)       # ON by default), the obj3 chain's end
+    import fpmlv                                 # 4.2 mini-leagues (the Supercoppa Serie C): the views' room in obj3's
+    if fpmlv.on():                               # chain (linked after fpad.patch: lane 1's fp_ml_* are known only then)
+        st_end = fpmlv.reserve(p, (st_end + 15) & ~15)
+        assert st_end <= LT3_AT, hex(st_end)
     import slow                                  # 4.2 EXPERIMENTAL (Davide 12/11): MATCH SPEED 100/90/80/70 % (an OPTIONS
     if SLOW:                                     # row after gkinj's; GameLoop's @@flip_it; SPEED.CFG), obj4 page 13 -
         slow.patch(p, lang)                      # PARKED 13/11 (SLOW = False): nothing of it linked, asserted
@@ -985,9 +1027,13 @@ def patch_exe(src, dst, remap, lang='it'):
     setpieces.patch(p, lang)
     import takers                                # 4.2 set-piece takers (A)(B)(C): the TAKERS band (after setpieces' SPB)
     takers.patch(p, lang)
+    import gameplay                              # 4.2 GAMEPLAY: the page + the row's handlers (after difficulty / setpieces)
+    st_end = gameplay.patch(p, lang, (st_end + 15) & ~15) or st_end   # (with the RUOLI row: the page image in obj3, the chain's end)
+    import trhead                                # 4.2 POSITION TRAITS (1)-(3): the TRHD band + the two header distance
+    trhead.patch(p, lang)                        # compares (after setpieces: its labels and CEIL sites)
     import spmeter                               # (M3 corner meter: SP_METER test builds only, after difficulty's df_frame)
     spmeter.patch(p, lang)
-    assert not difficulty.LABELS.get('df_add') or setpieces.LABELS.get('sp_add'), \
+    assert not difficulty.LABELS.get('df_add') or setpieces.LABELS.get('sp_add') or setpieces.LABELS.get('sp_tabg'), \
         'the OPTIONS rows need the SETPIECE band linked (MC 14/11)'
     if ct_pg:                                    # 4.0.6 B2: the season-1 edition's block (conti.c CT_S1 -> it)
         st_end = conti.s1_patch(p, (st_end + 15) & ~15)
@@ -1101,7 +1147,24 @@ def patch_exe(src, dst, remap, lang='it'):
         sreg.patch_import(p, swe.LABELS, s7swap.LABELS)  # 42-s7import: the old-save import (SREG2, SREG_FN[4])
     import fpad                                  # 4.2 fixture port P2: fpad.c at obj4+FPORT_AT (dormant: nothing)
     import gplay
-    fpad.patch(p, swe.LABELS, gplay.LABELS)
+    if fpad.patch(p, swe.LABELS, gplay.LABELS) is not None and fpad.ml_rows():   # 4.2 mini-leagues: lane 2's views and
+        import winners                           # trophies (fpmlv.c, obj3) against the producer just linked - FP_MLDONE,
+        mpk, mlg, _row = fpad.ml_rows()[0]       # the fixtures' calendar names, the WINNERS source 'N'
+        mbn = mpk.meta.get('button_names') or {}
+        fpmlv.patch(p, mlg, lang, area, (mbn.get(lang) or mpk.meta.get('button') or '').upper(), fpad.LABELS,
+                    gplay.LABELS, fpad.LABELS['FP_MLDONE'], winners.LABELS.get('WN_MLP'))
+        import gphooks                           # (the management record's line: gplay.c gp_rlines_c's hook -> fpv_rline_c,
+        gphooks.register('GP_PRLINE', 'nazionali', fpmlv.LABELS['fpv_rline_c'][:2])   # no next dword: the chain's end)
+    import frnd                                  # 4.2 friendlies: frstep.c at obj4+FRND_AT, FRND first on the port's hooks
+    frnd.patch(p, swe.LABELS, gplay.LABELS)      # (after fpad: its fp_step / fp_leg chained; dormant: nothing)
+    import frchoose
+    if frchoose.on() and (frnd.LABELS or not frnd.on()):   # 4.2 friendlies chooser: the page in FRCH, AFTER FRND (its
+        frchoose.patch(p, lang, pick=frnd.LABELS or None)  # fr_pick / fr_level / fr_given: one copy of the pick; FRND off:
+                                                           # the interim own pick; FRND dormant (no gplay): no caller, no page)
+    import gphooks                               # 4.2 (MC 17/11): every gplay hook chain wired once, one fixup per site
+    if gphooks.REG:
+        print(f'exe: gplay hooks: {gphooks.summary()}')
+    gphooks.link(p, gplay.LABELS)
     if sreg_end is not None:
         assert sreg_end <= lrank.LR_AT, ('sreg past LR_AT', hex(sreg_end), hex(lrank.LR_AT))
     if cdkn.on():                                # 4.2 S2 knockouts: the Coppa D's rounds 0-1 by the engine (gplay.c GP_CDKN)
@@ -1123,15 +1186,49 @@ def patch_exe(src, dst, remap, lang='it'):
     p.add_flags(1, 0x2)            # writable: season end rewrites the SA cup team lists in the cave
     split.late(p)                                # split's after-stage routines (engine.after_stage)
     trailer.late(p)                              # the engine block's late addresses (RS_STATE ...)
+    print(f'exe: tcache: {tcache.check(p)} callers bound to its obj3 code')   # (every caller's dword: MC 16/11)
     s7swap.late(p)                               # 4.2 S7: WSITES + their resolved bytes (engine items bound now)
     import uefaname
     print(f'exe: UEFA cup name fixed in {uefaname.patch(p)} strings (the original exes: EUFA)')   # 4.1.2 (Marco)
+    import typofix
+    print(f'exe: the original exe\'s typos fixed in {typofix.patch(p, lang)} strings (typofix.FIXES)')   # 4.2 (Davide: PAREGGI)
+    if gp_on:                                    # 4.2 x3all: gplay's ONE bound-dword table (the glue's GP_CT -> gplay.c in obj3's
+        gn, gleft = gplay.bound_check(p)         # GP3 band, gplay.c's GP_SCDONE -> gplay3.c's sc_done), every slot bound in its room
+        print(f'exe: gplay bound dwords: {gn} slots bound (GP_CT -> gplay.c obj3+{GP3_AT:#x}..{GP3_END:#x}, {gleft} B left; GP_SCDONE -> sc_done)')
+        f0, f1 = OBJ1FREE                        # (MC 16/11: the pages gplay.c left, free IN PLACE - obj1 not shifted)
+        assert not any(p.get(1, f0, f1 - f0)), ('OBJ1FREE: not free', hex(f0), hex(f1))
+        print(f'exe: OBJ1FREE obj1+{f0:#x}..{f1:#x}: {f1 - f0} B free in place ({(f1 - f0) // 0x1000} pages, swreg.OBJ1FREE_PAGES)')
+    __import__('gphooks').check(p)               # 4.2: every gplay hook site still leads to what gphooks.link wired
+    if __import__('frnd').on():
+        __import__('frnd').check(p)              # 4.2 friendlies: the season hook, GP_PSTEP / GP_PLEG, fi_gate's dword
+    __import__('tempmark').check()               # MC 17/11: a release build with a TEMP-* block linked is REFUSED here
     import mkthook
     mkthook.check_pages(p)                       # (4.3: market linked => no empty obj4 page in a release)
     delta, shift = p.save(dst)
+    import le as _le, lepatch as _lp, swreg as _sr   # 4.2 (MC 17/11): obj4's file pages end at its highest LINKED byte
+    raw = open(dst, 'rb').read()                  # (put() or a C .bss: LEPatch.hi), never at a band END; vsize unchanged
+    _l = _le.LE(dst)
+    if len(_l.objs) == 4:
+        n4, keep = _l.obj(4).npages, -(-p.hi.get(4, 0) // 0x1000)
+        raw, k = _lp.trim_tail(raw, 4, keep)
+        if k:
+            open(dst, 'wb').write(raw)
+        lo, hi4 = (n4 - k) * 0x1000, n4 * 0x1000
+        cut = [n for a, b, n in _sr.bands() if a < hi4 and b > lo] if k else []
+        print(f'exe: obj4 file pages {n4} -> {n4 - k} (highest linked byte obj4+{p.hi.get(4, 0):#x}; '
+              f'bands in the dropped pages, none linked: {", ".join(cut) or "none"})')
+    print(f'exe: LE padding {_lp.le_padding(raw)} B (lepatch.le_padding, floor {_lp.LE_FLOOR}; data pages +{shift:#x} vs the original exe, '
+          f'+{_lp.ALIGN:#x} per realign)')   # (MC 17/11: the one measure, final exe)
     dd = os.path.join(os.path.dirname(os.path.abspath(dst)), 'DATA')
     if os.path.isdir(dd):                        # (the neutral finals' strings: exact in this exe / its DATA)
         print(f'exe: stadium venues: {stadium.vcheck_exe(dst, lang, dd)} {lang} strings found')
+        import frstr, frtext                     # 4.2 friendlies: DATA\\FRSS.DAT, every world's club strengths (frstr.py;
+        if frtext.on():                          # read from this exe's tables + the DATA beside it) - only with FRND linked
+            fri = frstr.gen(dst, dd, log=lambda t: print('exe: ' + t))
+            print('exe: friendlies strength table: ' + ('no world\'s team files beside the exe (no FRSS.DAT)' if not fri else
+                  'DATA\\FRSS.DAT ' + ', '.join(f'world {w}: {i[0]} files {i[1]} clubs' for w, i in sorted(fri.items()))))
+        else:
+            print('exe: friendlies strength table: FRND not linked (no FRSS.DAT)')
     print(f'exe: fixups +{delta} bytes, data pages moved {shift:#x}, caves used up to obj1+{cave:#x} / +{world:#x}')
     if os.environ.get('HOSTTEST_SYMS'):           # (tools/hosttest: every module's labels, (obj, offset) or obj1
         hosttest_syms(dst)                       # offsets, next to the exe - the exe itself unchanged)
@@ -1157,6 +1254,8 @@ def hosttest_syms(dst):
         for k, v in items:
             if isinstance(v, int) and not isinstance(v, bool):
                 d[k] = [0, v]                   # (a bare int: an obj1 offset for asm labels; check per use)
+            elif k == 'X3ALL_CT' and name == 'gplay':   # (4.2 x3all: [[GP_CT slot (obj1), C symbol (obj3)], ...])
+                d[k] = [list(x) for x in v]
             elif isinstance(v, tuple) and len(v) == 2 and all(isinstance(x, int) for x in v):
                 d[k] = list(v)
         for k in dir(mod):                       # module constants: TIE = [obj1 offset], ...
@@ -1165,6 +1264,8 @@ def hosttest_syms(dst):
                 d.setdefault('@' + k, [0, v[0]])
         if d:
             out[name] = d
+    import srcstamp                             # (MC 16/11: the source this build was made from - the harness
+    out['_src'] = srcstamp.as_syms(srcstamp.stamp())   #  refuses it for any other tree, swostest build_stale)
     json.dump(out, open(os.path.splitext(dst)[0] + '.syms.json', 'w'), indent=0, sort_keys=True)
     print(f'exe: hosttest symbols {sum(len(v) for v in out.values())} in {len(out)} modules')
 
@@ -1182,6 +1283,9 @@ def team(rec, ordinal, league, name=None):
 def team_fix(data, header=True):
     """3.3.0: every team file the build writes: purple clubs (purple.recolor), blond players (blond.faces)."""
     return blond.faces(purple.recolor(data, header)[0], header)[0]
+
+
+TEAM020_OUT = [None]
 
 
 def patch_teams(src, dst):
@@ -1205,6 +1309,7 @@ def patch_teams(src, dst):
     counts = [sum(1 for r in out if r[25] == lg) for lg in range(4)]
     assert counts == [18, 20, 18, 18] and len(out) <= 93, counts
     open(dst, 'wb').write(team_fix(struct.pack('>H', len(out)) + b''.join(out)))   # 3.3.0: purple clubs
+    TEAM020_OUT[0] = dst                         # (MC 17/11: the TEAM.020 THIS run wrote - sacups reads it, never c/SWOS's)
     print(f'TEAM.020: {len(out)} teams, A/B/C1/C2 = {counts}')
     new_idx = {r[5:22]: i for i, r in enumerate(out)}
     return {i: new_idx[r[5:22]] for i, r in enumerate(recs) if r[5:22] in new_idx}
@@ -1302,6 +1407,9 @@ def write_new_teams(src_dir, dst_dir):
     print(f'purple clubs: TEAM.{", ".join("%03d" % n for n in purple.VANILLA_FILES)} recoloured')
     import fmtgame                                    # 5.0 / 4.0: the FORMAT page's texts (fmtpage.py), per world
     items = [x for e in mkseason.ENABLED for x in fmtgame.from_pack(e if os.sep in e else os.path.join(mkseason.PACKS, e))] + fmtgame.world_items() + fmtgame.conti_items() + fmtgame.EXTRA
+    import frtext                                     # 4.2 friendlies: their FORMAT page, world 0 + the build's career worlds
+    if frtext.on():                                   # (only with FRND linked: the slot-4 contest named LABEL)
+        items += frtext.format_items([0] + sorted({w['n'] for w in mkseason.world_defs()} - {0}))
     for name, k in fmtgame.write(dst_dir, items):
         print(f'{name}: FORMAT pages of {k} competitions')
     import zones                                      # 4.0: the league tables' zone colours, per world

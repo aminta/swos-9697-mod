@@ -119,8 +119,10 @@ Rare events are **forced** and slow parts are **done once and saved**:
 | roundtrip | load/save/reload/save of a career: byte-identical | ~20 s |
 | juve2_trap | known old save (E092F): the season end must not trap | ~8 s |
 | world_roundtrip | world 3 (31 countries, 128 European records): two saves identical, W1 block, cups 32/32/64 | ~25 s |
-| euro_draws | season end 1997/98 → 1998/99: Champions Cup holder rule, no same-country ties in rounds 1-2 | ~60 s |
+| euro_draws | season end 1997/98 → 1998/99: Champions Cup holder rule, no same-country ties in rounds 1-2, both read from the cup's slot right after each draw (club in or out); the round-2 screen is info only ("screen not shown (club out)"). Red twin `EURO_DRAWS_RED=1`: round 2's first tie poked to the same team twice → FAIL | ~70 s |
+| gk_view | 4.2 gkview (Frank 19/11): JUVE2F, GERMANIA 1. LIGA viewed 3x and its D.F.B. POKAL 2x from the career menu: every view the same hash (rows 0..184), the league = the same build with INFORTUNI PORTIERI OFF, GK_ROLLS / GK_HITS unchanged across the views. Red twin `GK_VIEW_RED=1` (a `GKVIEW_OFF=1` build: gk_903 rolls during the regeneration) → 'league views differ' | ~1 min |
 | italy_advance | mid-season 1998/99 save → results loop with substitutions → new season → CC list | ~3 min |
+| chairman_sack | 42-nosack: the game's own sacking with `Session(nosack=False)`: JUVEFIX3, the chairman's state poked to a poor result (board expects place -100, warning stage 5, timer 0; `chairman_offs`) → SEI LICENZIATO note → LA TUA CARRIERA E' FINITA + OFFERTE LAVORO → job taken, SACK1.CAR saved. Red twin `CHAIRMAN_SACK_RED=1` (nosack on): must FAIL | ~1 min |
 | world8485 | Europe 1984-85: new career at Liverpool, 2 seasons (save, reload, save), checkw1 on both | ~6 min |
 | world8485_nat | coach nationalities (YUG/FRG/URS/GDR in the menu); England's job (forced); call-ups at home (the world's English divisions) and abroad (the world's 32 countries); real Euro 88 qualifying groups; a national career saved mid-qualifying and reloaded (groups intact); Euro 88 = West Germany + the 7 group winners, the 8-team finals played; next cycle: Italia 90 draw (host out), the 24 (holder, host, 13 European, real others), the World Cup played, its winner becomes the holder; an East German coach gets the GDR job, squad "EAST GERMANY", call-ups from the DDR-Oberliga clubs | ~14 min (first run on a build) / ~8 min |
 | classic_wc34 | 3.2 tourney pack: World Cup 1934 in CLASSIC TOURNEYS: round 1 = ties.csv, every later tie = the winners of two adjacent ties (also after replays), coin tosses, third place, final | ~30 s |
@@ -174,7 +176,7 @@ Rare events are **forced** and slow parts are **done once and saved**:
 | edit_import | 4.2 (Gianfranco 14/11) EDIT CUSTOM TEAMS > IMPORT lists the default world (mainbtn mb_d0 + swe.c swe_car_pre on SELECT TEAM TO IMPORT, club teams): MONDO: 2026-27 on the main menu, IMPORT > club teams on 90 MINUTES XI = the world's list (its title's 2026-27; DE: the world's continent order), EUROPA > ITALIA > SERIE A > INTER = the 2026-27 INTER's players (the TMW5.* record), country / league bytes kept; OK + SAVE: CUSTOMS.EDT; a friendly with SQUADRE MODIFICATE, INTER human: its team screen has those players; MONDO: 1996-97: the game's list, the 1996-97 INTER (TEAM.020). Any SWOSTEST_UI; SWOSTEST_BUILD = a release dir. Shots imported / teamscreen / imported97 | ~1 min |
 | squad_benchnum | 4.0.6 (Davide, RC3 on the MiSTer) a bench player's number on the long-bench squad screen: a new World 2026-27 career at CELLE VARAZZE (NUMFIX_BUILD, else the harness build; SWOSTEST_UI it / en / fr / de, that language's exe as ITALIAN.EXE), bx_bench poked to 15, SQUADRA: LEFT + 8 8 + ENTER on starter row 3, bench rows 12 / 15 (window at the top), row 12 after the box moved the window one place, row 13 after three more: only the player that row shows (careerTeam's place order + benchx's bx_sq) gets the number. RC3: with the window moved the player that many places above did (squadnum's sq_row ignored bx_sq) | ~1 min |
 | edteam_right | 4.0.6 (Davide, RC3 on the MiSTer) EDIT CUSTOM TEAMS, the number reached the way it is drawn: on row 5's face RIGHT lights the number (cursor stays), 8 8 + ENTER, the next RIGHT moves to the name, LEFT back to the face, LEFT on the face opens no box. A RIGHT within DWELL (~0.3 s) of arriving on a face is a move (shirtedit's rule, as LEFT had). NUMFIX_BUILD; SWOSTEST_UI it / en / fr / de. RC3: RIGHT went to the name at once | ~15 s |
-| joy_names | 4.2 (Gianfranco 14/11) names with the joystick only (joyname.py, InputTextKeyLoop's FilterKeys call): a JOYNAME_FAKE build (the stick's flags poked at jn_fake, after the 'JNFAKE' marker in obj3; read before the KEYBOARD ONLY test, so no controls poke), EDIT CUSTOM TEAMS, row 4's name opened with FIRE: (1) UP = 'A' appended, UP = 'B', RIGHT, UP, DOWN = a space, FIRE released: name + 'B' (trailing space trimmed); (2) FIRE + LEFT = backspace, UP, a long FIRE = cancel: unchanged; (3) the keyboard's UP arrow + ENTER: + 'A'; (4) a held UP repeats, ESC. Taps are dump:0.2 (shorter than JN_REP1). Any SWOSTEST_UI (the build follows it). Regressions for typed names: tac_name, tac_name_teams, edteam_right, edit_custom_teams, tac_name_swospp (SWOS++: joyname off) | ~40 s |
+| joy_names | 4.2 (Gianfranco 14/11) names with the joystick only (joyname.py, InputTextKeyLoop's FilterKeys call): a JOYNAME_FAKE build (the stick's flags poked at jn_fake, after the 'JNFAKE' marker in obj3; read before the KEYBOARD ONLY test, so no controls poke), EDIT CUSTOM TEAMS, row 4's name opened with FIRE: (1) UP = 'A' appended, UP = 'B', RIGHT, UP, DOWN = a space, FIRE released: name + 'B' (trailing space trimmed); (2) FIRE + LEFT = backspace, UP, a long FIRE = cancel: unchanged; (3) the keyboard's UP arrow + ENTER: + 'A'; (4) a held UP repeats, ESC. Taps are dump:0.2 (shorter than JN_REP1). Any SWOSTEST_UI (the build follows it). Regressions for typed names: tac_name, tac_name_teams, edteam_right, edit_custom_teams, tac_name_swospp (SWOS++: joyname off). 4.2 (Davide's MiSTer 19/11, 05h typed with a pad): the FAKE build calls the real Joy1SetStatus and, with the fake FIRE down, leaves cl = 5 as a pad's fire does; (0) FIRE held at the open, released, a tap: name unchanged; every step's whole 23-byte field = font chars or 0; (8) keyboard X + ENTER; OK + SAVE: CUSTOMS.EDT = the edited team, all 16 name fields clean. Red twin JOYNAME_NOCLR=1 FAILs ('HENK DE SPOOK' + 05h x 9) | ~85 s |
 | market_keep_page | 4.0.6 (Enzo) the market list keeps its page after an offer (mklist.py), release exe (foreign_exe), World 2026-27 INTER: national market (filled to 25 when under 21) ELENCA, ALTRI, row 13 -> offer -> ESCI: page 10, same found count and rows, cursor on row 13, label ALTRI; ALTRI -> page 20; a page-20 pick with the market cut to 20 under the offer -> back on page 10; foreign market (INTER: 12 players): ALTRI to page 10, a pick, ESCI -> page 10, same rows. 4.0.5: page 0, empty list. Shots nat_p2 / nat_back / nat_p3 / nat_emptied / for_page / for_back | ~2 min |
 | euro_money | 4.1 RC3 (Enzo; Davide: A + per world, euro.py) money in euros in the euro worlds (World 2026-27): on a release dir (SWOSTEST_UI it / en / fr / de, that language's exe as ITALIAN.EXE) a new 2026-27 INTER career: TRASFERIMENTI (bank), the national market list (prices), a player's offer screen, ANDAMENTO CLUB and match day 1's statement; EURO_SEASON=1 (default): a 2026-27 MALTA (FLORIANA) season to its end (no-sacking poke only), every season-end screen (prize money) and season 2's ANDAMENTO CLUB; EURO_UEFA=<CL save> (41-uprize): PREMI UEFA's statement. Every money entry (9Ch in all four exes there) shows the euro letter (euro.py's template, exact pixels), never the pound; TRASFERIMENTI / ANDAMENTO CLUB amounts to <EURO_DIGITS or runs>/euro_digits_<UI>.json, equal to every other language's file there. SWOSTEST_MEMSIZE=8 (the 16-colour mode): then the career's next match played out (coached, both sides AI), EGA_graphics (obj2, ega_flag) must read ffff on an in-match dump, and ANDAMENTO CLUB after it shows the euro again. Shots eu_<screen> | ~3 min (+ ~8 min season) |
 | euro_historic | 4.1 RC3 (Davide: per world) the historic worlds keep the game's currency: SWOSTEST_BUILD and EURO_REF (REL41rc2 in the same language) run the same flow - a new 2026-27 INTER career's TRASFERIMENTI (WCUR 5: the euro drawn on SWOSTEST_BUILD - only careers print money), back to the main menu, a new 1996-97 JUVENTUS career; its starting balance comes from the timer (any code change moves it), so both builds get EURO_BANK in the obj2 dwords holding it; then TRASFERIMENTI and ANDAMENTO CLUB frames byte-identical on both builds (L x2 / FF x10 / DM x2 / the pound, after the euro world's screen: the switch back); no euro letter there, ENGLISH: the pound letter. Shots eu_tr2627 / eu_h_* / ref_h_* | ~3 min |
@@ -190,6 +192,10 @@ Rare events are **forced** and slow parts are **done once and saved**:
 | subs_names14 | 4.1 41-namelong: subs_numbers' run with HAMBURG also named N14_NAMES (whole surnames up to 14, 14 W / 14 M): the in-match bench list's 11 rows (bands found by the background at x 208..210), numbers right-aligned, names in one column and ending 2+ px before the position letters (x 219: 207 for 14 W). Shot shots/subs_list.png | ~20 s
 | namefit_menus | 4.2 names-fit (namefit.py, Marco (b) step 2): a friendly, HAMBURG named NF_NAMES (the survey's cases, narrow I's, a trailing space); its squad screen (AMICHEVOLE) and the tactics editor (MOD. TATTICA > the first slot): the list's rows reuse one entry, so the check reads names-fit's obj4 ring (16 x 24 B): the set of its texts = namefit.model (Python twin of nf_go) of every name the game's 800Dh cut (nf_game_cut), each GetTextWidth - 1 (nf_width: the game's font in memory) <= the entry's width - 3 (76 px); the ring poked empty before the tactics editor. SWOSTEST_UI it / en / fr / de (ui_build), SWOSTEST_MEMSIZE=8 (EGA). Shots squad / tactics | ~30 s |
 | namefit_lists | 4.2 names-fit, the lists that set every row in one pass: the transfer market (a new World 2026-27 career at NF_TEAM, default NAPOLI: TRASFERIMENTI > ACQUISTA GIOCATORE > VISUAL. MERCATO NAZIONALE > ELENCA; the window is shut mid-season) and CAPO CANNONIERI NAZIONALE (a save after 4 match days, W8485_MIDTEXT 'SERIE A:4', or NF_CAR). Each list opened, its last drawn row's player (nf_name) renamed NF_LONG + 'X' (22 characters), opened again: that row's text = namefit.model in the room (market: the club's right edge - '(club)' - 6; scorers: the club column - 4), in the ring. Scorers: one row template, drawn for each row in its own order: the text is checked in the ring. Shots market0/1, scorers0/1 | ~1 min (+ ~5 min without NF_CAR) |
+| trhd_default | 4.2 POSITION TRAITS gate D2 (tools/trhead.py; internal/handoff/trhead-design.md). Disk half (no DOSBox): a plain build - the TRHD band empty (or past obj4's file pages), the three obj1 sites (DIST0, DIST1, HK) original. Run-time half: the switch read in a RUNNING game (`trhd_ruoli_read`: today the TRHD band's TR_RU, after the merge the byte at gameplay.gp_ruoli()) at a friendly's pre-match screen and after the kick-off, on three builds: default -> no band (None; 0 once GP_RUOLI is in the tree), RUOLI NO (`trhd_ruoli_env(False)`) -> 0, RUOLI SI -> 1. With GP_RUOLI in the tree the disk half is tools/hosttest/trhd_structural.py's and the new-career / 4.1-save reads are still to add (the scenario's result line says so) |
+| trhd_headers | 4.2 POSITION TRAITS (1) gate D4: the header-direction meter by box (spmeter MODE 5, `SP_METER_MODE=5`: 240 forced jump headers through the game's own PlayerHittingJumpHeader = team x straight / lob x the man's forced FILE position A / D / M / RW x 5 spots - his attacking box, its corner edge, 1 px outside by depth and by width, his own box - x HEADING 0 / 3 / 7; entry 19 = the ball's deltaZ right after), one match an arm, 4 arms RUOLI SI / NO x CALCI PIAZZATI CLASSICI / NUOVI (TH_ARMS '1:0,1:1,0:0,0:1'). tools/tr_gate.py holds the rule: RUOLI SI = down by HEADING (-0x800 - H x 0x400) in the attacking box only (48 of 240), the original 0xA000 elsewhere, under both CALCI PIAZZATI; RUOLI NO = 0xA000 (CLASSICI) / down everywhere (NUOVI); the lob header 0x24000 always. PASS = 240 cases in every arm, none failed / dropped, the switch read in the running exe = the arm's, no classifier error. Host pre-check: `tools/hosttest/trhd_gates_host.py BUILD` (a MODE 5 build): 960 / 960 |
+| trhd_reach | 4.2 POSITION TRAITS (3) gate D6 + D10: the header reach (spmeter MODE 6: 96 cases = team x forced FILE position D / A / RB / M of the team's 10th man, whatever his slot, x HEADING 0 / 7 x inside / outside his own box x the ball pinned 7 / 10 / 12 px from him at z 13; the game's own PlayerAttemptingJumpHeader, lastPlayerPlayed zeroed, the ball and the man pinned every frame until the game's UpdatePlayers makes him head it - result 1 - or someone else touches it - 2 - or SP_METER_WIN 24 frames pass - 0; entry 20), one match with RUOLI SI and one with NO (TR_RUOLI '1,0'). Rule (tr_gate.py): 7 px always headed, 12 px never, 10 px only with RUOLI SI by a file D with HEADING 7 inside his own box: 34 headers of 96 with SI, 32 with NO. A result 2 = not measured = FAIL: rerun with TR_SEED=x (another match, the same forced cases). Host pre-check: trhd_gates_host.py on a MODE 6 build runs the forcing frame and the game's own contact test (@@check_if_header_winded_up) for all 96 x 2; what only DOSBox shows: that the live game tests the man within the window and nobody else reaches the pinned ball |
+| trhd_whip | 4.2 POSITION TRAITS (2) gate D5 + D10: forced wide kicks with 'back' held (spmeter MODE 4, `SP_METER_MODE=4`: when play is live the team's 10th man and the ball are put on a spot, his FILE position forced in his record, the game's own PlayerKickingBall then ApplyBallAfterTouch x 5 with currentAllowedDirection = the kick's direction + 4; entry 17 = the ball's deltaZ / speed right after, entry 18 = the highest z of the next SP_METER_WIN frames). 192 cases = team x side x direction (toward the centre line / the goal line) x position RW / LW / M / A x 6 spots (inside the wide zone, on its two edges, 1 px outside by x and by depth, the corner spot), 48 a match (the meter's K0B poked 0..3), 4 matches with RUOLI SI + 4 with RUOLI NO (`trhd_ruoli_env`: TRHD_RUOLI today, GM_RUOLI_SI after the merge - one place), CALCI PIAZZATI = TW_SP (0), both sides computer-played, generators pinned (as sp_corners). tools/tr_whip.py holds the rule: RUOLI SI = the whip (deltaZ TR_WDZ 0x10000, speed TR_WSP 4096) for the 32 cases RW / LW x in-zone spot x toward the centre, the game's high ball (0x20000, 2688 / 2016) in the other 160; RUOLI NO = the high ball in all 192; an untouched whip peaks at z <= 14, an untouched high ball over 30. PASS = 48 cases in every match, none failed / dropped, no classifier error. TW_RUOLI / TW_SP / TW_FRAMES / TW_PAIRING / TW_OUT. Host pre-check (no DOSBox): `tools/hosttest/trhd_whip_host.py BUILD` runs the meter's routine with the game's own two functions in Unicorn for all 192 x 2 cases |
 | match_scorer14 | 4.1 41-namelong, the scorer line (Integratore: forced, on screen): friendly human HAMBURG (N14_NAMES) v SCHALKE, VGA; two HAMBURG goals forced with the ball in play (scorer_sites: lastPlayerPlayed = the sprite whose shortName is 'VAN NISTELROOY', then 14 W; lastKeeperPlayed 0; ballSprite past the goal line HAMBURG attacks, y 120 / 778); GoalScored's text sprite (team1/2Scorer1Sprite + k x 0x6E) starts with that name in the game's small font (glyph runs), lit pixels inside its 120 px; then to half time (fire on gameStatePl 102): both sprites' exact pixels found in the frame (the result's scorer list), shots scorers_1/2. SWOSTEST_UI it / en / fr / de. SC14_SERIES=n: n shots after each goal + every 20 steps | ~1-2 min
 
 Preset competitions are driven by `play_preset(s, button)`: COMP. PREDEFINITA > TORNEI STORICI > button > TORNEO,
@@ -250,6 +256,8 @@ original bytes asserted) pokes place = scaled 4 and expected = 0 once (test only
 log). It runs on this checkout (signed ratio) and on ZONE_412 (default 412-zonepos 41d8668: 4.1.2 zones, the original
 ratio); each opinion = _verdict with its exe's rule, and the two must differ (ALTERNA vs NON BUONA).
 
+(4.2 rc, 16/11) The world_split_* builds copy their data (W2627REL_DATA, else the default snapshot) into `internal/swostest/world_split-<key>`, one dir per (snapshot path, its newest file time, SPLITS); it is made under a temp name and renamed, and reused while it exists. Until 16/11 all of them shared one `world_split` dir, emptied and re-copied by every build: two suites at once could build on each other's snapshot (an S7 copy under a single-world build: KeyError 'WCUR'). The dirs pile up, one per snapshot state (~7 MB each): remove old ones by hand, never one that a kept FAIL run's build points to (its builds/world_split-*/log.txt names the data dir).
+
 ## 6. Adding a scenario
 
 1. Write `@scenario def name(): """one-line purpose"""` returning `(ok, message)`.
@@ -257,6 +265,9 @@ ratio); each opinion = _verdict with its exe's rule, and the two must differ (AL
    make it once in a helper and cache it like `nat_offer_save`.
 3. Use `Session(...)`, `press`, `advance`, `next_season_save`; force rare events with `poke` (find the variable's
    address by a byte pattern in the exe, not a fixed offset).
+   Every `Session` pins the chairman's no-sacking word (dseg_D6B62, `nosack_pin`) by default, so a career never
+   ends on the game's own sacking by chance; opt out with `Session(..., nosack=False)` (or `SWOSTEST_NOSACK=0` for a
+   run) only to test the sacking itself (`chairman_sack`). The mod's gp_sack is another path and stays on.
 4. Check with `check(cond, message, errs)`; put what you saw in the message: the report is the evidence.
    A PRECONDITION of the scenario (its data, a club it picks, a forced set-up, a menu path it assumes) is
    `require(cond, message)`, never `check`: unmet, it raises SetupError and the result is SETUP-ERROR - the scenario
@@ -336,6 +347,45 @@ or a SETUP-ERROR, 3 = only FLAKY, 0 = all PASS. `SWOSTEST_NO_RERUN=1`: no re-run
     `BUILT <name>`; log in `internal/swostest/remote/.prebuild/<RUNSNAME>.log`), then syncs those builds' inputs and
     the objects to the server. `REMOTE_PREBUILD=0` skips it (then the server builds from its own copies, as before).
     A build made after a scenario's first game start is not pre-built: it gets the warning above.
+
+## PROBE: verdicts, red twins, canaries, the scenario index (plan 5.1, 2026-11-19)
+
+**Verdict.** The final word the runner prints on a scenario's line. There are five, plus SKIP and BUILT, which are not verdicts:
+- `PASS`: the check ran and saw what it needs.
+- `FAIL`: the game is wrong. A FAIL is re-run once, alone, in a fresh process. If it PASSes there, the verdict is `FLAKY`.
+- `SETUP-ERROR`: a precondition of the scenario failed, not the game.
+- `PROBE-ERROR`: the check itself cannot be trusted.
+- `FLAKY`: the harness, the host or the run order, never the game (exit code 3).
+
+A scenario that returns `(True, 'SKIP...')` now prints `SKIP`, never `PASS`. 240 scenarios did this before.
+
+**Red twin** (rule R4). A variant on which the check must FAIL: a mutant build, a fixture or an environment. You declare
+it under `@scenario` with `@probe.red_twin(env={...}, prepare=fn, why='...')`. The runner runs the twin first, in its own
+process with run dirs `RUNS-twin`. The twin's result is cached under `internal/swostest/probe-twins/`. The cache key
+covers the scenario's source, the twin, `build_key(ROOT)` and the identity of every `*_BUILD` / `*_DATA` dir. If the
+twin PASSes, or gives no verdict, the scenario's verdict is `PROBE-ERROR`.
+`expect='REGEX'`: the twin's FAIL line must match it, else the twin is `twin-wrong` (also `PROBE-ERROR`).
+A scenario may declare several twins, one `@probe.red_twin` line per `id` (default `t1`; `probe.TWINS[name]` is the list,
+in source order). Convention: `t1` = a **fixture twin**, i.e. the scenario on the current build with ONE value the check
+reads broken in the twin's own process (`if probe.twin_on('X_TWIN'):`), so the FAIL comes from the check itself;
+`t2` = a historical build (`probe.rel('REL405')`), which may only prove that the feature is absent there. Each twin runs
+in its own process (run dirs `RUNS-twin`, `RUNS-twin-t2`), is cached under its own id, and ALL must FAIL with their own
+`expect`. One twin alone, by hand: `SWOSTEST_TWIN=t1 SWOSTEST_NO_RERUN=1 SWOSTEST_RUNS=<dir> ... swostest.py run NAME`.
+In a twin's process `probe.parent_runs()` is the runner's RUNS dir (an input an earlier scenario left there, e.g.
+world_cgame_view's `cv_s2_<ui>.CAR`).
+`SWOSTEST_PROBE=strict` turns a scenario without a twin into `PROBE-ERROR` and a SKIP into `SETUP-ERROR`; the canary run
+of an rc uses it once the twins exist. `SWOSTEST_TWIN=off` (developing a scenario) skips twins; `=force` ignores the cache.
+
+**Canaries.** The release's 12 DOSBox checks (plan 6.3) are listed in `tools/probe.py` (`CANARIES`).
+`python3 tools/probe.py canaries` prints each one with its scenarios, its environment, its twin state and its gaps.
+
+**Scenario index.** Use the index instead of grepping `swostest.py`:
+`python3 tools/swostest_index.py WORD...` prints one row per scenario: name, line, canary, twin, the env vars it needs,
+`self-build`, and the first line of its doc. `-show NAME` prints that one function. The index is generated from the AST
+and cached by the file's md5, so it is never stale and never committed.
+
+**Verdict file.** `python3 tools/probe.py summary FILE...` prints the counts per verdict and the non-PASS lines, 20 lines at
+most. `suite_split.sh` ends with it.
 
 ## Breaking a busy game (Session.sample)
 
@@ -498,11 +548,46 @@ current calendar entry's week poked to FF (restored, nothing saved) every menu a
 last round, never before the plain week's pick; shots ctc_<s1|s2|end>_<k>, ctc_world_cup.
 
 - Host fixtures: c/S7RI-hs (default exe of test_s7rimoves / test_s7_unhint_first / test_s7load_ri_home) is a REAL-pack IT build; rebuild it per tip (`S7PACK=internal/s7pack-real/ita HOSTTEST_SYMS=1`, same shaped-build recipe as c/S7W-ws4c) or those tests FAIL with KeyError RI_FRESH / RI_HINTMAP. Its S7_PACK for DOSBox: world_s7cross_down/up and world_s7cross_winners_same need s7pack-real/ita (_same needs the CF code, which gplay links only when the Italy pack has cup_d: with the shaved pack it FAILs as 'SETUP: ... no CF code', before 15/11 it failed as CN_ST.pad[2] = 0), world_s7cross_winners / _x need s7pack-shaved/ita (without S7_PACK they SKIP. In a GATE a SKIP never counts as PASS: list SKIPs separately in every gate report, and a scenario the gate needs that comes back SKIP blocks the gate).
+- s7cross pack guard + release variants (16/11, MC): world_s7cross_down/up, s7newcareer, world_s7cross_diff and world_s7cross_c20 refuse a non-real S7_PACK at the start (SETUP-ERROR 's7cross needs s7pack-real', unless S7_BUILD is given): S7_PACK must be internal/s7pack-real/ita or a file-content copy of it. world_s7cross_down_rel / world_s7cross_up_rel are the release-data variants (CONVENTIONS 17a): the world5tm-h3s7r world + its ita pack, build 's7cross_rel', W2627REL_DATA set to that world (menu names + the result line's data label); they belong in the rc suite. Recipe as the Integratore's i65: CAREER_TICK=1234. On h3s7r the h2 expectations hold (9 swaps, 18 crossers both ways, 16/11 PASS 1154 s / 1247 s): the old 'career club crossing want None' was a release exe run without GPLAY_FORCE, not a data difference.
 - internal/s7pack-shaved/ita (Shaved's S7 test pack, a 13/11 copy made before cup_d and the pool file existed) has since 15/11 the real pack's Coppa Serie D (`cup_d`, same cupd.json): its builds link the CF code (cf_cap) as the release shape does. It still differs from s7pack-real/ita (left as it was, the 13/11 test shape the s7cross scenarios ran on): no `pool` file (file 253), Serie A `relegated: 0`.
 - Since 42-s7import (9e46436) s7pack-shaved/ita cannot build an exe that links the old-save import (SREG2): it has no
   pool file, so no S7 RI entry (sreg2 asserts). The S7 gates (s7cross winners / _x / _same, oldsave) run with
   `S7_PACK=internal/s7pack-real/ita`, the release shape; the shaved pack stays only for host tests that read its
   clubs / groups (its import41.csv / newpool41.csv were trimmed to its 262 clubs on 15/11).
+
+## Preseason friendlies (4.2 friendlies, skeleton: SKIP until the engine)
+
+Scenario skeletons written 16/11 against a stub, before the gplay engine (Motore, target Tue 17): one contiguous block
+in `tools/swostest.py` (next to the world_sc_* scenarios). **Every engine assumption is in the `FR` dict at the top of
+the block** (FR_ST's layout in SC_ST's tail, the `FRSTPTR` exe tag, the traces FR_TRACE / FR_STR / FR_FEE / FR_CARD,
+the switch FR_FORCE, the fee table, the band margin, the weeks), plus `FR_NAMES` / `FR_RECORD` (4 languages): the
+real offsets drop in there. `fr_syms(exe_dir)` is the stub: None = no friendlies in the build -> `Skipped`; before any
+build `fr_in_tree()` looks for the engine's source, so today no scenario builds or starts DOSBox. With the engine
+present, an FR key still None is a SETUP-ERROR naming it. Every run: CAREER_TICK = FR_TICK (1234) and
+W8485_RNGSTEP 'fr' (draw and generators pinned), minimal line-up, no retry. Builds: FR_BUILD (plain), FR_F1_BUILD
+(GPLAY_FORCE=1 + USC_FORCE=1), FR_CARDS_BUILD (FR_FORCE), FR_REL_BUILD (a release dir); careers: FR_TEAM_ITA / _ENG /
+_USC / _BRA / _OLD. `fr_check` = the common checks of one season: 4 friendly match screens, all before the first
+league / cup match; opponents distinct, foreign (another team file), named on their screens, their files in DATA;
+exactly 2 home + 2 away (FR_ST's flags = the calendar rows' pairing); 1 stronger / 2 similar / 1 weaker (FR_STR);
+the fee per match (FR_FEE = the table, and on the balance); every slot-4 row with its own label
+(slot4_label_errs), names within their bars with font characters only; the record line; no ban bit moved.
+Gate: these + career_20seasons with C20_SEASONS=2 (load-hook rule: unchanged, it is part of the friendlies' gate) +
+the regressions world_sc_* / world_usc / gplay_cupd*.
+
+| scenario | what it checks | time |
+|---|---|---|
+| world_preseason | (4.2 friendlies, skeleton: SKIP until the engine) the natural case at a club without a supercup: LIGORNA (ITA Serie D, slot 4 shared with the Coppa D), no test switch; season 1 AND season 2 (from the save): fr_check on both | 2 seasons |
+| world_preseason_uscs1 | (4.2 friendlies, skeleton: SKIP until the engine) season 1 at a UEFA Super Cup club (MC's addendum): PARIS-SG, no switch (the real 2026 pairs): all 4 friendlies, THEN the UEFA Super Cup (week 58), THEN the Trophee des Champions (59), each once; no friendly on those weeks; fr_check | 1 season |
+| world_preseason_eng | (4.2 friendlies, skeleton: SKIP until the engine) ARSENAL on GPLAY_FORCE=1 + USC_FORCE=1 (world_usc's switches): season 1 = 4 friendlies then the Community Shield (59); season 2 = 4 friendlies, UEFA Super Cup (58), Shield (59): slot-4 order, nobody waits, every row its own label; fr_check on both | 2 seasons |
+| world_preseason_bra | (4.2 friendlies, skeleton: SKIP until the engine) a calendar-year league: FLAMENGO, season 1, the friendlies' rows on January weeks (FR['JANUARY']), opponents from outside Brazil (non-European files in slot 4); fr_check | 1 season |
+| world_preseason_8485 | (4.2 friendlies, skeleton: SKIP until the engine) the Europe 1984-85 career world (FR_WORLDS '8485', world byte 4; its own opponent table keyed by the world byte): world8485's default career LIVERPOOL, fr_check on both seasons | 2 seasons |
+| world_preseason_9697 / _9697_cachefull | (4.2 friendlies, RESERVED: SKIP until the general team-cache fix) the World 1996-97 career world (FR_WORLDS '9697'); _cachefull = the team cache filled to its limit by a test switch before the season start, then the friendlies' opponents loaded (no eviction of a needed team, no exit) | - |
+(The 1 / 2 / 1 strength mix is checked strictly until Mercato's part (b) publishes its edge-of-pool fallback; then FR['MIX_RULE'] quotes that rule and fr_check applies exactly it.)
+| world_preseason_cards | (4.2 friendlies, skeleton: SKIP until the engine) card-restore both ways, forced: an FR_FORCE build (a red card in friendly 1) + a 1-match ban poked into careerTeam's place 16 at the first pause; cardsInjuries bits 0-1 of the first 16 read at every match screen: the red was undone (FR_CARD >= 1), nobody else banned at league match 1; the poked ban kept through the 4 friendlies and served by league match 1 | 1 season |
+| world_preseason_reload | (4.2 friendlies, skeleton: SKIP until the engine) saved with a friendly built in slot 4 (W8485_MIDSAVE on FR_TRACE), loaded: slot 4 still holds it, the same 4 opponents, 4 friendlies in all, none twice; fr_check on the loaded season | ~1 season |
+| world_preseason_oldsave | (4.2 friendlies, skeleton: SKIP until the engine) an INTER career's season 1 on the 4.1.2 exe (FR_OLD, c/REL412c/SWOS); this build plays its season 2 (0 or 4 friendlies: FR['OLD_SEASON2']; no hang) and season 3 from that save: 4 friendlies before league week 1, fr_check | 3 seasons |
+| world_preseason_names | (4.2 friendlies, skeleton: SKIP until the engine) no game run: all 4 languages' names fit their bars (calendar label 70 px, VISUAL. COMPETIZ. button, 34-byte title, record line), font characters only; in game, per SWOSTEST_UI (run it 4 times: it, en, fr, de): the match titles, slot-4 rows, fixture list and record line in that language, no other language's name | 1 season per language |
+| world_preseason_rel | (4.2 friendlies, skeleton: SKIP until the engine) the release recipe (CONVENTIONS 17a), its own name: world_preseason's season 1 on a release dir (FR_REL_BUILD, else SWOSTEST_BUILD / W8485_BUILD; W2627REL_DATA = the release's world): FR_ST from the exe's FRSTPTR tag (no syms: bands and fees reported as not checked), every opponent's team file in the release's DATA (pools); rc suite | 1 season |
 
 ## Full-match frame traces (42-diff, 2026-11-13)
 `diff_trace` (DIFF_TRACE builds) compares a 13000-frame match hash every 2048 frames (DIFF_CKSH) between REF (kick-off
@@ -536,3 +621,108 @@ the match at all, cc still differs.
 `DIFF_STOPF=n` halts at frame n and diffs obj2 word by word (REF vs NEW): the way to find the next input.
 `DIFF_PAD=code,buildup` (REF + a nop band of NEW's obj4 sizes) was equal to REF in every run: code size is not a cause.
 DIFF_SKIP is a comma list matched as a set ('BU' is not 'BUFRAME').
+- Host fixtures (42-fixroot, MC 16/11): `zsh tools/hosttest/mkfixtures.sh` builds every fixture (HTW HTO4 HTOMM HTPC2 HTn7rf HTn7rd S7W-ws4c S7RI-hs) once per tip into c/FX-<sha>/ with a MANIFEST.json and prints `export HOSTTEST_FIXROOT=...`; with it set every test reads that root and a stale / edited fixture FAILs with the manifest message (tools/hosttest/fixroot.py); never rebuild a fixture dir in place.
+- test_ctgame (the long cg_* tests: cg_view ~9 min idle) runs ONE AT A TIME across every suite on this Mac (a file lock, internal/hosttest/.ctgame.lock) with a 20-min timeout (HOSTTEST_LONG_TIMEOUT s): a timeout prints `TIMEOUT test_ctgame (> N s, load average ...)` and is neither a PASS nor a FAIL (the summary shows `N TIMEOUT`, exit 1): rerun it alone on a quiet machine (MC 16/11).
+- POSITION TRAITS (1)-(3) host gates (42-trhead, 16/11; tools/trhead.py, the TRHD band; (2) the whipped cross since a4a6b7c: obj1 site HK, tr_kick from sp_kick - trhd_check t_kick / t_hk, trhd_structural + HK / KD, the control then differs at 7 sites). Builds: the release recipe, IT, `HOSTTEST_SYMS=1`;
+  REF = `TRHD_RUOLI` unset (nothing linked), NEW = `TRHD_RUOLI=0` (the band in, RUOLI NO; the switch byte TR_RU is poked by the
+  tests - it stands in for GP_RUOLI until that is on the integration branch). buildrel.sh clears TRHD_RUOLI (a BUILD_SWITCH).
+  `tools/hosttest/trhd_structural.py REF NEW` (gate D1): byte diff (obj1 = DIST0 / DIST1 + operands to setpieces labels moved by
+  the 5 B call; obj4 = TRHD, SETPIECE / SPX, and TRHD's own new page with the engine's .bss operands moved by it) + differential
+  execution at 13 setpieces sites + DIST0 / DIST1, RUOLI NO equal everywhere, RUOLI SI differs at JZ / FZ / HD / DIST0 / DIST1 only.
+  `tools/hosttest/trhd_check.py NEW` (gate D3): the rules against a Python model (zones, the switch, the header verdict and
+  deltaZ through setpieces' own stubs, the whip bonus with a planted TR_WF, the reach limit) and a substitution through the
+  game's own SubstitutePlayer swap + GetPlayerPointerFromShirtNumber. Teeth: run it with another TR_RST / TR_WZ in the
+  environment than the build's and it must FAIL.
+
+## GAMEPLAY page: the RUOLI row and GP_RUOLI (Panchina, 2026-11-16)
+The GAMEPLAY page's 7th row is RUOLI (SI / NO, default NO = `gameplay.RUOLI_DEFAULT` 1, the one constant: Davide 16/11;
+gameplay.py, `gameplay.roles()`). Every position-traits piece
+(traits-split.md) reads ONE byte and nothing else:
+- **GP_RUOLI** = `gameplay.gp_ruoli()` = `(4, swreg.GAMEPLAY_AT + gameplay.GP_RUOLI_OFF)` (obj4, band offset 0x19; in a
+  HOSTTEST_SYMS build: `syms['gameplay']['GP_RUOLI']`). 1 = RUOLI SI and GAMEPLAY PERSONALIZZATO; 0 = RUOLI NO or
+  GAMEPLAY ORIGINALE (= today's game exactly). 0 at the program's start (RUOLI NO; GM_R starts 1) and after PREDEFINITI:
+  a test of a traits piece must switch it on (poke the byte to 1, or GM_R to 0 + a row / load).
+- A consumer: asm `cmp byte [GP_RUOLI], 0` / `je <the original instructions>` with `'GP_RUOLI': gameplay.gp_ruoli()` in
+  its nasmcave symbols (one absolute fixup per read; obj4 code that has its band base in a register reaches it with no
+  fixup: `[ebp + GP_RUOLI - BAND0]`); C `*(const unsigned char *)GP_RUOLI`. Never read GM_R (the row's word, band + 0x17:
+  0 SI / 1 NO) or GM_W for this.
+- GP_RUOLI has NO SWOS++ gate and NO training-game gate (it is the row's state only): every consumer keeps its own
+  `cmp byte [SWOSPP], 0FFh` and training-game (TRG) tests in front of its GP_RUOLI test.
+- A consumer's scenario switches the traits on in one of two ways: (a) the build env **`GM_RUOLI_SI=1`** (a test build
+  switch: modver TEST_VARS + BUILD_SWITCHES, 'MOD .. TEST', cleared by buildrel.sh) - the program starts with RUOLI SI
+  (GM_R 0, GP_RUOLI 1, the session's bit set: a new career keeps it); nothing else changes (PREDEFINITI still gives the
+  default NO, an old save still loads NO, the saved bit stays absolute); (b) at run time, poke GM_R = 0 (word, band + 0x17)
+  AND GP_RUOLI = 1 (band + 0x19) - both, so the row shows what the byte says; after a career load poke again (the load
+  sets them from the save). Its control run: the same build / session with GP_RUOLI 0.
+- The harness: read / poke the byte at `base4 + swreg.GAMEPLAY_AT + gameplay.GP_RUOLI_OFF` (a poke forces the traits on or
+  off for a match: nothing rewrites it until the page's rows, the OPTIONS row, PREDEFINITI, a load or a new career run).
+  To set it as a player would: poke GM_R and GM_W (band + 0x12) and let a load / the row do the rest, or just poke the byte.
+- Save: bit 7 of the GM item's byte 2 (gameplay.GM_R_BIT; the item stays 5 B), ABSOLUTE (MC 16/11): set = SI, clear = NO,
+  whatever RUOLI_DEFAULT is - a save keeps its RUOLI if the default changes; a save without the bit or the item loads NO.
+  The scenarios that read the 3 parked bytes (gameplay_swap `u`, gameplay_menu's trips) see 0x80 there when RUOLI is SI.
+  A new career keeps the session's choice (the session copy; at the program's start = the default).
+- With the row the page image (packed menu + RUOLI's string table) is in obj3 (`syms['gameplay']['GM_IMG3']`), after gkinj.
+- Structural OFF: `GM_NOROLES=1` (a modver BUILD_SWITCH, cleared by buildrel.sh) builds the page without the row - the exe
+  byte-identical to the one before the row existed (8 exes cmp'd on the release recipe, 16/11).
+- Host tests (no DOSBox): `HT_GAMEPLAY_EXE=c/<a HOSTTEST_SYMS build>/SWOS/ITALIAN.EXE python3 tools/hosttest/run.py -k
+  gp_ruoli` (+ `-k roles_row`, `-k page_image`): the start values, RUOLI x GAMEPLAY by the page row and the OPTIONS row,
+  the save bit through gm_load / gm_new (a zeroed item = NO), the row's keys (gm_pg), PREDEFINITI (-k predefiniti), the
+  image gm_fill builds; `-k default_change` loads this build's saves into an exe built with the other RUOLI_DEFAULT
+  (`HT_GAMEPLAY_EXE_ALT`, default c/REL42rud0: an IT exe of the release recipe with RUOLI_DEFAULT = 0). Default exe c/HTO4 (SKIP until
+  mkfixtures rebuilds it with the row).
+- DOSBox: gameplay_menu has the RUOLI keys + the swap checks (NR = the present rows); written under the 16/11 DOSBox hold,
+  first run pending.
+
+### S7 season-end size gate (42-s7trap)
+- `S7_LOG` (obj4, s7swap): byte 0 = status (1 OK, 3 STALE, 4 BAD, 5 COUNT, 6 PLACE, **13 SIZE**), 1 season, 2 swaps, 3 crossers. The harness-wide
+  check in `world8485` (every hexlog of an S7 world) fails any run whose status byte 0 is 13 (until 16/11 it read byte 1: it never fired).
+- `S7_SZ` (obj4, 5 bytes): [gate, kind, division, found, want]. Gate 1 = the game's own deltas leave a division off its size, gate 2 = the counts after
+  the crossings; kind 1 = division size, kind 2 = an ident in two rows. `world_s7sizeforce` (S7_SIZEFORCE build switch) expects gate 1 kind 1 at every
+  season end (`S7_SIZE_EXPECT`); `test_s7swap` mutants (same club twice -> SIZE gate 2; count off by one -> COUNT) prove the refusals on the host.
+- ONE source of truth for a club's division: the game's own table (someLeaguesTable, bigtables SOME / s7swap's `S7_SLT`: this season's delta
+  per global, in the .CAR; leaguesTableCopy = next season's while a season end runs). The registry's `rdiv` is only its cache per row (the row's
+  shipped division + its delta) and is NOT in the save (sr_regsave.c: sr_reg_load leaves the SHIPPED divisions). s7swap.c rebase(.., 2) rebuilds
+  it from the table (a) after every load - swe.c it_load's `SREG_FN[2]` is `s7_itload` in a shaped build (sreg_load, then rdiv from the live
+  table; sreg.py s7_load_hook / s7swap.py) - and (b) at every s7_season exit, from leaguesTableCopy (accepted, refused, SIZE alike). An all-zero
+  table gives the shipped divisions (the bytes of before). The old-save import needs no hook: its sr_reg_season sets rdiv = the save's divisions.
+- A refusal keeps TODAY's divisions, in every season (16/11): nothing crosses and nothing moves this season, the past seasons' moves stay. Each
+  league row's delta in leaguesTableCopy is set back to the LIVE one (the truth itself, not the cache: rebase(.., 1)); gate 1 too: the loaded
+  state is kept as it is, never 'repaired' to the shipped one. Before the fix a refused season 2+ of a loaded career put every club back on its
+  shipped division (Shaved's tc1a-g4ctl: CAMPOBASSO in girone B again, file-102 deltas all 0): size_refuse read the stale rdiv.
+- `test_s7rdiv_load` (host): season 1 with crossings, sreg_save, the registry wiped, the load through the exe's own SREG_FN[2]: the registry =
+  season 1's byte for byte, every league row's rdiv = the live division; the mutant (bare sreg_load) leaves the shipped rdiv; all-zero table =
+  the spec's bytes; a COUNT refusal's in-struct moves reach rdiv. FAILs on any build before the hook (c/S7W-szlog, c/S7RF2 = 5a226f5).
+- `test_s7refuse2` (host): season 1 with the 9 + 9 crossings and an in-struct pair, then season 2 refused at gate 1 and at gate 2, in the same
+  session and after sreg_save / sreg_load: identity map and every league row's delta = season 1's. Its control (c/S7W-szlog, before the fix)
+  FAILs only after the load: 16 rows back at delta 0.
+- `world_s7sizeforce2` (DOSBox): `S7_SIZEFORCE` bits 8.. = act only from that season stamp on (the snapshot's stamp = seasonPlaying + 1: 127 in
+  the 2026-27 world's first season, so 2 | 128 << 8 = level 2 from season 2; `S7SF_FROM`). UNION BRESCIA + GPLAY_FORCE=20 crosses 102 -> 144 in season 1, season 2 (loaded) is refused, its save is loaded again: every league
+  row's delta in W84B.CAR and live after the load = W84A.CAR's (`s7_save_rows`), the loaded registry's rdiv = shipped division + live delta
+  for every league row (the post-load hook in the game), selTeamNumber / D6CDC as season 2 loaded them.
+  `S7_PACK=~/swos-mod/internal/s7pack-real/ita SWOSTEST_RUNS=<own dir> python3 tools/swostest.py run world_s7sizeforce2`
+  A load-path change (s7_itload): before its sha goes on also career_20seasons C20_SEASONS=2 on the shaped build and the old-save trio.
+
+## Taiwan's promotion play-off (42-tpe, 2026-11-19)
+
+`world_tpe_po_stay` / `_swap` / `_reserve` / `_skip` (tpe_po): one season of a World 2026-27 career in Taiwan on a
+self-built test exe (the release pack set + W2627TPE_DATA, default the private world5tm-h3s7rl3-tpetest: Taiwan's pack
+with the `tfpl_po` play-off; SKIP without it).
+- _stay / _swap: MING CHUAN UNIV forced 7th of the TFPL (GPLAY_FORCE=7), its one match at home won (GPLAY_KOFORCE=2) /
+  lost (1).
+- _skip: the reserve skip PLAYED - a test copy of Taiwan's pack (WORK/tpe_po_flag) with five of the seven Div. 2 clubs
+  flagged second_of, WAN ISLAND forced last (GPLAY_FORCE=7): the 2nd eligible club, it plays the play-off away and
+  wins (KOFORCE=2); the only other eligible club goes up directly.
+- _reserve: the real data, TAIPEI RESERVES forced 2nd of Div. 2: nothing in slot 4, it stays; the direct place goes
+  to the first eligible club. A play-off the career club is not in is simulated and keeps NO contest in GP_LOG
+  (ko empty, pl_pi 0): only its moves tell its winner - hence _skip.
+Checked from GP_ST / GP_LOG, GP_IN.t (HOSTTEST_SYMS) and the next season's save: the two entrants (the TFPL 7th listed
+first = home, the 2nd ELIGIBLE Div. 2 club), one tie, one leg, host 0, level 1 (e.t. + penalties), the play-off's
+moves (GP_LOG holds only these; the direct movers are the game's own: the save), no reserve side in the play-off or
+moved up. The save's division table is read in two parts (Taiwan's globals are past 2000: bigtables.ext_off(), as
+s7_division_counts). Names, under SWOSTEST_UI = it / en / fr / de (the build is that language's): the career menu's
+fixture row = the pack's short name and the match screen's title = TAIWAN + the long name + the round, read from the
+session's screens (label_check's fixed obj2 offsets are the Italian exe's: no [slot4row] lines in the other
+languages). Never give these a release dir (forced scenarios self-build); TPE_BUILD = a ready test build,
+TPE_RECHECK=1 reads a kept run dir again without a game run (scenario development only; any edit of the tree changes
+the build key, so a recheck needs TPE_BUILD).
+

@@ -19,7 +19,7 @@ import sacups
 
 X, Y, H, COLOR = 8, 188, 7, 7      # left x, top y, box height (the font's 5 rows + shadow, +1), colour (D3)
 TEST_VARS = ('GPLAY_FORCE', 'DPLAY_FORCE', 'CD_FORCE', 'CONTI_FORCE', 'SPLIT_FORCE', 'UEFAQ_FORCE', 'GPLAY_KOFORCE',
-             'GPLAY_RLFORCE', 'CONTI_GPLACE', 'STATESPEC_TEST', 'CONTI_KOLOSE', 'CAREER_SEED', 'OFFER_FORCE', 'BPLACE_FORCE', 'CARDS_FORCE', 'INJ_FORCE', 'CONTI_KOWIN', 'GPLAY_GFFORCE', 'GPLAY_GOUT', 'GPLAY_S3DEFER', 'GPLAY_GFREST', 'GPLAY_GFIDX', 'CONTI_CGTEST', 'CG_FILL_TEST', 'CONTI_CGVIEW', 'GKINJ_FORCE', 'CONTI_G1_TEST', 'FFP_FORCE', 'SELLOFF_FORCE', 'LR_FORCE', 'GPLAY_UEFAF', 'CTDRAW_FORCE', 'SLOW_LEVEL', 'SWEFILE_TEST', 'S7_WSITES_TEST', 'S7_LDFAIL', 'KITS_HAND1', 'KITS_HAND2', 'S7_NOSWAP', 'S7_GEO_NOCOORD', 'S7_WNOFF',
+             'GPLAY_RLFORCE', 'CONTI_GPLACE', 'STATESPEC_TEST', 'CONTI_KOLOSE', 'CAREER_SEED', 'OFFER_FORCE', 'BPLACE_FORCE', 'CARDS_FORCE', 'INJ_FORCE', 'CONTI_KOWIN', 'GPLAY_GFFORCE', 'GPLAY_GOUT', 'GPLAY_S3DEFER', 'GPLAY_GFREST', 'GPLAY_GFIDX', 'CONTI_CGTEST', 'CG_FILL_TEST', 'CONTI_CGVIEW', 'GKINJ_FORCE', 'GKVIEW_OFF', 'CONTI_G1_TEST', 'FFP_FORCE', 'SELLOFF_FORCE', 'LR_FORCE', 'GPLAY_UEFAF', 'CTDRAW_FORCE', 'SLOW_LEVEL', 'SWEFILE_TEST', 'S7_WSITES_TEST', 'S7_LDFAIL', 'KITS_HAND1', 'KITS_HAND2', 'S7_NOSWAP', 'S7_SIZEFORCE', 'S7_GEO_NOCOORD', 'S7_REDRAW_OFF', 'S7_WNOFF',
              'CD_KN', 'CDKN_TMGR', 'CDKN_TFALL', 'FPORT', 'FPORT_TEST',
              'DIFF_TEST', 'DIFF_FORCE', 'DIFF_TRACE', 'DIFF_DRIB', 'DIFF_BU', 'DIFF_CKSH', 'DIFF_SKIP', 'DIFF_PAD', 'DIFF_STOPF', 'DIFF_STKZ', 'DIFF_TC', 'DIFF_W1SH', 'DIFF_W1COV', 'DIFF_W1SH2', 'DIFF_W1DET', 'DIFF_W1NBR', 'DIFF_W1NBD', 'DIFF_HUMAN', 'DIFF_DELAY', 'SP_TEST', 'SP_JZ', 'SP_JST', 'SP_FZ', 'SP_CEIL', 'SP_BAND', 'SP_CPU', 'SP_SKIP', 'SP_METER', 'SP_METER_GAP', 'SP_METER_WIN', 'SP_METER_MAXC', 'SP_METER_MODE', 'SP_METER_SH', 'SP_FKT', 'SP_BLO', 'SP_FKW', 'SP_FKC', 'SP_FKMAX', 'SP_FKMIN', 'SP_FKWALL', 'SP_FKCLR', 'SP_FKW2', 'SP_FKC2', 'SP_AFP', 'SP_AFD0', 'SP_AFD1', 'SP_AFX0', 'SP_AFX1', 'SP_FKXI', 'SP_FKXC', 'TAKERS_TEST', 'TAKERS_LIST', 'MKT_TEST')
 BUILD_SWITCHES = TEST_VARS + (                     # 4.0.6: every switch a test build may set; buildrel.sh clears
@@ -30,6 +30,22 @@ BUILD_SWITCHES = TEST_VARS + (                     # 4.0.6: every switch a test 
     # clears EURO_OPTIONAL, so the release recipe always keeps patch.py's euro assert)
 TEST_VARS += ('JOYNAME_FAKE',)                     # 4.2 joyname: the harness's stick flags (own lines: 42-drp's
 BUILD_SWITCHES += ('JOYNAME_FAKE',)                # DIFF_* edits above cherry-pick without a conflict)
+TEST_VARS += ('JOYNAME_NOCLR',)                    # 4.2 joyname: no ecx clear after Joy1SetStatus (the 05h red twin)
+BUILD_SWITCHES += ('JOYNAME_NOCLR',)
+TEST_VARS += ('FPML_FORCE', 'FPML_SEED')           # 4.2 Supercoppa Serie C (lane 3, tools/fpmlgate.py): the mini-league's
+BUILD_SWITCHES += ('FPML_FORCE', 'FPML_SEED')      # forced scores and md1 draw seed (fpad.ml_test_flags; own lines)
+TEST_VARS += ('FRND_TEST',)                      # 4.2 friendlies: frnd.py's FR_TEST trace on its own switch (MC 19/11; HOSTTEST_SYMS no longer changes bytes)
+BUILD_SWITCHES += ('FRND_TEST',)
+TEST_VARS += ('SWE_BSS_SHIFT',)                   # 4.2 BSS_AT gate (a): swe.c's .bss at BSS_AT + this (test builds only)
+BUILD_SWITCHES += ('SWE_BSS_SHIFT',)                # DIFF_* edits above cherry-pick without a conflict)
+BUILD_SWITCHES += ('GM_NOROLES',)                  # 4.2 GAMEPLAY: the page without its RUOLI row (gameplay.py; the structural-OFF build)
+TEST_VARS += ('GM_RUOLI_SI',)                      # 4.2 GAMEPLAY: a test build that starts with RUOLI SI (GP_RUOLI 1; gameplay.RUOLI_START)
+BUILD_SWITCHES += ('GM_RUOLI_SI',)
+TEST_VARS += ('TR_HMASK', 'TR_DMASK', 'TR_RST', 'TR_WHB', 'TR_WHS', 'TR_WZ', 'TR_WDZ', 'TR_WSP')   # 4.2 POSITION TRAITS (1)-(3): trhead.py's knobs
+BUILD_SWITCHES += ('TR_HMASK', 'TR_DMASK', 'TR_RST', 'TR_WHB', 'TR_WHS', 'TR_WZ', 'TR_WDZ', 'TR_WSP',
+                   'TRHD_RUOLI', 'TRHD_NOLINK')     # (TRHD_RUOLI: the band's switch in a tree without GP_RUOLI; TRHD_NOLINK:
+                                                    # the band not linked in a GP_RUOLI tree, trhd_structural's REF; build
+                                                    # switches, not test ones - as GM_NOROLES the version line stays the release's)
 
 
 def is_test():

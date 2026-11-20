@@ -31,7 +31,7 @@ import nasmcave
 TAG = b'SETP'
 
 
-LABEL = {'it': 'CALCI PIAZZATI', 'en': 'SET PIECES', 'fr': 'PHASES ARRETEES', 'de': 'STANDARDS'}
+LABEL = {'it': 'CALCI PIAZZATI', 'en': 'SET PIECES', 'fr': 'COUPS DE PIED ARRETES', 'de': 'STANDARDSITUATIONEN'}
 VALUES = {'it': ('CLASSICI', 'REALISTICI', 'ARCADE'), 'en': ('CLASSIC', 'REALISTIC', 'ARCADE'),
           'fr': ('CLASSIQUES', 'REALISTES', 'ARCADE'), 'de': ('KLASSISCH', 'REALISTISCH', 'ARCADE')}   # (Davide 14/11)
 assert not [t for x in (LABEL, VALUES) for v in x.values() for t in ((v,) if isinstance(v, str) else v)
@@ -203,14 +203,26 @@ sp_on:
 .x: pop ecx
     ret
 
+%if TRHD_ON                             ; POSITION TRAITS (1) (trhead.py): "does this header go down?" is the TRHD
+%define sp_hon TRH                      ;  band's tr_hdown (jump-table slot 0; RUOLI NO: its tail jump to sp_on)
+%else
+%define sp_hon sp_on
+%endif
+
 sp_set:                                 ; (df_kick, past its SWOS++ / training gates)
     push ebp
     call sp_base
+    mov byte [ebp + SP_OK - SPB], 0
+%if GMODE
+    call GM_CHK                         ; GAMEPLAY ORIGINALE: the classic set pieces (SP_OK stays 0)
+    jne .x
+%endif
     mov byte [ebp + SP_OK - SPB], 1
-    pop ebp
+.x: pop ebp
     jmp TKE                             ; (4.2 takers: tk_kick, the TAKERS band's entry - its own ret)
 
 ; ---- DIFFICULTY's OPTIONS handlers and the save item's pack, moved here from page 15 (MC 14/11), PC-relative
+%if GMODE == 0                          ; (4.2 GAMEPLAY: the rows' own handlers are gone - the page's gm_pg changes the variables)
 df_tog:                                 ; DIFFICULTY (fire): NORMAL -> HARD -> EASY -> NORMAL (L2 / L4: back to NORMAL)
     push ebp
     call sp_base
@@ -259,6 +271,7 @@ sp_tog:                                 ; CALCI PIAZZATI (fire): CLASSICI -> REA
     mov word [ebp + SP_W - SPB], 0
 .s: pop ebp
     jmp df_draw
+%endif
 df_pack:                                ; DF_SV = DF_SH = DIFFICULTY | DRIBBLING << 4 | CALCI PIAZZATI << 6 (bits 6-7)
     push eax
     push ebp
@@ -297,6 +310,7 @@ sp_unp:                                 ; (CALCI PIAZZATI = bits 6-7 of al: 3 ->
 
 ; ---- in ebx = the OPTIONS menu, entries NB..NB+3 in (df_add, before its layout loop): NB+4 / NB+5 = copies of
 ;      NB+2 / NB+3 (DRIBBLING) one row lower; NB+3 -> NB+5 -> what was below NB+3 (EXIT TO DOS)
+%if GMODE == 0
 sp_add:
     pushad
     call sp_base
@@ -345,11 +359,31 @@ sp_add:
     add dword [ebx + 12h], 2 * 38h
     popad
     ret
+%endif
+
+sp_tabg:                                ; (gameplay.py, GAMEPLAY page opens) the CALCI PIAZZATI table's pointers (as sp_add did)
+    push ebp
+    push eax
+    push ecx
+    call sp_base
+    lea eax, [ebp + TAB_P - SPB]
+    lea ecx, [ebp + SP_W - SPB]         ; (the string table: the word, then the three strings)
+    mov [eax], ecx
+    lea ecx, [ebp + S_P0 - SPB]
+    mov [eax + 6], ecx
+    lea ecx, [ebp + S_P1 - SPB]
+    mov [eax + 10], ecx
+    lea ecx, [ebp + S_P2 - SPB]
+    mov [eax + 14], ecx
+    pop ecx
+    pop eax
+    pop ebp
+    ret
 
 ; ---- headers go down (replaces `mov eax, kBallJumpHeaderDeltaZ` / `mov eax, kFlyingHeaderBallDeltaZ`)
 sp_jz:
     push ebp
-    call sp_on                         ; (ebp = SPB, ZF; only mov / push / pop until the jz)
+    call sp_hon                        ; (ebp = SPB, ZF; only mov / push / pop until the jz)
     mov eax, [ebp]
     mov eax, [eax + KJZ_O]
     jz .x
@@ -359,7 +393,7 @@ sp_jz:
     ret
 sp_fz:
     push ebp
-    call sp_on                         ; (ebp = SPB, ZF; only mov / push / pop until the jz)
+    call sp_hon                        ; (ebp = SPB, ZF; only mov / push / pop until the jz)
     mov eax, [ebp]
     mov eax, [eax + KFZ_O]
     jz .x
@@ -372,7 +406,7 @@ sp_fz:
 ;      deltaZ is set): a jump header's ball deltaZ = JZ_NEW - heading x JZ_STEP
 sp_head:
     push ebp
-    call sp_on                         ; (ebp = SPB, ZF; only mov / push / pop until the jz)
+    call sp_hon                        ; (ebp = SPB, ZF; only mov / push / pop until the jz)
     mov esi, [ebp]
     mov esi, [esi + A4_O]
     mov al, [esi + HDO]
@@ -387,6 +421,9 @@ sp_head:
     and ecx, 7
     imul ecx, ecx, JZ_STEP
     sub [ebx + DZO], ecx
+%if TRHD_ON
+    call near TRH + 5                   ; (tr_head: the whipped cross's header, ebx = the ball)
+%endif
 .y: pop ecx
     pop ebx
 .x: pop ebp
@@ -607,7 +644,11 @@ sp_kick:
     mov word [ebp + FK_N - SPB], 0
     mov byte [ebp + FK_ST - SPB], 1
 .d: popad
-.x: mov eax, [ebp]
+.x:
+%if TRHD_ON
+    call near TRH + 10                  ; (tr_kick: POSITION TRAITS (2), the kick's record; registers and flags kept)
+%endif
+    mov eax, [ebp]
     mov eax, [eax + KDZ_O]
     pop ebp
     ret
@@ -952,7 +993,8 @@ FROM_DF = ('df_tog', 'df_rtog', 'df_pack', 'sp_add', 'sp_set')     # (difficulty
 
 def _src(lang):
     db = lambda x: ', '.join(str(ch) for ch in x.encode() + b'\0')
-    return ASM + f'S_PLBL: db {db(LABEL[lang])}\n' + ''.join(f'S_P{i}: db {db(t)}\n' for i, t in enumerate(VALUES[lang]))
+    import difficulty as _df
+    return f'%define GMODE {int(_df.GMODE and _df.knobs())}\n' + ASM + f'S_PLBL: db {db(LABEL[lang])}\n' + ''.join(f'S_P{i}: db {db(t)}\n' for i, t in enumerate(VALUES[lang]))
 
 
 def _sym(p, start, df_lab, df_sym):
@@ -963,7 +1005,7 @@ def _sym(p, start, df_lab, df_sym):
     k = knobs()
     return {**{n: (0, v) for n, v in c.items()}, 'O2BASE': (2, 0), 'SP_START': (0, start),
             'NB': (0, df.NB), 'SRCP': (0, df.SRCP), 'TRG_O': (0, df_sym['TRG'][1]), 'A6_O': (0, df_sym['A6_'][1]),
-            'DRAWITEM': df_sym['DRAWITEM'], 'SHOW_MENU': df_sym['SHOW_MENU'],
+            'GM_CHK': (4, __import__('swreg').GAMEPLAY_AT + 5), 'DRAWITEM': df_sym['DRAWITEM'], 'SHOW_MENU': df_sym['SHOW_MENU'],
             **{n.upper() if n.islower() else n: (4, df_lab[n] if n in df_lab or not df.trace() else df_lab['DF_W'])
                for n in ('DF_W', 'DF_DR', 'DF_SV', 'DF_SH', 'DP_MENU', 'dp_fall', 'df_load', 'df_new')},
             # (DIFF_TRACE builds have no PERSONALIZZATO page - dp_asm page=False -: DP_MENU / dp_fall point at DF_W,
@@ -972,7 +1014,7 @@ def _sym(p, start, df_lab, df_sym):
             'CEIL_NEW': (0, k['CEIL']), 'BAND_NEW': (0, k['BAND']), 'CPU_NEW': (0, k['CPU']),
             'FK_T': (0, k['FKT']), 'BLO_NEW': (0, k['BLO']), 'FK_C': (0, k['FKC']), 'FK_C2': (0, k['FKC2']), 'FK_MAX': (0, k['FKMAX']),
             'AF_P': (0, k['AFP']), 'AF_D0': (0, k['AFD0']), 'AF_D1': (0, k['AFD1']), 'AF_X0': (0, k['AFX0']),
-            'AF_X1': (0, k['AFX1']), 'FK_XI': (0, k['FKXI']), 'FK_XC': (0, k['FKXC']), 'FK_XC2': (0, k['FKXC2']), 'FK_XI2': (0, k['FKXI2']), 'FK_XMS': (0, k['FKXMS']), 'FK_TZM': (0, k['FKTZM']), 'FK_ZMS': (0, k['FKZMS']), 'SPXE': (4, __import__('swreg').SPX_AT), 'TKE': (4, __import__('swreg').TAKERS_AT), 'TKL': (4, __import__('swreg').TKUI_AT), 'TKL_ON': (0, 1),
+            'AF_X1': (0, k['AFX1']), 'FK_XI': (0, k['FKXI']), 'FK_XC': (0, k['FKXC']), 'FK_XC2': (0, k['FKXC2']), 'FK_XI2': (0, k['FKXI2']), 'FK_XMS': (0, k['FKXMS']), 'FK_TZM': (0, k['FKTZM']), 'FK_ZMS': (0, k['FKZMS']), 'SPXE': (4, __import__('swreg').SPX_AT), 'TKE': (4, __import__('swreg').TAKERS_AT), 'TKL': (4, __import__('swreg').TKUI_AT), 'TKL_ON': (0, 1), 'TRHD_ON': (0, int(__import__('trhead').on())), 'TRH': (4, __import__('swreg').TRHD_AT),
             'FK_MIN': (0, k['FKMIN'] & 0xFFFFFFFF), 'FK_WALL': (0, k['FKWALL']), 'FK_CLR': (0, k['FKCLR']),
             **{f'FKW{i}': (0, w) for i, w in enumerate(k['FKW'])}, **{f'FKX{i}': (0, w) for i, w in enumerate(k['FKW2'])}, **{f'FKA{i}': (0, w) for i, w in enumerate(k['FKA2'])}, **{f'FKR{i}': (0, w) for i, w in enumerate(k['FKR'])}}, s
 
@@ -1008,7 +1050,7 @@ def patch(p, lang):
     code, fix, rel = nasmcave.assemble_obj(src, at, sym, 4)
     lab = nasmcave.labels(src, at, sym)
     assert all(lab[k] == v for k, v in PASS1.items()), 'setpieces: labels moved since pass 1'
-    assert len(fix) == 1 and len(rel) == 2, ('setpieces: SPB + DRAWITEM / SHOW_MENU only', fix, rel)
+    assert len(fix) == 1 and len(rel) == (0 if df.GMODE else 2), ('setpieces: SPB (+ DRAWITEM / SHOW_MENU without GAMEPLAY) only', fix, rel)
     from complist import px
     for t in (LABEL[lang],) + VALUES[lang]:
         assert px(t) <= 138 and re.fullmatch(r"[A-Z ']+", t), t

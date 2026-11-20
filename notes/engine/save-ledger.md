@@ -64,6 +64,7 @@ the game's 68400-B cache; a world career's whole 'EN' block fits there only up t
 | MK | 1 | market (Mercato CPU) | planned (4.3) | the career option "Invecchiamento SI / NO" (Davide 12/11): bit 0 = ageing ON (SI, the engine's SmWorld.ageing = 1), bits 1-7 reserved for later market options, written 0. A save without it reads 0 = NO, Davide's default (careers from before 4.3 are NO). Written once at the career start, fixed for the career; world_only (the market exists only in World 2026-27). Copied in NAME.MKT's header; on a fallback the .CAR's value wins. 1 B + 4 = **5 B** of the fixed part (MC 12/11: 409 -> 404 B left after T3). Tests: an old save without 'MK' loads as NO; SI round-trips through save / load; a fallback keeps SI |
 | DF | 1 | difficulty (Difficoltà) | 4.2 | OPTIONS row DIFFICULTY: DF_W's low byte (0 = NORMAL); all careers (not world_only); after_load df_load / after_new df_new keep the session's level as cpucards. A save without it loads NORMAL. With its header 5 B, as TR / T3 |
 | TK | 27 | takers (Difficolta') | 4.2 | set-piece TAKERS (TIRATORI SCELTI): the career club's 9 picks (free kicks, penalties, corners x 3) as {u8 file player index + 1 (0 none), u16 name hash}; all careers (not world_only); before_save tk_save copies the club's session entry, after_load tk_load restores it (a stale pick - index / name hash not matching - = the original taker). A save without it: no picks = the original takers. With its header 31 B: big cache room 479 -> **448 B left** (release recipe, world5tm-h3s, 42-int 9749ced) |
+| GM | 5 | gameplay (Panchina) | 4.2 | OPTIONS: GAMEPLAY mask. GM_W word: 0 = PERSONALIZZATO (the default: every sub-switch acts as set), 1 = ORIGINALE (difficulty / dribbling / set pieces read GM_W at kick-off; the CPU cards / CPU injuries / keeper injuries live words CC_W, CC_I, GI_W are forced to 1 = OFF and the user's three values are PARKED in the 3 bytes after GM_W; going back restores them). All careers (not world_only); after_load / after_new keep the session's state (GM_SH, 8 B, as cc_load); a save without it loads PERSONALIZZATO with its own CC / GI. Costs 9 B of the trailer's room (4-B item header + 5). Measured 16/11 on the release recipe (buildrel.sh, world5tm-h3s7rl3): engine block EN 16656 -> 16665 B, big cache save room 104 -> 95 B left (c/REL42cel1 -> c/REL42gm2) |
 
 ## Engine P (2026-11-06, branch p-persist off engine = trymerge cd4e54c)
 
@@ -222,3 +223,14 @@ D 9 x 18 = 162 rows; the 36 stand-ins stay off-file, pool 253, as in 4.1) theref
   .CAR loads intact, the market is off, one box in the exe's language, `on` = 2. 2 = off, waiting for the career's next
   season end (mkt_restart: sm_init(seed, profile, S), `on` 1, a new pair at the next save); no box. 0 = no item (a 4.2
   .CAR): seed = its FNV-1a, profile 0 (REALISTICO), then as a refusal. A stale NAME.MKT is never deleted.
+
+## Not save room: the S7 redraw's rule version in the registry's 'IT' flags (4.2, 42-redrawc, MC 15/11)
+- **0 B.** SWC1 section 'IT' (the club registry, sr_regsave) keeps its size: the u16 flags at +8 had bits 0 IMPORTED, 1 PENDING
+  and 8..15 the pending import's season. Bits **4..7 now hold the S7 redraw's rule version** (s7swap.c `S7RD_RULE_VER`, 1 = the
+  frozen rule of 42-redraw 31db319: integer, 1/100 degree, isqrt((4 dlat)^2 + (3 dlon)^2), integer Hungarian, STAY 540). The season
+  end writes it after every redraw; 0 = no redraw season end yet (a new career, a save from before the redraw, an import).
+  Bits 2..3 stay free.
+- Old saves: every save we have reads 0 there today (host test `test_s7redraw_saves`: 1074 .CAR under internal/ on 15/11, 177 with an 'IT',
+  bits 2..7 all 0), so they redraw with rule 1 from their next season end.
+- A save from a NEWER build (version > S7RD_RULE_VER): the season end keeps its groups (the crossers' place() only, no redraw,
+  `S7RD_NEWER` 1) and never lowers the version; no refusal, no crash (`test_s7redraw_fallback`).

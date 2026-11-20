@@ -490,10 +490,10 @@ gp_after:                               ; 4.0 after a career load (arg97's arg_l
     div ecx
     mov ebp, [GP_NMT + eax * 4]
 .nm:
-    mov ax, [CAREERTEAM]                ; 4.0.5 (phase 0: a one-tie contest's names - the Coppa D's, a supercup's -
+    call gp_mgr                          ; 4.0.5 (phase 0: a one-tie contest's names - the Coppa D's, a supercup's -
     mov [GP_MGR], ax                    ; from this exe's tables: the career club, the tables as gp_adv sets them)
 %if CD_ON
-    cmp word [GAMETYPE], 4
+    call W_GT             
     jne .ncd
     mov al, [SLT + WORLD_BYTE]
     cmp al, [CD_TAB]
@@ -559,6 +559,64 @@ gp_repoint:                             ; 4.0 after a career load (gp_after): th
     call gp_repoint_c
     add esp, 20
     pop es
+    ret
+
+gp_mgr:                                 ; S6a (c, MC 15/11): ax = the manager's club, the anchor of GP_MGR / GP_IN.mgr:
+    cmp word [GAMETYPE], 4              ; a career's CAREERTEAM (as before); any other mode - a world SEASON - the
+    jne .s                              ; first human-controlled club (teamControls != 1) of the season's clubs
+    mov ax, [CAREERTEAM]                ; (SELTEAMS, the league's own order: the game's own data, kept in a .SEA),
+    ret                                 ; 0 when every club is the computer's. Never CAREERTEAM outside a career:
+.s: push ecx                            ; a SEASON after a career left it stale (test_s6a_careerteam, the (c)
+    push esi                            ; proof world_season_mgr)
+    xor eax, eax
+    mov esi, [SELTEAMS]
+    movzx ecx, word [NUMSEL]
+.l: test ecx, ecx
+    jz .r
+    cmp byte [esi + 4], 1
+    jne .h
+    add esi, 684
+    dec ecx
+    jmp .l
+.h: mov ax, [esi]
+.r: pop esi
+    pop ecx
+    ret
+
+gp_hum:                                 ; S6a (c, MC 15/11): GP_HUM / GP_NHUM = the human-controlled clubs (gp_perm_c's
+    push ecx                            ; +4Bh count): a career's club (gp_mgr), a world SEASON's teamControls != 1
+    push esi                            ; clubs of SELTEAMS (league order, at most 64); eax trashed
+    push edi
+    mov edi, GP_HUM
+    cmp word [GAMETYPE], 4
+    jne .s
+    call gp_mgr
+    mov [edi], ax
+    xor ecx, ecx
+    test ax, ax
+    setnz cl
+    jmp .w
+.s: xor ecx, ecx
+    mov esi, [SELTEAMS]
+    movzx eax, word [NUMSEL]
+.l: test eax, eax
+    jz .w
+    cmp byte [esi + 4], 1
+    je .n
+    cmp ecx, 64
+    jae .n
+    push eax
+    mov ax, [esi]
+    mov [edi + ecx * 2], ax
+    pop eax
+    inc ecx
+.n: add esi, 684
+    dec eax
+    jmp .l
+.w: mov [GP_NHUM], ecx
+    pop edi
+    pop esi
+    pop ecx
     ret
 
 gp_c:                                   ; eax = a C function: called with es = ds, cld (C may use string ops)
@@ -648,7 +706,7 @@ gp_setup:                               ; ZF = 0 if the career league (D8CAA) is
     pop eax
     mov ebp, CFB
     call gp_rows
-    mov ax, [CAREERTEAM]
+    call gp_mgr          
     mov [GP_IN + O_MGR], ax
     movzx eax, word [CAL_CUR]           ; the week of the match day just played (its calendar entry +1)
     movzx eax, byte [CAL + eax + 1]
@@ -739,7 +797,7 @@ gp_s3busy:                              ; 4.0.5 NZ: ZF = 0 when the career calen
 
 gp_s3due:                               ; 4.0.5 NZ (gp_adv): a slot-3 ko waiting (t2_defer) and slot 3 free -> its
     pushad                              ; weeks from now on (t2_due), installed
-    cmp word [GAMETYPE], 4
+    call W_GT             
     jne .x
     push dword 0                        ; (any waiting: ko 0 / 1)
     call t2_waiting
@@ -763,14 +821,14 @@ gp_s3due:                               ; 4.0.5 NZ (gp_adv): a slot-3 ko waiting
 
 gp_gf:                                  ; 4.0.5 NZ (gp_adv): a type-2 group contest of ours waiting for its Grand
     pushad                              ; Final (gplay.c gf_step_c), slot 3 free -> the final built into slot 4 (ko[1])
-    cmp word [GAMETYPE], 4
+    call W_GT             
     jne .x
     call gp_s3busy
     jnz .x
     mov dword [GP_S3], DIY              ; (the group's last day: the event just done, still in the working DIY)
     mov eax, [SLOTS_ + 12]              ; (rc17: or slot 3's own buffer, written back - after a match played for
     mov [GP_S3B], eax                   ; real; gf_step_c takes the one holding the whole group played)
-    mov ax, [CAREERTEAM]
+    call gp_mgr          
     mov [GP_MGR], ax
     mov eax, gf_step_c
     call gp_c
@@ -841,7 +899,7 @@ gp_install:                             ; GP_BUILT (gp_lend_c): each ko built in
     test ebx, ebx                       ; (the group, ko[0]: a Grand Final's placeholder as the career club's day
     jnz .n                              ; after slot 3's last one - gplay.c gf_anchor_c)
     pushad
-    mov ax, [CAREERTEAM]
+    call gp_mgr          
     mov [GP_MGR], ax
     push es
     push ds
@@ -879,11 +937,26 @@ gp_install:                             ; GP_BUILT (gp_lend_c): each ko built in
     mov word [D0R], 4
     mov word [D1R], 0
     mov word [D2R], 0
-    pushad
+    push word [CAREERTEAM]              ; S6a (A, 4.2, Davide 16/11): cseg_8B2D3's slot-4 branch writes careerTeam
+    cmp word [GAMETYPE], 4              ; into the new contest's team words (cseg_8B44A, one per entrant) and checks
+    je .ct                              ; them loaded (0x17281 -> VerifyTeamLoaded) before .t below writes the real
+    call gp_mgr                         ; clubs: a career's club passes, a world SEASON's careerTeam 0 trapped (Malta's
+    movzx ecx, byte [esi + KO_N]        ; Final Four). In a SEASON, for this call only: the season's human club when
+    xor ebx, ebx                        ; it is in the ko, else the ko's first entrant (a loaded club); restored after
+.cm:cmp ebx, ecx
+    jae .c0
+    cmp ax, [esi + KO_TEAM + ebx * 2]
+    je .cs
+    inc ebx
+    jmp .cm
+.c0:mov ax, [esi + KO_TEAM]
+.cs:mov [CAREERTEAM], ax
+.ct:pushad
     call C8B2D3
     mov al, 4                           ; (no replay days: a level tie is decided by gp_draw / its level)
     call CAL_NOREPLAY
     popad
+    pop word [CAREERTEAM]
     movzx ecx, byte [esi + KO_N]
     xor ebx, ebx
 .t:
@@ -907,7 +980,29 @@ gp_install:                             ; GP_BUILT (gp_lend_c): each ko built in
     call gf_hide_c
     add esp, 8
     pop es
-    popad
+    cmp word [GAMETYPE], 4              ; S6a (A): a world SEASON's ko with its human club(s) but no match of theirs
+    je .hr                              ; in it (a tie decided at build time - Serie C's play-out gap: the 16th safe,
+    call gp_hum                         ; the 17th v 18th played): the game counted them (+4Bh), so its days got the
+    push es                             ; 'human, no match' flag (byte 6 FFh, cseg_8BC06) and PARTITA's loop
+    push ds                             ; (cseg_8E3DA) ran past the calendar's end looking for their day - a hang.
+    pop es                              ; As gp_gf's real final without the career club: +4Bh 0, the flags 0 (gp_hrest_c)
+    cld                                 ; -> FINISCI STAGIONE simulates it. Careers: unchanged (gp_need builds a
+    mov eax, esi                        ; career's ko only with the club's own tie in it)
+    sub eax, GP_ST + ST_KO
+    xor edx, edx
+    mov ecx, KO_SIZE
+    div ecx
+    push eax
+    movzx eax, word [CAL_CUR]
+    push eax
+    push dword CAL
+    call gp_hrest_c
+    add esp, 12
+    pop es
+    test eax, eax
+    jnz .hr
+    mov word [SLOT4 + 4Bh], 0
+.hr:popad
     jmp .n
 .s3:
     pushad                              ; slot 3: its clubs from the contest's list (cseg_8B2D3 D0 = 3, D2 = 0)
@@ -919,7 +1014,7 @@ gp_install:                             ; GP_BUILT (gp_lend_c): each ko built in
     call C8B2D3
     mov al, 3                           ; (no replay days)
     call CAL_NOREPLAY
-    mov ax, [CAREERTEAM]                ; 4.0.5 NZ: a group contest with a Grand Final - its placeholder final in
+    call gp_mgr                          ; 4.0.5 NZ: a group contest with a Grand Final - its placeholder final in
     mov [GP_MGR], ax                    ; slot 4 after the group (gf_place_c: ko[1], installed by this loop next)
     mov eax, gf_place_c
     call gp_c
@@ -1182,8 +1277,9 @@ gp_perm:                                ; lib97 nc_adv's slot (NC_DPP; dplay's d
     mov ecx, 64
     rep movsb
     pop es
-    mov ax, [CAREERTEAM]
+    call gp_mgr
     mov [GP_MGR], ax
+    call gp_hum
     mov eax, gp_perm_c
     call gp_c
     mov [GP_NC], eax
@@ -1318,7 +1414,7 @@ gp_mrec:                                ; replaces ManagementRecordMenu's `call 
     ret
 
 gp_rl:                                  ; the season record's extra lines (gp_sack, gp_mrec; career only): GP_MGR,
-    mov ax, [CAREERTEAM]                ; GP_SEAS, the career league's names (GP_NM, GP_CMB), the record (GP_REC),
+    call gp_mgr                          ; GP_SEAS, the career league's names (GP_NM, GP_CMB), the record (GP_REC),
     mov [GP_MGR], ax                    ; gplay.c gp_rlines_c; ZF = 1 when the league is none of ours
     mov al, [SEASONPLAYING]
     mov [GP_SEAS], al
@@ -1555,7 +1651,7 @@ gp_adv:                                 ; replaces the 4 `call cseg_8EA82` (the 
     popad
 %if CD_ON
     mov dword [GP_CDT], 0               ; the Coppa Italia Serie D (cd_step_c): a career in its world
-    cmp word [GAMETYPE], 4
+    call W_GT             
     jne .ncd
     mov al, [SLT + WORLD_BYTE]
     cmp al, [CD_TAB]
@@ -1564,7 +1660,7 @@ gp_adv:                                 ; replaces the 4 `call cseg_8EA82` (the 
     mov dword [GP_CDNM], CD_NM
     mov dword [GP_CDD], CD_DT
     mov dword [GP_SLT], SLT             ; (later seasons: the season's Serie D clubs)
-    mov ax, [CAREERTEAM]
+    call gp_mgr          
     mov [GP_MGR], ax
     mov dword [GP_CDFIRST], 0           ; (the world's first season: the real results)
     pushad
@@ -1677,7 +1773,7 @@ GP_RITP: dd 0                           ; (ripool's RI_TAB: link_reserve, or 0)
 ASM = '''
 gp_find:                                ; edx = a league struct -> esi = its GP_TAB entry in the running world, or ZF = 1
     xor eax, eax                        ; (a season or any other mode: world 0, the original one)
-    cmp word [GAMETYPE], 4
+    call W_GT             
     jne .w
     mov al, [SLT + WORLD_BYTE]          ; (a career: its world)
 .w:
@@ -1700,10 +1796,33 @@ gp_find:                                ; edx = a league struct -> esi = its GP_
     ret
 
 %if S3SKIP
+gp_s3loc:                               ; (4.2 S3, S7: a league struct's spec numbers its play-offs LOCALLY - the skip bits are per spec: GP_S3T row, the
+    push eax                            ; GP_TAB row of GP_IN's spec) out: edx = its (maskB, maskC) pair, 0 = no row
+    push esi
+    mov eax, [GP_IN + O_SPEC]
+    mov esi, GP_TAB
+    mov edx, GP_S3T
+.l: cmp dword [esi], 0
+    je .no
+    cmp [esi + 5], eax
+    je .y
+    add esi, 9
+    add edx, 8
+    jmp .l
+.no:
+    xor edx, edx
+.y: pop esi
+    pop eax
+    ret
+
 gp_s3pre:                               ; (4.2 S3, MC 15/11: the VINCITORI preview runs gp_season before dplay's dp_end has set DP_BHOLD / DP_CHOLD: the
     push eax                            ; skip mask comes from dplay's saved state itself - a Serie B (kind 1, 2) / Serie C (kind 3) play-off that
     push ecx                            ; dplay runs THIS season is dplay's: the preview lists no gplay line for it. gp_season clears the mask)
+    push edx
     xor ecx, ecx
+    call gp_s3loc
+    test edx, edx
+    jz .w
     cmp word [DPSAVE], 5044h
     jne .w
     mov al, [SEASONPLAYING]
@@ -1713,16 +1832,17 @@ gp_s3pre:                               ; (4.2 S3, MC 15/11: the VINCITORI previ
 %if S3MB
     cmp al, 3
     jae .c
-    mov ecx, S3MB
+    mov ecx, [edx]
     jmp .w
 .c:
 %endif
 %if S3MC
     cmp al, 3
     jne .w
-    mov ecx, S3MC
+    mov ecx, [edx + 4]
 %endif
 .w: mov [GP_SKIPPO], ecx
+    pop edx
     pop ecx
     pop eax
     ret
@@ -1821,7 +1941,7 @@ gp_end:                                 ; replaces `call cseg_9228D` (after dpla
     je .clr
     dec ecx
     jns .c
-    mov ax, [CAREERTEAM]                ; (GPLAY_FORCE test builds)
+    call gp_mgr                          ; (GPLAY_FORCE test builds)
     mov [GP_IN + O_MGR], ax
     mov al, [SEASONPLAYING]
     mov [GP_SEAS], al
@@ -1829,18 +1949,22 @@ gp_end:                                 ; replaces `call cseg_9228D` (after dpla
     call gp_c
 %if S3SKIP
     xor eax, eax                        ; (4.2 S3: the play-offs dplay finished this season end - a Serie B phase of an old save,
+    call gp_s3loc                       ; (S7: the bits are this struct's spec's local indexes: GP_S3T)
+    test edx, edx
+    jz .nsx
 %if S3MB                                ; the career club's Serie C play-off: gp_season skips them once - transient, gp_season
     cmp byte [DP_BHOLD], 0              ; clears it)
     je .nsk
-    or eax, S3MB
+    or eax, [edx]
 .nsk:
 %endif
 %if S3MC
     cmp byte [DP_CHOLD], 0
     je .nsc
-    or eax, S3MC
+    or eax, [edx + 4]
 .nsc:
 %endif
+.nsx:
     mov [GP_SKIPPO], eax
 %if S3MC
     mov ax, [DPIN_CUPW]                 ; (the Coppa Italia Serie C's winner and finalist for c_po's cup place, the dplay-captured ones)
@@ -1864,7 +1988,13 @@ gp_end:                                 ; replaces `call cseg_9228D` (after dpla
     mov dl, [esi + 4]
     add [SLTCOPY + eax], dl
     mov ax, [esi + 2]
-    cmp ax, [CAREERTEAM]
+    push edx                            ; (S6a: the manager's club, gp_mgr)
+    push eax
+    call gp_mgr
+    mov dx, ax
+    pop eax
+    cmp ax, dx
+    pop edx
     jne .nm
     test dl, dl
     js .up
@@ -1907,7 +2037,7 @@ t2_gend1:
     jmp T2_NEXT1
 t2_body:                                ; gplay.c t2_pre: in our contests the B teams that may never qualify go to
     pushad                              ; the end of their group's sorted list
-    mov ax, [CAREERTEAM]                ; (GPLAY_GOUT test builds: the career club)
+    call gp_mgr                          ; (GPLAY_GOUT test builds: the career club)
     mov [GP_MGR], ax
     push es
     push ds
@@ -1940,6 +2070,29 @@ CD_RNAME = '''
     stc
     ret
 .ncd:'''
+FR_RNAME = '''
+    cmp byte [GP_ST + ST_KO + 6], 13    ; (gp_ko.kind: K_FR) 4.2 a preseason friendly (Davide 17/11): no round name -
+    jne .nfr                            ; rnames' empty FR_I entry ('AMICHEVOLE', not 'AMICHEVOLE FINALE')
+    mov al, FR_I
+    pop ebx
+    stc
+    ret
+.nfr:'''
+GP_RFR = '''
+gp_rfr:                                 ; 4.2 FRND (rnames RN_FRP, rn_round's head in every world, a contest id FEh):
+    cmp word [GP_ST + ST_KO], 4B47h     ; ko[0] a preseason friendly of this season -> CF = 1, al = FR_I (the empty
+    jne .no                             ; round name), else CF = 0; every register but al and the flags kept
+    push ebx
+    mov bl, [SEASONPLAYING]
+    cmp [GP_ST + ST_KO + KO_SEAS], bl
+    jne .nb
+FR_PART
+.nb:
+    pop ebx
+.no:
+    clc
+    ret
+'''
 CDS1_ID = 0xEF                          # 4.0: the Coppa D's slot-2 knockout (conti.IDS' last, unused there)
 
 
@@ -2093,7 +2246,7 @@ gp_vc2:                                 ; 4.0.1: the same for slot 2 (`mov eax, 
 
 gp_cup12:                               ; 4.0: InitNewSeason's `call cseg_8B2D3` of slots 1 / 2 (the country's cup and
     pushad                              ; league cup): a Coppa Italia Serie D club gets neither (cd_member_c), the slot
-    cmp word [GAMETYPE], 4              ; cleared (Davide's Schio: COPPA ITALIA / C. IT SERIE C rows never played)
+    call W_GT                           ; cleared (Davide's Schio: COPPA ITALIA / C. IT SERIE C rows never played)
     jne .game
     cmp word [D0R], 2                   ; (4.0 A: slot 1 stays the COPPA ITALIA - the game plays it through the
     jne .game                           ; calendar and the season end needs its winner; slot 2 becomes the Coppa D's)
@@ -2213,6 +2366,7 @@ gp_rname:                               ; rnames' rn_round (an FE contest, RN_CD
     jne .nb
     cmp byte [GP_ST + ST_KO + KO_SLOT], 0
     je .nb
+FR_PART
 CD_PART
     cmp byte [GP_ST + ST_KO + KO_SLOT], 3   ; 4.0.5 a group contest of ours (the game's type 2 in slot 3: the Poule
     jne .k4                             ; Scudetto): its stages are the game's D0 (0 the groups, then the knockout
@@ -2314,6 +2468,42 @@ def _name(names, lang, key):
     return [x.encode('latin-1') for x in (v if isinstance(v, list) else [v, v])]
 
 
+def s3_local():
+    """4.2 S3 / S7: {(world, league file): (b mask, c mask)} - the bits of 'b_po' + 'b_pout' / 'c_po' as each league struct's
+    spec numbers its play-offs (S7 shapes: one spec per struct, local indexes; mkseason.gplay's by[f] order)."""
+    import mkseason
+    out = {}
+    for pk in mkseason.packs():
+        lg = pk.league or {}
+        if not lg.get('ko_playoffs') or pk.world is None:
+            continue
+        by = {}
+        for po in pk.po_resolved():
+            f, lp, ext = pk.po_local(po)
+            by.setdefault(f, []).append(po.get('key'))
+        for f, keys in by.items():
+            mb = sum(1 << keys.index(k) for k in ('b_po', 'b_pout') if k in keys)
+            mc = 1 << keys.index('c_po') if 'c_po' in keys else 0
+            if mb or mc:                        # (a struct with no Serie B / C play-off - England's, in a world whose other countries
+                out[(pk.world, f)] = (mb, mc)     # are not S7-shaped - needs no skip bits: its row stays (0, 0) = skip nothing, as before S3)
+    return out
+
+
+def s3_npo():
+    """{(world, league file): number of play-offs in that struct's spec} for every pack with ko_playoffs (same walk as s3_local)"""
+    import mkseason
+    out = {}
+    for pk in mkseason.packs():
+        if not (pk.league or {}).get('ko_playoffs') or pk.world is None:
+            continue
+        by = {}
+        for po in pk.po_resolved():
+            by.setdefault(pk.po_local(po)[0], []).append(po.get('key'))
+        for f, keys in by.items():
+            out[(pk.world, f)] = len(keys)
+    return out
+
+
 def table_lines(tables):
     """GP_TAB: per country dd its league struct, db world, dd its spec; a 0 world ends it. Specs after it."""
     import mkseason
@@ -2329,6 +2519,21 @@ def table_lines(tables):
         if not isinstance(lfile, tuple):        # (world 0's: no league-phase world, no UEFA qualifiers)
             lines.append(f'    db {lfile}\n    dd GPS{i}')
     lines.append('    db 0FFh')
+    lines.append('GP_S3T:')                   # (4.2 S3 / S7: per GP_TAB row the Serie B / Serie C play-offs' LOCAL skip bits in its spec)
+    loc = s3_local()
+    rows = [loc.get((world, lfile), (0, 0)) for world, lfile, spec in tables]
+    for k, v in loc.items():                    # (MC 15/11: a zero pair = skip nothing = the double promotion with no trace)
+        assert k in {(w, f) for w, f, _ in tables}, ('S3 skip bits: no GP_TAB row for', k)
+    if loc:                                     # (a struct with no Serie B / C play-off keeps its row at (0, 0): the old global masks must
+        import dplay as _d                      # not have skipped anything there either - every global bit lies beyond its play-offs, so
+        npo = s3_npo()                          # England's play-offs in a world with Italian ones behave exactly as before S7)
+        gm = _d.s3_b_mask() | _d.s3_c_mask()
+        for (w, f), m in zip(((w, f) for w, f, _ in tables), rows):
+            if m == (0, 0) and (w, f) in npo:
+                assert gm >> npo[(w, f)] << npo[(w, f)] == gm, ('S3: the global masks reach the play-offs of struct', w, f, npo[(w, f)], hex(gm))
+        assert (_d.s3_b_mask() != 0) == any(m[0] for m in rows) and (_d.s3_c_mask() != 0) == any(m[1] for m in rows), rows
+    for m in rows:
+        lines.append('    dd %d, %d' % m)
     for i, (_, _, spec) in enumerate(tables):
         lines.append(f'GPS{i}: db ' + ', '.join(str(b) for b in spec))
     return '\n'.join(lines), syms
@@ -2927,8 +3132,112 @@ def gplx_link(p, gx, syms):
     print(f'exe: gplay overflow (gplx.c) obj4+{swreg.GPLX_AT:#x}..{end:#x} ({end - swreg.GPLX_AT} B of '
           f'{swreg.GPLX_END - swreg.GPLX_AT}, {swreg.GPLX_END - end} B left, floor 256)')
 
-def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
-    """tables: mkseason.gplay_tables(). C + glue + specs in obj1 at..limit, the C .bss at obj2 bss_at (BSS_SIZE).
+X3_EXT = ('GP_SEAS', 'GP_MGR', 'SC_TRACE', 'SC_ST', 'rng', 'below', 'sc_entry', 'sc_rank', 'usc_live')   # (gplay.c's
+                                                     # symbols gplay3.c reads / calls)
+X3_ROOTS = ['sc_done']
+
+
+def x3_on():
+    """4.2 X3 (MC 16/11, CONVENTIONS 23 - gplay's obj1 pages full after S6a): gplay3.c in obj3, every build with worlds
+    (the supercups' code, as GPLX); the others include it into gplay.c"""
+    return gplx_on()
+
+
+def x3_patch(p, at):
+    """gplay3.c into obj3 at `at` (patch.py's obj3 chain, after gplay.c's link) against gplay.c's symbols; binds
+    gplay.c's dword GP_SCDONE to sc_done (a slot of the bound-dword table BOUND, checked by bound_check). Returns the end."""
+    import cobj
+    xl = LABELS['X3']
+    obj = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gplay3.c'), ['-Oz'], sections=True)
+    xs, end, bss = cobj.link(p, obj, at, (3, at), externs={k: xl[k] for k in X3_EXT}, text_obj=3, roots=X3_ROOTS)
+    assert bss == 0, 'gplay3.c holds no state: no .bss (its state stays gplay.c\'s)'
+    BOUND.place(p, {'sc_done': xs['sc_done'][:2]}, (3, at, end))   # (x3all: gplay.c's dword GP_SCDONE, registered by
+                                                                  #  patch(), is bound here - the one bound-dword table)
+    LABELS['X3_AT'] = (3, at, end)
+    LABELS['sc_done'] = xs['sc_done']
+    print(f'exe: gplay3.c (sc_done) obj3+{at:#x}..{end:#x} ({end - at} B)')
+    return end
+
+
+def bound_check(p):
+    """patch.py, before save (x3all, MC 16/11: ONE check for the one table): every bound dword of gplay - the glue's
+    GP_CT slots -> gplay.c inside its room (obj3's GP3 band), gplay.c's GP_SCDONE -> gplay3.c's sc_done inside
+    gplay3.c's range - holds a fixup to its entry, inside that entry's room; the C room keeps its floor.
+    -> (slots, the C room's free bytes)"""
+    n = BOUND.check(p)
+    if 'X3' in LABELS:                               # (GP_SCDONE is one of the slots - not just "no slot failed")
+        assert (*LABELS['X3']['GP_SCDONE'], 'sc_done') in BOUND.refs and 'sc_done' in BOUND.placed, 'gplay: GP_SCDONE not registered'
+    x = LABELS.get('X3ALL')
+    left = None
+    if x:
+        o, a, e = x['room']
+        left = x['limit'] - e
+        assert o == 3 and left >= X3ALL_FLOOR, ('x3all: gplay.c room', x['room'], hex(x['limit']))
+        assert sum(1 for r in BOUND.refs if r[0] == 1) == len(x['ct']) > 0, 'x3all: GP_CT slots'
+    return n, left
+
+
+X3ALL_FLOOR = __import__('swreg').OBJ3_GP3_FLOOR   # 4.2 x3all (MC / Shaved 16/11): gplay.c's room (swreg.OBJ3_GP3, obj3) keeps >= 512 B
+GLUE_FLOOR = 256            # ... and gplay's obj1 pages (asm glue + specs only) >= this many, in every build
+BOUND = __import__('bound').Table('gplay')   # (MC 16/11: the bound-dword generator tcache uses, tools/bound.py - the glue's
+                            # GP_CT slots and gplay.c's GP_SCDONE are its slots; bound_check before save)
+def _c_funcs(obj):
+    """the names of the global functions of a cobj.compile_c object (ELF STT_FUNC)"""
+    import cobj
+    secs = cobj._elf(obj)
+    symtab = next(x for x in secs if x['type'] == 2)
+    strtab = secs[symtab['link']]
+    out = set()
+    for k in range(symtab['size'] // 16):
+        name, _, _, info, _, shndx = struct.unpack_from('<IIIBBH', obj, symtab['offset'] + 16 * k)
+        if info >> 4 == 1 and info & 15 == 2 and shndx:
+            a = strtab['offset'] + name
+            out.add(obj[a:obj.index(b'\0', a)].decode())
+    return out
+
+
+def ct_asm(asm, symbols, syms, room, funcs):
+    """4.2 x3all: the glue's calls into gplay.c (room = (obj, at, end), not obj1) go through one table of bound dwords,
+    GP_CT. The table is GENERATED from the object's own symbol table (MC 17/11: nothing hand-listed): one slot
+    GPCT_NAME: dd 0 per global function of gplay.c (funcs = _c_funcs(obj), sorted) - a slot of the bound-dword table
+    (BOUND: patch() places the C symbols and refs every slot; bound_check) - and, from the same set, one obj1 thunk
+    gpx_NAME: jmp [GPCT_NAME] per function: the address other modules' code calls (entry(); LABELS[name]).
+    In the glue `call NAME` / `jmp NAME` -> `call [GPCT_FN]`, NAME any glue symbol that is a function's address in the
+    room (FN = the function's own name: an alias such as CD_MEMBER uses its function's slot). Any other reference stays
+    as written: an absolute one becomes a fixup, a relative one fails the build (nasmcave.assemble: no rel32 out of
+    obj1). -> (asm, [names])"""
+    import re
+    o, a, e = room
+    names = sorted(k for k in funcs if k in syms)
+    assert names and all(syms[k][0] == o and a <= syms[k][1] < e for k in names), 'gplay: a C function outside its room'
+    byaddr = {tuple(syms[k][:2]): k for k in names}
+    assert len(byaddr) == len(names), 'gplay: two C functions at one address'
+
+    def rep(m):
+        fn = byaddr.get(tuple(symbols[m.group(3)][:2])) if m.group(3) in symbols else None
+        return f'{m.group(1)}{m.group(2)}[GPCT_{fn}]' if fn else m.group(0)
+    asm = re.sub(r'\b(call|jmp)([ \t]+)([A-Za-z_]\w*)\b(?![ \t]*[\[+:])', rep, asm)
+    for k in names:                                  # (the table's entries by their own names, for BOUND.place)
+        assert k not in symbols or tuple(symbols[k][:2]) == tuple(syms[k][:2]), k
+        symbols[k] = syms[k]
+    asm += '\nalign 4, db 0\nGP_CT:\n' + ''.join(f'GPCT_{k}: dd 0\n' for k in names)   # (plain 0: BOUND.ref binds each)
+    asm += ''.join(f'gpx_{k}:\n    jmp [GPCT_{k}]\n' for k in names)
+    return asm, names
+
+
+def entry(name):
+    """(obj, offset) where another module's code calls gplay.c's function `name`: its obj1 thunk when gplay.c is out of
+    obj1 (x3all), else the function itself; None when the build's gplay.c has no such function."""
+    if 'X3ALL' in LABELS and name in LABELS['X3ALL']['ct']:
+        return (1, LABELS[f'gpx_{name}'])
+    return LABELS.get('csyms', {}).get(name)
+
+
+def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
+    """tables: mkseason.gplay_tables(). Glue + specs in obj1 at..limit, the C .bss at obj2 bss_at (BSS_SIZE).
+    c_room = (obj, at, end): gplay.c's code + .rodata + .data go there (4.2 x3all: patch.py's GP3 band in obj3), the
+    obj1 pages hold only the asm glue, which calls the C through the bound dwords GP_CT (bound_check). c_room None: the C
+    in obj1 before the glue, as before x3all (no exe build uses it).
     area: the contest names' string area (the playable play-offs). Returns the end."""
     import bigtables
     import careerworld
@@ -2987,11 +3296,13 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
                                 f"-DGP_GFIDX={int(os.environ.get('GPLAY_GFIDX') or 0)}",
                                 f"-DGP_GOUT={int(os.environ.get('GPLAY_GOUT') or 0)}",
                                 f"-DGP_PORT={int(__import__('fpad').on())}",   # (4.2 fixture port P2: fpad.py)
+                                f"-DGP_FRND={int(__import__('frnd').on())}",   # (4.2 friendlies: frnd.py, the port's hooks)
                                 f"-DGP_GSON={int(GS_ON[0])}",
                                 f"-DCF_SEED={__import__('cupsf').SEED}",
                                 f"-DGP_S7={gp_s7()}",
                                 f"-DGP_S3SKIP={int(bool(__import__('dplay').s3_b_mask() or __import__('dplay').s3_c_mask()))}",   # (4.2 S3: gplay.c GP_SKIPPO)
                                 f"-DGP_GPLX={int(gplx_on())}",   # (4.2 GPLX: gplx.c in obj4, builds with worlds)
+                                f"-DGP_X3={int(x3_on())}",       # (4.2 X3: gplay3.c in obj3, builds with worlds)
                                 *s7_flags(),
                                 f"-DSM_LANG={['it', 'en', 'fr', 'de'].index(lang)}"]   # (gp_strmap_c's STRMAP41 section)
                                + (['-DHDR_TEST'] if os.environ.get('HDR_TEST') else [])   # (test builds: GROUP n headers)
@@ -3021,7 +3332,10 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
               f'{swreg.S3C_END - rend} B left, floor 256)')
         LABELS['S3C_RULE'] = rsyms['cup_rule']
     gx = gplx_dry() if gplx_on() else None           # 4.2 GPLX (MC 15/11): gplx.c's addresses first (a dry link)
-    syms, cend, bss = cobj.link(p, obj, at, (2, bss_at), externs={**s3_ext, **(gx[1] if gx else {}), 'GP_PROM_TAB': (1, prom_at), 'SEC_TAB': (1, sec_at),
+    BOUND.reset()
+    if c_room is not None:                           # 4.2 x3all: the whole C translation unit out of obj1
+        assert not any(p.get(c_room[0], c_room[1], c_room[2] - c_room[1])), ('gplay: the C room is not free', c_room)
+    syms, cend, bss = cobj.link(p, obj, at if c_room is None else c_room[1], (2, bss_at), externs={**s3_ext, **(gx[1] if gx else {}), 'GP_PROM_TAB': (1, prom_at), 'SEC_TAB': (1, sec_at),
                                                                    **({'GP_SSF': (1, ssf_at),
                                                                        'GP_CAREERW': (2, sacups.SEL_ADDR[0])}
                                                                       if ssf_at else {}),
@@ -3029,9 +3343,19 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
                                                                    'SEC_SLT': careerworld.SITES['slt'],
                                                                    'SEC_COPY': careerworld.SITES['sltcopy'],
                                                                    'GP_HLT': (2, hlt), 'GP_SEASP': uesum.season_var(p)},
-                                limit=limit)
+                                **(dict(limit=limit) if c_room is None else
+                                   dict(limit=c_room[2] - X3ALL_FLOOR, text_obj=c_room[0])))
+    c_end = cend                                     # (the C's end in its own object)
+    if c_room is not None:
+        cend = at                                    # (obj1: the glue right after the tables)
+        print(f'exe: gplay.c obj{c_room[0]}+{c_room[1]:#x}..{c_end:#x} ({c_end - c_room[1]} B of {c_room[2] - c_room[1]}, '
+              f'{c_room[2] - c_end} B left, floor {X3ALL_FLOOR})')
     if gx:
         gplx_link(p, gx, syms)
+    LABELS.pop('X3', None)
+    if x3_on():                                      # 4.2 X3: gplay3.c's externs + its pointer, for x3_patch (obj3 chain)
+        LABELS['X3'] = {k: syms[k] for k in X3_EXT + ('GP_SCDONE',)}
+        BOUND.ref(p, *syms['GP_SCDONE'][:2], 'sc_done')   # (bound when x3_patch places sc_done; bound_check)
     global GP_BSS                                    # 4.2 class B (MC 12/11, Motore option a): the room = the measured
     GP_BSS = (bss + 0x200 + 0xFFF) & ~0xFFF          # .bss + 0x200, page-rounded (was 0x6000 + the stage banks' rounding
                                                      # / 0x7000 in patch.py: too small in scenario builds); patch.py adds
@@ -3044,13 +3368,13 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
         f'leagues leaves too little. Scenario builds: set W2627REL_DATA to the current snapshot (world5tm-h2, '
         f'notes/harness.md); a release build: patch.py\'s GP_BSS base must grow (MC 11/11)')
     keys = ('RSZ', 'GT_N', 'O_N', 'O_T', 'O_SPEC', 'O_MV', 'MSZ', 'GD_N')
-    lay = dict(zip(keys, struct.unpack(f'<{len(keys)}I', p.get(1, syms['GP_LAYOUT'][1], 4 * len(keys)))))
+    lay = dict(zip(keys, struct.unpack(f'<{len(keys)}I', p.get(*syms['GP_LAYOUT'], 4 * len(keys)))))
     keys = ('O_MGR', 'O_WEEK', 'O_MDIV', 'O_GT', 'O_SIM', 'KO_SIZE', 'ST_KO', 'KO_SEAS', 'KO_CID', 'KO_N', 'KO_TEAM',
             'KO_BYE', 'KO_CON', 'ST_SIZE', 'LOG_SIZE', 'KO_SLOT', 'ST_RN', 'KO_GCUR')
-    lay.update(zip(keys, struct.unpack(f'<{len(keys)}I', p.get(1, syms['GP_LAYOUT2'][1], 4 * len(keys)))))
+    lay.update(zip(keys, struct.unpack(f'<{len(keys)}I', p.get(*syms['GP_LAYOUT2'], 4 * len(keys)))))
     assert lay['ST_SIZE'] == GP_ST_SIZE, lay['ST_SIZE']             # (engine.save_item('GP'): patch.py)
     import mkseason
-    sel = mkseason._hook_sites(p)[3]
+    sel, numsel = mkseason._hook_sites(p)[3:5]
     d2 = p.le.obj_bytes(2)
     lo = d2.find(mkseason.AU_CUP_SIG)                       # the contests' header: the game's Australian cup's
     assert lo >= 0 and d2.count(mkseason.AU_CUP_SIG) == 1
@@ -3081,7 +3405,7 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
         symbols['GP_SKIPPO'] = syms['GP_SKIPPO']
         symbols['DPSAVE'] = (2, _dp.LABELS['save'])
     symbols.update({k: syms[k] for k in ('GP_SSB', 'GP_IN', 'GP_OUT', 'gp_season', 'gp_champ', 'gp_keep', 'GP_ST', 'GP_LOG', 'GP_NM', 'GP_DIYP', 'GP_K',
-                                         'GP_W', 'GP_SKIP', 'GP_RB', 'GP_ALIVE', 'GP_LAST', 'GP_A', 'GP_B', 'GP_CID', 'GP_SEAS', 'GP_DIV',
+                                         'GP_W', 'GP_SKIP', 'GP_RB', 'GP_ALIVE', 'GP_HUM', 'GP_NHUM', 'GP_LAST', 'GP_A', 'GP_B', 'GP_CID', 'GP_SEAS', 'GP_DIV',
                                          'GP_PT', 'GP_PL', 'gp_need', 'gp_simkeep', 'gp_need_pre', 'gp_simkeep_pre', 'gp_pre_c', 'GP_PRE', 'gp_restore', 'gp_lend_c', 'gp_ours_c',
                                          'gp_perm_c', 'gp_bdiv_c', 'gp_rec_c', 'gp_draw_c', 'gp_played_c', 'gp_end_c',
                                          'gp_build_c', 'GP_BPIC', 'sec_post')})
@@ -3091,7 +3415,7 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
     symbols.update({'A0R': (2, r['A0']), 'A1R': (2, r['A0'] + 4), 'A2R': (2, r['A0'] + 8),
                     'A4R': (2, r['A0'] + 16), 'D7R': (2, r['D7']), 'D0R': (2, r['A0'] - 32), 'D1R': (2, r['A0'] - 28),
                     'D2R': (2, r['A0'] - 24), 'SLT': s['slt'], 'SLTCOPY': s['sltcopy'],
-                    'WORLD_BYTE': (0, careerworld.WORLD_BYTE), 'DIY': (2, diy), 'NCW': (2, diy), 'SELTEAMS': (2, sel),
+                    'WORLD_BYTE': (0, careerworld.WORLD_BYTE), 'DIY': (2, diy), 'NCW': (2, diy), 'SELTEAMS': (2, sel), 'NUMSEL': (2, numsel),
                     'SP_ST': (0, split.ST), 'SP_MAGIC': (0, split.MAGIC),
                     'CAREERTEAM': (2, ct), 'ANIM_REL': (2, rel), 'ANIM_PRO': (2, pro),
                     'GP_CAP_NEXT': (1, tgt(cap)), 'GP_END_NEXT': (1, tgt(end_site)),
@@ -3124,7 +3448,7 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
     symbols['ADDJOB'] = (1, addjob)
     symbols.update({k: syms[k] for k in ('GP_CFB', 'GP_LG', 'GP_RST', 'GP_RIT', 'GP_SEL', 'GP_MGR', 'GP_WORLD', 'GP_SLT',
                                          'gp_sack_c', 'gp_forcecfb', 'gp_pwin_c', 'gp_rlines_c', 'GP_RLN', 'GP_RLC', 'GP_RLPOULE', 'GP_REC', 'GP_CMB', 'gp_adv_c', 'GP_ADVWK', 'GP_WK', 'GP_TH', 'GP_RN',
-                                         'gp_defer_c', 't2_force', 'gf_step_c', 'gf_drop_c', 'gf_place_c', 'gf_hide_c', 'gf_unhide_c', 'gf_anchor_c', 'GP_S3', 'GP_S3B', 'GP_GFT', 'cd_step_c', 'sc_step_c', 'gp_scrow_c', 'sc_rlines_c', 'GP_SCT', 'GP_SCFIRST', 'SC_ST', 'SC_TRACE', 'cd_fixload_c', 'gp_scal_c', 'gp_repoint_c', 'gp_fixload_c', 'gp_strmap_c', 'CD_ST', 'GP_CDT', 'GP_CDNM', 'GP_CDD',
+                                         'gp_defer_c', 't2_force', 'gf_step_c', 'gf_drop_c', 'gf_place_c', 'gf_hide_c', 'gp_hrest_c', 'gf_unhide_c', 'gf_anchor_c', 'GP_S3', 'GP_S3B', 'GP_GFT', 'cd_step_c', 'sc_step_c', 'gp_scrow_c', 'sc_rlines_c', 'GP_SCT', 'GP_SCFIRST', 'SC_ST', 'SC_TRACE', 'cd_fixload_c', 'gp_scal_c', 'gp_repoint_c', 'gp_fixload_c', 'gp_strmap_c', 'CD_ST', 'GP_CDT', 'GP_CDNM', 'GP_CDD',
                                          'GP_CDFIRST')})
     symbols['CD_MEMBER'] = syms['cd_member_c']
     symbols['GP_CDS1'] = syms['GP_CDS1']
@@ -3132,8 +3456,10 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
     symbols['CDFORCE_'] = (0, int(os.environ.get('CD_FORCE') or 0))   # (test builds only)
     symbols['FORCE_ON'] = (0, int(bool(force)))
     import fpad
-    symbols['PORT_ON'] = (0, int(fpad.on()))
-    if fpad.on():                                             # (4.2 fixture port P2: gp_rec -> fpad.c fp_leg)
+    import frnd
+    hook_on = fpad.on() or frnd.on()                          # (the slot-4 hooks: the port's, shared by the friendlies)
+    symbols['PORT_ON'] = (0, int(hook_on))
+    if hook_on:                                               # (gp_rec -> GP_PLEG: frstep.c fr_leg, then fpad.c fp_leg)
         symbols['GP_PLEG'] = syms['GP_PLEG']
     import longtable                                          # 4.0 stage titles (table, calendar): the table in area
     stg = longtable.stage_table(lang, b'\0' * 2 + struct.pack('<4HIH', split.ST, split.ST + split.OFF['frozen'],
@@ -3207,6 +3533,10 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
     sct = supercup.table(lang, (lambda x: _sadd(area, x) - sacups.STR_BASE) if area else (lambda x: 0)) \
         if mkseason.worlds() else None
     symbols['SC_ON'] = (0, int(bool(sct)))
+    if __import__('frnd').on() and area:                      # 4.2 friendlies: the slot-4 contest's names (ko_one's 8
+        import frtext                                         # bytes: long, short - STR_BASE-relative, as GP_SCT's +20)
+        fl = frtext.LABEL[lang].encode('latin-1')
+        LABELS['FR_NAMEB'] = struct.pack('<II', *(_sadd(area, fl) - sacups.STR_BASE for _ in range(2)))
     scrow_sites = []
     if sct:                                                   # (4.2 supercups-s1: CareerGameListCommon's two cup-row
         d1 = p.le.obj_bytes(1)                                #  `mov word [esi + 4], 0` after `add D3, 16; add D4, 8;
@@ -3253,7 +3583,14 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
         cd_src += CF_ASM + 'CF_DATA: db ' + ', '.join(str(b) for b in cft) + '\n'
         symbols.update({'CF_TABP': syms['CF_TAB'], 'CF_LIST': syms['cf_list_c'], 'CF_MEMBER': syms['cf_member_c'],
                         'CF_CAP': syms['cf_cap_c']})
-    cd_src += nasmcave.sub(GP_RNAME, 'CD_PART', CD_RNAME if cds else '')
+    import rnames as _rn                                      # (4.2 friendlies: rnames.FR_I only in FRND builds)
+    fr_i = _rn.LABELS.get('FR_I')
+    if fr_i is not None:
+        symbols['FR_I'] = (0, fr_i)
+    cd_src += nasmcave.sub(nasmcave.sub(GP_RNAME, 'CD_PART', CD_RNAME if cds else ''), 'FR_PART\n',
+                           FR_RNAME + '\n' if fr_i is not None else '')
+    if fr_i is not None:                                      # (rnames' RN_FRP: a friendly's title in every world)
+        cd_src += GP_RFR.replace('FR_PART\n', FR_RNAME + '\n')
     asm_main = ASM
     if cft:                                                   # (cupsf: every league division's final places)
         asm_main = nasmcave.sub(asm_main, '    call GP_CAP_NEXT\n    pushad\n    mov edx, [A4R]\n    call gp_find\n',
@@ -3263,16 +3600,28 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
     asm = (nasmcave.sub(asm_main, 'jmp GP_REC_NEXT', 'jmp GP_REC_NEXT' if rec_dp else 'jmp gp_recmov') + tab_src + '\n'
            + names_lines(tables, area, lang) + '\n' + stubs + cd_src)
     glue = (cend + 15) & ~15
+    ct_names = []
+    if c_room is not None:
+        asm, ct_names = ct_asm(asm, symbols, syms, (c_room[0], c_room[1], c_end), _c_funcs(obj))
     code, fix = nasmcave.assemble(asm, glue, symbols)
     lab = nasmcave.labels(asm, glue, symbols)
     assert glue + len(code) <= limit, ('gplay pages full', hex(glue + len(code)), hex(limit))
     print(f'exe: gplay glue end {glue + len(code):#x} (limit {limit:#x})')
+    if c_room is not None:                           # (MC 16/11: the obj1 pages hold only glue, >= GLUE_FLOOR B free in
+        free = limit - (glue + len(code))            #  EVERY build - buildrel.sh sums this line up over the 8 exes)
+        print(f'exe: gplay glue obj1+{glue:#x}..{glue + len(code):#x}: {free} B free (floor {GLUE_FLOOR}), '
+              f'{len(ct_names)} C entries bound (GP_CT)')
+        assert free >= GLUE_FLOOR, ('gplay glue: under the floor', free, GLUE_FLOOR)
     p.put(1, glue, code)
     import engine
     for name in after:
         engine.CALL_AT[name] = (1, lab[f'ba_{name}'])         # (split.late binds the stage's callback to it)
     for off, tobj, toff in fix:
         cobj.add_ptr(p, glue + off, tobj, toff)
+    if c_room is not None:                           # (x3all: the glue's slots -> their C symbols, placed in the C room)
+        BOUND.place(p, {k: symbols[k][:2] for k in ct_names}, (c_room[0], c_room[1], c_end))
+        for k in ct_names:
+            BOUND.ref(p, 1, lab[f'GPCT_{k}'], k)
     if cds and not os.environ.get('NO_CUP12'):               # InitNewSeason's slot-1 / slot-2 installs -> gp_cup12 (NO_CUP12: test builds)
         d1o = p.le.obj_bytes(1)
         d0 = struct.pack('<I', r['A0'] - 32)
@@ -3341,6 +3690,8 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
             p.add_ptr(1, rnames.LABELS['RN_CDP'], 1, lab['gp_rname'])
             if 'GP_CALDP' in lab and rnames.LABELS.get('RN_CALD'):
                 p.add_ptr(1, lab['GP_CALDP'], 1, rnames.LABELS['RN_CALD'])
+        if 'gp_rfr' in lab and rnames.LABELS.get('RN_FRP'):   # (4.2 FRND: the friendly's empty round name, any world)
+            p.add_ptr(1, rnames.LABELS['RN_FRP'], 1, lab['gp_rfr'])
         for a in adv_calls:                                  # (the calendar advance: 'then_build')
             assert p.get(1, a, 5) == p.le.obj_bytes(1)[a:a + 5], f'obj1+{a:#x} already hooked'
             p.put(1, a + 1, struct.pack('<i', lab['gp_adv'] - (a + 5)))
@@ -3364,13 +3715,20 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
     import uefaq
     if uefaq.LABELS.get('UQ_EPP') and tables:              # a league-phase world: its European play-offs (uefaq.c ep_run)
         p.add_ptr(1, uefaq.LABELS['UQ_EPP'], 1, lab['GP_EPT'])
-    assert struct.unpack('<I', p.get(1, syms['RS_STATE_SIZE'][1], 4))[0] == RS_SIZE   # (the engine block's 'RS')
+    assert struct.unpack('<I', p.get(*syms['RS_STATE_SIZE'], 4))[0] == RS_SIZE   # (the engine block's 'RS')
     import ripool
-    assert struct.unpack('<I', p.get(1, syms['RI_STATE_SIZE'][1], 4))[0] == ripool.RI_SIZE   # (the engine block's 'RI')
+    assert struct.unpack('<I', p.get(*syms['RI_STATE_SIZE'], 4))[0] == ripool.RI_SIZE   # (the engine block's 'RI')
     kolay = dict(zip(('st_ko', 'size', 'slot', 'ntie', 'tw', 'tl', 'team', 'n'),
-                     struct.unpack('<8I', p.get(1, syms['GP_KOLAY'][1], 32))))   # (4.0's gp_build glue: GP_ST.ko[0])
+                     struct.unpack('<8I', p.get(*syms['GP_KOLAY'], 32))))   # (4.0's gp_build glue: GP_ST.ko[0])
     LABELS.update(CAL=(2, ps['cal']), CAL_CUR=(2, ps['cal_cur']))   # (4.0.6 ctview: the career calendar's week)
     LABELS['csyms'] = dict(syms)                       # (every C symbol: tools/hosttest's ITALIAN.syms.json)
+    LABELS.pop('X3ALL', None)
+    LABELS.pop('X3ALL_CT', None)
+    if c_room is not None:                             # (bound_check: the room; the harness: each slot and its C symbol)
+        LABELS['X3ALL'] = {'room': (c_room[0], c_room[1], c_end), 'limit': c_room[2],
+                           'ct': {k: ((1, lab[f'GPCT_{k}']), tuple(symbols[k][:2])) for k in ct_names}}
+        LABELS['X3ALL_CT'] = [[lab[f'GPCT_{k}'], symbols[k][1]] for k in ct_names]   # (the harness's x3_check: every
+                                                       # GP_CT dword at run time = obj3's base + its C symbol)
     import cobj as _cobj                                # 4.2 (Regia 13/11, perf): gp_repoint_c's slot 2 / 3 candidates
     import careerworld                                  # (+ the career worlds' euro templates W<n>_CC / _CWC / _UEFA:
     cwt = sorted(k for k in careerworld.LABELS if re.fullmatch(r'W\d+_(CC|CWC|UEFA)', k))   # their static long names,
@@ -3389,18 +3747,24 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it'):
                   RI_RULE=syms['RI_RULE'], cd_season=syms['cd_season'],
                   gp_wn_c=syms['gp_wn_c'], sc_wline_c=syms['sc_wline_c'], GP_WNSRC=syms['GP_WNSRC'], GP_WNFILE=syms['GP_WNFILE'], GP_SEAS=syms['GP_SEAS'],   # (winners.py)
                   WN_ST=syms['WN_ST'], GP_MGR=syms['GP_MGR'])
+    if c_room is not None:                             # (x3all: every C function exported in LABELS -> its obj1
+        for k in ct_names:                             #  thunk, what other modules' code calls; generated: the
+            if isinstance(LABELS.get(k), tuple) and tuple(LABELS[k][:2]) == tuple(syms[k][:2]):   # table's own set.
+                LABELS[k] = (1, lab[f'gpx_{k}'])       #  The C address: LABELS['csyms'][name])
     LABELS.update({k: syms[k] for k in ('GP_RIPOOL', 'GP_CDSTR', 'GP_S7SNAP', 'GP_GEOCH', 'GP_CDKN') if k in syms})
-    if fpad.on():                                             # (4.2 fixture port P2: fpad.py links fpad.c to these)
+    if fpad.on() or __import__('frnd').on():                  # (fpad.py / frnd.py link fpad.c / frstep.c to these)
         LABELS.update({k: syms[k] for k in ('GP_PAPI', 'GP_PSTEP', 'GP_PDONE', 'GP_PLEG', 'GP_PSEAS', 'GP_WK', 'GP_PMID', 'GP_SCT',
                                             'GP_SEAS', 'GP_K')})
+        LABELS.update({k: syms[k] for k in ('GP_PNEED', 'GP_PLEND', 'GP_PEND', 'GP_PRLINE') if k in syms})   # (fpml.c's hooks: only when the port is linked)
+        LABELS.update({k: syms[k] for k in ('GP_PROW',) if k in syms})   # (4.2 friendlies: gp_scrow_c's hook)
         LABELS.update({k: symbols[k] for k in ('D1R', 'A1R', 'A2R', 'CAL_CUR')}, GP_CFLAGS=gp_cflags)
         LABELS['SC_ON'] = bool(sct)   # (GP_S7: s7swap.py points them at s7ri.c's s7ri_pool / s7ri_cdstr)
     LABELS.update({k: symbols[k] for k in ('VC_VIEW', 'VC_CALC') if k in symbols})   # (4.0.6 P3: ctview's rounds menu)
-    assert struct.unpack('<I', p.get(1, syms['WN_SIZE'][1], 4))[0] == WN_SIZE   # (the engine block's 'WN')
-    assert struct.unpack('<I', p.get(1, syms['F1_SIZE'][1], 4))[0] == F1_SIZE   # (the engine block's 'F1')
+    assert struct.unpack('<I', p.get(*syms['WN_SIZE'], 4))[0] == WN_SIZE   # (the engine block's 'WN')
+    assert struct.unpack('<I', p.get(*syms['F1_SIZE'], 4))[0] == F1_SIZE   # (the engine block's 'F1')
     if cds:
-        assert struct.unpack('<I', p.get(1, syms['CD_STSZ'][1], 4))[0] == CD_SIZE   # (the engine block's 'CD')
-    print(f"exe: knockout play-offs (gplay): {len(tables)} countries, C obj1+{at:#x}..{cend:#x}, glue ..{glue + len(code):#x}, "
+        assert struct.unpack('<I', p.get(*syms['CD_STSZ'], 4))[0] == CD_SIZE   # (the engine block's 'CD')
+    print(f"exe: knockout play-offs (gplay): {len(tables)} countries, C obj{1 if c_room is None else c_room[0]}+{at if c_room is None else c_room[1]:#x}..{c_end:#x}, glue ..{glue + len(code):#x}, "
           f"GP_IN obj2+{syms['GP_IN'][1]:#x}, state GP_ST obj2+{syms['GP_ST'][1]:#x} ({lay['ST_SIZE']} B), "
           f"log obj2+{syms['GP_LOG'][1]:#x}, .bss {bss:#x}")
     if 'GP_EXT' in syms:                        # (S7, shaped builds: the season-end swap builder's input)

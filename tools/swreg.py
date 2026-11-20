@@ -25,6 +25,11 @@ id WMENU + 0 (mkseason: the 1996-97 game's entry in their STORICO box). Presets 
 import struct
 
 REG_AT = 0x1800                         # obj4: swe.c's code + data below it, the manifest up to the object end
+TEST_REGION = 0x30000                   # obj4 test-only bands from here: SP_METER 0x30000..0x34000, DIFF_TC 0x34000..0x35000 (+0x200 in
+                                        # DIFF_TC / DIFF_D8DBG builds), CDKN; the release bands and the 4.3 reservations end below it
+BSS_AT = 0x40000                        # swe.c's .bss (MC 16/11): FIXED above every band, test bands included, so neither a release-tail
+                                        # growth nor a test band moves it again (it moved with OBJ4_PAGES until 4.2: TRRB / TRDR / FRND /
+                                        # FRCH each +0x1000); swe.py links it here, obj4's vsize = BSS_AT + .bss (zero-filled, no file pages)
 OBJ4_END = 0x2000                       # (the registry's end; swe.OBJ4_PAGES pages: 4.1 has a 3rd)
 UESUM_AT = 0x2000                       # 4.1 S2a: uesum.c's page in obj4 (stays here in 4.2: usmenu took 0x3000)
 USMENU_AT = 0x3000                      # 4.1 RC2: usmenu's page, the 4th (RIEPILOGO's phase menu; Regia / MC 09/11)
@@ -45,84 +50,82 @@ T3_END = 0xE000                         # CONVENTIONS 23bis); 0xC000 = 42-slow's
 SWEFILE_AT = 0xB000                    # 4.2 the engine's file layer (swefile.c, MC 12/11): obj4 page 18, after Difficolta's
 SWEFILE_END = 0xB500                   # page 15 (0xE000..0xF000) and Panchina's kits (0xF000..0x11000); dormant until a consumer
 S7SWAP_AT = 0x11100                     # 4.2 S7 season-end swap builder (s7swap.c, Shaved; MC 13/11) + the registry library's
-S7SWAP_END = 0x14E00                    # one copy (sr_reg_season, sr_wmap_*: the import in SREG2 calls it here), pages 18-20 (MC 13/11: 0x14000, WSITES with the code);
+S7SWAP_END = 0x15200                    # one copy (sr_reg_season, sr_wmap_*: the import in SREG2 calls it here), pages 18-20 (MC 13/11: 0x14000, WSITES with the code);
 # (MC 13/11: 0x15000, CF_ST + s7_home_word; obj4 0x14000..0x15000 was free; the next free obj4 room starts at 0x15000)
                                         # linked only with a registry shape (sreg.shape(), = GP_S7)
 assert SWEFILE_END <= S7SWAP_AT < S7SWAP_END, 'swreg: SWEFILE_END <= S7SWAP_AT < S7SWAP_END'
-OBJ1MV_AT = 0x14E00                     # 4.2 obj1 relief (MC 13/11, Shaved's census): whole modules moved out of obj1's full
-OBJ1MV_END = 0x16500                    # regions (237 pages frozen): winners.py (the extra pages), then instcheck + shirtedit
+OBJ1MV_AT = 0x15200                     # 4.2 obj1 relief (MC 13/11, Shaved's census): whole modules moved out of obj1's full
+OBJ1MV_END = 0x16900                    # regions (237 pages frozen): winners.py (the extra pages), then instcheck + shirtedit
                                         # (the career cave); linked with the SEASON WINNERS page (worlds + gplay + extra pages)
-OBJ1MV_CC = 0x15A00                     # (step 2: the career cave's shirtedit + instcheck from here; winners below it)
+OBJ1MV_CC = 0x15E00                     # (step 2: the career cave's shirtedit + instcheck from here; winners below it)
 assert OBJ1MV_AT < OBJ1MV_CC < OBJ1MV_END, 'swreg: OBJ1MV_CC inside the band'
 SETPIECE_AT = 0xB500                   # 4.2 set pieces 1+2 (setpieces.py, MC 14/11): the unused half of page 0x16 (no new
 SETPIECE_END = 0xC000                  # page), linked in every build; >= SETPIECE_MIN B left (build check). MC 14/11:
                                         # +0x400 in place for set pieces §3-§5 (0x16C00 -> 0x17000), same SPB base
 SETPIECE_MIN = 256                      # (MC 15/11: the release floor, as every band)
-FPORT_AT = 0x35000                      # 4.2 the fixture port's adapter (P2, Motore; MC 14/11): sr_port.o + port_step + the
-FPORT_END = 0x37000                     # slot-4 window table generated from fport.py, embedded; 2 pages, >= 256 B left at link
-                                        # (0x16800..0x17000: Difficolta's SETPIECE, 42-sp, not merged yet)
-S7GEO_AT = 0x16500                      # 4.2 Serie D geography (MC 14/11 room ruling, 42-geo-d): the geography chain's own TU (s7geo.c:
-S7GEO_END = 0x17700                     # code + neighbour table + log + the per-club coordinates), after FPORT; linked only with
+S7GEO_AT = 0x16900                      # 4.2 Serie D geography (MC 14/11 room ruling, 42-geo-d): the geography chain's own TU (s7geo.c:
+S7GEO_END = 0x17B00                     # code + neighbour table + log + the per-club coordinates), after FPORT; linked only with
                                         # GP_S7; >= 256 B left
+SP_METER_AT = 0x30000                   # (MC 17/11: the obj4 map's two test bands, one source here - spmeter.SPM_AT / SPM_END and
+SP_METER_END = 0x34000                  # difficulty.TCX_AT read them) Difficolta's M3 corner meter (SP_METER builds only)
+DIFF_TC_AT = 0x34000                    # Difficolta's DIFF_TC counters' page (DIFF_TC / DIFF_TRACE builds only)
+DIFF_TC_END = 0x35000
 CDKN_AT = 0x37000                       # 4.2 S2 knockouts (cdkn.c: the Coppa D's rounds 0-1 by the engine's sr_kn; MC 14/11, 42-cdkn):
 CDKN_END = 0x39000                      # code + const after DIFF2 (0x1A000..0x1A800, 42-drp, not merged yet), >= 256 B left at link;
                                         # its work area in swe.c's .bss (CDKN_WORK), linked only in CD_KN builds
-PRACTICE_AT = 0x18A80                   # 4.2 set-piece practice (Shaved, 42-practice; MC 14/11): the last 4.2 band; unlinked until 42-practice
-PRACTICE_END = 0x19700                  # is merged; 3 KB (MC 15/11, option B: +0x400 for Davide's practice fixes; the 4.3
+PRACTICE_AT = 0x18E80                   # 4.2 set-piece practice (Shaved, 42-practice; MC 14/11): the last 4.2 band; unlinked until 42-practice
+PRACTICE_END = 0x19B00                  # is merged; 3 KB (MC 15/11, option B: +0x400 for Davide's practice fixes; the 4.3
                                         # reservations below +0x400; the release's obj4 ends inside page 0x1D); +0x200 16/11 (MC: Difficolta's
                                         # item 2, the drills' attempts / half selector ~400 B): the release chain S3C..TKUI +0x200 into page 0x1D's tail; +0x100 16/11
                                         # (MC: headroom, item 2 trimmed to 260 B = the floor) and the chain after it +0x100 again
                                         # (TKUI ends 0x1D700, OBJ4_PAGES still 0x1E), the 4.3 reservations +0x200 (unlinked)
-FPORT2_AT = 0x39000                     # 4.2 P5 (MC 15/11): the fixture port's save - fpsave.c (sr_port_save / sr_port_load + the
-FPORT2_END = 0x3A000                    # FP item glue), its own link unit; FPORT_ON builds only (test-only), >= 256 B left (release shape);
-                                        # right after Shaved's PRACTICE (0x1C800..0x1D400)
-S3C_AT = 0x19700                        # 4.2 S3 step 2 (MC 15/11): cuprule.c, the Serie C play-off's cup place (C.U. 209/A) - ONE implementation, a
-S3C_END = 0x19B00                       # state-free leaf TU called by gplay.c and dplay.c; S3 builds only; >= 256 B left (584 B used). After FPORT2 /
+S3C_AT = 0x19B00                        # 4.2 S3 step 2 (MC 15/11): cuprule.c, the Serie C play-off's cup place (C.U. 209/A) - ONE implementation, a
+S3C_END = 0x19F00                       # state-free leaf TU called by gplay.c and dplay.c; S3 builds only; >= 256 B left (584 B used). After FPORT2 /
                                         # PRACTICE's growth (0x1D000..0x1E400, the Integratore's merges); the 4.3 chain starts at 0x1E800 (MC 15/11)
-MKTHOOK_AT = 0x1DB00                    # 4.3 reservations only (MC 14/11: sizes 6 KB + 4 KB + 4 KB, final addresses at 4.3 start, after
-MKTHOOK_END = 0x1F300                   # the last 4.2 band): the CPU market's exe hooks (mkthook.c), then MKTLOAD (the .MKT load half),
-MKTLOAD_AT = 0x1F300                    # then MKTAGE (Mercato CPU); unlinked in 4.2 (the unlinked bands go last, so a release never
-MKTLOAD_END = 0x20300                   # carries an empty page for them). DIFF2 0x1A000..0x1A400 + SPX 0x1A400..0x1A800 stay free
-MKTAGE_AT = 0x20300                     # here for 42-drp / 42-sp (their swreg lines are taken verbatim)
-MKTAGE_END = 0x23000                    # (MC 15/11: 0x20500 -> 0x21500, Mercato measured 0x205FB + floor + h3_team + sweep; +0x800 after TKUI;
+MKTHOOK_AT = 0x26100                    # 4.3 reservations only (MC 14/11: sizes 6 KB + 4 KB + 4 KB; MKTHOOK 0x1300 from 16/11 (Mercato 4289 B + floor), final addresses at 4.3 start, after
+MKTHOOK_END = 0x27400                   # the last 4.2 band): the CPU market's exe hooks (mkthook.c), then MKTLOAD (the .MKT load half),
+MKTLOAD_AT = 0x27400                    # then MKTAGE (Mercato CPU); unlinked in 4.2 (the unlinked bands go last, so a release never
+MKTLOAD_END = 0x28400                   # carries an empty page for them). DIFF2 0x1A000..0x1A400 + SPX 0x1A400..0x1A800 stay free
+MKTAGE_AT = 0x28400                     # here for 42-drp / 42-sp (their swreg lines are taken verbatim)
+MKTAGE_END = 0x2D000                    # (42-bssat 17/11: FPML measured 0x1A00 -> the 4.3 block +0x200, then DRP8D 0x400 -0x100; its end kept page-aligned: 0x4C00, never shrinks; MC 17/11: after the 4.2 release tail DRP8D..FPML, the end page-aligned, 0x3D00; MC 16/11: +0x2000 behind FRND 0x1000 + FRCH 0x1000, page-aligned, 0x3C00; MC 15/11: 0x20500 -> 0x21500, Mercato measured 0x205FB + floor + h3_team + sweep; +0x800 after TKUI;
                                         # 16/11 Mercato: page-aligned end, -0x100 after the tail shift: check_pages wants code in the
                                         # last page, the 256 B floor wants none in a 0x100 tail - both hold only at a page end;
                                         # 16/11 MC: +0x200 behind S6 (now 4.2), the end page-aligned at 0x23000: 0x2D00, room for the H3-cache sweep)
 MKT_RELEASE = ('MKTHOOK', 'MKTLOAD', 'MKTAGE')   # 43-mktbin-rb only (MC 16/11): in a build that links the CPU market
                                         # (build.log: mkt_loaded) obj4check classes these 4.3 bands as release bands (256 B floor);
-                                        # 42-int has no such line (unlinked there); DRP8D stays 4.3 (unlinked; S6 is 4.2 since 6d391df)
-GPLX_AT = 0x19E00                       # 4.2 GPLX "gplay overflow" (MC 15/11, obj1-room.md): gplx.c (gplay.c code out of the full
-GPLX_END = 0x1A100                      # gplay pages: the supercups' sc_rule); a RELEASE band, >= 256 B left; temporary address after
+                                        # 42-int has no such line (unlinked there); since 4.2 (42-bssat) DRP8D is a 4.2 release band before them
+GPLX_AT = 0x1A200                       # 4.2 GPLX "gplay overflow" (MC 15/11, obj1-room.md): gplx.c (gplay.c code out of the full
+GPLX_END = 0x1A500                      # gplay pages: the supercups' sc_rule); a RELEASE band, >= 256 B left; temporary address after
                                         # the MKT reservations and R17 (0x22000..0x22400, Panchina), packed at the rc freeze
-SESTRIP_AT = 0x1A100                    # 4.2 row 32 B1 (MC 15/11): shirtedit's number strip (se_supd / se_sshow / se_soff + buffer +
-SESTRIP_END = 0x1A400                   # verb), out of OBJ1MV (A+B left 32 B there); temporary after Motore's GPLX, packed among
+SESTRIP_AT = 0x1A500                    # 4.2 row 32 B1 (MC 15/11): shirtedit's number strip (se_supd / se_sshow / se_soff + buffer +
+SESTRIP_END = 0x1A800                   # verb), out of OBJ1MV (A+B left 32 B there); temporary after Motore's GPLX, packed among
                                         # the release bands at the rc freeze; >= 256 B left (asserted in shirtedit.patch)
-R17_AT = 0x19B00                        # 4.2 row-17 hint (r17.py, Panchina; MC 15/11): a RELEASE band, 1 KB, floor >= 256 B; this address is
-R17_END = 0x19E00                       # TEMPORARY (right after the MKT size reservations): the rc-freeze packing moves it in among the release bands
-DIFF2_AT = 0x17700                      # 4.2 the difficulty family's overflow band (MC 14/11, after S7GEO 0x19000..0x1A000):
-DIFF2_END = 0x17F00                     # W1's cover role (w1_cov) now, set pieces §4-§5 if SETPIECE runs short; linked
+R17_AT = 0x19F00                        # 4.2 row-17 hint (r17.py, Panchina; MC 15/11): a RELEASE band, 1 KB, floor >= 256 B; this address is
+R17_END = 0x1A200                       # TEMPORARY (right after the MKT size reservations): the rc-freeze packing moves it in among the release bands
+DIFF2_AT = 0x17B00                      # 4.2 the difficulty family's overflow band (MC 14/11, after S7GEO 0x19000..0x1A000):
+DIFF2_END = 0x18300                     # W1's cover role (w1_cov) now, set pieces §4-§5 if SETPIECE runs short; linked
 DIFF2_MIN = 128                         # whenever the OPTIONS rows are; >= DIFF2_MIN B left at link (asserted)
-DIFF2_SPLIT = 0x17B00                   # MC 14/11 split: DIFF2_AT..DIFF2_SPLIT = difficulty's code (link limit DIFF2_SPLIT - 128),
+DIFF2_SPLIT = 0x17F00                   # MC 14/11 split: DIFF2_AT..DIFF2_SPLIT = difficulty's code (link limit DIFF2_SPLIT - 128),
 SPX_AT = DIFF2_SPLIT                    # SPX_AT..SPX_END = setpieces' overflow (its own unit, PC-relative from SPB: ARCADE fouls,
 SPX_END = DIFF2_END                     # the §3 sideways steer, §4 takers); each side >= 128 B left on the release shape
 assert DIFF2_AT < DIFF2_SPLIT == SPX_AT < SPX_END == DIFF2_END, 'swreg: DIFF2 | SPX split (MC 14/11; one block since the 4.2 freeze)'
 S7_ORIG_SZ = 0x2C000                    # 4.2 S7: s7swap.c's ORIG buffers in swe.c's .bss (shaped builds only; MC 13/11):
                                         # the two league files as read (Italy: 102 = 100 records, 144 = 162: 179212 B;
                                         # s7swap.py asserts they fit)
-SREG2_AT = 0x1A400                      # 4.2 N7 piece 4 / 42-s7import (MC 15/11): the old-save import (sreg.py patch_import:
-SREG2_END = 0x1C500                     # sreg2.c + sreg_import.c at -Oz, ~7.5 KB + 256 floor (0x2100 since 16/11: +0x100 at its tail for
+SREG2_AT = 0x1A800                      # 4.2 N7 piece 4 / 42-s7import (MC 15/11): the old-save import (sreg.py patch_import:
+SREG2_END = 0x1C900                     # sreg2.c + sreg_import.c at -Oz, ~7.5 KB + 256 floor (0x2100 since 16/11: +0x100 at its tail for
                                         # s7trap's nearest-group import, 432 B, 52 B left before); was the one page 0xB000..0xC000,
                                         # too small); only in a shaped S7 build. A release map band (obj1-room.md), packed at
                                         # the rc freeze
-TKUI_AT = 0x1C500                       # 4.2 takers UI (MC 15/11, Difficolta): the TIRATORI page, the in-match CHI TIRA, the practice
-TKUI_END = 0x1D900                      # picker; a RELEASE band (0x1400: MC 15/11 +0x800; +0x200 16/11 with PRACTICE, same size, takers A1 playMatchMenu copy 1639 B + A2 TIRATORI
+TKUI_AT = 0x1C900                       # 4.2 takers UI (MC 15/11, Difficolta): the TIRATORI page, the in-match CHI TIRA, the practice
+TKUI_END = 0x1DD00                      # picker; a RELEASE band (0x1400: MC 15/11 +0x800; +0x200 16/11 with PRACTICE, same size, takers A1 playMatchMenu copy 1639 B + A2 TIRATORI
                                         # page ~2 KB) right after SREG2; its linker adds OBJ4_PAGES in ceiling form (-(-swreg.TKUI_END //
                                         # 0x1000) = 0x1E); the 4.3 MKT reservations follow it
 assert UPRIZE2_END <= CONTI4_AT, 'uprize part 2 would cross conti / ST'   # (4.2: bands never cross)
 assert CONTI4_END <= ST_AT, 'conti data would cross ST'
-NAMEFIT_AT = 0xC400                     # 4.2 names-fit (namefit.py, Marco (b) step 2: menu names by pixels; MC 12/11): page 13
-NAMEFIT_END = 0xC800                    # between slow (its link limit NAMEFIT_AT) and trial; code + 16 x 24 B row buffers
-TRIAL_AT = 0xC800                       # 4.2.x trial players T1+T2 (trial.py's code, out of obj3: MC 12/11, REL42i13 IT obj3
+NAMEFIT_AT = 0xC500                     # 4.2 names-fit (namefit.py, Marco (b) step 2: menu names by pixels; MC 12/11): page 13
+NAMEFIT_END = 0xC900                    # between slow (its link limit NAMEFIT_AT) and trial; code + 16 x 24 B row buffers
+TRIAL_AT = 0xC900                       # 4.2.x trial players T1+T2 (trial.py's code, out of obj3: MC 12/11, REL42i13 IT obj3
 TRIAL_END = 0xCF00                      # 112 B): page 13 between slow (SLOW_AT, link limit TRIAL_AT) and the shirtbox (BOX_AT)
 BOX_AT = 0xCF00                         # 4.2 shirtbox (Marco's lit number box, shirtedit se_unsh): obj4's 13th page top,
 BOX_END = 0xD000                        # slow's page (SLOW_AT 0xC000, its code below BOX_AT); Mercato CPU's T3 from 0xD000 (MC 12/11)
@@ -131,8 +134,9 @@ assert SLOW_AT < NAMEFIT_AT < NAMEFIT_END <= TRIAL_AT < TRIAL_END <= BOX_AT < BO
 assert SLOW_END <= T3_AT < T3_END, 'page 14: T3 above page 13'
 DIFF_AT = 0xE000                        # 42-diff (difficulty + DRIBBLING, difficulty.py + buildup.py): obj4's whole
 DIFF_END = 0xF000                       # page 15 (MC 12/11, option a; a future CT page goes to 0xF000+). Split:
-BU_AT = 0xEC00                          # difficulty 0xE000..BU_AT, the build-up v1 BU_AT..DIFF_END. The build FAILs
-BU_END = DIFF_END                       # when the release shape leaves under DIFF_MARGIN B of the page. (4.2 42-drp: 0xE900 -> 0xEC00, the PERSONALIZZATO page)
+BU_AT = 0xEC80                          # difficulty 0xE000..BU_AT, the build-up v1 BU_AT..DIFF_END. The build FAILs
+BU_END = DIFF_END                       # when the release shape leaves under DIFF_MARGIN B of the page. (4.2 42-drp: 0xE900 -> 0xEC00, the PERSONALIZZATO page;
+                                        # 42-bssat, MC 17/11: 0xEC80 - h3s7rl3 worst IT: difficulty 0xB24 + 256 -> 348 B left, build-up 620 B + 256 -> 276 B left)
 DIFF_MARGIN = 512
 assert T3_END <= DIFF_AT < BU_AT < BU_END == DIFF_END <= 0x10000, 'page 15: T3 < difficulty < build-up'
 SREG_AT = 0x5100                        # 4.2 N7: the club registry's code + data (sreg.py, sreg.c), after ST, under
@@ -144,17 +148,34 @@ KITS_AT = 0xF000                        # 4.2 kits (kits.py, Panchina; MC 12/11)
 KITS_END = 0x11100                      # sprite masks on obj4's 16th page (end asserted <= 0x10000), the KEEPKIT table
                                         # (128 x 24 B, zero-filled) on the 17th
 KITS_PAGE16_END = 0x10000               # (code + masks; the 17th: KEEPKIT.DAT's 'KKST' block, table and kk_* code, MC 13/11)
-assert T3_END <= globals().get('DIFF_END', KITS_AT) <= KITS_AT < KITS_PAGE16_END < KITS_END, 'kits: above T3 and the difficulty band'
+KITS_NOX_AT = KITS_END - 0x20            # (4.2, MC 16/11: kitcolors' SEMPRE stubs of a build without the career cave,
+                                        #  written by kits.patch; page 17's KEEPKIT code ends below it)
+assert T3_END <= globals().get('DIFF_END', KITS_AT) <= KITS_AT < KITS_PAGE16_END < KITS_NOX_AT < KITS_END, 'kits: above T3 and the difficulty band'
 DRIB1V1_AT = 0xC000                     # 42-drp (MC 14/11): the PERSONALIZZATO page's code + strings and W1, the 1-v-1
-DRIB1V1_END = 0xC400                    # knob, in MATCH SPEED's parked room (page 13 under NAMEFIT_AT, its link limit);
+DRIB1V1_END = 0xC500                    # knob, in MATCH SPEED's parked room (page 13 under NAMEFIT_AT, its link limit);
 assert DRIB1V1_AT == SLOW_AT and DRIB1V1_END == NAMEFIT_AT, 'the 42-drp band = slow\'s room (only with patch.SLOW off)'
-assert (NAMEFIT_AT, TRIAL_AT, BOX_AT) == (0xC400, 0xC800, 0xCF00), 'page 13 bands unchanged (MC 14/11)'
+assert (NAMEFIT_AT, TRIAL_AT, BOX_AT) == (0xC500, 0xC900, 0xCF00), 'page 13 bands (MC 14/11; 42-bssat MC 17/11: DRIB1V1 0x500 = h3s7rl3 worst IT 0x3C0 + 256, NAMEFIT moved up whole, TRIAL starts 0x100 later - 929 B left)'
+# --- obj3 / obj1 layout (4.2 x3all, MC 16/11, Motore's names; NOT obj4 bands: no NAME_AT / NAME_END pairs here -
+# obj4check / obj4pack take every such pair as an obj4 band) ---
+OBJ3_MAX_PAGES = 48                     # the ONE limit of obj3's file pages (was the literal 32: patch.OBJ3_ARENA, buildrel.sh).
+                                        # 32 was a convention, not a format limit: LE page-table entries are 4 B (no 5-bit index),
+                                        # obj1 (237) / obj2 (213 pages) use the same lepatch / le / DOS/4GW paths, obj4's base
+                                        # follows obj3's end (lepatch.set_base_after), the harness reads base3 at run time,
+                                        # hosttest maps B3..B4 = 4 MB (diff_structural asserts no overlap)
+OBJ3_LT = 0xE000                        # PINNED: obj3's chain 0..OBJ3_LT, the longtable page OBJ3_LT..OBJ3_LT + 0x1000
+OBJ3_GP3 = (0xF000, 0x1F000)            # the GP3 band, obj3 pages 16-31: ALL of gplay.c (code + .rodata + .data), linked by the
+OBJ3_GP3_FLOOR = 512                    # x3all move (until then OBJ3_PAGES 15: unused); >= OBJ3_GP3_FLOOR B left
+OBJ1FREE_PAGES = 13                     # the last 13 of gplay's obj1 pages, FREE in place once gplay.c leaves obj1 (obj1 is not
+                                        # shifted; patch.py prints the band and asserts it all-zero; a claim goes through MC)
+assert OBJ3_LT % 0x1000 == 0 and OBJ3_GP3[0] == OBJ3_LT + 0x1000 and OBJ3_GP3[1] - OBJ3_GP3[0] == 0x10000 and \
+    OBJ3_GP3[1] // 0x1000 <= OBJ3_MAX_PAGES and OBJ3_GP3_FLOOR >= 256, 'swreg: obj3 layout (MC 16/11 x3all)'
 MAGIC = b'SWRG'
 VERSION = 2
 HDR = 32
 REC = 24
 F_BASE, F_NS, F_XTRA = 1, 2, 4
 M_FRIENDLY, M_PRESET, M_SEASON, M_CAREER = 1, 2, 4, 8        # M_FRIENDLY: friendly + the 3 DIY editors (GoGetTeamsForPlay)
+SEASON_WORLDS = True                    # S6a (4.3, MC 15/11): the worlds have SEASON mode (M_SEASON; swe.c swe_sea_pre)
 INFO = {}                               # (the last build's manifest, for the harness / host tests)
 
 
@@ -172,7 +193,8 @@ def worlds():
         stem = mkseason.ns_stem(n)
         if stem != 'team':
             flags |= F_XTRA
-        out.append((n, flags, mkseason.WMENU + n, root['start_year'], M_CAREER | M_FRIENDLY, stem, files, comps))
+        out.append((n, flags, mkseason.WMENU + n, root['start_year'], M_CAREER | M_FRIENDLY | (M_SEASON if SEASON_WORLDS else 0),
+                    stem, files, comps))
     return out
 
 
@@ -229,14 +251,40 @@ def patch(p, add_ptr):
 # 4.3 reservations after the last release band; the test-only bands in the test region after SP_METER / DIFF_TC (0x35000).
 # New release bands (official lines): DRP8D (42-drp8d clamp, 451 B), TAKERS (Difficolta's set-piece takers), GAMEPLAY
 # (reserve: the GAMEPLAY page, gameplay-menu-design.md).
-DRP8D_AT = 0x23000                      # 0x300, a 4.3 reservation after MKTAGE, unlinked (MC 15/11: drp8d not in 4.2;
-DRP8D_END = 0x23300                     # SETPIECE took its 0xBD00..0xC000, 160 B left on REL42i64; after MKTAGE's growth)
-S6_AT = 0x1D900                         # 4.2 S6 (16/11 MC: Davide put S6a into 4.2; right after TKUI, before the 4.3 reservations; was 4.3 S6, MC 15/11, Motore 43-s6a): s6sea.c, world SEASONs' picker, its own unit out of
-S6_END = 0x1DB00                        # swe.c (-Oz, 256 B floor; 161 B on the IT release recipe); unlinked until 42-s6a; obj4 ends below 0x1E000
-TAKERS_AT = 0x17F00                     # 0x500 (~1 KB + floor 256)
-TAKERS_END = 0x18400
-GAMEPLAY_AT = 0x18400                   # 0x680 reserve (MC 15/11: Panchina ~1.1 KB + floor 256; +0x80 15/11, taken from
-GAMEPLAY_END = 0x18A80                  # PRACTICE's start: 480 B free on 42-int 9749ced (used to 0x19220) -> 352 B, floor 256)
+# 4.2 release tail after FRCH (MC 17/11, option X: the release bands BEFORE the 4.3 reservations, so a release obj4 never
+# carries an all-zero reservation page - obj4check (a); BAND_CLASS below makes the order an assert):
+DRP8D_AT = 0x21100                      # Difficolta: drp8d's clamp (w1_ip reverted 17/11: 623 B + floor = 879 -> 0x400, was 0x500; MC 16/11: 0x500;
+DRP8D_END = 0x21500                     # was a 0x300 4.3 reservation at 0x27000)
+FPORT_AT = 0x21500                      # 4.2 the fixture port's adapter (P2; Supercoppa Serie C in 4.2, MC 16/11: a release band): sr_port.o +
+FPORT_END = 0x23500                     # port_step + the slot-4 window table + the minilg scheduler; 0x2000 (Nazionali: 6072 B used today)
+FPORT2_AT = 0x23500                     # the fixture port's save: fpsave.c (sr_port_save / sr_port_load + the FP item glue), its own link
+FPORT2_END = 0x24700                    # unit; 0x1200 (3429 B used + FP v2 growth + floor; MC 16/11)
+FPML_AT = 0x24700                       # the Supercoppa Serie C mini-league: sr_stage closure + producer (Nazionali; 0x1800 PROVISIONAL,
+FPML_END = 0x26100                      # 0x1A00: Nazionali 17/11 measured 6197 B + floor -> 459 B left; final = measured + 256, only the tail after it moves - never BSS_AT)
+S6_AT = 0x1DD00                         # 4.2 S6 (16/11 MC: Davide put S6a into 4.2; right after TKUI, before the 4.3 reservations; was 4.3 S6, MC 15/11, Motore 43-s6a): s6sea.c, world SEASONs' picker, its own unit out of
+S6_END = 0x1DF00                        # swe.c (-Oz, 256 B floor; 161 B on the IT release recipe); unlinked until 42-s6a
+# 4.2 POSITION TRAITS (MC 16/11, Davide "nothing moves out of 4.2": internal/handoff/traits-split.md), three owners, release bands at
+# the 4.2 tail after S6, empty until linked (each linker raises OBJ4_PAGES in ceiling form from its own end: 0x1F once one links):
+TRHD_AT = 0x1DF00                       # Mercato: trhead.py (asm) - attacking-box headers by HEADING, WHIPPED CROSS, DF header reach (0x500: 733 B + 256 floor = 989, MC 17/11)
+TRHD_END = 0x1E400
+TRRB_AT = 0x1E400                       # Nazionali: trrb.c - RB / LB half out-of-position loss, same side only (0x500: families() in the exe for edited tactics, MC 17/11)
+TRRB_END = 0x1E900
+TRDR_AT = 0x1E900                       # Difficolta: per-player dribbling on frozen drp6 (0x300); the 4.3 reservations right after it
+TRDR_END = 0x1EC00
+FRND_AT = 0x1EC00                       # Motore (MC 16/11): the preseason friendlies (frpick.c + frnd + the engine part), 0x1500:
+FRND_END = 0x20100                      # the old TCACHE band 0x1FC00..0x1FF00 folded in (tcache lives in obj3, its callers through
+                                        # tcache.ref - the band was never used) + 0x200 from MKTHOOK (MC 16/11: Motore 4818 B linked + the 1996-97
+                                        # friendlies' fr_after4 ~100 B); >= 256 B left at link
+FRCH_AT = 0x20100                       # 4.2 the friendlies' player-choice page (MC 16/11 ruling, session Friends Choice): 0x1000
+FRCH_END = 0x21100                      # reserved, >= 256 B left at link; the 4.3 reservations right after it
+FRCH_OWN_SIZE = 0x1C00                  # (MC 17/11: FRCH's ends are DATA here, read by frchoose and patch.py, never code obj4check
+FRCH_PROBE_SIZE = 0x1000                # evaluates) a build WITHOUT FRND (FRND=0, test builds) links its own pick: the interim
+FRCH_OWN_END = 0x21D00                  # band FRCH_AT + FRCH_OWN_SIZE; + FRCH_PROBE_SIZE with the season-start probe (FRC_PROBE=1,
+FRCH_PROBE_END = 0x22D00                # test only). With FRND linked (every release build): FRCH_END.
+TAKERS_AT = 0x18300                     # 0x500 (~1 KB + floor 256)
+TAKERS_END = 0x18800
+GAMEPLAY_AT = 0x18800                   # 0x680 reserve (MC 15/11: Panchina ~1.1 KB + floor 256; +0x80 15/11, taken from
+GAMEPLAY_END = 0x18E80                  # PRACTICE's start: 480 B free on 42-int 9749ced (used to 0x19220) -> 352 B, floor 256)
 assert (GAMEPLAY_END - GAMEPLAY_AT, PRACTICE_END - PRACTICE_AT) == (0x680, 0xC80) and GAMEPLAY_END == PRACTICE_AT, \
     'swreg: GAMEPLAY 0x680 | PRACTICE 0xC80, adjacent (MC 15/11: GAMEPLAY +0x80 out of PRACTICE; 16/11 PRACTICE +0x200, then +0x100 headroom)'
 assert (S3C_END - S3C_AT, R17_END - R17_AT, GPLX_END - GPLX_AT, SESTRIP_END - SESTRIP_AT, SREG2_END - SREG2_AT) == \
@@ -246,12 +294,42 @@ assert 0xB000 <= SWEFILE_AT < SWEFILE_END <= SETPIECE_AT < SETPIECE_END <= SLOW_
     'swreg (4.2 freeze): the 0xB000 page: SWEFILE < SETPIECE, below SLOW'
 assert (TKUI_END - TKUI_AT, -(-TKUI_END // 0x1000)) == (0x1400, 0x1E) and TKUI_END < 0x1E000 and TKUI_END == S6_AT, \
     'swreg: TKUI 0x1400 (MC 15/11 +0x800), its ceiling page 0x1E (16/11: the 4.2 chain from S3C +0x200 into page 0x1D\'s tail, MC), then S6'
-assert (S6_END - S6_AT, -(-S6_END // 0x1000)) == (0x200, 0x1E) and S6_END < 0x1E000 and S6_END == MKTHOOK_AT and MKTAGE_END % 0x1000 == 0, \
-    'swreg: S6 0x200 right after TKUI, the last 4.2 band, below 0x1E000 (OBJ4_PAGES 0x1E; MC 16/11), the 4.3 reservations after it; MKTAGE ends page-aligned'
+assert (S6_END - S6_AT, -(-S6_END // 0x1000)) == (0x200, 0x1E) and S6_END < 0x1E000 and S6_END == TRHD_AT and MKTAGE_END % 0x1000 == 0, \
+    'swreg: S6 0x200 right after TKUI, below 0x1E000 (MC 16/11), then the traits bands; MKTAGE ends page-aligned'
+assert (TRHD_END - TRHD_AT, TRRB_END - TRRB_AT, TRDR_END - TRDR_AT, -(-TRDR_END // 0x1000)) == (0x500, 0x500, 0x300, 0x1F) and \
+    TRHD_END == TRRB_AT and TRRB_END == TRDR_AT and TRDR_END == FRND_AT and FRND_END - FRND_AT == 0x1500 and -(-FRND_END // 0x1000) == 0x21 and FRND_END == FRCH_AT and \
+    (FRCH_END - FRCH_AT, -(-FRCH_END // 0x1000)) == (0x1000, 0x22) and FRCH_OWN_END == FRCH_AT + FRCH_OWN_SIZE and \
+    FRCH_PROBE_END == FRCH_OWN_END + FRCH_PROBE_SIZE and FRCH_END == DRP8D_AT and MKTHOOK_END - MKTHOOK_AT == 0x1300 and \
+    (DRP8D_END - DRP8D_AT, FPORT_END - FPORT_AT, FPORT2_END - FPORT2_AT) == (0x400, 0x2000, 0x1200) and FPML_END == MKTHOOK_AT and \
+    MKTAGE_END % 0x1000 == 0, \
+    'swreg: TRHD 0x500 | TRRB 0x500 | TRDR 0x300 | FRND 0x1500 (TCACHE folded in, MKTHOOK -0x200) | FRCH 0x1000 | MKTHOOK 0x1300, the 4.2 release tail after S6 (ceiling page 0x1F once the traits link, 0x21 with FRND, 0x22 with FRCH; MC 16/11), the 4.3 reservations after it'
 assert DIFF_END <= KITS_AT < KITS_END <= S7SWAP_AT < S7SWAP_END <= OBJ1MV_AT < OBJ1MV_END <= S7GEO_AT < S7GEO_END <= DIFF2_AT < \
     DIFF2_END <= TAKERS_AT < TAKERS_END <= GAMEPLAY_AT < GAMEPLAY_END <= PRACTICE_AT < PRACTICE_END <= S3C_AT < S3C_END <= \
-    R17_AT < R17_END <= GPLX_AT < GPLX_END <= SESTRIP_AT < SESTRIP_END <= SREG2_AT < SREG2_END <= TKUI_AT < TKUI_END <= S6_AT < S6_END <= MKTHOOK_AT < MKTHOOK_END <= \
-    MKTLOAD_AT < MKTLOAD_END <= MKTAGE_AT < MKTAGE_END <= DRP8D_AT < DRP8D_END < 0x30000, \
+    R17_AT < R17_END <= GPLX_AT < GPLX_END <= SESTRIP_AT < SESTRIP_END <= SREG2_AT < SREG2_END <= TKUI_AT < TKUI_END <= S6_AT < S6_END <= TRHD_AT < TRHD_END <= TRRB_AT < TRRB_END <= TRDR_AT < TRDR_END <= FRND_AT < FRND_END <= \
+    FRCH_AT < FRCH_END <= DRP8D_AT < DRP8D_END <= FPORT_AT < FPORT_END <= FPORT2_AT < FPORT2_END <= FPML_AT < FPML_END <= \
+    MKTHOOK_AT < MKTHOOK_END <= MKTLOAD_AT < MKTLOAD_END <= MKTAGE_AT < MKTAGE_END <= TEST_REGION, \
     'swreg (4.2 freeze): the release bands in map order, then the 4.3 reservations (obj4pack, MC 15/11)'
-assert 0x35000 <= FPORT_AT < FPORT_END <= CDKN_AT < CDKN_END <= FPORT2_AT < FPORT2_END, \
+assert TEST_REGION == SP_METER_AT < SP_METER_END == DIFF_TC_AT < DIFF_TC_END <= CDKN_AT < CDKN_END, \
     'swreg (4.2 freeze): the test-only bands after SP_METER (0x30000..0x34000) and DIFF_TC (0x34000..0x35000)'
+# --- band classes (MC 17/11, rule 0: the zero-page rule structural) -------------------------------------------------------
+# every NAME_AT / NAME_END pair is an obj4 band of one class: 'release' (linked in a release exe, or a release reserve),
+# '4.3' (a reservation, unlinked in 4.2) or 'test' (test-only builds). Release bands end before any 4.3 band starts, 4.3
+# bands before the test region: a release obj4 never carries a reservation's all-zero page (obj4check (a)).
+BAND_CLASS_43 = ('MKTHOOK', 'MKTLOAD', 'MKTAGE')
+BAND_CLASS_TEST = ('CDKN', 'SP_METER', 'DIFF_TC')
+def bands():
+    g = globals()
+    return sorted((g[n], g[n[:-3] + '_END'], n[:-3]) for n in g if n.endswith('_AT') and isinstance(g[n], int) and
+                  isinstance(g.get(n[:-3] + '_END'), int))
+def band_class(name):
+    return '4.3' if name in BAND_CLASS_43 else 'test' if name in BAND_CLASS_TEST else 'release'
+_b = bands()
+_rel = [b for b in _b if band_class(b[2]) == 'release']
+_res = [b for b in _b if band_class(b[2]) == '4.3']
+_tst = [b for b in _b if band_class(b[2]) == 'test']
+assert max(e for _, e, _ in _rel) <= min(a for a, _, _ in _res) and max(e for _, e, _ in _res) <= TEST_REGION <= \
+    min(a for a, _, _ in _tst) and max(e for _, e, _ in _b) <= BSS_AT and BSS_AT % 0x1000 == 0, \
+    ('swreg: release bands < 4.3 reservations < the test region < BSS_AT (MC 17/11)',
+     max(_rel, key=lambda b: b[1]), min(_res), max(_res, key=lambda b: b[1]), min(_tst))
+del _b, _rel, _res, _tst
+

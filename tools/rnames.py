@@ -93,6 +93,44 @@ CT_NEW = {
 }
 CT_IDX = {}                             # (conti cup index, round index) -> name index (conti's ct_prep table)
 
+# 4.2 (Davide 17/11, title B): a mini-league's matchdays (the fixture port's stage, fpad.py 'mini_leagues': the
+# Supercoppa Serie C) - '<contest> GIORNATA n', never the game's FINALE for a one-tie slot-4 contest. One name per
+# matchday (long = medium, short): fpad.c's install writes ML_I + the fixture's matchday into gplay's GP_ST.rn[0]
+# (gp_rname gives it to rn_round). The calendar's forms are ML_CAL's ('GIORN. 1': with the widest leg in 70 px).
+ML_NAMES = {'it': ('GIORNATA %d', 'G.%d'), 'en': ('MATCHDAY %d', 'MD%d'), 'fr': ('JOURNEE %d', 'J%d'),
+            'de': ('%d. SPIELTAG', 'ST%d')}
+ML_CAL = {'it': 'GIORN. %d', 'en': 'MATCHD. %d', 'fr': 'JOURN. %d', 'de': '%d. ST.'}
+
+
+def ml_names(lang, days):
+    """[(long, medium, short)] of a mini-league's matchdays 1..days in lang."""
+    lo, sh = ML_NAMES[lang]
+    return [(lo % d, lo % d, sh % d) for d in range(1, days + 1)]
+
+
+def ml_days():
+    """The matchdays the build's mini-leagues need names for (0: none, or a build without the fixture port)."""
+    import fpad
+    return max([len(r['units']) for _pk, _lg, r in fpad.ml_rows()] or [0]) if fpad.on() else 0
+
+
+def ml_contests(lang):
+    """[(pack id, the mini-league's long name in lang, its matchdays, the pack's country button)] of the build's rows
+    (check_titles)."""
+    import fpad
+    import fpmlv
+    if not fpad.on():
+        return []
+    return [(pk.meta.get('id'), fpmlv._pick(r.get('names') or fpmlv.NAMES[r['key']], lang)[0], len(r['units']),
+             ((pk.meta.get('button_names') or {}).get(lang) or pk.meta.get('button') or '').upper())
+            for pk, _lg, r in fpad.ml_rows()]
+
+
+def ml_title(lang, name, day, country=''):
+    """A mini-league fixture's match-screen title: '[<country> ]<name> GIORNATA <day>' (the game puts the country
+    first, as for every contest of a pack; the harness's wanted text)."""
+    return f"{country} {name} {ML_NAMES[lang][0] % day}".strip()
+
 # 4.0: the career calendar's round line (CareerGameListCommon: the medium name + ' ' + the leg) fits the 70 px
 # before the (C) / (F) marker (Davide): the legs shortened (FR ALLER / RETOUR, DE HINSP / RKSPL, EN LEG 1 / 2 were
 # too wide) and the medium names that do not fit with the widest leg get a calendar form (CAL_MED, else cut)
@@ -132,8 +170,12 @@ CAL_MED = {
 def cal_med(lang, med):
     """The calendar form of a medium round name: it and ' ' + the widest leg within 70 px, font characters only."""
     import complist
+    if med == '':                       # (4.2 FR_NONE: the friendly's empty round name, never with a leg)
+        return ''
     room = complist.CAL_PX - 3 - max(complist.px(x) for x in CAL_LEGS[lang])
     m = med if complist.px(med) <= room else CAL_MED[lang].get(med)
+    if m is None:                       # (4.2 a mini-league's matchday: ML_CAL's form)
+        m = next((ML_CAL[lang] % d for d in range(1, 7) if ML_NAMES[lang][0] % d == med), None)
     assert m and complist.px(m) <= room, (lang, med, m, room)
     complist.cal_label(m + ' ' + max(CAL_LEGS[lang], key=complist.px), f'rnames {lang}')   # (with its widest leg)
     return m
@@ -612,6 +654,42 @@ RN_LPIDS: LPID_BYTES
 RN_NUMB: NUMB_BYTES
 '''
 
+FR_NONE = ('', '', '')                  # 4.2: the friendly's round (FRND builds only: frtext.on())
+RN_TRIM_END = '''.e:
+    mov [A1R], edi
+'''
+RN_HEAD = '''    push eax
+    push ebx
+    call W_LPW                          ; (a league-phase world only)
+'''
+RN_HEAD_FR = '''    push eax
+    push ebx
+    mov al, [DIY + 2Dh]                 ; 4.2 FRND: a slot-4 contest (id FEh) in ANY world - gplay's gp_rfr: a preseason
+    test al, al                         ; friendly -> CF = 1, al = FR_I (no round name), else CF = 0
+    jnz .fr0
+    mov al, [DIYCOPY + 2Dh]
+.fr0:
+    cmp al, 0FEh
+    jne .fr1
+    cmp dword [RN_FRP], 0
+    je .fr1
+    call [RN_FRP]
+    jc .set
+.fr1:
+    mov eax, [esp + 4]                  ; (eax as the caller gave it)
+    call W_LPW                          ; (a league-phase world only)
+'''
+RN_TRIM_END_FR = '''.e:
+    cmp edi, ebx                        ; (4.2 FRND: a trailing space dropped too - the title '<name> ' + the
+    je .e1                              ; friendly's empty round name)
+    cmp byte [edi - 1], ' '
+    jne .e1
+    dec edi
+    mov byte [edi], 0
+.e1:
+    mov [A1R], edi
+'''
+
 
 def _title_sites(p, r):
     """cseg_45D92 (a cup round's title): its `call cseg_284AB`, its two `call cseg_28049` (each followed by `call
@@ -695,7 +773,7 @@ def check_titles(p, lang, legpx):
     the worlds' European cups, the continental cups (conti)."""
     import complist
     import mkseason
-    meds = [m for _, m, _ in NAMES[lang]] + _native_medium(p)
+    meds = [m for _, m, _ in NAMES[lang] + ml_names(lang, ml_days())] + _native_medium(p)
     bad = [m for m in meds if set(m) - complist.FONT]
     medpx = max(complist.px(m) for m in meds)
     names = []
@@ -716,6 +794,14 @@ def check_titles(p, lang, legpx):
         f = conti._read(conf, 'format')
         for c in (f or {}).get('cups', []):
             names.append((conf, (c['names'].get(lang) or c['names']['en'])[0].upper()[:30]))
+    for who, nm, days, country in ml_contests(lang):   # 4.2 a mini-league's titles: '<country> <name> GIORNATA n', each
+        for d, (_lo, _m, sh) in enumerate(ml_names(lang, days), 1):     # one exactly, with the country the game puts first
+            t = ml_title(lang, nm, d, country)
+            if t != ' '.join(t.split()) or set(t + sh) - complist.FONT:
+                bad.append(f'{who}: {t!r} (not the font, or a leading / trailing / double space)')
+            elif complist.px(t) > PXMAX:
+                bad.append(f'{who}: {t!r} {complist.px(t)} > {PXMAX} px')
+        names.append((who, nm))                 # (and against the widest medium round name, as every contest)
     for who, nm in names:
         if nm != ' '.join(nm.split()):
             bad.append(f'{who}: {nm!r} (a leading, trailing or double space)')
@@ -777,7 +863,31 @@ def patch(p, at, limit, lang, area, lp_ids, numbered):
             ptrs[f[1] - base] = f[4]
     assert all(4 * k in ptrs for k in range(N_OLD)) and all(48 + 4 * k in ptrs for k in range(N_OLD)), sorted(ptrs)
     names, ctmap = _ct_names(lang)
-    new = [[area.add(nm[t].encode('latin1') + b'\0') for nm in names] for t in range(3)]
+    LABELS.pop('FR_I', None)
+    LABELS.pop('ML_I', None)
+    if ml_days():                               # 4.2 the mini-leagues' matchdays (title B): ML_I + the matchday
+        LABELS['ML_I'] = N_OLD + len(names)
+        LABELS['ML_DAYS'] = ml_days()
+        names += ml_names(lang, ml_days())
+        assert len(names) + N_OLD < 256
+    asm = ASM
+    import frtext
+    if frtext.on():                             # 4.2 (Davide 17/11): the preseason friendly has no round name - its
+        names.append(FR_NONE)                   # match title just the label ('AMICHEVOLE', not 'AMICHEVOLE FINALE'):
+        LABELS['FR_I'] = N_OLD + len(names) - 1 # gplay's gp_rname gives this empty entry for a K_FR ko[0]; the space
+        asm = nasmcave.sub(asm, RN_TRIM_END, RN_TRIM_END_FR)   # before it goes (rn_trim: a trailing space dropped)
+        asm = nasmcave.sub(asm, RN_HEAD, RN_HEAD_FR)    # (every world, not only league-phase ones: gplay gp_rfr)
+        asm += 'align 4\nRN_FRP: dd 0                            ; (gplay.gp_rfr, or 0)\n'
+        assert len(names) + N_OLD < 256
+    mls = {}                                    # (4.2 the matchdays' strings: one copy each, in the area's page tails)
+
+    def _str(k, s):
+        if 'ML_I' not in LABELS or k < LABELS['ML_I'] - N_OLD or k >= LABELS['ML_I'] - N_OLD + LABELS['ML_DAYS']:
+            return area.add(s.encode('latin1') + b'\0')
+        if s not in mls:
+            mls[s] = area.add_tail(s.encode('latin1') + b'\0')
+        return mls[s]
+    new = [[_str(k, nm[t]) for k, nm in enumerate(names)] for t in range(3)]
     tab = (at + 3) & ~3
     n = N_OLD + len(names)
     for t in range(3):
@@ -797,7 +907,8 @@ def patch(p, at, limit, lang, area, lp_ids, numbered):
             med = d2[o:o + 40].split(b'\0')[0].decode('latin1').rstrip('*')
         else:
             med = names[k - N_OLD][1]
-        p.add_ptr(1, cal + 4 * k, 2, area.add(cal_med(lang, med).encode('latin1') + b'\0'))
+        p.add_ptr(1, cal + 4 * k, 2, _str(k - N_OLD, cal_med(lang, med)) if k >= N_OLD else
+                  area.add(cal_med(lang, med).encode('latin1') + b'\0'))
     for f in fx:                                # every reference to the old tables -> ours (the medium table's: the
         t = (f[4] - base) // 48                 # calendar's, CareerGameListCommon)
         p.retarget(1, f[1], 1, cal if t == 1 else tab + 4 * n * t)
@@ -831,8 +942,8 @@ def patch(p, at, limit, lang, area, lp_ids, numbered):
     sym['STRCOPY'] = (1, tc + 5 + struct.unpack('<i', bytes(p.get(1, tc + 1, 4)))[0])
     sym.update({'QID_LO': (0, min(uefaq.QIDS)), 'QID_HI': (0, max(uefaq.QIDS)), 'C28049': (1, c28049), 'C284AB': (1, c284ab), 'MEDTAB': (1, tab + 4 * n), 'CALTAB': (1, cal), 'A0R': (2, a0),
                 'A1R': (2, a0 + 4)})
-    code, fix = nasmcave.assemble(ASM, code_at, sym)
-    lab = nasmcave.labels(ASM, code_at, sym)
+    code, fix = nasmcave.assemble(asm, code_at, sym)
+    lab = nasmcave.labels(asm, code_at, sym)
     assert code_at + len(code) <= limit, hex(code_at + len(code))
     p.put(1, code_at, code)
     for off, tobj, toff in fix:
@@ -852,6 +963,9 @@ def patch(p, at, limit, lang, area, lp_ids, numbered):
     LABELS['RN_CDP'] = lab['RN_CDP']
     LABELS['RN_TIE'] = lab['RN_TIE']
     LABELS['RN_CALD'] = lab['RN_CALD']
+    LABELS.pop('RN_FRP', None)
+    if 'RN_FRP' in lab:
+        LABELS['RN_FRP'] = lab['RN_FRP']
     print(f'exe: round names: tables obj2+{base:#x} -> obj1+{tab:#x} ({n} x 3, {len(fx)} references), rn_round '
           f'obj1+{lab["rn_round"]:#x}, UEFA cups {[hex(x) for x in lp_ids]}, numbered {len(numbered)}')
     return code_at + len(code)

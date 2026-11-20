@@ -281,8 +281,15 @@ def patch(p):
     import careerworld
     import swreg
     assert len(p.le.objs) == 4 and p.le.obj(4).npages == OBJ4_PAGES, 'obj4 not added (patch.py)'
-    room = 0x1000 * OBJ4_PAGES                      # (4.1: a 3rd page above the registry's end, uesum's -
-    assert room == p.le.obj(4).npages * 0x1000 and swreg.REG_AT < swreg.OBJ4_END <= swreg.UESUM_AT < room   # swreg.UESUM_AT)
+    pages = 0x1000 * OBJ4_PAGES                     # (4.1: a 3rd page above the registry's end, uesum's -
+    assert pages == p.le.obj(4).npages * 0x1000 and swreg.REG_AT < swreg.OBJ4_END <= swreg.UESUM_AT < pages   # swreg.UESUM_AT)
+    room = swreg.BSS_AT                             # 4.2 (MC 16/11): swe.c's .bss at a FIXED obj4 offset above every band (test
+    shift = int(os.environ.get('SWE_BSS_SHIFT') or '0', 0)          # (test builds only: bss_at_saves' second build)
+    if shift:
+        import modver
+        assert modver.is_test() and shift % 0x1000 == 0, ('SWE_BSS_SHIFT: a test switch, page-aligned', shift)
+        room += shift
+    assert pages <= room and room % 0x1000 == 0, ('swe: obj4 file pages past BSS_AT', hex(pages), hex(room))   # ones too)
     site = pick_site(p)
     pick = p.call_target(1, site)                   # (chained: the picker call as earlier patches left it)
     ns = 'w_ns_set' in careerworld.LABELS and careerworld.NS.get('info')
@@ -300,6 +307,8 @@ def patch(p):
         chain.update(swe_pre_tramp='SWE_PREPICK', swe_sea_tramp='SWE_SEAPICK')
     for cs, tr in calls:
         ext[chain[tr]] = p.call_target(1, cs)
+    import s6sea
+    s6 = historic.CALLS and s6sea.on()             # S6a (4.3): world seasons, s6sea.c's own band (swe.c: the mode rules)
     if not ns:
         calls = [c for c in calls if c[1] not in ('swe_ns_tramp', 'swe_stfm_tramp')]
     if 'W_FNAT' in careerworld.LABELS:              # step 2.5: the friendly / DIY nationals' world (w_tmap)
@@ -316,7 +325,7 @@ def patch(p):
     if imp:
         import trailer
         ext['SWE_ENF'] = (1, trailer.LABELS['EN_FOUND'][1] + trailer.INFO['EN_NS'])
-    flags = (('-DNS',) if ns else ()) + (('-DSTFM',) if 'SWE_STFM' in ext else ()) + (('-DNAT',) if 'CW_PLNAT' in ext else ()) + (('-DMB',) if 'MB_STR' in ext else ()) + (('-DOMM',) if 'MB_OMM' in ext else ()) + (('-DFNAT',) if 'CW_FNAT' in ext else ()) + (('-DAV',) if 'SWE_PREPICK' in ext else ()) + (('-DCWB',) if 'SWE_CWB' in ext else ()) + (('-DSEAS',) if 'SWE_SEASON' in ext else ()) + (('-DTRAIN',) if 'SWE_TRAIN' in ext else ()) + (f'-DSWC1_SIZE={SWC1_SIZE}',) + (('-DSWC1_BSS',) if SWC1_SIZE > SWC1_BASE else ())
+    flags = (('-DNS',) if ns else ()) + (('-DSTFM',) if 'SWE_STFM' in ext else ()) + (('-DNAT',) if 'CW_PLNAT' in ext else ()) + (('-DMB',) if 'MB_STR' in ext else ()) + (('-DOMM',) if 'MB_OMM' in ext else ()) + (('-DFNAT',) if 'CW_FNAT' in ext else ()) + (('-DAV',) if 'SWE_PREPICK' in ext else ()) + ((f'-DSEA_BOX={__import__("mkseason").SEASONS}',) if s6 else ()) + (('-DCWB',) if 'SWE_CWB' in ext else ()) + (('-DSEAS',) if 'SWE_SEASON' in ext else ()) + (('-DTRAIN',) if 'SWE_TRAIN' in ext else ()) + (f'-DSWC1_SIZE={SWC1_SIZE}',) + (('-DSWC1_BSS',) if SWC1_SIZE > SWC1_BASE else ())
     import s7swap
     if s7swap.on():                                 # 4.2 S7: s7swap.c's ORIG buffers (the two league files as read)
         flags += (f'-DS7_ORIG_SZ={swreg.S7_ORIG_SZ}',)
@@ -325,7 +334,10 @@ def patch(p):
         flags += (f'-DCDKN_WORK_SZ={cdkn.WORK_SZ}',)
     import fpad
     if fpad.on():                                   # 4.2 fixture port P2: fpad.c's state (FP_PORT, FP_ST) in .bss
-        flags += (f'-DFPORT_ON={fpad.PORT_SIZE}', f'-DFP_ST_SZ={fpad.ST_SIZE}', f'-DFP_SAVE_SZ={fpad.SAVE_SIZE}')
+        flags += (f'-DFPORT_ON={fpad.PORT_SIZE}', f'-DFP_ST_SZ={fpad.ST_SIZE}', f'-DFP_SAVE_SZ={fpad.SAVE_SIZE}', f'-DFP_ML_SZ={fpad.ML_N * fpad.ML_SIZE}')
+    import frnd
+    if frnd.on():                                   # 4.2 friendlies: frstep.c's FRSS slice buffer (FR_BUF)
+        flags += (f'-DFRND_BUF={frnd.BUFSZ}',)
     if os.environ.get('SWEFILE_TEST') == '1':         # 4.2: the file layer's self-test buffers + SWEF_HOOK (swefile.py)
         flags += ('-DSWEFILE_TEST',)
     if imp:
@@ -392,13 +404,15 @@ def patch(p):
         if p.rel_target(1, cs + 1):
             p.remove(1, cs + 1)
         p.add_rel(1, cs + 1, *syms[tr])
+    if s6:                                          # (after swe_sea_tramp's call: s6_sea_tramp chains to it)
+        s6sea.patch(p, syms)
     if 'swe_cstart' in syms:                        # (SWC1_BSS, a registry shape: NEW CAREER first resets SWC1's world
         cs = cstart_site(p)                         # and the registry - MC 13/11, S7 newafter; dormant: untouched)
         prev = p.target(2, cs)
         p.retarget(2, cs, *syms['swe_cstart'])
         p.put(2, cs, struct.pack('<I', syms['swe_cstart'][1]))
         cobj.add_ptr(p, syms['SWE_CSTART'][1], prev[0], prev[1], 4)
-    p.set_vsize(4, room + bss, bss=bss)
+    p.set_vsize(4, room + bss, bss=room + bss - pages)    # (the zero-filled tail: the unused pages up to BSS_AT + .bss)
     p.set_base_after(4)
     LABELS.clear()
     LABELS.update({k: v for k, v in syms.items()})

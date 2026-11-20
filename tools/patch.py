@@ -1374,7 +1374,7 @@ def write_new_teams(src_dir, dst_dir):
         assert 0 < k <= 95, (name, k)
         open(os.path.join(dst_dir, name), 'wb').write(team_fix(data))
         print(f'{name}: {k} off-file pool clubs')
-    for name, data in mkseason.pool_xtra_files().items():   # 4.3: the off-file pools' players past slot 15 (XP<w><file>.DAT)
+    for name, data in mkseason.pool_xtra_shipped().items():   # 4.3: the off-file pools' players past slot 15 (XP<w><file>.DAT; market builds only, MC 20/11)
         open(os.path.join(dst_dir, name), 'wb').write(data)
         print(f'{name}: up to {data[2]} more players for {struct.unpack(">H", data[:2])[0]} pool clubs')
     for name, data in mkseason.xtra_files().items():   # extended career squads: players beyond 16 (xtra.py)

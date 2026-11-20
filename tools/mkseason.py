@@ -1672,6 +1672,15 @@ def rs_files():
     return out
 
 
+def pool_xtra_shipped():
+    """the XP files a BUILD ships (patch.py write_new_teams, instcheck.files, mkpatcher.world_entries): pool_xtra_files()
+    only when the CPU market is linked (mkthook.on(): swe.MARKET / MKT_TEST) - its exe is their only reader (mkth3.c XP
+    blocks, SMW5's file table). MC 20/11: a release never ships data no code reads, and an install never fails instcheck
+    for files only the market needs. The host tools (pidmap / mksmw5 / tests) keep calling pool_xtra_files()."""
+    import mkthook
+    return pool_xtra_files() if mkthook.on() else {}
+
+
 def pool_xtra_files():
     """{'XP<world><league file>.DAT': XTRA-format bytes}: the off-file pools' players past slot 15 (4.3 pool XTRA, MC 13/11
     option c: the pool clubs' squads of 16 + extras; the real data, no generated players). Named like the pool's RS file

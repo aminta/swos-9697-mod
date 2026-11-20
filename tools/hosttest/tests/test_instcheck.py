@@ -23,7 +23,8 @@ WORLD = os.environ.get('HT_INST_WORLD') or os.path.join(HOME, 'swos-mod', 'inter
 CODE = r'''
 import json, sys
 sys.path.insert(0, %r)
-import instcheck, mkseason
+import instcheck, mkseason, swe
+swe.MARKET = True        # (MC 20/11 XP gate: the XP5 names are in a market build's list only - the grouping is tested there)
 print('JSON' + json.dumps({str(w): instcheck.files(w) for w in sorted(mkseason.worlds())}))
 '''
 

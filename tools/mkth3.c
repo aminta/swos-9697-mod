@@ -135,12 +135,22 @@ int mkt_records(uint32_t c, uint32_t *where, uint32_t *pid, uint8_t *rec, uint32
    MKT_E_* (the hpid all SM_PID_NONE). A load (mkt_start season 0) keeps NAME.MKT's hpid as the save wrote it. */
 typedef char mkt_assert_hpid[SM_MKT_HPID == SM_SQUAD_CAP && SM_MKT_HPID <= 32 ? 1 : -1];   /* (the used / got masks) */
 
+static int mkt_same(const uint8_t *p, const uint8_t *q)   /* two records' identity: nationality +0, name +3..+24 */
+{
+    uint32_t k;
+    if (p[0] != q[0])
+        return 0;
+    for (k = 3; k < 25 && p[k] == q[k] && p[k]; k++)
+        ;
+    return k == 25 || p[k] == q[k];
+}
+
 static int mkt_hmatch(const uint8_t *ct, uint32_t release)
 {
     MktCtx *x = mkt_ctx;
     uint32_t *pid, n, s, j, k, where, got, used = 0, m = 0;
     uint8_t *rec, *z;
-    const uint8_t *p, *q;
+    const uint8_t *p;
     int r = MKT_E_PID, e;
     if (!x)
         return r;
@@ -159,11 +169,7 @@ static int mkt_hmatch(const uint8_t *ct, uint32_t release)
         if (!p[3])
             continue;
         for (j = 0; j < n; j++) {
-            if (!(got >> j & 1) || used >> j & 1 || (q = rec + MKT_PL * j)[0] != p[0])
-                continue;
-            for (k = 3; k < 25 && p[k] == q[k] && p[k]; k++)
-                ;
-            if (k == 25 || p[k] == q[k]) {
+            if (got >> j & 1 && !(used >> j & 1) && mkt_same(p, rec + MKT_PL * j)) {
                 x->h.hpid[s] = pid[j];
                 used |= 1u << j;
                 m++;
@@ -586,6 +592,7 @@ int mkt_h3_team(uint8_t *t, const uint8_t *sr)
       its shipped ones, each in the shipped slot he fills, is the identity - skipped, no file read;
    3. every other: mkt_h3_team(t, sr), sr = the shipped record's slot roles (fresh: the record's own; else read from
       the club's own team file, 32 one-byte cuts).
+   x->only (the BUY / SALE hooks, part 6): a team word + 1 - only that club's cached copies, the rest untouched.
    No Rand, no ticks. Returns the clubs rewritten, or the first MKT_E_* (swrc). */
 #if defined(MKT_H4) || !defined(MKT_SITES)
 __attribute__((section(".data"))) uint32_t mkt_sweep_one = 0;  /* (test switch, MC 16/11: force the per-club path) */
@@ -649,7 +656,8 @@ int mkt_sweep(uint8_t *const *rec, uint32_t n, const uint8_t *ct, uint32_t fresh
     E = (uint32_t *)z, K = E + n, cut = (MktCut *)(K + n);
     for (k = m = 0; k < n; k++) {           /* 1. the key index entries */
         E[k] = MKT_NOIDX;
-        if (rec[k][0] >= 101 && rec[k][0] < 101 + MKT_NCODE && !(rec[k][0] == ct[0] && rec[k][1] == ct[1]))
+        if (rec[k][0] >= 101 && rec[k][0] < 101 + MKT_NCODE && !(rec[k][0] == ct[0] && rec[k][1] == ct[1])
+            && (!x->only || (rec[k][0] | (uint32_t)rec[k][1] << 8) == x->only - 1))
             cut[m++] = (MktCut){ MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS + 4 * x->nc + 4 * (rec[k][0] - 101u), 4,
                                  (uint8_t *)&E[k] };
     }
@@ -763,6 +771,183 @@ int mkt_job_end(const uint8_t *ct)
     return r;
 }
 
+/* ---- part 6: the human's own transfers (the BUY / SALE hooks; design: Fable 16/11, MC: as written) ------------------
+   Every transfer of the human's club is noted in SmWorld when it happens (sm_note_move: the human always wins), so the
+   CPU market never sells a player the human owns again and a job change leaves the old club with the squad the human
+   built (h1's reconciliation stays as the net under it: old .MKT saves, a note the engine refused).
+   - mkt_buy(careerTeam, the seller's slot record, the seller's team word, its slot, price): cseg_56379's tail (the
+     SOLD_SITE chain's first link, BEFORE cseg_56615 overwrites the seller's record with the replacement). The seller a
+     market club c: the player = c's SmWorld player whose shipped record has the record's nationality + name (mkt_who:
+     mkt_records - team record and XTRA alike); none (a generated player): the frame's slot (mkt_locs' locs, the
+     shipped roles, mkt_frame - valid because every SmWorld write is swept into the caches before any menu), only a
+     player with no PIDMAP loc. No pid: nothing noted, hpid untouched (hmiss; never guessed). Else sm_note_move(pid,
+     the human club - SM_FA when the human's club is outside the map -, price, from_seen = c) and careerTeam's slot
+     with the record's identity (mkt_kfnv; a slot without a pid first) gets hpid = pid.
+   - mkt_buy_end(): after the game's tail, the seller's cached copies rewritten from SmWorld (the sweep with x->only),
+     MKT0.dirty back to what it was - the write is swept before the menu comes back.
+   - mkt_sale(careerTeam, buyer, slot, price): the sale's last step (cseg_56129's `call cseg_52EA6`: the buyer's word,
+     our slot; the record still in careerTeam) or - buyer MKT_NOKEY - any removal (cseg_52EA6's entry: free transfers,
+     leavers, a B-team player sent back). The player = the human club's SmWorld player with the slot record's identity,
+     else hpid[slot] when that pid is a player of the club with no shipped record (a generated one bought earlier); a
+     stale hpid (slot reuse, an old save) never decides. hpid[slot] is cleared in every case. The buyer a market club:
+     sm_note_move to it (full - 30 players: to the free agents) and its cached copies rewritten; else SM_FA.
+   - mkt_callup(careerTeam, the B record's slot record, the B team's word, slot): a B-team call-up is the same resolver
+     from human2 (price 0, never the frame). human2 is 0 in 4.3 (MC 16/11 Q2): 0, nothing touched - bt_add has no site.
+   Market off (no ctx), not a market club, any MKT_E_*: the game's path as it was (the hooks only read and note).
+   price: the engine's money units - the sites pass 0 until the game's fee (offerAmount x 1000) has an agreed
+   conversion (open question to MC). Counters: hbuy / hsell (notes done), hmiss, trrc. */
+static uint32_t *mkt_tail(MktCtx *x)    /* the resolver's scratch (pids + records): the arena's free tail, as hpid's */
+{
+    uint32_t *pid = (uint32_t *)(x->a.base + ((x->a.used + 15) & ~15u));
+    return x->a.size - (uint32_t)((uint8_t *)pid - x->a.base) < (4u + MKT_PL) * SM_SQUAD_CAP ? 0 : pid;
+}
+
+/* club c's player a record r shows: *out = his pid, or SM_PID_NONE. fs < 16: the frame's slot fs as the fallback (t2:
+   the club's team word, for the shipped roles); hint: a pid taken when it is a player of the club with no shipped
+   record. Returns 0 or MKT_E_* */
+static int mkt_who(MktCtx *x, uint32_t c, const uint8_t *r, uint32_t hint, uint32_t fs, const uint8_t *t2, uint32_t *out)
+{
+    uint32_t *pid = mkt_tail(x), n, j, where, got;
+    uint8_t *rec, *z, sr[16];
+    int e;
+    *out = SM_PID_NONE;
+    if (!pid)
+        return MKT_E_ROOM;
+    rec = (uint8_t *)(pid + SM_SQUAD_CAP);
+    e = mkt_records(c, &where, pid, rec, &got);
+    n = e > 0 ? (uint32_t)e : 0;
+    for (j = 0; j < n && !(got >> j & 1 && mkt_same(r, rec + MKT_PL * j)); j++)
+        ;
+    if (j < n)
+        *out = pid[j];
+    else if (e >= 0 && fs < 16 && !(e = mkt_sr_file(x, t2, sr))) {
+        for (j = 0; j < n; j++)
+            x->hq[j] = x->w.pl[x->w.cl[c].players[j]].q, x->hrole[j] = x->w.pl[x->w.cl[c].players[j]].role;
+        mkt_frame(n, pid, x->loc, x->hq, x->hrole, (where & 0xFFFF0000u) | (where & 0xFFFF) << 5, sr, 1, x->hout);
+        if ((j = x->hout[fs]) != MKT_NOJ && x->loc[j] == MKT_NOLOC)
+            *out = pid[j];
+    }
+    for (j = 0; e >= 0 && *out == SM_PID_NONE && hint != SM_PID_NONE && j < n; j++)
+        if (pid[j] == hint && !(got >> j & 1))
+            *out = hint;
+    for (z = (uint8_t *)pid, j = 0; j < (4u + MKT_PL) * SM_SQUAD_CAP; j++)
+        z[j] = 0;
+    return e < 0 ? e : 0;
+}
+
+static int mkt_only(MktCtx *x, uint32_t word, uint32_t d0)   /* one club's cached copies rewritten; then dirty = d0 */
+{
+    int r;
+    x->only = (word & 0xFFFF) + 1;
+    r = mkt_h3_sweep(0);
+    x->only = 0;
+    if (r >= 0)
+        mkt_item.dirty = (uint8_t)d0;
+    return r;
+}
+
+static int mkt_take(const uint8_t *ct, const uint8_t *sr, uint32_t team, uint32_t slot, int32_t price, uint32_t b)
+{
+    MktCtx *x = mkt_ctx;
+    uint8_t t2[2] = { (uint8_t)team, (uint8_t)(team >> 8) };
+    uint32_t c, pid, s, k, at = SM_MKT_HPID, d0;
+    int e;
+    if (!x)
+        return 0;
+    x->touch = 0;
+    if (!sr || !sr[3] || !(c = mkt_club_any(t2)) || c == x->w.human || (c == x->w.human2) != b)
+        return 0;
+    if ((e = mkt_who(x, c - 1, sr, SM_PID_NONE, b ? 16 : slot, t2, &pid)) < 0)
+        return x->trrc = e;
+    if (pid == SM_PID_NONE) {
+        x->hmiss++;
+        return 0;
+    }
+    d0 = mkt_item.dirty;
+    mkt_item.dirty = 1;                 /* (a SmWorld write) */
+    if ((e = x->abi->note_move(&x->w, pid, x->w.human ? (int32_t)x->w.human - 1 : SM_FA, price, (int32_t)c - 1, 0))) {
+        mkt_item.dirty = (uint8_t)d0;
+        x->trrc = e;
+        return MKT_E_INIT;
+    }
+    x->hbuy++;
+    mkt_h3_forget(x);
+    if (b)
+        mkt_item.dirty = (uint8_t)d0;   /* (the B team's record is never the market's: nothing to sweep) */
+    else
+        x->touch = ((team & 0xFFFF) + 1) | d0 << 17;
+    for (k = mkt_kfnv(sr), s = 0; x->w.human && s < SM_MKT_HPID; s++)
+        if (ct[76u + MKT_PL * s + 3] && mkt_kfnv(ct + 76u + MKT_PL * s) == k
+            && (at == SM_MKT_HPID || (x->h.hpid[at] != SM_PID_NONE && x->h.hpid[s] == SM_PID_NONE)))
+            at = s;
+    if (at < SM_MKT_HPID)
+        x->h.hpid[at] = pid;
+    return 1;
+}
+
+int mkt_buy(const uint8_t *ct, const uint8_t *sr, uint32_t team, uint32_t slot, int32_t price)
+{
+    return mkt_take(ct, sr, team, slot, price, 0);
+}
+
+int mkt_callup(const uint8_t *ct, const uint8_t *sr, uint32_t team, uint32_t slot)
+{
+    return mkt_take(ct, sr, team, slot, 0, 1);
+}
+
+int mkt_buy_end(void)
+{
+    MktCtx *x = mkt_ctx;
+    uint32_t t;
+    int r;
+    if (!x || !(t = x->touch))
+        return 0;
+    x->touch = 0;
+    if ((r = mkt_only(x, (t & 0x1FFFF) - 1, t >> 17)) < 0)
+        x->trrc = r;
+    return r;
+}
+
+int mkt_sale(const uint8_t *ct, uint32_t buyer, uint32_t slot, int32_t price)
+{
+    MktCtx *x = mkt_ctx;
+    uint8_t t2[2] = { (uint8_t)buyer, (uint8_t)(buyer >> 8) };
+    uint32_t c, pid, h, d0, skip;
+    int32_t to = SM_FA;
+    int e;
+    if (!x || slot >= SM_MKT_HPID)
+        return 0;
+    h = x->h.hpid[slot];
+    x->h.hpid[slot] = SM_PID_NONE;
+    skip = x->rmskip;
+    x->rmskip = buyer != MKT_NOKEY;
+    if ((skip && buyer == MKT_NOKEY) || !x->w.human || !ct[76u + MKT_PL * slot + 3])
+        return 0;
+    if ((e = mkt_who(x, x->w.human - 1u, ct + 76u + MKT_PL * slot, h, 16, 0, &pid)) < 0)
+        return x->trrc = e;
+    if (pid == SM_PID_NONE)             /* (a trialist, a youth player, a called-up B player: never in the human club) */
+        return 0;
+    if (buyer != MKT_NOKEY && (c = mkt_club_any(t2)) && c != x->w.human && c != x->w.human2)
+        to = (int32_t)c - 1;
+    d0 = mkt_item.dirty;
+    mkt_item.dirty = 1;
+    e = x->abi->note_move(&x->w, pid, to, to < 0 ? 0 : price, (int32_t)x->w.human - 1, 0);
+    if (e == SM_E_STATE && to >= 0)     /* (the buyer has SM_SQUAD_CAP players in SmWorld: he leaves all the same) */
+        e = x->abi->note_move(&x->w, pid, to = SM_FA, 0, (int32_t)x->w.human - 1, 0);
+    if (e) {
+        mkt_item.dirty = (uint8_t)d0;
+        x->trrc = e;
+        return MKT_E_INIT;
+    }
+    x->hsell++;
+    mkt_h3_forget(x);
+    if (to < 0)
+        mkt_item.dirty = (uint8_t)d0;   /* (no cached record shows the free agents) */
+    else if ((e = mkt_only(x, buyer, d0)) < 0)
+        return x->trrc = e;
+    return 1;
+}
+
 #ifndef MKT_SITES                       /* (the host tests' cache: mkt_sw_rec[0..mkt_sw_n), careerTeam's word mkt_sw_ct) */
 __attribute__((section(".data"))) uint8_t *mkt_sw_rec[MKT_SW_MAX] = { 0 };
 __attribute__((section(".data"))) uint32_t mkt_sw_n = 0;
@@ -854,4 +1039,42 @@ __asm__(".globl mkt_h1\nmkt_h1:\n\tpushfl\n\tpushal\n\tmovzwl MKT_SEL, %eax\n\tp
         "\tcall mkt_job_begin\n\taddl $8, %esp\n\tpopal\n\tpopfl\n\tjmp MKT_JOB_PREV\n");
 __asm__(".globl mkt_h3job\nmkt_h3job:\n\tcall MKT_5DB56\n\tpushfl\n\tpushal\n\tpushl $MKT_CT\n\tcall mkt_job_end\n"
         "\taddl $4, %esp\n\tpopal\n\tpopfl\n\tret\n");
+
+/* the BUY / SALE hooks' sites (part 6): mkt_sold = the SOLD_SITE chain's newest link (cseg_56379's tail call; D0 the
+   seller's team word, D1 its slot): mkt_buy on the seller's slot record - the game's own GetPlayer (with xtra's slots
+   16.., the call cseg_56615 makes next), every pseudo register put back -, the chain (cpurefill -> xleft -> xtra ->
+   cseg_56615), then mkt_buy_end. mkt_sale_s = cseg_56129's `pop D1; call cseg_52EA6` (D6 the buyer's word, D1 our
+   slot), mkt_rm_s = cseg_52EA6's first instruction (xleft's 6-byte call, chained): mkt_sale, then the previous
+   target. The market off: the previous targets only (no GetPlayer). Flags and registers kept around the C. */
+extern uint32_t MKT_REGS[15];           /* (the game's pseudo registers D0..D7, A0..A6) */
+void MKT_GETPLAYER(void);
+void MKT_SOLD_PREV(void);
+void MKT_SALE_PREV(void);
+void MKT_RM_PREV(void);
+const uint8_t *mkt_gplayer(uint32_t team, uint32_t slot);
+
+__asm__(".globl mkt_gplayer\nmkt_gplayer:\n\tpushl %ebp\n\tpushl %ebx\n\tpushl %esi\n\tpushl %edi\n\tsubl $60, %esp\n"
+        "\tcld\n\tmovl $MKT_REGS, %esi\n\tmovl %esp, %edi\n\tmovl $15, %ecx\n\trep movsl\n"
+        "\tmovl 80(%esp), %eax\n\tmovl %eax, MKT_REGS\n\tmovl 84(%esp), %eax\n\tmovl %eax, MKT_REGS+4\n"
+        "\tcall MKT_GETPLAYER\n\tmovl MKT_REGS+32, %eax\n\taddl $76, %eax\n"
+        "\tcld\n\tmovl %esp, %esi\n\tmovl $MKT_REGS, %edi\n\tmovl $15, %ecx\n\trep movsl\n"
+        "\taddl $60, %esp\n\tpopl %edi\n\tpopl %esi\n\tpopl %ebx\n\tpopl %ebp\n\tret\n");
+
+int mkt_buy_site(void)
+{
+    uint32_t d0 = MKT_REGS[0] & 0xFFFF, d1 = MKT_REGS[1] & 0xFFFF;
+    return mkt_ctx && d1 < SM_MKT_HPID ? mkt_buy(MKT_CT, mkt_gplayer(d0, d1), d0, d1, 0) : 0;
+}
+
+int mkt_sale_site(uint32_t rm)
+{
+    return mkt_sale(MKT_CT, rm ? MKT_NOKEY : MKT_REGS[6] & 0xFFFF, MKT_REGS[1] & 0xFFFF, 0);
+}
+
+__asm__(".globl mkt_sold\nmkt_sold:\n\tpushfl\n\tpushal\n\tcall mkt_buy_site\n\tpopal\n\tpopfl\n\tcall MKT_SOLD_PREV\n"
+        "\tpushfl\n\tpushal\n\tcall mkt_buy_end\n\tpopal\n\tpopfl\n\tret\n");
+__asm__(".globl mkt_sale_s\nmkt_sale_s:\n\tpushfl\n\tpushal\n\tpushl $0\n\tcall mkt_sale_site\n\taddl $4, %esp\n\tpopal\n"
+        "\tpopfl\n\tjmp MKT_SALE_PREV\n");
+__asm__(".globl mkt_rm_s\nmkt_rm_s:\n\tpushfl\n\tpushal\n\tpushl $1\n\tcall mkt_sale_site\n\taddl $4, %esp\n\tpopal\n"
+        "\tpopfl\n\tjmp MKT_RM_PREV\n");
 #endif

@@ -69,6 +69,14 @@ typedef struct {
     uint32_t jobs, hbuy, hsell, hmatch; /* the job change (MC 16/11): job ends done; the human's transfers h1 fed
                                            to SmWorld (players in, out) and slots already the club's */
     int jobrc;                          /* (the last job change error, MKT_E_*; 0 none) */
+    uint32_t only;                      /* the sweep's filter (the BUY / SALE hooks): a team word + 1 - only that club's
+                                           cached copies are rewritten; 0: every record */
+    uint32_t touch;                     /* a purchase noted, its seller's rewrite pending until the game's own tail has
+                                           run (mkt_buy -> mkt_buy_end): the seller's team word + 1 | MKT0.dirty << 17 */
+    uint32_t rmskip;                    /* (a sale noted: the removal that ends it has nothing to note) */
+    uint32_t hmiss;                     /* purchases the resolver gave no pid (a player from outside the world, a slot
+                                           the caches show but SmWorld does not): hpid stays SM_PID_NONE, never guessed */
+    int trrc;                           /* (the last BUY / SALE hook error: MKT_E_*, or the engine's SM_E_*; 0 none) */
 } MktCtx;
 
 static inline void mkt_h3_forget(MktCtx *x)    /* (the world replaced or changed: every memo entry stale) */
@@ -83,6 +91,11 @@ typedef struct { uint32_t off, n; uint8_t *dst; } MktCut;
 int mkt_h3_sweep(uint32_t fresh);       /* (mkth3.c; 0.. the clubs rewritten, or MKT_E_*) */
 int mkt_job_begin(const uint8_t *ct, uint32_t team);   /* (mkth3.c, h1: before cseg_5A6A1's write-back) */
 int mkt_job_end(const uint8_t *ct);                    /* (mkth3.c, H3-job: after cseg_5DB56, the new club) */
+int mkt_buy(const uint8_t *ct, const uint8_t *sr, uint32_t team, uint32_t slot, int32_t price);   /* (mkth3.c part 6: */
+int mkt_buy_end(void);                                 /*  the human's purchase, before / after the game's tail; */
+int mkt_sale(const uint8_t *ct, uint32_t buyer, uint32_t slot, int32_t price);   /* his sale (buyer: a team word) or any
+                                                          removal (MKT_NOKEY: a free agent) of careerTeam's slot */
+int mkt_callup(const uint8_t *ct, const uint8_t *sr, uint32_t team, uint32_t slot);   /* (a B-team call-up: human2) */
 typedef struct { uint32_t seed; uint8_t profile, on, ageing, dirty; } MktItem;   /* the 'MKT0' save item (ageing: bit 0 =
                                            SI, the AGEING row; the option's only home. dirty (+7, MC 16/11): bit 0 set
                                            right before the host writes SmWorld - sm_init at a start / restart, the

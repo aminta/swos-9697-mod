@@ -247,7 +247,8 @@ def patch(p):
 
 H3_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkth3.c')
 H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mkt_names', 'mkt_h3_team', 'mkt_h3_file',
-            'mkt_h3_load', 'mkt_h3_sweep', 'mkt_h1', 'mkt_h3job', 'mkt_job_begin', 'mkt_job_end']
+            'mkt_h3_load', 'mkt_h3_sweep', 'mkt_h1', 'mkt_h3job', 'mkt_job_begin', 'mkt_job_end',
+            'mkt_sold', 'mkt_sale_s', 'mkt_rm_s', 'mkt_buy', 'mkt_buy_end', 'mkt_sale']
 
 
 def h3_patch(p, ext, flags, at):
@@ -270,6 +271,10 @@ def h3_patch(p, ext, flags, at):
     js = job_sites(p)                           # (h1 + H3-job, MC 16/11: the job change's two sites)
     ext.update(MKT_SEL=(2, js['sel']), MKT_JOB_PREV=p.call_target(1, js['job']), MKT_5DB56=p.call_target(1, js['tail']),
                **{k: LABELS[k][:2] for k in ('mkt_job', 'mkt_job_team', 'mkt_item')})
+    tr = trade_sites(p)                         # (the BUY / SALE hooks: the human's own transfers into SmWorld)
+    assert tr['rm_call'], 'mkth3 trade: cseg_52EA6\'s first instruction is not xleft\'s call (a market build has xleft)'
+    ext.update(MKT_REGS=(2, tr['D0']), MKT_GETPLAYER=(1, tr['getplayer']), MKT_SOLD_PREV=p.call_target(1, tr['sold']),
+               MKT_SALE_PREV=p.call_target(1, tr['sale']), MKT_RM_PREV=p.call_target(1, tr['rm']))
     syms, end, bss = cobj.link(p, cobj.compile_c(H3_SRC, flags, sections=True), at, (4, 0), externs=ext,
                                limit=swreg.MKTAGE_END, text_obj=4, roots=H3_ROOTS + (['mkt_sweep_one'] if TEST else []))
     assert not bss, 'mkth3.c: no .bss'
@@ -280,9 +285,13 @@ def h3_patch(p, ext, flags, at):
     p.branch(1, site, 0xE8, *syms['mkt_h3_load'][:2])       # GetTeamPointer's `call cseg_243BD`, then mkt_h3_file
     p.branch(1, js['job'], 0xE8, *syms['mkt_h1'][:2])       # cseg_942F2's `call cseg_5A6A1`: h1 first (xl_job after)
     p.branch(1, js['tail'], 0xE9, *syms['mkt_h3job'][:2])   # its `jmp cseg_5DB56`: the new club, then H3-job
+    p.branch(1, tr['sold'], 0xE8, *syms['mkt_sold'][:2])    # cseg_56379's tail (SOLD_SITE): BUY first, the chain after
+    p.branch(1, tr['sale'], 0xE8, *syms['mkt_sale_s'][:2])  # cseg_56129's `call cseg_52EA6`: SALE, then the removal
+    p.branch(1, tr['rm'], 0xE8, *syms['mkt_rm_s'][:2], 6)   # cseg_52EA6's first instruction (xleft's call): any removal
     print(f'exe: CPU market h3 (mkth3.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTAGE_END - end} B left to '
           f'MKTAGE_END {swreg.MKTAGE_END:#x} for the age on screen); H3-file GetTeamPointer obj1+{site:#x}; h1 '
-          f'cseg_942F2 obj1+{js["job"]:#x}, H3-job jmp obj1+{js["tail"]:#x} (cseg_5DB56 callers {[hex(c) for c in js["calls"]]})')
+          f'cseg_942F2 obj1+{js["job"]:#x}, H3-job jmp obj1+{js["tail"]:#x} (cseg_5DB56 callers {[hex(c) for c in js["calls"]]}); '
+          f'BUY cseg_56379 obj1+{tr["sold"]:#x}, SALE cseg_56129 obj1+{tr["sale"]:#x}, removal cseg_52EA6 obj1+{tr["rm"]:#x}')
     return end
 
 
@@ -311,6 +320,51 @@ def sweep_sites(p):
     assert mx == careerworld.SEL_CAP + 1, ('mkth3 sweep: MKT_SW_MAX != SEL_CAP + 1', mx, careerworld.SEL_CAP)
     return {'MKT_SELP': (2, hs['selptr']), 'MKT_NSEL': trailer.INFO['NUMSEL'], 'MKT_CURN': (2, hs['ctn']),
             'MKT_CURT': (2, curt)}
+
+
+def trade_sites(p):
+    """the BUY / SALE hooks' sites in the original exe (design: Fable 16/11): sold = cseg_56379's tail `call cseg_56615`
+    (xtra.find_market's: the SOLD_SITE chain - xtra, xleft, cpurefill, then ours, the first to run); getplayer = the
+    game's GetPlayer, the first call of cseg_56615 (`mov D4 / D5, D0; mov D6, D1; call GetPlayer`: the record the tail
+    is about to overwrite, xtra's slots 16.. included - its `call GetTeamPointer` is xtra's gp site); sale =
+    cseg_56129's last call `add [..], 1; pop D1; call cseg_52EA6; ret` after its `call AddCareerPoolPlayer` (D6 = the
+    buyer's team word since its entry); rm = cseg_52EA6's first instruction `mov ax, selTeamNumber` (6 bytes; xleft
+    makes it `call xl_rm; nop`: rm_call, the form the hook chains onto) - cseg_52EA6 starts `mov ax, sel; mov D0, ax;
+    push D1; call GetPlayer`. One match each in every language"""
+    import re
+    import struct
+    import sacups
+    import xtra
+    d1 = bytes(p.le.obj_bytes(1))
+    r = sacups.regs(d1)
+    D0 = r['D7'] - 28
+    D1, D4, D5, D6 = D0 + 4, D0 + 16, D0 + 20, D0 + 24
+    pk = lambda a: re.escape(struct.pack('<I', a))
+    rel = lambda o: o + 5 + struct.unpack_from('<i', d1, o + 1)[0]
+    mk = xtra.find_market(d1, r)
+    t = mk['sold_target']                       # cseg_56615
+    m = re.compile(rb'\x66\xa1' + pk(D0) + rb'\x66\xa3' + pk(D4) + rb'\x66\xa1' + pk(D0) + rb'\x66\xa3' + pk(D5) +
+                   rb'\x66\xa1' + pk(D1) + rb'\x66\xa3' + pk(D6) + rb'(\xe8....)\xa1' + pk(r['A0']), re.S).match(d1, t)
+    assert m, ('mkth3 trade: cseg_56615', hex(t), d1[t:t + 44].hex())
+    gp = rel(m.start(1))
+    assert d1[gp:gp + 6] == b'\xff\x35' + struct.pack('<I', D1) and gp < mk['gp'] < gp + 0x60 and rel(mk['gp']) == mk['gp_target'], \
+        ('mkth3 trade: GetPlayer', hex(gp), hex(mk['gp']))
+    m = [x.start(1) for x in re.finditer(rb'\xe8....\x66\x83\x05....\x01\x8f\x05' + pk(D1) + rb'(\xe8....)\xc3', d1, re.S)]
+    assert len(m) == 1, ('mkth3 trade: cseg_56129 tail', [hex(x) for x in m])
+    sale = m[0]
+    rm = rel(sale)
+    assert d1[rm:rm + 2] == b'\x66\xa1' and d1[rm + 6:rm + 12] == b'\x66\xa3' + struct.pack('<I', D0) \
+        and d1[rm + 12:rm + 18] == b'\xff\x35' + struct.pack('<I', D1) and d1[rm + 18] == 0xE8 and rel(rm + 18) == gp, \
+        ('mkth3 trade: cseg_52EA6', hex(rm), d1[rm:rm + 24].hex())
+    b = d1[sale - 0x260:sale]                   # (D6 = the buyer: cseg_56129's `push D1; mov ax, D0; mov D6, ax`, then
+    e = [x.end() for x in re.finditer(rb'\xff\x35' + pk(D1) + rb'\x66\xa1' + pk(D0) + rb'\x66\xa3' + pk(D6), b, re.S)]
+    assert len(e) == 1, ('mkth3 trade: cseg_56129 entry', e)     #  D6 only read - `mov ax, D6` - down to the tail)
+    use = [x.start() for x in re.finditer(pk(D6), b[e[0]:], re.S)]
+    assert use and all(b[e[0] + u - 2:e[0] + u] == b'\x66\xa1' for u in use), ('mkth3 trade: cseg_56129 writes D6', use)
+    for o in (mk['sold'], sale):
+        assert bytes(p.get(1, o, 1)) == b'\xe8', ('mkth3 trade: site rewritten by another hook', hex(o))
+    return {'sold': mk['sold'], 'getplayer': gp, 'sale': sale, 'rm': rm, 'rm_call': bytes(p.get(1, rm, 1)) == b'\xe8',
+            'D0': D0}
 
 
 def job_sites(p):
@@ -356,12 +410,12 @@ def ctx_off(*fields):
     with tempfile.TemporaryDirectory() as td:
         src = os.path.join(td, 'ctxoff.c')
         open(src, 'w').write('#include <stddef.h>\n#include "%s/mkthook.h"\n' % tools
-                             + ''.join(f'char off_{f}[offsetof(MktCtx, {f}) + 1];\n' for f in fields)
-                             + 'char off_size_[sizeof(MktCtx) + 1];\n')
+                             + ''.join(f'char off_{i}[offsetof(MktCtx, {f}) + 1];\n' for i, f in enumerate(fields))
+                             + 'char off_size_[sizeof(MktCtx) + 1];\n')    # (off_<index>: a field may be `h.hpid`)
         s = subprocess.run(['clang', *cobj.CFLAGS, '-Wno-error', '-I' + tools, '-S', '-o', '-', src],
                            capture_output=True, text=True, check=True).stdout
     got = {m.group(1): int(m.group(2)) - 1 for m in re.finditer(r'^off_(\w+):\s*\n\s*\.zero\s+(\d+)', s, re.M)}
-    return {f: got[f] for f in list(fields) + ['size_']}
+    return dict({f: got[str(i)] for i, f in enumerate(fields)}, size_=got['size_'])
 
 
 def h3_site(p):

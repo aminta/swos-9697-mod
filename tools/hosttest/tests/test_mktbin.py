@@ -2225,9 +2225,10 @@ class _Trade:
     are Python's own: PIDMAP.W5 + the shipped files (rec_of / who) and mkt_h3_team on the bytes before a rewrite"""
     NONE = 0xFFFFFF
     FIELDS = ('jobs', 'hbuy', 'hsell', 'hmatch', 'jobrc', 'swruns', 'swdone', 'swrc', 'hmiss', 'trrc', 'only', 'touch',
-              'rmskip', 'h.hpid')
+              'rmskip', 'hnew', 'hown', 'h.hpid')
 
-    def __init__(self):
+    def __init__(self, red=False):
+        """red: the image built with -DMKT_RED_BUY (088157a's mkt_buy_end: the seller rewritten from SmWorld)"""
         import mkthook
         import pidmap
         self.all = _w5_all()
@@ -2252,7 +2253,7 @@ class _Trade:
         cpu = [c for c in sorted(self.word) if self.word[c][0] == self.word[self.old][0] and c not in (self.old, self.new)]
         self.recs = [self.old, self.new] + cpu[:20]
         _, _, self.tmpl = _tmpl()
-        self.h = h = _host()
+        self.h = h = B.Host(B.market_bin(), B.loader_image(('-DMKT_RED_BUY',))) if red else _host()
         for k, v in self.files.items():
             h.dos_files['DATA\\' + k.upper()] = bytes(v)
         self.S = h.lsyms
@@ -2352,11 +2353,12 @@ class _Trade:
         return self.h.rd(self.tb, 684)
 
     # --- the game's steps ------------------------------------------------------------------------------------------
-    def buy(self, k, xs, hook=True, team=None):
+    def buy(self, k, xs, hook=True, team=None, repl=None):
         """the human buys cache entry k's slot xs (>= 16: its shipped XTRA record): cseg_56379 flags the seller's record
         (+26 bit 2, +33..+36 0) and copies it into the lowest free careerTeam slot; [mkt_buy]; cseg_56615 writes an
-        invented replacement over the seller's slot; [mkt_buy_end]. Returns (our slot, the record, the hooks' values);
-        self.pre = the seller's cached record right before mkt_buy_end"""
+        invented replacement over the seller's slot (repl: then 4.0.6 cpurefill FROM SQUAD writes that XTRA record over
+        it); [mkt_buy_end on that slot]. Returns (our slot, the record, the hooks' values); self.pre = the seller's cached
+        record right before mkt_buy_end"""
         h, c = self.h, self.recs[k]
         if xs < 16:
             at = self.addr[k] + 76 + 38 * xs
@@ -2377,9 +2379,9 @@ class _Trade:
             g = bytearray(r)
             g[3:25] = (b'INVENTED N%d' % self.inv).ljust(22, b'\0')
             g[26] &= 0xE0
-            h.uc.mem_write(at, bytes(g))
+            h.uc.mem_write(at, bytes(g) if repl is None else bytes(repl))
         self.pre = self.get(k)
-        r2 = h.call(self.S['mkt_buy_end']) if hook else None
+        r2 = h.call(self.S['mkt_buy_end'], at) if hook else None
         return s, bytes(r), (r1, r2)
 
     def sale(self, s, k, hook=True):
@@ -2433,7 +2435,8 @@ class _Trade:
 def test_mktbin_trade():
     """the BUY / SALE hooks' C (mkt_buy / mkt_buy_end / mkt_sale), the game's steps played by _Trade:
     (A) the human buys X (a CPU club's slot < 16) and sells Y to another CPU club: X at the human club in SmWorld, his
-        careerTeam slot's hpid = his pid, Y at the buyer, his slot's hpid cleared; each touched club's cached record =
+        careerTeam slot's hpid = his pid, Y at the buyer, his slot's hpid cleared; the seller's cached record = the
+        bytes the game left (its invented player kept and noted new, MC 20/11 ruling 4: no sweep), the buyer's =
         mkt_h3_team on the bytes the game left (the sweep with x->only: one rewrite, the other records untouched),
         MKT0.dirty 0; a save / load in between: no sweep, hpid as saved; the job change: the reconciliation releases
         nobody, the old club's record has X and not Y;
@@ -2475,16 +2478,17 @@ def test_mktbin_trade():
         sx, xrec, rv = T.buy(k, xs, hook)
         yrec = T.slot(ys)
         if hook:
-            assert rv[0] == 1 and rv[1] >= 0, ('mkt_buy / mkt_buy_end', rv, T.cnt('trrc'))
+            assert rv == (1, 1), ('mkt_buy / mkt_buy_end', rv, T.cnt('trrc'))
             assert T.pls()[px][4] == T.old and T.hp()[sx] == px and T.cnt('hbuy') == 1 and T.cnt('hmiss') == 0, 'X not noted'
-            assert T.get(k) == T.oracle(k, T.pre) and T.key(xrec) not in T.shown(k), 'the seller\'s record != mkt_h3_team'
+            assert T.get(k) == T.pre and T.key(xrec) not in T.shown(k), 'the seller\'s record != the game\'s'
             assert all(T.get(i) == before[i] for i in range(len(T.recs)) if i != k), 'another record touched by the buy'
-            assert (T.dirty(), T.cnt('only'), T.cnt('touch'), T.cnt('swdone')) == (0, 0, 0, 1), 'dirty / only after the buy'
+            assert (T.dirty(), T.cnt('only'), T.cnt('touch'), T.cnt('swdone'), T.cnt('hnew')) == (0, 0, 0, 0, 1), \
+                'dirty / only / no sweep after the buy, the invented player noted'
         rs = T.sale(ys, kb, hook)
         if hook:
             assert rs == (1, 0), ('mkt_sale, then the removal', rs)
             assert T.pls()[py][4] == T.recs[kb] and T.hp()[ys] == N and T.cnt('hsell') == 1, 'Y not at the buyer'
-            assert T.get(kb) == T.oracle(kb, T.pre) and T.dirty() == 0 and T.cnt('swdone') == 2, 'the buyer\'s record'
+            assert T.get(kb) == T.oracle(kb, T.pre) and T.dirty() == 0 and T.cnt('swdone') == 1, 'the buyer\'s record'
             hp1 = T.hp()
             h.dos_files['TR.CAR'] = bytes((i * 37 + 5) & 0xFF for i in range(163689))
             assert h.call(S['mkt_save_car'], h.put_str(b'TR.CAR')) == 0
@@ -2562,8 +2566,96 @@ def test_mktbin_trade():
     # (C) the market off
     h.call(S['mkt_stop'])
     snap = (bytes(T.h.rd(T.pct, 1292)), [T.get(i) for i in range(len(T.recs))])
-    assert h.call(S['mkt_buy'], T.pct, T.addr[2] + 76, T.tw(T.recs[2]), 0, 0) == 0 and h.call(S['mkt_buy_end']) == 0 \
+    assert h.call(S['mkt_buy'], T.pct, T.addr[2] + 76, T.tw(T.recs[2]), 0, 0) == 0 and h.call(S['mkt_buy_end'], T.addr[2] + 76) == 0 \
         and h.call(S['mkt_sale'], T.pct, T.tw(T.recs[2]), 0, 0) == 0 and h.call(S['mkt_sale'], T.pct, 0xFFFFFFFF, 0, 0) == 0
     assert snap == (bytes(T.h.rd(T.pct, 1292)), [T.get(i) for i in range(len(T.recs))]), 'the market off: memory touched'
     out.append('(C) market off: 0, nothing touched')
+    return True, '; '.join(out)
+
+
+def test_mktbin_buy_repl():
+    """MC 20/11 ruling 4 - ONE rule, the game decides and the market records: after a BUY the seller's slot keeps what
+    the game put there and mkt_buy_end notes it into SmWorld, never rewriting the seller from SmWorld.
+    (a) a 16-man seller (its hidden players released first: 16 in SmWorld) - the game's invented player (cseg_56615) in
+        the slot: noted new at the seller (sm_note_new: nat +0, role from +26, q16 = min(784, value +32 x 16), born
+        BORN_MISSING + season - 1, SM_F_GEN), the slot = the game's record (not blank, not the shipped record), the
+        seller 16 in SmWorld; the bought player exists once: only in the human club (SmWorld + careerTeam, no cached
+        CPU record shows him);
+    (b) a 17+ seller with 4.0.6 cpurefill FROM SQUAD: one of its XTRA players (in SmWorld at the seller) written over the
+        invented one: he stays the seller's (no new player, hown), the slot = his record, the bought player exists once;
+    (c) the red twin (-DMKT_RED_BUY, 088157a's mkt_buy_end: the seller rewritten from SmWorld) FAILs vector (a)'s checks."""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    import rules
+    ROLE8 = (0, 1, 1, 1, 2, 2, 2, 3)
+
+    def vec(T, xtra):
+        """one purchase from a seller (xtra False: made a 16-man club; True: a 17+ club, FROM SQUAD); the failed checks"""
+        P = T.pls()
+        bad = []
+        k = next(i for i in range(2, len(T.recs)) if len(T.who(T.recs[i])) - 1 > 16 and not T.who(T.recs[i])[None])
+        c = T.recs[k]
+        xt = lambda s: T.ref(T.word[c][0] << 16 | T.word[c][1] << 5 | s)
+        w = T.who(c)
+        hidden = [w[T.key(xt(s))] for s in range(16, 30) if xt(s) and T.key(xt(s)) in w]
+        assert hidden, 'no XTRA player in SmWorld at the seller'
+        if not xtra:
+            for p in hidden:                            # (the hidden players released: a 16-man seller)
+                assert T.note(p, -1, c) == 0
+            assert len(T.squad(c)) == 16, len(T.squad(c))
+        t = T.get(k)
+        xs = next(s for s in range(16) if t[76 + 38 * s + 3] and T.key(t[76 + 38 * s:114 + 38 * s]) in w)
+        px = w[T.key(t[76 + 38 * xs:114 + 38 * xs])]
+        pe = hidden[0]
+        erec = T.rec_of(pe) if xtra else None
+        sq0, np0, n0 = T.squad(c), len(T.pls()), (T.cnt('hnew'), T.cnt('hown'))
+        season = struct.unpack('<I', T.h.rd(T.x + 4 + SEASON_AT, 4))[0]
+        sx, xrec, rv = T.buy(k, xs, repl=erec)
+        P = T.pls()
+        slot = T.get(k)[76 + 38 * xs:114 + 38 * xs]
+        if rv != (1, 1):
+            bad.append(f'hooks {rv} trrc {T.cnt("trrc")}')
+        if not slot[3]:
+            bad.append('the slot blank')
+        if T.key(slot) == T.key(xrec):
+            bad.append('the slot = the shipped (bought) record')
+        if bytes(slot) != bytes(T.pre[76 + 38 * xs:114 + 38 * xs]):
+            bad.append('the slot != the game\'s record')
+        cached = sum(T.key(r[76 + 38 * s:114 + 38 * s]) == T.key(xrec) for r in (T.get(i) for i in range(1, len(T.recs)))
+                     for s in range(16) if r[76 + 38 * s + 3])
+        ours = sum(T.key(T.slot(s)) == T.key(xrec) for s in range(32) if T.slot(s)[3])
+        if P[px][4] != T.old or cached or ours != 1 or T.hp()[sx] != px:
+            bad.append(f'the bought player not once in the human club (SmWorld {P[px][4]}, cached {cached}, ours {ours})')
+        new = sorted(set(T.squad(c)) - set(sq0))
+        if xtra:
+            if new or len(P) != np0 or (T.cnt('hnew'), T.cnt('hown')) != (n0[0], n0[1] + 1) or P[pe][4] != c \
+                    or T.key(slot) != T.key(erec) or T.squad(c) != sorted(set(sq0) - {px}):
+                bad.append(f'FROM SQUAD: new {new} hown {T.cnt("hown")} pe at {P[pe][4]}')
+        else:
+            g = slot
+            want = (g[0], rules.BORN_MISSING + season - 1, min(784, g[32] * 16), c, ROLE8[g[26] >> 5])
+            got = [(P[p][1], P[p][2], P[p][3], P[p][4], P[p][6]) for p in new]
+            if got != [want] or not P[new[0]][7] & 1 or (T.cnt('hnew'), T.cnt('hown')) != (n0[0] + 1, n0[1]) \
+                    or len(T.squad(c)) != 16:
+                bad.append(f'the invented player not noted new at the seller: {got} want {want}, n {len(T.squad(c))}')
+        if (T.dirty(), T.cnt('touch')) != (0, 0):
+            bad.append(f'dirty {T.dirty()} touch {T.cnt("touch")}')
+        return bad, T.cnt('swdone')
+
+    out = []
+    T = _Trade().start()
+    bad, sw = vec(T, False)
+    assert not bad and sw == 0, ('(a)', bad, sw)
+    out.append('(a) 16-man seller: invented player noted new (q = value x 16, BORN_MISSING), slot kept, X once')
+    T.start()
+    bad, sw = vec(T, True)
+    assert not bad and sw == 0, ('(b)', bad, sw)
+    out.append('(b) 17+ seller FROM SQUAD: XTRA player kept at the seller (hown), no new player, X once')
+    R = _Trade(red=True).start()
+    bad, sw = vec(R, False)
+    assert bad and sw == 1, ('(c) the red twin passed vector (a)', bad, sw)
+    out.append(f'(c) red twin (seller rewritten from SmWorld) FAILs (a): {"; ".join(bad)}')
+    R.start()
+    bad, _ = vec(R, True)
+    out.append(f'red twin on (b): {"; ".join(bad) if bad else "passes (the frame put the same XTRA player there)"}')
     return True, '; '.join(out)

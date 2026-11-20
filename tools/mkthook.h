@@ -71,8 +71,13 @@ typedef struct {
     int jobrc;                          /* (the last job change error, MKT_E_*; 0 none) */
     uint32_t only;                      /* the sweep's filter (the BUY / SALE hooks): a team word + 1 - only that club's
                                            cached copies are rewritten; 0: every record */
-    uint32_t touch;                     /* a purchase noted, its seller's rewrite pending until the game's own tail has
-                                           run (mkt_buy -> mkt_buy_end): the seller's team word + 1 | MKT0.dirty << 17 */
+    uint32_t touch;                     /* a purchase of a seller's slot < 16 noted, the game's replacement pending
+                                           until its own tail has run (mkt_buy -> mkt_buy_end): the seller's team word
+                                           + 1 | MKT0.dirty << 17 | the slot << 18 */
+    uint32_t tkey;                      /* (while touch is set: the bought record's identity, mkt_kfnv) */
+    uint32_t hnew, hown;                /* the game's replacements noted (MC 20/11 ruling 4): an invented player ->
+                                           sm_note_new at the seller; a seller's own player moved into the slot (4.0.6
+                                           cpurefill FROM SQUAD) -> already the seller's, nothing to write */
     uint32_t rmskip;                    /* (a sale noted: the removal that ends it has nothing to note) */
     uint32_t hmiss;                     /* purchases the resolver gave no pid (a player from outside the world, a slot
                                            the caches show but SmWorld does not): hpid stays SM_PID_NONE, never guessed */
@@ -92,7 +97,7 @@ int mkt_h3_sweep(uint32_t fresh);       /* (mkth3.c; 0.. the clubs rewritten, or
 int mkt_job_begin(const uint8_t *ct, uint32_t team);   /* (mkth3.c, h1: before cseg_5A6A1's write-back) */
 int mkt_job_end(const uint8_t *ct);                    /* (mkth3.c, H3-job: after cseg_5DB56, the new club) */
 int mkt_buy(const uint8_t *ct, const uint8_t *sr, uint32_t team, uint32_t slot, int32_t price);   /* (mkth3.c part 6: */
-int mkt_buy_end(void);                                 /*  the human's purchase, before / after the game's tail; */
+int mkt_buy_end(const uint8_t *sr);                    /*  the human's purchase, before / after the game's tail; */
 int mkt_sale(const uint8_t *ct, uint32_t buyer, uint32_t slot, int32_t price);   /* his sale (buyer: a team word) or any
                                                           removal (MKT_NOKEY: a free agent) of careerTeam's slot */
 int mkt_callup(const uint8_t *ct, const uint8_t *sr, uint32_t team, uint32_t slot);   /* (a B-team call-up: human2) */

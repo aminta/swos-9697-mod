@@ -307,6 +307,18 @@ def h3_patch(p, ext, flags, at):
     return end
 
 
+def fixups_over(p, objn, off, n):
+    """the single-source fixups whose 4-byte field overlaps objn:off..off+n (LEPatch.target asserts when there is none,
+    so it cannot test for absence): -> [source offsets]"""
+    import struct
+    out = []
+    for s in range(off - 3, off + n):
+        gp, po = p._page(objn, s)
+        if any(not r[0] & 0x20 and struct.unpack_from('<h', r, 2)[0] == po for r in p.recs[gp]):
+            out.append(s)
+    return out
+
+
 def xtb_site(p):
     """the XTRA block cache (MC 21/11 item 3): xtra.py's xt_block (obj1; its first 5 bytes the pushes of ebx, ecx, edx,
     esi, edi, no fixup in them, no jump into them: mkt_xtb_s replays them) and its xcache (NC 4 entries of 4 + MAXE_ x 38
@@ -315,7 +327,7 @@ def xtb_site(p):
     assert 'xt_block' in xtra.LABELS, 'mkth3 XTRA: no xtra.py in this build (a market build has it)'
     xt, xc = xtra.LABELS['xt_block'], xtra.LABELS['xcache']
     assert bytes(p.get(1, xt, 5)) == b'\x53\x51\x52\x56\x57', ('mkth3 XTRA: xt_block\'s entry', bytes(p.get(1, xt, 8)).hex())
-    assert not any(p.target(1, xt + i) for i in range(5)), 'mkth3 XTRA: a fixup in xt_block\'s first 5 bytes'
+    assert not fixups_over(p, 1, xt, 5), ('mkth3 XTRA: a fixup in xt_block\'s first 5 bytes', fixups_over(p, 1, xt, 5))
     assert (xtra.NC, xtra.ENT, xtra.MAX_EXTRA) == (4, 4 + 14 * 38, 14), ('mkth3 XTRA: xcache != MKT_XENT', xtra.NC, xtra.ENT)
     return {'xt_block': xt, 'xcache': xc}
 

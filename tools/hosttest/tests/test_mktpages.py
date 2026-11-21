@@ -107,3 +107,23 @@ def test_mktpages_load_prev():
         trailer.LABELS.clear()
         trailer.LABELS.update(old)
     return True, f'LoadFile + tc_lfile ({mkthook.TC_LFILE_SHA}) accepted; 3 other targets and tc_lfile without trailer refused'
+
+
+def test_mktpages_fixups_over():
+    """mkthook.fixups_over (66ceb5e's xtb_site used LEPatch.target, which asserts when there is NO fixup - every market
+    release build FAILed at xt_block): [] for a site with no fixup; a fixup field overlapping the 5 bytes (starting 3
+    before, inside, at the last byte) is reported; one ending just before / starting just after is not"""
+    import struct
+
+    class P:
+        def __init__(self, at):
+            self.recs = [[struct.pack('<BBhBI', 7, 0x10, a, 1, 0) for a in at]]
+
+        def _page(self, objn, off):
+            return 0, off
+    xt = 0x100
+    assert mkthook.fixups_over(P([]), 1, xt, 5) == []
+    assert mkthook.fixups_over(P([xt - 4, xt + 5]), 1, xt, 5) == [], 'a fixup outside the 5 bytes reported'
+    for a in (xt - 3, xt, xt + 4):
+        assert mkthook.fixups_over(P([a]), 1, xt, 5) == [a], ('a fixup at', hex(a), 'not reported')
+    return True, 'no fixup -> [] (no assert); fields at xt-3 / xt / xt+4 reported; xt-4 / xt+5 not'

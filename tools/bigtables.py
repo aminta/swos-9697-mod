@@ -43,6 +43,28 @@ def nt_files(nats=None):
     return out
 
 
+EXT_BASE = 2620                 # 4.3 (MC 21/11, option C): the extension range for NEW clubs, above the NT globals 2409..2619; saved in the
+EXT_N_CAP = 256                 # trailer's BX / UX items (not in the 80-record area). Explicit bases per pack + tools/extledger.json (never renumbered).
+
+
+def ext_files(packs=None):
+    """[(physical file, base, count, pack id)] of the club packs' files numbered from EXT_BASE up (4.3 extension clubs), in file order
+    (packs: the Packs, default the build's own - the host tests pass fixtures)."""
+    import mkseason
+    out = []
+    for pk in (mkseason.packs() if packs is None else packs):
+        for key, (f, base) in sorted(pk.files.items(), key=lambda kv: kv[1][0]):
+            if base >= EXT_BASE:
+                out.append((f, base, pk.count.get(key, 0), pk.meta.get('id')))
+    return out
+
+
+def ext_n(packs=None):
+    """The extension range's used size: highest ext global + 1 - EXT_BASE (0 without extension clubs)."""
+    ex = ext_files(packs)
+    return max([b + c for _, b, c, _ in ex] + [EXT_BASE]) - EXT_BASE
+
+
 def tail_sizes(nats=None):
     """The in-memory tables claimed in the obj2 tail (obj2tail): [] unless the 211-NT data is in the build (then both tables, the
     LIMIT_ALL + 4 bytes each; a 4.x build keeps them in the area's pages, byte-identical)."""
@@ -54,6 +76,9 @@ def limit_all(nats=None):
     """The in-memory tables' size: LIMIT_CLUBS, or just past the highest NT global when the 5.0 NT data is in the build."""
     nt = nt_files(nats)
     top = max([b + c for _, b, c in nt] + [LIMIT_CLUBS])
+    ex = ext_files()
+    if ex:                                      # (4.3: the extension clubs sit above the NT range)
+        top = max(top, EXT_BASE + ext_n())
     assert top <= LIMIT_ALL_MAX, f'LIMIT_ALL {top} > {LIMIT_ALL_MAX}: the per-global C arrays (gplay.c pg_pend, ctgame.c CG_TAB) are too small'
     return top
 

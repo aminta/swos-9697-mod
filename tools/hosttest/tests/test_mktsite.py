@@ -338,7 +338,10 @@ def test_mktsite_sale():
     careerTeam's slot removed by the game's cseg_52EA6. Item 3: the buyer cached twice, the market's code reads only
     the copy the game wrote (0 reads of the other), with the game writing currentTeam or the first cache entry (there
     with the line-up reversed). (The assert's own red twin, -DMKT_RED_PICK, cannot be linked -DMKT_SITES - mkth3.c's
-    #error, never in an exe: test_mktbin_sale_stale runs it on the host image)"""
+    #error, never in an exe: test_mktbin_sale_stale runs it on the host image)
+    The written copy's read count is the compiler's, not a rule: 131 before 66ceb5e, 18 since (mkt_same / mkt_sr_file
+    noinline). MC 21/11 point 2, proven on 3fa0132 with both attributes removed (nothing else changed, same input):
+    131 / stale 0 in both cases again; with them 18 / stale 0. Only 'stale 0' and 'written > 0' are asserted."""
     if not M._have_w5():
         return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
     out = []

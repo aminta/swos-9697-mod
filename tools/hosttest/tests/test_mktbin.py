@@ -2252,7 +2252,7 @@ class _Trade:
     NONE = 0xFFFFFF
     FIELDS = ('jobs', 'hbuy', 'hsell', 'hmatch', 'jobrc', 'swruns', 'swdone', 'swrc', 'hmiss', 'trrc', 'only', 'touch',
               'rmskip', 'hnew', 'hown', 'h.hpid', 'hgone', 'hgmiss', 'hgfull', 'gpick', 'gslot', 'gpid', 'hgslot',
-              'w.ngame', 'w.game_cap', 'w.game', 'hgret')
+              'w.ngame', 'w.game_cap', 'w.game', 'hgret', 'hdir0', 'ddir', 'w.cl')
 
     def __init__(self, red=False):
         """red: the image built with -DMKT_RED_BUY (088157a's mkt_buy_end: the seller rewritten from SmWorld); a string:
@@ -2350,6 +2350,10 @@ class _Trade:
     slot = lambda self, s: bytes(self.h.rd(self.pct + 76 + 38 * s, 38))
     shown = lambda self, k: {self.key(t[76 + 38 * s:114 + 38 * s]) for t in (self.get(k),) for s in range(16) if t[76 + 38 * s + 3]}
 
+    def cash(self, c):
+        """SmWorld club c's cash (SmClub 160 B on i486: cash at +0)"""
+        return struct.unpack('<i', self.h.rd(self.h.u32(self.x + self.O['w.cl']) + 160 * c, 4))[0]
+
     def poke_fa(self, pid, season):
         """SmWorld: player pid's fa_since (the season he became a free agent)"""
         W = self.x + 4
@@ -2404,7 +2408,7 @@ class _Trade:
         return self.h.rd(self.tb, 684)
 
     # --- the game's steps ------------------------------------------------------------------------------------------
-    def buy(self, k, xs, hook=True, team=None, repl=None):
+    def buy(self, k, xs, hook=True, team=None, repl=None, price=0):
         """the human buys cache entry k's slot xs (>= 16: its shipped XTRA record): cseg_56379 flags the seller's record
         (+26 bit 2, +33..+36 0) and copies it into the lowest free careerTeam slot; [mkt_buy]; cseg_56615 writes an
         invented replacement over the seller's slot (repl: then 4.0.6 cpurefill FROM SQUAD writes that XTRA record over
@@ -2424,7 +2428,7 @@ class _Trade:
         ct = self.ct()
         s = next(i for i in range(32) if not ct[76 + 38 * i + 3])
         h.uc.mem_write(self.pct + 76 + 38 * s, bytes(r))
-        r1 = h.call(self.S['mkt_buy'], self.pct, at, self.tw(c) if team is None else team, xs, 0) if hook else None
+        r1 = h.call(self.S['mkt_buy'], self.pct, at, self.tw(c) if team is None else team, xs, price) if hook else None
         if xs < 16:
             self.inv += 1
             g = bytearray(r)
@@ -2443,7 +2447,7 @@ class _Trade:
             or [i for i in range(16) if t[76 + 38 * i + 3] and t[76 + 38 * i + 26] >> 5]
         return max(i for i in same if t[76 + 38 * i + 32] == min(t[76 + 38 * j + 32] for j in same))
 
-    def sale(self, s, k, hook=True, at=None):
+    def sale(self, s, k, hook=True, at=None, price=0):
         """the human sells careerTeam's slot s to cache entry k: cseg_56129's search picks the buyer's lowest-value
         player of his position (the last on a tie, as its `cmp D3, al; jb`), [mkt_sale_pick: that slot and its record,
         before the copy], writes him there (its number kept, +26 bit 2, +33..+37 0); [mkt_sale]; cseg_52EA6 [mkt_sale:
@@ -2461,7 +2465,7 @@ class _Trade:
         y[33:38] = bytes(5)
         h.uc.mem_write(base + 76 + 38 * b, bytes(y))
         self.pre = self.get(k)
-        r1 = h.call(self.S['mkt_sale'], self.pct, self.tw(self.recs[k]), s, 0) if hook else None
+        r1 = h.call(self.S['mkt_sale'], self.pct, self.tw(self.recs[k]), s, price) if hook else None
         return r1, self.free(s, hook)
 
     def free(self, s, hook=True):
@@ -3254,3 +3258,123 @@ def test_mktbin_sale_stale():
     assert reads[stale] > 0, ('the assert never fires: the red twin did not read the stale copy', reads)
     out.append(f'red twin (mkt_gone) reads the stale copy {reads[stale]} times: the assert fires')
     return True, '; '.join(out)
+
+
+# ---- the deal's direction and its fee (MC 21/11): mkt_deal at the deal's entry, mkt_leg per leg -------------------
+FEE = 1234                                      # (an offerAmount: the game's unit, passed as it is)
+
+
+def _deal_legs(T, kind, shared):
+    """the legs of one 3-leg deal on club k, in the game's order (cseg_592D5 / cseg_55F53):
+    'buy' - we buy X (k's slot xs = [dseg_17A6CE]) giving our A ([17A6D2]) and B ([17A6D4]): BUY X, SALE A, SALE B;
+    'sale' - k buys our Y (our slot ys = [17A6CE]) giving its C ([17A6D2]) and D ([17A6D4]): BUY C, SALE Y, BUY D.
+    shared: the part-exchange player A / C at the main player's slot number (the old ambiguity). Returns (k, main slot,
+    [(leg kind, slot, pid)]) with the players' pids (SmWorld), main first among its kind"""
+    hp, P = T.hp(), T.pls()
+    ours = [s for s in range(16) if hp[s] != T.NONE and P[hp[s]][6] in (1, 2, 3)]
+    for k in range(2, len(T.recs)):
+        c = T.recs[k]
+        t, w = T.get(k), T.who(c)
+        if w[None] or len(T.squad(c)) > 26:
+            continue
+        theirs = [s for s in range(16) if t[76 + 38 * s + 3] and T.key(t[76 + 38 * s:114 + 38 * s]) in w]
+        pid = lambda s: w[T.key(t[76 + 38 * s:114 + 38 * s])]
+        if kind == 'buy':
+            xs = next((s for s in theirs if s in ours or not shared), None)
+            if xs is None:
+                continue
+            a = xs if shared else next(s for s in ours if s != xs)
+            b = next(s for s in ours if s != a)
+            return k, xs, [('buy', xs, pid(xs)), ('sale', a, hp[a]), ('sale', b, hp[b])]
+        ys = next((s for s in ours if s in theirs or not shared), None)
+        if ys is None:
+            continue
+        cs = ys if shared else next(s for s in theirs if s != ys)
+        yp = T.ct()[76 + 38 * ys + 26] >> 5     # (D at another position than Y: cseg_56129 writes Y over one of the
+        ds = next((s for s in theirs if s != cs and t[76 + 38 * s + 26] >> 5 != yp), None)   # buyer's same-position
+        if ds is None:                          #  players - over D himself, the game would then sell Y back)
+            continue
+        return k, ys, [('buy', cs, pid(cs)), ('sale', ys, hp[ys]), ('buy', ds, pid(ds))]
+    raise AssertionError(('no club for the deal', kind, shared))
+
+
+def _deal_vec(T, kind, shared, fee=FEE):
+    """one deal through the hooks' C as the sites call it: mkt_deal(direction, main slot, fee) at the entry, each leg's
+    price = mkt_leg(its kind, its slot) given to mkt_buy / mkt_sale, mkt_deal(0) at the return; fee 0 = the control (no
+    deal: every leg 0, the sites before MC 21/11). Returns (facts, failed checks)"""
+    S = T.S
+    k, main, legs = _deal_legs(T, kind, shared)
+    c, hc = T.recs[k], T.old
+    cash0, n0 = (T.cash(c), T.cash(hc)), {f: T.cnt(f) for f in ('hbuy', 'hsell', 'hgone', 'hgmiss', 'hmiss', 'trrc', 'hdir0')}
+    if fee:
+        T.h.call(S['mkt_deal'], MKT_DBUY if kind == 'buy' else MKT_DSALE, main, fee)
+    got = []
+    for lk, slot, pid in legs:
+        price = T.h.call(S['mkt_leg'], MKT_DBUY if lk == 'buy' else MKT_DSALE, slot) if fee else 0
+        got.append(price)
+        if lk == 'buy':
+            T.buy(k, slot, price=price)
+        else:
+            T.sale(slot, k, price=price)
+    if fee:
+        T.h.call(S['mkt_deal'], 0, 0, 0)
+    P = T.pls()
+    f = dict(k=k, main=main, legs=legs, fees=got, cash=(T.cash(c) - cash0[0], T.cash(hc) - cash0[1]),
+             clubs=[P[p][4] for _, _, p in legs], d={x: T.cnt(x) - v for x, v in n0.items()}, hp=T.hp())
+    bad = []
+    want = [fee, 0, 0] if kind == 'buy' else [0, fee, 0]
+    if got != want:
+        bad.append(f'fees {got}, want {want} (main slot {main}, legs {[(a, s) for a, s, _ in legs]})')
+    wc = (fee, -fee) if kind == 'buy' else (-fee, fee)
+    if f['cash'] != wc:
+        bad.append(f'cash moved {f["cash"]} (seller / buyer {c}, human {hc}), want {wc}')
+    wl = [hc, c, c] if kind == 'buy' else [hc, c, hc]
+    if f['clubs'] != wl:
+        bad.append(f'clubs after {f["clubs"]}, want {wl}')
+    if T.cnt('ddir'):
+        bad.append(f'ddir {T.cnt("ddir"):#x} after the deal')
+    return f, bad
+
+
+MKT_DBUY, MKT_DSALE = 1, 2
+
+
+def test_mktbin_deal():
+    """MC 21/11: the deal's direction decides its main leg. 3-leg deals both ways (we buy X giving our A and B; a CPU
+    club buys our Y giving its C and D), each with and without a part-exchange player at the main player's slot number
+    (the old ambiguity): main = the right player with fee = offerAmount (the game's unit, as it is), the other legs 0;
+    each player noted once (at the club the deal sends him to), the money only on the main leg (seller +fee, buyer
+    -fee in SmWorld); against the control (the same legs, no deal: every price 0) hpid, hbuy / hsell / hgone / hgmiss /
+    hmiss and every player's club are the same. A leg outside a deal (and after one: the direction cleared): 0 and
+    hdir0 +1. Red twin -DMKT_RED_DIR (the old rule: D1 == [dseg_17A6CE], no direction) FAILs the shared-slot cases"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    out = []
+    for kind in ('buy', 'sale'):
+        for shared in (False, True):
+            T, C = _Trade().start(), _Trade().start()
+            f, bad = _deal_vec(T, kind, shared)
+            g, gbad = _deal_vec(C, kind, shared, fee=0)
+            assert not bad, (kind, shared, bad)
+            PT, PC = T.pls(), C.pls()
+            same = (f['clubs'] == g['clubs'] and f['hp'] == g['hp'] and PT.keys() == PC.keys()
+                    and all(PT[p][4] == PC[p][4] for p in PT)
+                    and {x: v for x, v in f['d'].items() if x != 'hdir0'} == {x: v for x, v in g['d'].items() if x != 'hdir0'})
+            assert same, (kind, shared, 'not as the control', f['d'], g['d'])
+            assert f['d']['hdir0'] == 0, (kind, shared, 'hdir0 inside the deal', f['d'])
+            out.append(f'{kind}{" shared slot " + str(f["main"]) if shared else ""}: fees {f["fees"]}')
+    T = _Trade().start()
+    k, xs, legs = _deal_legs(T, 'buy', False)
+    r = [T.h.call(T.S['mkt_leg'], MKT_DBUY, xs)]
+    T.h.call(T.S['mkt_deal'], MKT_DBUY, xs, FEE)
+    T.h.call(T.S['mkt_deal'], 0, 0, 0)
+    r.append(T.h.call(T.S['mkt_leg'], MKT_DBUY, xs))
+    assert r == [0, 0] and T.cnt('hdir0') == 2, ('a leg outside a deal / after it', r, T.cnt('hdir0'))
+    out.append('outside / after a deal: 0, hdir0 +2')
+    red = []
+    for kind in ('buy', 'sale'):
+        R = _Trade(red='-DMKT_RED_DIR').start()
+        _, bad = _deal_vec(R, kind, True)
+        assert bad, ('red twin -DMKT_RED_DIR passes the shared slot', kind)
+        red.append(f'{kind}: {bad[0]}')
+    return True, '; '.join(out) + '; red twin (-DMKT_RED_DIR) FAILs: ' + ' | '.join(red)

@@ -3,7 +3,9 @@ relocated into the Unicorn Host (tools/hosttest/emu.py relocate) beside the hook
 (-DMKT_SITES: the pseudo registers, careerTeam, selTeamNumber, the team cache = the relocated game's own variables) and
 MARKET.BIN. The game's own cseg_56129 (a sale) and cseg_52588 (the pre-match trim) run with the hooks patched in at the
 mod's sites (mkthook.trade_sites: pick, SALE, removal). What stands in for the game:
-- careerTeam / the team cache / currentMatchPlayers / careerNumPlayers: written by the test (a World 2026-27 career,
+- careerTeam / the team cache / currentMatchPlayers / careerNumPlayers / the season's wage charges (dseg_D6CA2, a
+  divisor in a bought player's wage) / the deal's variables (teamOffering, offerAmount, dseg_17A6CE..D4,
+  numExtraPlayersWanted): written by the test (a World 2026-27 career,
   test_mktbin._Trade's data); the team cache = selTeamsPtr -> the 22 clubs' records, so GetTeamPointer finds the buyer
   in FindTeamInCache and never reaches SearchTeamInTmdFile / LoadTeamFile (asserted: no int 21h / int 31h / int 3 is
   executed in the game's code);
@@ -88,6 +90,28 @@ def _game(lang='ITALIAN'):
                                         d1[tr['sale'] - 0x260:tr['sale']], re.S)]
     assert len(m) == 1, ('cseg_56129 entry', m)
     g['s56129'] = tr['sale'] - 0x260 + m[0]
+    ds = mkthook.deal_sites(p)                  # (MC 21/11: the deals' one call each, offerAmount, dseg_17A6CE)
+    g.update(ds, sold_target=tr['sold'] + 5 + struct.unpack_from('<i', d1, tr['sold'] + 1)[0])
+    # cseg_55F53's legs: `mov ax, teamOffering; mov [D0], ax; mov ax, [slot var]; mov [D1], ax; call` - the part-exchange
+    # variables dseg_17A6D2 / 17A6D4 (its BUY legs), numExtraPlayersWanted (`mov ax, it; or ax, ax; jns`)
+    f = ds['sale_fn']
+    legs = [(struct.unpack('<I', m.group(1))[0], struct.unpack('<I', m.group(2))[0])
+            for m in re.finditer(rb'\x66\xa1(.{4})\x66\xa3' + _pk(D0) + rb'\x66\xa1(.{4})\x66\xa3' + _pk(D0 + 4) + rb'\xe8',
+                                 d1[f:f + 0x240], re.S)]
+    assert len({t for t, _ in legs}) == 1, ('cseg_55F53 teamOffering', legs)
+    g['toff'] = legs[0][0]
+    vs = [v for _, v in legs]                   # (code order: 17A6D2 (BUY), 17A6CE (SALE), 17A6CE, 17A6D4, ...)
+    assert vs[1] == ds['main'] and vs[0] != ds['main'], ('cseg_55F53 legs', [hex(v) for v in vs])
+    g['px1'] = vs[0]
+    g['px2'] = next(v for v in vs if v not in (vs[0], ds['main']))
+    m = _one(rb'\x66\xa1(.{4})\x66\x0b\xc0\x79', d1[f:f + 0x240], 'cseg_55F53 numExtraPlayersWanted')
+    g['nx'] = struct.unpack('<I', m.group(1))[0]
+    # cseg_5E345 (a bought player's wage): `movzx ebx, dseg_D6CA2; div ebx` - the season's wage charges (ffp.py), 0 in a
+    # bare image: the test writes a season's count
+    v = {struct.unpack('<I', m.group(1))[0] for m in re.finditer(rb'\xbb\x60\x00\x00\x00\xf7\xe3\xa3' + _pk(D0) +
+                                                               rb'\xa1' + _pk(D0) + rb'\x0f\xb7\x1d(.{4})\xf7\xf3', d1, re.S)}
+    assert len(v) == 1, ('cseg_5E345 dseg_D6CA2', v)
+    g['charges'] = v.pop()
     b1 = EXE_AT
     b2 = (b1 + p.le.obj(1).vsize + 0xFFFF) & ~0xFFFF
     o1, o2, _ = emu.relocate(exe, b1, b2)
@@ -98,7 +122,7 @@ class _Site(M._Trade):
     """test_mktbin._Trade's career (World 2026-27 at club old, the same 22 clubs), here in the relocated game's memory:
     the hooks' image linked with -DMKT_SITES on the game's real addresses"""
 
-    def __init__(self, lang='ITALIAN'):
+    def __init__(self, lang='ITALIAN', rm_hook=True):
         M._Trade.__init__(self)                 # (its data; its host image replaced below)
         g, b1, b2, o1, o2 = _game(lang)
         self.g, self.b1, self.b2 = g, b1, b2
@@ -107,12 +131,15 @@ class _Site(M._Trade):
         ext = dict(M.SITE_EXT, MKT_ACPP=M.H2_ACPP, MKT_D0=R(g['D0']), MKT_REGS=R(g['D0']), MKT_CT=R(g['ct']),
                    MKT_SEL=R(g['sel']), MKT_SELP=R(g['selptr']), MKT_NSEL=R(g['nsel']), MKT_CURN=R(g['ctn']),
                    MKT_CURT=R(g['curt']), MKT_A0=R(g['A0']), MKT_GETPLAYER=b1 + g['getplayer'] - B.LOADER_AT,
-                   MKT_SALE_PREV=b1 + g['rm'] - B.LOADER_AT, MKT_RM_PREV=RM_PREV)
-        img, syms, end = B.loader_image(('-DMKT_SITES',), B.ROOTS + ['mkt_pick_s', 'mkt_sale_s', 'mkt_rm_s'], ext)
+                   MKT_SALE_PREV=b1 + g['rm'] - B.LOADER_AT, MKT_RM_PREV=RM_PREV,
+                   MKT_SOLD_PREV=b1 + g['sold_target'] - B.LOADER_AT, MKT_OFFER=R(g['offer']), MKT_MAIN=R(g['main']),
+                   MKT_DEALS_PREV=b1 + g['sale_fn'] - B.LOADER_AT, MKT_DEALB_PREV=b1 + g['buy_fn'] - B.LOADER_AT)
+        img, syms, end = B.loader_image(('-DMKT_SITES',), B.ROOTS + ['mkt_pick_s', 'mkt_sale_s', 'mkt_rm_s', 'mkt_sold',
+                                                                      'mkt_deal_s', 'mkt_deal_b', 'mkt_hpid'], ext)
         img = bytearray(img)
         img[RM_PREV:RM_PREV + 7] = b'\x66\xa1' + struct.pack('<I', b2 + g['sel']) + b'\xc3'   # (mov ax, selTeamNumber; ret)
         import mkthook
-        self.O = mkthook.ctx_off(*self.FIELDS, 'gat')
+        self.O = mkthook.ctx_off(*self.FIELDS, 'gat', 'dslot', 'dfee')
         self.h = h = B.Host(B.market_bin(), (bytes(img), syms, end))
         for k, v in self.files.items():
             h.dos_files['DATA\\' + k.upper()] = bytes(v)
@@ -130,11 +157,16 @@ class _Site(M._Trade):
         h.uc.mem_write(A(g['ctn']), struct.pack('<H', 0xFFFF))
         for k in ('nat', 'train'):
             h.uc.mem_write(A(g[k]), b'\0\0')
+        h.uc.mem_write(A(g['charges']), struct.pack('<H', 34))     # (a season's wage charges: a 34-match league)
         # the hooks patched in at the mod's sites (mkthook.h3_patch's branches)
         call = lambda at, fn, n=5: h.uc.mem_write(b1 + at, b'\xe8' + struct.pack('<i', fn - (b1 + at + 5)) + b'\x90' * (n - 5))
         call(g['pick'], syms['mkt_pick_s'])
         call(g['sale'], syms['mkt_sale_s'])
-        call(g['rm'], syms['mkt_rm_s'], 6)
+        if rm_hook:                             # (False: the red twin of the removal site - the game's code alone)
+            call(g['rm'], syms['mkt_rm_s'], 6)
+        call(g['sold'], syms['mkt_sold'])
+        call(g['sale_call'], syms['mkt_deal_s'])
+        call(g['buy_call'], syms['mkt_deal_b'])
         self.ints = []                          # (DOS / DPMI calls made from the game's code: none is stubbed - a FAIL;
         for k in ('_dos', '_dpmi'):             #  an int 3 is Host's AssertionError)
             def wrap(f=getattr(h, k), k=k):
@@ -390,3 +422,362 @@ def test_mktsite_trim():
                    f'{" (line-up reversed)" if rev else ""}: removed alone (careerNumPlayers {f["cnp"][0]} -> '
                    f'{f["cnp"][1]}), {"noted SM_FA" if with_pid else "nothing noted"}')
     return True, '; '.join(out)
+
+
+def _deal_vec(T, kind, fee=1234, stub=True):
+    """MC 21/11 on the game's own deal function, called through its stub as the patched call does:
+    'sale' - cseg_55F53 through mkt_deal_s (OffersCommon's call): CPU club kb buys our Y (our slot ys = [dseg_17A6CE])
+    giving its C ([17A6D2]) at kb's slot ys - the main player's slot number (the old ambiguity) - and D ([17A6D4]);
+    'buy' - cseg_592D5 through mkt_deal_b (PlayerOffersOnSelect12's call): we buy kb's X (its slot ys = [17A6CE])
+    giving our A ([17A6D2]) at our slot ys - the same number - and B ([17A6D4]).
+    numExtraPlayersWanted -1, offerAmount = fee. Records the direction state at the deal's entry and every engine
+    sm_note_move (pid, to, price, from_seen). stub False: the twin - the deal function called directly (the direction
+    byte never set). Returns (facts, failed checks)"""
+    h, g, S = T.h, T.g, T.S
+    hp, P = T.hp(), T.pls()
+    ct = T.ct()
+    ours = [s for s in range(16) if hp[s] != T.NONE and P[hp[s]][6] in (1, 2, 3)]
+    for kb in range(2, len(T.recs)):
+        c = T.recs[kb]
+        t, w = T.get(kb), T.who(c)
+        if w[None] or len(T.squad(c)) > 26:
+            continue
+        theirs = [s for s in range(16) if t[76 + 38 * s + 3] and T.key(t[76 + 38 * s:114 + 38 * s]) in w]
+        ys = next((s for s in ours if s in theirs), None)
+        if ys is None:
+            continue
+        if kind == 'sale':                      # (D at another position than Y: cseg_56129 writes Y over a buyer's
+            yp = ct[76 + 38 * ys + 26] >> 5     #  same-position player - over D himself, the game would sell Y back)
+            ds = next((s for s in theirs if s != ys and t[76 + 38 * s + 26] >> 5 != yp), None)
+        else:
+            ds = next((s for s in ours if s != ys), None)
+        if ds is not None:
+            break
+    else:
+        raise AssertionError('no club with a player at one of our slots')
+    pid = lambda s: w[T.key(t[76 + 38 * s:114 + 38 * s])]
+    hc = T.old
+    if kind == 'sale':
+        want = [(pid(ys), hc, 0, c), (hp[ys], c, fee, hc), (pid(ds), hc, 0, c)]   # (C, Y, D)
+        wcash, fn, dirn = (-fee, fee), g['sale_fn'], M.MKT_DSALE
+    else:
+        want = [(pid(ys), hc, fee, c), (hp[ys], c, 0, hc), (hp[ds], c, 0, hc)]   # (X, A, B)
+        wcash, fn, dirn = (fee, -fee), g['buy_fn'], M.MKT_DBUY
+    if not stub:
+        stub = T.b1 + fn
+    tw = T.tw(c)
+    W = lambda k, v: h.uc.mem_write(T.A(g[k]), struct.pack('<H', v & 0xFFFF))
+    W('toff', tw), W('main', ys), W('px1', ys), W('px2', ds), W('nx', -1), W('offer', fee)
+    cash0 = (T.cash(c), T.cash(hc))
+    n0 = {k: T.cnt(k) for k in ('hdir0', 'trrc', 'hbuy', 'hsell')}
+    nm = h.u32(h.u32(T.x) + 8 + 2 * M.NSZ + 4 * 5)       # (the engine's sm_note_move: its calls recorded)
+    from unicorn import UC_HOOK_CODE
+    notes, entry = [], []
+
+    def on_nm(uc, a, sz, d):
+        notes.append(struct.unpack('<Iiii', h.rd(h.reg('esp') + 8, 16)))
+    hk = [h.uc.hook_add(UC_HOOK_CODE, on_nm, begin=nm, end=nm),
+          h.uc.hook_add(UC_HOOK_CODE, lambda uc, a, sz, d: entry.append((T.cnt('ddir'), T.cnt('dslot'), T.cnt('dfee'))),
+                        begin=T.b1 + fn, end=T.b1 + fn)]
+    try:
+        h.call(stub if stub is not True else (S['mkt_deal_s'] if kind == 'sale' else S['mkt_deal_b']))
+    finally:
+        for k in hk:
+            h.uc.hook_del(k)
+    if T.ints:
+        return {}, [f'a DOS / DPMI call in the game code: {[(i, hex(e)) for i, e in T.ints]}']
+    f = dict(kb=kb, ys=ys, entry=entry, notes=notes, cash=(T.cash(c) - cash0[0], T.cash(hc) - cash0[1]),
+             d={k: T.cnt(k) - v for k, v in n0.items()}, ddir=T.cnt('ddir'))
+    bad = []
+    if entry != [(dirn, ys, fee)]:
+        bad.append(f'at the deal\'s entry (ddir, dslot, dfee) {entry}, want [({dirn}, {ys}, {fee})]')
+    if notes != want:
+        bad.append(f'sm_note_move calls {notes}, want {want}')
+    if f['cash'] != wcash:
+        bad.append(f'cash moved {f["cash"]} (club {c}, human {hc}), want {wcash}')
+    wd = {'hdir0': 0, 'trrc': 0, 'hbuy': 2, 'hsell': 1} if kind == 'sale' else {'hdir0': 0, 'trrc': 0, 'hbuy': 1, 'hsell': 2}
+    if f['d'] != wd or f['ddir']:
+        bad.append(f'counters {f["d"]}, ddir after {f["ddir"]:#x}')
+    return f, bad
+
+
+def test_mktsite_deal():
+    """MC 21/11 (the deal's direction) on the game's own deal functions, through their stubs (the patched calls; the BUY
+    legs through mkt_sold at cseg_56379's tail - the game's cseg_56615 after it -, the SALE legs through mkt_pick_s /
+    mkt_sale_s / mkt_rm_s): cseg_55F53 - a CPU club buys our Y giving its C (at Y's slot number) and D; cseg_592D5 - we
+    buy X giving our A (at X's slot number) and B. At the deal's entry the hook has set the direction, [dseg_17A6CE]
+    and offerAmount; the engine gets exactly three notes in the game's order, offerAmount only on the main player's
+    (Y / X), 0 on the part-exchange players', the right club pays it, hdir0 +0, and the direction is clear after the
+    return. Twin: the deal function called without its stub (the direction byte not set) - every leg 0, the vector
+    FAILs and hdir0 counts the three legs. The sites (OffersCommon / PlayerOffersOnSelect12's one call,
+    offerAmount and dseg_17A6CE with their fixups) on all 8 original exes (mkthook.deal_sites' asserts)"""
+    if not M._have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    res = {}
+    for kind in ('sale', 'buy'):
+        T = _Site().start()
+        f, bad = _deal_vec(T, kind)
+        assert not bad, ('real deal', kind, bad, f)
+        res[kind] = f
+    twin = []
+    for kind in ('sale', 'buy'):               # (the twin: the direction byte never set - the deal called directly)
+        T = _Site().start()
+        f, bad = _deal_vec(T, kind, stub=False)
+        assert bad and f['d']['hdir0'] == 3, ('twin with no direction passes', kind, bad, f.get('d'))
+        twin.append(f'{kind}: hdir0 +{f["d"]["hdir0"]}, {bad[0]}')
+    import mkthook
+    from lepatch import LEPatch
+    out = []
+    for d in ('', 'gog'):
+        for lang in ('ITALIAN', 'ENGLISH', 'FRENCH', 'GERMAN'):
+            s = mkthook.deal_sites(LEPatch(os.path.join(M.ORIG, d, lang + '.EXE')))
+            out.append(f'{(d + " ") if d else ""}{lang[:2]} {s["sale_call"]:#x}/{s["buy_call"]:#x}')
+    return True, (f'cseg_55F53, C at Y\'s slot {res["sale"]["ys"]}: entry (MKT_DSALE, {res["sale"]["ys"]}, 1234), notes C 0 / '
+                  f'Y 1234 / D 0, buyer -1234, human +1234; cseg_592D5, A at X\'s slot {res["buy"]["ys"]}: entry (MKT_DBUY, '
+                  f'{res["buy"]["ys"]}, 1234), notes X 1234 / A 0 / B 0, seller +1234, human -1234; direction clear after '
+                  f'both; sites (sale / buy call) ' + ', '.join(out) + '; twin (no direction set) FAILs: ' + ' | '.join(twin))
+
+
+def _keeper_vec(T, nkeep, with_pid):
+    """MC 21/11 (1): cseg_52588's keeper branch on the game's own code. careerTeam made nkeep keepers (other players'
+    position byte moved between keeper and defender, positionAndFace bit 1 cleared on everyone), one keeper marked bit 1
+    (with_pid: a shipped keeper with his pid in hpid, else a trialist keeper the game made, in the last player's slot).
+    3 keepers (cseg_3A110 counts > 2): he is removed, SM_FA if he has a pid, nothing for a trialist, hpid cleared;
+    2 keepers: nothing removed, nothing noted. Returns (facts, failed checks)"""
+    h, g = T.h, T.g
+    hp, P = T.hp(), T.pls()
+    ct = T.ct()
+    if not with_pid:
+        last = max(s for s in range(32) if ct[76 + 38 * s + 3])
+        T.free(last)
+        ct = T.ct()
+        r = bytearray(ct[76:114])
+        r[3:25] = b'NOBODY TRIALIST'.ljust(22, b'\0')
+        r[26] &= 0x1F
+        ct[76 + 38 * last:114 + 38 * last] = r
+    occ = [s for s in range(32) if ct[76 + 38 * s + 3]]
+    pos = lambda s: ct[76 + 38 * s + 26] >> 5
+    for s in occ:
+        ct[76 + 38 * s + 26] &= 0xFD
+    if with_pid:
+        mk = max(s for s in occ if pos(s) == 0 and hp[s] != T.NONE)
+    else:
+        mk = last
+    keep = [mk] + [s for s in occ if pos(s) == 0 and s != mk]
+    out_ = [s for s in occ if pos(s) != 0]
+    while len(keep) > nkeep:                    # (a keeper too many: a defender now)
+        s = keep.pop()
+        ct[76 + 38 * s + 26] = (ct[76 + 38 * s + 26] & 0x1F) | 1 << 5
+    while len(keep) < nkeep:                    # (one too few: an outfield player in goal)
+        s = out_.pop()
+        ct[76 + 38 * s + 26] &= 0x1F
+        keep.append(s)
+    ct[76 + 38 * mk + 26] |= 2
+    T.set_ct(ct)
+    ct0, cnp0 = bytes(ct), T.cnp()
+    W0, h0, c0 = T.pls(), T.hp(), {k: T.cnt(k) for k in ('hsell', 'trrc')}
+    rm = lambda t: dict(D1=t.reg16('D1'))
+    seen = T.run(g['trim'], {g['rm']: rm}, D0=0, D1=5, A0=T.pct)
+    if T.ints:
+        return {}, [f'a DOS / DPMI call in the game code: {[(i, hex(e)) for i, e in T.ints]}']
+    ct1 = h.rd(T.pct, 1292)
+    keys1 = {M._Trade.key(ct1[76 + 38 * t:114 + 38 * t]) for t in range(32) if ct1[76 + 38 * t + 3]}
+    gone = [s for s in occ if M._Trade.key(ct0[76 + 38 * s:114 + 38 * s]) not in keys1]
+    W1, h1 = T.pls(), T.hp()
+    moved = {p: (W0[p][4], W1[p][4]) for p in W0 if p in W1 and W0[p][4] != W1[p][4]}
+    f = dict(mk=mk, nkeep=nkeep, pid=h0[mk] if with_pid else None, rm=[x['D1'] for x in seen], gone=gone, moved=moved,
+             hsell=T.cnt('hsell') - c0['hsell'], cnp=(cnp0, T.cnp()), err=bytes(ct1[76 + 38 * mk + 3:76 + 38 * mk + 9]))
+    bad = []
+    if nkeep > 2:
+        if gone != [mk] or f['rm'] != [mk]:
+            bad.append(f'removed {gone}, cseg_52EA6 D1 {f["rm"]}, the marked keeper {mk}')
+        if with_pid and (moved != {h0[mk]: (T.old, -1)} or f['hsell'] != 1):
+            bad.append(f'keeper with a pid: SmWorld moves {moved}, hsell +{f["hsell"]} (want {h0[mk]} -> SM_FA, +1)')
+        if not with_pid and (moved or f['hsell']):
+            bad.append(f'trialist keeper: SmWorld moves {moved}, hsell +{f["hsell"]} (want none)')
+        if h1[mk] != T.NONE:
+            bad.append(f'hpid[{mk}] still {h1[mk]}')
+    else:
+        if gone or seen or moved or f['hsell'] or h1 != h0:
+            bad.append(f'2 keepers: removed {gone}, cseg_52EA6 entered {f["rm"]}, moves {moved}, hsell +{f["hsell"]}, '
+                       f'hpid changed {h1 != h0}')
+    if T.cnt('trrc') != c0['trrc']:
+        bad.append(f'trrc {T.cnt("trrc")}')
+    return f, bad
+
+
+def test_mktsite_keeper():
+    """MC 21/11 (1): the keeper branch of the game's own cseg_52588 (pre-match trim): a keeper with positionAndFace bit 1
+    among 3 keepers is removed (cseg_52EA6 entered once, D1 = his slot) - noted SM_FA when he has a pid (hsell +1),
+    nothing for a trialist keeper -, his hpid cleared; among 2 keepers he stays: no removal, nothing noted, hpid as it
+    was. Red twin: the removal site not patched (the game's code alone) - the keeper with a pid FAILs (not noted)"""
+    if not M._have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    out = []
+    for nkeep, with_pid in ((3, True), (3, False), (2, True)):
+        T = _Site().start()
+        f, bad = _keeper_vec(T, nkeep, with_pid)
+        assert not bad, ('real cseg_52588 keeper', nkeep, with_pid, bad, f)
+        out.append(f'{nkeep} keepers, {"his pid" if with_pid else "a trialist"} (slot {f["mk"]}): '
+                   + (f'removed, name now {f["err"]!r}, {"SM_FA" if with_pid else "nothing noted"}' if nkeep > 2
+                      else 'kept, nothing noted'))
+    R = _Site(rm_hook=False).start()
+    _, bad = _keeper_vec(R, 3, True)
+    assert bad, 'red twin (no removal site) passes'
+    return True, '; '.join(out) + f'; red twin (removal site not patched) FAILs: {bad[0]}'
+
+
+def test_mktsite_err():
+    """MC 21/11 (2): the trim leaves the removed player's slot with "*ERR* " over his name, not cleared (the game's
+    cseg_52EA6). After the real trim (an outfield player with his pid): the job change's reconciliation (mkt_job_begin:
+    careerTeam's slots by identity), a purchase (mkt_buy: the bought player's slot by identity, a slot with no pid
+    first) and hpid rebuilt (mkt_hpid) never pick the "*ERR* " slot - its hpid stays SM_PID_NONE, the removed player
+    stays a free agent, no note for him; the bought player's pid lands on his own slot. Unicorn counts the market's
+    reads of that slot (it is read, by identity, and never taken)"""
+    if not M._have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    from unicorn import UC_HOOK_MEM_READ
+    T = _Site().start()
+    f, bad = _trim_vec(T, True)
+    assert not bad, ('trim', bad)
+    s1, p1 = f['s1'], f['pid1']
+    at = T.pct + 76 + 38 * s1
+    name = T.h.rd(at + 3, 6)
+    assert name == b'*ERR* ', ('the slot after the trim', name)
+    reads = [0]
+
+    def rd(uc, access, addr, size, value, data):
+        eip = T.h.reg('eip')
+        if at <= addr < at + 38 and any(lo <= eip < hi for lo, hi in MARKET_CODE):
+            reads[0] += 1
+    hk = T.h.uc.hook_add(UC_HOOK_MEM_READ, rd)
+    bad, steps = [], []
+    try:
+        for step in ('job_begin', 'buy', 'hpid'):
+            m0 = {k: T.cnt(k) for k in ('hsell', 'hbuy', 'trrc')}
+            if step == 'job_begin':
+                r = T.h.call(T.S['mkt_job_begin'], T.pct, T.reg16('sel'))
+            elif step == 'buy':
+                k, c, xs, px = M._seller16(T)
+                sx, _, rv = T.buy(k, xs)
+                r = rv
+            else:
+                r = T.h.call(T.S['mkt_hpid'], T.pct)
+            hp, P = T.hp(), T.pls()
+            steps.append((step, r))
+            if hp[s1] != T.NONE:
+                bad.append(f'{step}: hpid[{s1}] (the *ERR* slot) = {hp[s1]}')
+            if P[p1][4] != -1:
+                bad.append(f'{step}: the removed player {p1} at club {P[p1][4]}')
+            if step == 'buy' and (hp[sx] != px or P[px][4] != T.old):
+                bad.append(f'buy: the bought player {px} hpid[{sx}] = {hp[sx]}, club {P[px][4]}')
+            if T.cnt('trrc') != m0['trrc']:
+                bad.append(f'{step}: trrc {T.cnt("trrc")}')
+    finally:
+        T.h.uc.hook_del(hk)
+    assert not bad, ('the *ERR* slot', bad, steps)
+    return True, (f'slot {s1} "*ERR* ...": after job_begin / a purchase (bought player at slot {sx}) / hpid - never '
+                  f'picked (hpid SM_PID_NONE, player {p1} free agent); market reads of it {reads[0]} (identity checks)')
+
+
+def test_mktsite_sellback():
+    """MC 21/11 Q1 (the game's own sell-back, recorded as it is - never fixed): on the game's cseg_55F53 through mkt_deal_s,
+    CPU club kb buys our Y giving its C (another position) and D, D at Y's position and the weakest there (value 0, the
+    last such slot): cseg_56129 writes Y over D, and the next leg ([dseg_17A6D4] = D's slot) buys that slot - Y - back.
+    Asserts: D noted GONE exactly once (sm_note_gone) and in no club / not a free agent; the engine's sm_note_move calls
+    in the game's order - C to us 0, Y to kb offerAmount, Y back to us 0; the final hpid = careerTeam as the game left it
+    (each pid at the slot showing his record; Y's record at exactly one slot - in memory the game's buy-back puts him into
+    the slot his sale freed, his old one, 21/11 dump: Y 2790 back at slot 1, C at slot 30 - with hpid there = Y and his
+    club ours); no orphan pid (every human-club
+    pid of SmWorld in exactly one slot, as before the deal); the counters hbuy +2, hsell +1, hgone +1, hgmiss / hgslot /
+    hmiss / trrc / hdir0 +0"""
+    if not M._have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    from unicorn import UC_HOOK_CODE
+    T = _Site().start()
+    h, g, S = T.h, T.g, T.S
+    fee = 1234
+    hp, P = T.hp(), T.pls()
+    ct = T.ct()
+    ours = [s for s in range(16) if hp[s] != T.NONE and P[hp[s]][6] in (1, 2, 3)]
+    pos = lambda r, s: r[76 + 38 * s + 26] >> 5
+    for kb in range(2, len(T.recs)):
+        c = T.recs[kb]
+        t, w = bytearray(T.get(kb)), T.who(c)
+        if w[None] or len(T.squad(c)) > 26:
+            continue
+        theirs = [s for s in range(16) if t[76 + 38 * s + 3] and T.key(t[76 + 38 * s:114 + 38 * s]) in w]
+        pick = None
+        for ys in ours:
+            same = [s for s in theirs if pos(t, s) == pos(ct, ys)]
+            other = [s for s in theirs if pos(t, s) != pos(ct, ys)]
+            if same and other:
+                pick = (ys, max(same), other[0])
+                break
+        if pick:
+            break
+    else:
+        raise AssertionError('no club for the sell-back')
+    ys, ds, cs = pick
+    t[76 + 38 * ds + 32] = 0                    # (D the weakest at Y's position: cseg_56129's choice)
+    h.uc.mem_write(T.addr[kb], bytes(t))
+    pid = lambda s: w[T.key(t[76 + 38 * s:114 + 38 * s])]
+    py, pc, pd, hc, tw = hp[ys], pid(cs), pid(ds), T.old, T.tw(c)
+    Wv = lambda k, v: h.uc.mem_write(T.A(g[k]), struct.pack('<H', v & 0xFFFF))
+    Wv('toff', tw), Wv('main', ys), Wv('px1', cs), Wv('px2', ds), Wv('nx', -1), Wv('offer', fee)
+    orphan0 = set(T.squad(hc)) - set(hp)
+    keys = ('hbuy', 'hsell', 'hgone', 'hgmiss', 'hgslot', 'hmiss', 'trrc', 'hdir0')
+    n0 = {k: T.cnt(k) for k in keys}
+    tab = h.u32(T.x) + 8 + 2 * M.NSZ
+    nm, ng = h.u32(tab + 4 * 5), h.u32(tab + 4 * 33)
+    moves, gone = [], []
+    hk = [h.uc.hook_add(UC_HOOK_CODE, lambda uc, a, sz, d: moves.append(struct.unpack('<Iiii', h.rd(h.reg('esp') + 8, 16))),
+                        begin=nm, end=nm),
+          h.uc.hook_add(UC_HOOK_CODE, lambda uc, a, sz, d: gone.append(struct.unpack('<Ii', h.rd(h.reg('esp') + 8, 8))),
+                        begin=ng, end=ng)]
+    try:
+        h.call(S['mkt_deal_s'])
+    finally:
+        for k in hk:
+            h.uc.hook_del(k)
+    assert not T.ints, ('a DOS / DPMI call in the game code', T.ints)
+    bad = []
+    t1, ct1, hp1, P1 = T.get(kb), T.ct(), T.hp(), T.pls()
+    if M._Trade.key(t1[76 + 38 * ds:114 + 38 * ds]) == M._Trade.key(t[76 + 38 * ds:114 + 38 * ds]):
+        bad.append('D still in his slot: the setup did not make the game sell Y back')
+    if [x[0] for x in gone] != [pd] or (pd in P1 and P1[pd][4] >= -1):     # (gone: no club, not a free agent)
+        bad.append(f'D ({pd}) noted gone {gone}, club after {P1.get(pd, (None,) * 5)[4]}')
+    want = [(pc, hc, 0, c), (py, c, fee, hc), (py, hc, 0, c)]
+    if moves != want:
+        bad.append(f'sm_note_move calls {moves}, want {want} (C, Y out, Y back)')
+    yk = M._Trade.key(ct[76 + 38 * ys:114 + 38 * ys])
+    dump = [f'py {py}, ys {ys}, Y identity {yk[0]} {bytes(yk[1]).rstrip(bytes(1))!r}; slots with Y\'s identity '
+            f'{[s for s in range(32) if ct1[76 + 38 * s + 3] and M._Trade.key(ct1[76 + 38 * s:114 + 38 * s]) == yk]}']
+    for s in range(32):
+        r = ct1[76 + 38 * s:114 + 38 * s]
+        dump.append(f'  slot {s:2}: {r[0]:3} {bytes(r[3:25]).rstrip(bytes(1))!r:26} hpid {hp1[s]}')
+    if os.environ.get('MKT_SELLBACK_DUMP'):
+        with open(os.environ['MKT_SELLBACK_DUMP'], 'w') as f:
+            f.write('\n'.join(dump) + '\n')
+    ys2 = [s for s in range(32) if ct1[76 + 38 * s + 3] and M._Trade.key(ct1[76 + 38 * s:114 + 38 * s]) == yk]
+    if len(ys2) != 1 or hp1[ys2[0]] != py or P1[py][4] != hc or any(hp1[s] == py for s in range(32) if s not in ys2):
+        bad.append(f'Y: slots showing him {ys2}, hpid there {[hp1[s] for s in ys2]}, slots with his pid '
+                   f'{[s for s in range(32) if hp1[s] == py]}, club {P1[py][4]} (want {hc})')
+    for s in range(32):                         # (every pid at the slot that shows his record)
+        p = hp1[s]
+        if p == T.NONE:
+            continue
+        r = T.rec_of(p) or T.grec(p)
+        if not ct1[76 + 38 * s + 3] or not r or M._Trade.key(r) != M._Trade.key(ct1[76 + 38 * s:114 + 38 * s]) \
+                or P1[p][4] != hc:
+            bad.append(f'hpid[{s}] = {p}: not the slot\'s player (club {P1[p][4]})')
+    pids = [p for p in hp1 if p != T.NONE]
+    if len(pids) != len(set(pids)) or set(T.squad(hc)) - set(hp1) != orphan0:
+        bad.append(f'orphan / duplicate pids: {sorted(set(T.squad(hc)) - set(hp1) - orphan0)}, dup '
+                   f'{len(pids) - len(set(pids))}')
+    d = {k: T.cnt(k) - v for k, v in n0.items()}
+    if d != {'hbuy': 2, 'hsell': 1, 'hgone': 1, 'hgmiss': 0, 'hgslot': 0, 'hmiss': 0, 'trrc': 0, 'hdir0': 0}:
+        bad.append(f'counters {d}')
+    assert not bad, ('the sell-back', bad)
+    return True, (f'kb {c}: Y (our slot {ys}) written over D (its slot {ds}) and bought back into slot {ys2[0]}; D gone once; '
+                  f'notes C 0 / Y {fee} out / Y 0 back; hpid = careerTeam, no orphan; hbuy +2 hsell +1 hgone +1')

@@ -248,7 +248,8 @@ def patch(p):
 H3_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkth3.c')
 H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mkt_names', 'mkt_h3_team', 'mkt_h3_file',
             'mkt_h3_load', 'mkt_h3_sweep', 'mkt_h1', 'mkt_h3job', 'mkt_job_begin', 'mkt_job_end',
-            'mkt_sold', 'mkt_sale_s', 'mkt_rm_s', 'mkt_pick_s', 'mkt_buy', 'mkt_buy_end', 'mkt_sale', 'mkt_sale_pick']
+            'mkt_sold', 'mkt_sale_s', 'mkt_rm_s', 'mkt_pick_s', 'mkt_buy', 'mkt_buy_end', 'mkt_sale', 'mkt_sale_pick',
+            'mkt_deal_s', 'mkt_deal_b']
 
 
 def h3_patch(p, ext, flags, at):
@@ -276,6 +277,9 @@ def h3_patch(p, ext, flags, at):
     assert tr['rm_call'], 'mkth3 trade: cseg_52EA6\'s first instruction is not xleft\'s call (a market build has xleft)'
     ext.update(MKT_REGS=(2, tr['D0']), MKT_GETPLAYER=(1, tr['getplayer']), MKT_SOLD_PREV=p.call_target(1, tr['sold']),
                MKT_SALE_PREV=p.call_target(1, tr['sale']), MKT_RM_PREV=p.call_target(1, tr['rm']))
+    ds = deal_sites(p)                          # (the deal's direction, MC 21/11: the two deals' one call each)
+    ext.update(MKT_OFFER=(2, ds['offer']), MKT_MAIN=(2, ds['main']), MKT_DEALS_PREV=p.call_target(1, ds['sale_call']),
+               MKT_DEALB_PREV=p.call_target(1, ds['buy_call']))
     syms, end, bss = cobj.link(p, cobj.compile_c(H3_SRC, flags, sections=True), at, (4, 0), externs=ext,
                                limit=swreg.MKTAGE_END, text_obj=4, roots=H3_ROOTS + (['mkt_sweep_one'] if TEST else []))
     assert not bss, 'mkth3.c: no .bss'
@@ -290,10 +294,13 @@ def h3_patch(p, ext, flags, at):
     p.branch(1, tr['rm'], 0xE8, *syms['mkt_rm_s'][:2], 6)   # cseg_52EA6's first instruction (xleft's call): any removal
     p.remove(1, tr['pick'] + 1)                             # cseg_56129's `mov eax, A2` (its absolute address) -> call
     p.branch(1, tr['pick'], 0xE8, *syms['mkt_pick_s'][:2])  #  mkt_pick_s: the slot it overwrites, then that mov
+    p.branch(1, ds['sale_call'], 0xE8, *syms['mkt_deal_s'][:2])     # OffersCommon's `call cseg_55F53`: MKT_DSALE
+    p.branch(1, ds['buy_call'], 0xE8, *syms['mkt_deal_b'][:2])      # PlayerOffersOnSelect12's `call cseg_592D5`: MKT_DBUY
     print(f'exe: CPU market h3 (mkth3.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTAGE_END - end} B left to '
           f'MKTAGE_END {swreg.MKTAGE_END:#x} for the age on screen); H3-file GetTeamPointer obj1+{site:#x}; h1 '
           f'cseg_942F2 obj1+{js["job"]:#x}, H3-job jmp obj1+{js["tail"]:#x} (cseg_5DB56 callers {[hex(c) for c in js["calls"]]}); '
-          f'BUY cseg_56379 obj1+{tr["sold"]:#x}, SALE cseg_56129 obj1+{tr["sale"]:#x} pick obj1+{tr["pick"]:#x}, removal cseg_52EA6 obj1+{tr["rm"]:#x}')
+          f'BUY cseg_56379 obj1+{tr["sold"]:#x}, SALE cseg_56129 obj1+{tr["sale"]:#x} pick obj1+{tr["pick"]:#x}, removal cseg_52EA6 obj1+{tr["rm"]:#x}; '
+          f'deals: sale obj1+{ds["sale_call"]:#x}, buy obj1+{ds["buy_call"]:#x}')
     return end
 
 
@@ -378,6 +385,62 @@ def trade_sites(p):
         ('mkth3 trade: the pick site rewritten by another hook', hex(pick[0]), bytes(p.get(1, pick[0], 5)).hex())
     return {'sold': mk['sold'], 'getplayer': gp, 'sale': sale, 'rm': rm, 'rm_call': bytes(p.get(1, rm, 1)) == b'\xe8',
             'D0': D0, 'pick': pick[0]}
+
+
+def deal_sites(p):
+    """the deal's two functions (MC 21/11, the direction hook): cseg_55F53 (a CPU club's offer accepted: the human
+    sells) and cseg_592D5 (the human buys) - each `call cseg_5E2E0; mov ax, offerAmount; mov [D0], ax` (then x 3E8h:
+    the money shown), then its legs
+    `mov ax, [slot var]; mov [D1], ax; call <leg>` on cseg_56129 (a SALE) and cseg_56379 (a BUY: the function holding
+    trade_sites' SOLD call). The main slot dseg_17A6CE = the first SALE leg's variable in the sale function = the first
+    BUY leg's in the purchase (asserted equal); offerAmount the same in both. Each function has exactly one caller
+    (OffersCommon / PlayerOffersOnSelect12): those calls are the sites ('sale_call', 'buy_call'), still the original
+    call. One match each in every language; the variables' operands carry their obj2 fixups"""
+    import re
+    import struct
+    import sacups
+    d1 = bytes(p.le.obj_bytes(1))
+    r = sacups.regs(d1)
+    D0 = r['D7'] - 28
+    D1 = D0 + 4
+    pk = lambda a: re.escape(struct.pack('<I', a))
+    rel = lambda o: o + 5 + struct.unpack_from('<i', d1, o + 1)[0]
+    tr = trade_sites(p)
+    e = [x.start() for x in re.finditer(rb'\xff\x35' + pk(D1) + rb'\x66\xa1' + pk(D0) + rb'\x66\xa3' + pk(D0 + 24),
+                                        d1[tr['sale'] - 0x260:tr['sale']], re.S)]
+    assert len(e) == 1, ('mkth3 deal: cseg_56129 entry', e)
+    s56129 = tr['sale'] - 0x260 + e[0]
+    fns = {}
+    for m in re.finditer(rb'\xe8.{4}\x66\xa1(.{4})\x66\xa3' + pk(D0) + rb'(?=.{0,12}\xe8\x03)', d1, re.S):  # (x 3E8h next)
+        legs = [(rel(m.start() + x.start(2)), struct.unpack('<I', x.group(1))[0], m.start() + x.start())
+                for x in re.finditer(rb'\x66\xa1(.{4})\x66\xa3' + pk(D1) + rb'(\xe8.{4})', d1[m.start():m.start() + 0x240], re.S)]
+        if any(t == s56129 for t, _, _ in legs):
+            fns[m.start()] = (struct.unpack('<I', m.group(1))[0], legs)
+    assert len(fns) == 2, ('mkth3 deal: the two deal functions', [hex(f) for f in fns])
+    out = {}
+    for f, (offer, legs) in fns.items():
+        bt = {t for t, _, _ in legs if t != s56129}
+        assert len(bt) == 1 and next(iter(bt)) < tr['sold'] < next(iter(bt)) + 0x300, ('mkth3 deal: BUY legs', hex(f), bt)
+        sales = [v for t, v, _ in legs if t == s56129]
+        buys = [v for t, v, _ in legs if t != s56129]
+        nb = re.compile(rb'(\x01|\x29)\x05(.{4})', re.S).search(d1, f + 0x10, f + 0x40)   # (add / sub newBalance, eax)
+        kind = 'buy' if nb and nb.group(1) == b'\x29' else 'sale'
+        out[kind] = (f, offer, sales[0] if kind == 'sale' else buys[0], legs)
+    assert set(out) == {'sale', 'buy'}, ('mkth3 deal: kinds', list(out))
+    (fs, offs, mains, legs_s), (fb, offb, mainb, legs_b) = out['sale'], out['buy']
+    assert offs == offb and mains == mainb, ('mkth3 deal: offerAmount / dseg_17A6CE differ', hex(offs), hex(offb),
+                                             hex(mains), hex(mainb))
+    for f, legs in ((fs, legs_s), (fb, legs_b)):
+        assert p.target(1, f + 7) == (2, offs), ('mkth3 deal: offerAmount fixup', hex(f))
+        for t, v, o in legs:
+            assert p.target(1, o + 2) == (2, v), ('mkth3 deal: a leg variable\'s fixup', hex(o))
+    site = {}
+    for k, f in (('sale_call', fs), ('buy_call', fb)):
+        c = [m.start() for m in re.finditer(rb'\xe8', d1) if m.start() + 5 <= len(d1) and rel(m.start()) == f]
+        assert len(c) == 1, ('mkth3 deal: callers', k, [hex(x) for x in c])
+        assert p.call_target(1, c[0]) == (1, f), ('mkth3 deal: the call rewritten by another hook', k, hex(c[0]))
+        site[k] = c[0]
+    return dict(site, sale_fn=fs, buy_fn=fb, offer=offs, main=mains)
 
 
 def job_sites(p):

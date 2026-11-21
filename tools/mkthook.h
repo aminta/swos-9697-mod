@@ -96,8 +96,16 @@ typedef struct {
                                            its player's pid by identity (SM_PID_NONE: not resolved) */
     uint32_t hgslot;                    /* (self-check: sales where the pick's slot is not the one slot of that record
                                            showing our player after the game's copy) */
+    uint32_t ddir, dslot, dfee;         /* the deal in progress (MC 21/11): MKT_DBUY (cseg_592D5, the human buys) or
+                                           MKT_DSALE (cseg_55F53, a CPU offer accepted), | MKT_DMAIN once its main leg
+                                           took dfee; 0 outside a deal. dslot = [dseg_17A6CE] and dfee = offerAmount
+                                           as the deal's entry found them */
+    uint32_t hdir0;                     /* (self-check: BUY / SALE sites reached with no deal direction set) */
 } MktCtx;
 #define MKT_GEMPTY 0x100u
+#define MKT_DBUY 1u
+#define MKT_DSALE 2u
+#define MKT_DMAIN 0x100u
 
 static inline void mkt_h3_forget(MktCtx *x)    /* (the world replaced or changed: every memo entry stale) */
 {

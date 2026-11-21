@@ -832,8 +832,12 @@ int mkt_job_end(const uint8_t *ct)
      from human2 (price 0, never the frame). human2 is 0 in 4.3 (MC 16/11 Q2): 0, nothing touched - bt_add has no site.
    Every player's identity: his shipped record, or a game-origin player's stored one (mkt_records gives both).
    Market off (no ctx), not a market club, any MKT_E_*: the game's path as it was (the hooks only read and note).
-   price: the engine's money units - the sites pass 0 until the game's fee (offerAmount x 1000) has an agreed
-   conversion (open question to MC). Counters: hbuy / hsell (notes done), hmiss, trrc. */
+   price (MC 21/11): a deal's main leg only - mkt_deal at the deal's entry (cseg_592D5: the human buys, MKT_DBUY;
+   cseg_55F53: a CPU club's offer accepted, MKT_DSALE) records the direction, [dseg_17A6CE] and offerAmount (the
+   game's unit, no conversion); mkt_leg gives offerAmount to the first leg of that direction whose slot is
+   [dseg_17A6CE] (a BUY in a purchase, a SALE in a sale: the part-exchange players are the other kind, or the second
+   player at another slot) and 0 to every other leg; mkt_deal(0) at the deal's return. Anything outside a deal (free
+   transfers, removals): 0. Counters: hbuy / hsell (notes done), hmiss, trrc, hdir0. */
 static uint32_t *mkt_tail(MktCtx *x)    /* the resolver's scratch (pids + records): the arena's free tail, as hpid's */
 {
     uint32_t *pid = (uint32_t *)(x->a.base + ((x->a.used + 15) & ~15u));
@@ -899,6 +903,9 @@ static int mkt_only(MktCtx *x, uint32_t word, uint32_t d0)   /* one club's cache
 #if defined(MKT_RED_GFULL) && defined(MKT_SITES)
 #error "MKT_RED_GFULL: the host tests' red twin of f1d9d3a's full store (a plain generated player), never in an exe"
 #endif
+#if defined(MKT_RED_DIR) && defined(MKT_SITES)
+#error "MKT_RED_DIR: the host tests' red twin of the main leg by slot alone (no direction), never in an exe"
+#endif
 #if defined(MKT_RED_PICK) && defined(MKT_SITES)
 #error "MKT_RED_PICK: the host tests' red twin of 8b03902's SALE (the overwritten player guessed by the frame), never in an exe"
 #endif
@@ -922,7 +929,8 @@ static int mkt_take(const uint8_t *ct, const uint8_t *sr, uint32_t team, uint32_
     }
     d0 = mkt_item.dirty;
     mkt_item.dirty = 1;                 /* (a SmWorld write) */
-    if ((e = x->abi->note_move(&x->w, pid, x->w.human ? (int32_t)x->w.human - 1 : SM_FA, price, (int32_t)c - 1, 0))) {
+    if ((e = x->abi->note_move(&x->w, pid, x->w.human ? (int32_t)x->w.human - 1 : SM_FA, x->w.human ? price : 0,
+                               (int32_t)c - 1, 0))) {
         mkt_item.dirty = (uint8_t)d0;
         x->trrc = e;
         return MKT_E_INIT;
@@ -1131,6 +1139,33 @@ out:
     for (z = (uint8_t *)pid, j = 0; j < (4u + MKT_PL) * SM_SQUAD_CAP; j++)
         z[j] = 0;
     return e < 0 ? e : 0;
+}
+
+void mkt_deal(uint32_t dir, uint32_t slot, uint32_t fee)   /* (a deal's entry: its direction; 0: its return) */
+{
+    MktCtx *x = mkt_ctx;
+    if (x)
+        x->ddir = dir, x->dslot = dir ? slot : 0, x->dfee = dir ? fee : 0;
+}
+
+int32_t mkt_leg(uint32_t dir, uint32_t slot)    /* (a BUY / SALE leg's price: the deal's main leg only) */
+{
+    MktCtx *x = mkt_ctx;
+    if (!x)
+        return 0;
+    if (!(x->ddir & 3u)) {              /* (a leg outside a deal: the self-check - none in the game's paths) */
+        x->hdir0++;
+        return 0;
+    }
+#ifdef MKT_RED_DIR                      /* (the old rule: the slot alone, every leg with D1 == [dseg_17A6CE]) */
+    (void)dir;
+    return slot == x->dslot ? (int32_t)x->dfee : 0;
+#else
+    if ((x->ddir & (3u | MKT_DMAIN)) != dir || slot != x->dslot)
+        return 0;
+    x->ddir |= MKT_DMAIN;
+    return (int32_t)x->dfee;
+#endif
 }
 
 int mkt_sale_pick(uint32_t buyer, uint32_t slot, const uint8_t *r)
@@ -1354,13 +1389,35 @@ __asm__(".globl mkt_gplayer\nmkt_gplayer:\n\tpushl %ebp\n\tpushl %ebx\n\tpushl %
 int mkt_buy_site(void)
 {
     uint32_t d0 = MKT_REGS[0] & 0xFFFF, d1 = MKT_REGS[1] & 0xFFFF;
-    return mkt_ctx && d1 < SM_MKT_HPID ? mkt_buy(MKT_CT, mkt_gplayer(d0, d1), d0, d1, 0) : 0;
+    return mkt_ctx && d1 < SM_MKT_HPID ? mkt_buy(MKT_CT, mkt_gplayer(d0, d1), d0, d1, mkt_leg(MKT_DBUY, d1)) : 0;
 }
 
 int mkt_sale_site(uint32_t rm)
 {
-    return mkt_sale(MKT_CT, rm ? MKT_NOKEY : MKT_REGS[6] & 0xFFFF, MKT_REGS[1] & 0xFFFF, 0);
+    uint32_t d1 = MKT_REGS[1] & 0xFFFF;
+    return mkt_sale(MKT_CT, rm ? MKT_NOKEY : MKT_REGS[6] & 0xFFFF, d1, rm || !mkt_ctx ? 0 : mkt_leg(MKT_DSALE, d1));
 }
+
+/* the deal's direction (MC 21/11): the one call of each deal - OffersCommon's `call cseg_55F53` (a CPU club's offer
+   accepted: the human sells) and PlayerOffersOnSelect12's `call cseg_592D5` (the human buys) - becomes mkt_deal_s /
+   mkt_deal_b: mkt_deal(direction, [dseg_17A6CE], offerAmount), the deal (the previous target), mkt_deal(0) when it
+   returns - its only exit (int 3 inside stops the game). Flags and registers kept around the C. */
+extern volatile uint16_t MKT_OFFER;     /* (offerAmount: the deal's fee, the game's unit) */
+extern volatile uint16_t MKT_MAIN;      /* (dseg_17A6CE: the main player's slot - the seller's in a purchase, ours in a sale) */
+void MKT_DEALS_PREV(void);
+void MKT_DEALB_PREV(void);
+
+void mkt_deal_site(uint32_t dir)
+{
+    mkt_deal(dir, MKT_MAIN, MKT_OFFER);
+}
+
+__asm__(".globl mkt_deal_s\nmkt_deal_s:\n\tpushfl\n\tpushal\n\tpushl $2\n\tcall mkt_deal_site\n\taddl $4, %esp\n\tpopal\n"
+        "\tpopfl\n\tcall MKT_DEALS_PREV\n\tpushfl\n\tpushal\n\tpushl $0\n\tcall mkt_deal_site\n\taddl $4, %esp\n\tpopal\n"
+        "\tpopfl\n\tret\n");
+__asm__(".globl mkt_deal_b\nmkt_deal_b:\n\tpushfl\n\tpushal\n\tpushl $1\n\tcall mkt_deal_site\n\taddl $4, %esp\n\tpopal\n"
+        "\tpopfl\n\tcall MKT_DEALB_PREV\n\tpushfl\n\tpushal\n\tpushl $0\n\tcall mkt_deal_site\n\taddl $4, %esp\n\tpopal\n"
+        "\tpopfl\n\tret\n");
 
 int mkt_buy_end_site(void)              /* (the seller's slot again, after the chain: what the game put there) */
 {

@@ -258,7 +258,9 @@ int  sm_window(SmWorld *w, int kind, uint32_t wno, SmMoves *out, SwcArena *a);
 int  sm_window_begin(SmWorld *w, SmWin *s, int kind, uint32_t wno, SwcArena *a);
 int  sm_window_step(SmWorld *w, SmWin *s, uint32_t budget, SmMoves *out, SwcArena *a);
 /* the host's own move (the human's), between two steps or outside a window: player pid to club `to` (or SM_FA) for
-   `price` (paid by `to`, to its club; 0 for a release or a free agent). The rule: he counts as moved in the window
+   `price` (paid by `to`, to its club; 0 for a release or a free agent; fee = game offerAmount units: the Mod's
+   hooks pass the game's offerAmount as it is, never converted - any scaling is the engine's, where it reads cash,
+   MC 21/11). The rule: he counts as moved in the window
    (no CPU club buys him again in it), the seller's sold_starters and the buyer's arrivals count as for a CPU move,
    and every buyer still to come sees the squads as they are at its turn. No SmMove (the host has its own).
    from_seen: the club the game showed him at (SM_FA: a free agent). The human always wins: if CPU moves the host

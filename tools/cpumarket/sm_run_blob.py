@@ -123,14 +123,16 @@ ROOTS = ['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err
          'mkt_car_hash', 'mkt_car_mem', 'mkt_wait', 'mkt_waits', 'mkt_waitp', 'mkt_rowseen', 'mkt_frame', 'mkt_names', 'mkt_h3_team',
          'mkt_sweep', 'mkt_h3_sweep', 'mkt_sw_rec', 'mkt_sw_n', 'mkt_sw_ct', 'mkt_sweep_one',
          'mkt_job_begin', 'mkt_job_end', 'mkt_job', 'mkt_job_team', 'mkt_buy', 'mkt_buy_end', 'mkt_sale', 'mkt_callup',
-         'mkt_sale_pick']
+         'mkt_sale_pick', 'mkt_deal', 'mkt_leg']
 HOST_ONLY = ('mkt_sw_rec', 'mkt_sw_n', 'mkt_sw_ct', 'mkt_sweep_one')   # (mkth3.c without MKT_SITES: the host cache + switch)
 
 
 MKT_SWEEP_EXT = {'MKT_SELP': 0xF900, 'MKT_NSEL': 0xF904, 'MKT_CURN': 0xF906, 'MKT_CURT': 0xF910,   # (to 0xFBBC)
                  'MKT_SEL': 0xFBC0, 'MKT_JOB_PREV': 0xF340, 'MKT_5DB56': 0xF360,   # (h1 / H3-job's game symbols)
                  'MKT_GETPLAYER': 0xF380, 'MKT_SOLD_PREV': 0xF390, 'MKT_SALE_PREV': 0xF3A0, 'MKT_RM_PREV': 0xF3B0,
-                 'MKT_REGS': 0xF3C0}            # (the BUY / SALE hooks': stand-ins + the pseudo registers, 60 B)
+                 'MKT_REGS': 0xF3C0,            # (the BUY / SALE hooks': stand-ins + the pseudo registers, 60 B)
+                 'MKT_DEALS_PREV': 0xF400, 'MKT_DEALB_PREV': 0xF410, 'MKT_OFFER': 0xF420, 'MKT_MAIN': 0xF424}
+                                                # (the deal's direction, MC 21/11: the two deals + offerAmount / 17A6CE)
 TMPL_AT = 0xFC00                        # (mkth3.c's mkt_tmpl, the exe's skill tables: the test writes them here)
 
 

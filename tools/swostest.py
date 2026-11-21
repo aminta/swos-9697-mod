@@ -40274,6 +40274,162 @@ def mkt_rel_buy():
     return not errs, '; '.join(errs + info)
 
 
+MKT_XENT, MKT_XNC = 4 + 14 * 38, 4             # (xtra.py's xcache: NC 4 entries of dw team, db players, db valid, 14 x 38 B)
+
+
+def mkt_xcache(r, xs):
+    """xtra.py's XTRA block cache as memory holds it now: [(team word, players, valid, [14 x 38-B records])]"""
+    d = r.read(r.base1 + xs['xcache'][1], MKT_XNC * MKT_XENT)
+    out = []
+    for k in range(MKT_XNC):
+        e = d[k * MKT_XENT:(k + 1) * MKT_XENT]
+        out.append((struct.unpack_from('<H', e)[0], e[2], e[3], [e[4 + 38 * i:42 + 38 * i] for i in range(14)]))
+    return out
+
+
+def mkt_xtra_seller(b, me):
+    """mkt_xtra_buy's seller: the Serie A club (TMW5.102 ordinals 0..19, not `me`) whose XTRA block in the build's
+    XTW5.102 has players and the cheapest first one (+32, the price) -> (club name, team word, first extra's name,
+    players in the block); MKT_XTRA_SELLER: that club instead"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import xtra
+    t = open(os.path.join(b, 'DATA', 'TMW5.102'), 'rb').read()
+    blocks = xtra.read(open(os.path.join(b, 'DATA', 'XTW5.102'), 'rb').read())
+    rows = []
+    for k in range(20):
+        nm = t[2 + 684 * k + 5:2 + 684 * k + 22].split(b'\0')[0].decode('latin1')
+        pl = [x for x in blocks[k] if x[3]]
+        if nm != me and pl:
+            rows.append((pl[0][32], nm, (k << 8) | 102, pl[0][3:26].split(b'\0')[0].decode('latin1'), len(pl)))
+    want = os.environ.get('MKT_XTRA_SELLER')
+    r = next(x for x in rows if x[1] == want) if want else min(rows)
+    return r[1:]
+
+
+@scenario
+def mkt_xtra_buy():
+    """4.3 MC 21/11 item 3 on a release exe (the XTRA rewrite, 66ceb5e / 9139aef): MKT_BUILD = a market RELEASE SWOS dir
+    with ITALIAN.syms.json, MKT_DATA its DATA; mkt_rel_buy's career (World 2026-27, REALISTICO, MKT_TEAM's club: 16 +
+    its extras, room for one more), then the club browse - TRASFERIMENTI > ACQUISTA GIOCATORE > ACQ. ALTRO GIOCAT.
+    NAZION. > SERIE A > the seller (mkt_xtra_seller: a Serie A club with an XTRA block in XTW5.102, the cheapest first
+    extra) > PAG. SUCC.: page 2 = its places 17.. drawn through xtra's xt_block (the XTRA block cache xcache, rewritten by
+    mkt_h3_xtra on its miss: valid 2) - the first row (place 17 = the block's slot 0) bought (FAI UN'OFFERTA, raised until
+    accepted), back to the career menu, SALVA CARRIERA. The national market list (ELENCA) never offered an XTRA entry on
+    rel7, not even over a whole season (2 runs, 21/11: homeMarketPlayers 18, all index < 16) - hence the browse. PASS:
+    the market on; MktCtx xdone > 0; the purchase hbuy +1, hmiss +0, trrc 0; the player (nationality + name, from the
+    xcache record the page drew) in careerTeam once (memory and the .CAR), in no cached team record of the .CAR, no
+    longer in the seller's cached XTRA block; the .CAR saved. IT only; SKIP without MKT_BUILD."""
+    x = it_only('mkt_xtra_buy')
+    if x:
+        return x
+    if not os.environ.get('MKT_BUILD'):
+        return True, 'SKIP: MKT_BUILD (a market release SWOS dir with ITALIAN.syms.json) not set'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkthook
+    errs, info = [], []
+    b = mkt_build()
+    if not os.path.exists(os.path.join(b, 'ITALIAN.syms.json')):
+        return False, f'{b}: no ITALIAN.syms.json (rebuild ITALIAN.EXE with HOSTTEST_SYMS=1, cmp-identical)'
+    files = mkt_files(b)
+    sy = mkt_syms(b)
+    js = json.load(open(os.path.join(b, 'ITALIAN.syms.json')))
+    xs = {k: tuple(v) for k, v in js['xtra'].items()}     # (xtra's labels: plain obj1 offsets; CT careerTeam's obj2 one)
+    seller, team, first, nblk = mkt_xtra_seller(b, os.environ.get('MKT_XTRA_ME', 'ATALANTA'))
+    info.append(f'seller {seller} (team {team:#x}): XTW5.102 block of {nblk}, place 17 = {first}')
+    keys = ('hbuy', 'hsell', 'hmiss', 'trrc', 'xdone')
+    off = mkthook.ctx_off(*keys)
+    got = {}
+
+    def ctr(s):
+        r = s.result
+        ctx = struct.unpack('<I', r.read(r.lin(sy['mkt_ctx']), 4))[0]
+        return {k: struct.unpack('<i', r.read(ctx + off[k], 4))[0] for k in keys} if ctx else None
+
+    def ident(rec):
+        return rec[0], bytes(rec[3:25]).split(b'\0')[0]
+
+    def leave(s):
+        for _ in range(8):
+            if s.screen().find('TRASFERIMENTI', exact=True) is not None:
+                break
+            press(s, s.screen(), 'CONTINUA', 3) or press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+
+    def started(s):
+        c0 = got['c0'] = ctr(s)
+        if not check(c0, 'the market is off after the start (mkt_ctx 0)', errs):
+            return
+        walk(s, 'TRASFERIMENTI', 3)
+        walk(s, 2, 3)                              # ACQUISTA GIOCATORE
+        walk(s, 4, 3)                              # ACQ. ALTRO GIOCAT. NAZION.
+        walk(s, 'SERIE A', 3)
+        walk(s, seller, 3)
+        scr = s.screen()
+        bt = next(((e[1], e[2]) for e in scr.entries if e[0] == 31), None)
+        if not check(bt and bt[0] == 'PAG. SUCC.' and not bt[1], f'{seller}: page 1 button {bt} (want PAG. SUCC.): '
+                     f'{scr.texts()[:6]}', errs):
+            leave(s)
+            return
+        walk(s, 'PAG. SUCC.', 3)
+        r = s.result
+        blk = next((e for e in mkt_xcache(r, xs) if e[0] == team and e[2]), None)
+        s.shot('page2')
+        if not check(blk, f'{seller}: no xcache entry after page 2 ({[(hex(e[0]), e[2]) for e in mkt_xcache(r, xs)]})',
+                     errs):
+            leave(s)
+            return
+        rec = blk[3][0]
+        got.update(rec=rec, valid=blk[2], nblk=blk[1], c_page=ctr(s))
+        info.append(f'page 2: xcache entry valid {blk[2]}, players {blk[1]}, place 17 = {ident(rec)} '
+                    f'(XTW5 had {first}); xdone {got["c_page"]["xdone"]}')
+        check(rec[3], f'{seller}: place 17 blank in the cached block', errs)
+        walk(s, 3, 4)                              # the first row of page 2 = place 17 (the block's slot 0)
+        tx = s.screen().texts()
+        if not check("FAI UN'OFFERTA" in tx, f'no offer screen: {tx[:8]}', errs):
+            leave(s)
+            return
+        ans = xtra_bid(s)
+        info.append(f'answer {ans[:4]}')
+        leave(s)
+        r = s.result
+        idn = ident(rec)
+        got['c1'] = ctr(s)
+        ct = r.obj2(xs['CT'][1], 1292)
+        got['ct'] = [i for i in range(32) if ct[76 + 38 * i + 3] and ident(ct[76 + 38 * i:114 + 38 * i]) == idn]
+        sb = next((e for e in mkt_xcache(r, xs) if e[0] == team and e[2]), None)
+        got['seller_blk'] = [k for k, q in enumerate(sb[3]) if q[3] and ident(q) == idn] if sb else None
+
+    def keep(s):
+        if 'c1' not in got:
+            return
+        c0, c1 = got['c0'], got['c1'] or {}
+        d = {k: c1.get(k, 0) - c0.get(k, 0) for k in keys}
+        info.append(f'MktCtx at the career menu / after the buy: {c0} / {c1}')
+        check(c1.get('xdone', 0) > 0, f'xdone {c1.get("xdone")}: no XTRA block rewritten', errs)
+        check(d['hbuy'] == 1 and d['hmiss'] == 0 and c1.get('trrc', 0) == 0,
+              f'the buy: hbuy +{d["hbuy"]}, hmiss +{d["hmiss"]}, trrc {c1.get("trrc")} (want +1, +0, 0)', errs)
+        check(len(got['ct']) == 1, f'careerTeam slots showing him {got["ct"]} (want one)', errs)
+        check(got['seller_blk'] in ([], None), f'the seller\'s cached XTRA block still shows him at {got["seller_blk"]}',
+              errs)
+        info.append(f'bought {ident(got["rec"])} from {seller} (place 17, XTRA slot 16) into careerTeam slot {got["ct"]}; '
+                    f'seller\'s cached block: {"evicted" if got["seller_blk"] is None else "not shown"}')
+
+    r = mkt_career('mkt_xtra_buy', b, files, 0, keep, errs, info, timeout=1200, started=started)
+    if check(r, 'the career start / save did not complete', errs) and 'c1' in got and os.path.exists(r[1]):
+        car = open(r[1], 'rb').read()
+        idn = ident(got['rec'])
+        cts = [i for i in range(32) if car[0xDB80 + 76 + 38 * i + 3]
+               and ident(car[0xDB80 + 76 + 38 * i:0xDB80 + 114 + 38 * i]) == idn]
+        nt = struct.unpack_from('<H', car, CAR_FIXED)[0]
+        cached = [(t, sl) for t in range(nt) for sl in range(16)
+                  for o in (CAR_FIXED + 2 + 684 * t + 76 + 38 * sl,) if car[o + 3] and ident(car[o:o + 38]) == idn]
+        check(len(cts) == 1 and not cached, f'the .CAR: careerTeam slots {cts}, cached teams showing him {cached}', errs)
+        if len(cts) == 1 and not cached:
+            info.append(f'.CAR {len(car)} B: careerTeam slot {cts}, {nt} cached teams, none shows him')
+    elif r and not os.path.exists(r[1]):
+        errs.append(f'no .CAR at {r[1]}')
+    return not errs, '; '.join(errs + info)
+
+
 @scenario
 def mkt_h3_world():
     """4.3 h3 H3-file in a World 2026-27 career (MC 15-16/11): MKT_TEST build, a new career REALISTICO (MKT_TEAM),

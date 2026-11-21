@@ -1089,6 +1089,12 @@ def patch_exe(src, dst, remap, lang='it'):
     tail = (careerworld.BSS_SIZE if bigw else 0) + shirtnum.BSS_SIZE + blond.BSS_SIZE + menunum.BSS_SIZE + fmtpage.BSS_SIZE \
         + teamstab.BSS_SIZE + blond.BSS2_SIZE + (lgreal_bss() if LG_ROOM else 0)   # obj2 tail (4.0.3: the second
                                                 # pair of variant sets; 4.0.5 lgreal's LGB last)
+    if bigw:                                     # 4.3: the big cache's STAGE sits above the END of the whole tail
+        assert tail <= careerworld.B_STAGE, (f'obj2 tail consumers end at {tail:#x} > careerworld.B_STAGE {careerworld.B_STAGE:#x}: '
+                                             'raise B_STAGE (a file I/O buffer, nothing saved points into it)')
+        print(f'exe: obj2 tail: consumers end {tail:#x}, {careerworld.B_STAGE - tail:#x} B before the stage '
+              f'(stage {careerworld.STAGE_SIZE:#x} B at BSS+{careerworld.B_STAGE:#x})')
+        tail = careerworld.B_STAGE + careerworld.STAGE_SIZE
     p.set_vsize(2, tail0 + nt_pre + tail, bss=tail + nt_pre)
     p.set_base_after(3)                          # (obj3's header base above obj2's final end)
     swe.LANG[0] = lang

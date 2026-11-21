@@ -54,8 +54,11 @@ B_SEL, SEL_ROOM = 0x5C000, SEL_CAP * TEAM_SIZE + 0x4000 + 0x280  # (+ the traile
                                                                # one + the engine block 'EN': ~14.6 KB in 4.0.1: 0x4000;
                                                                # 4.1 S2b: + 0x280, the two gaps around B_STAGE - B_UQ and
                                                                # everything after it stay put; CONVENTIONS 21)
-B_STAGE = 0x7AE40                                    # 95153 (fixed part) + SEL_ROOM (4.1: 0x7B000 - 0x1C0; a file I/O
-                                                     # buffer only, no save stores an address into it)
+# 4.3 (43-globals, MC 21/11): the STAGE (a file I/O buffer only, no save stores an address into it) sits above the END of the whole
+# obj2 tail (B_STAGE: patch.py asserts every other tail consumer ends below it), so SEL_ROOM can grow (the extension range's BX / UX
+# items, EXT_BASE) without moving anything else in the tail. The old stage room (0x7AE40..) is dead space. Same move as 5.0 piece 4.
+B_STAGE = 0x1E0000
+STAGE_SIZE = 95153 + SEL_ROOM
 # UEFA qualifying rounds (uefaq.py, league-phase worlds only: BSS_SIZE grows then): the C code's .bss, then the
 # season end's copies of the clubs' records (55 associations x (top 9 + cup winner) + 3)
 B_UQ, UQ_BSS, UQ_RECS = 0xB1000, 0x7000, 563
@@ -85,7 +88,7 @@ B_TMD, B_CUPS, B_LISTS = 0, 128 * TEAM_SIZE, 128 * TEAM_SIZE + 3 * 160      # cu
 # records (count word + SEL_CAP x 684 B) at B_SAVE.
 B_SAVE, SAVE_SIZE = 0x16000, 2 + SEL_CAP * TEAM_SIZE
 assert B_LISTS + 224 <= B_SAVE and B_SAVE + SAVE_SIZE <= B_TFB and B_TFB + TFB_SIZE <= B_SEL
-assert B_SEL + SEL_ROOM <= B_STAGE and B_STAGE + 95153 + SEL_ROOM <= B_UQ
+assert B_SEL + SEL_ROOM <= B_UQ                         # (the cache + its trailer room end below the qualifying rounds' area)
 VAROFF = [4, 22, 25] + [76 + 38 * k + x for k in range(16) for x in (1, 27, 33, 34, 35, 36)]
 WMARK = 0x3157                                       # 'W1'
 WBLOCK = 2 + sum(BIGCOPY.values()) + TOTAL_MAX * (2 + len(VAROFF)) + 2 * 28   # in the fixed part's 80-record area

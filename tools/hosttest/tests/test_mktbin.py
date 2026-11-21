@@ -2252,7 +2252,7 @@ class _Trade:
     NONE = 0xFFFFFF
     FIELDS = ('jobs', 'hbuy', 'hsell', 'hmatch', 'jobrc', 'swruns', 'swdone', 'swrc', 'hmiss', 'trrc', 'only', 'touch',
               'rmskip', 'hnew', 'hown', 'h.hpid', 'hgone', 'hgmiss', 'hgfull', 'gpick', 'gslot', 'gpid', 'hgslot',
-              'w.ngame', 'w.game_cap', 'w.game', 'hgret', 'hdir0', 'ddir', 'w.cl', 'xdone')
+              'w.ngame', 'w.game_cap', 'w.game', 'hgret', 'hdir0', 'ddir', 'w.cl', 'xdone', 'xjob')
 
     def __init__(self, red=False):
         """red: the image built with -DMKT_RED_BUY (088157a's mkt_buy_end: the seller rewritten from SmWorld); a string:
@@ -3451,6 +3451,98 @@ def _xtra_vec(T):
         bad.append(f'P exists twice: SmWorld club {P[pp][4]} (want {T.recs[kb]}), careerTeam shows him '
                    f'{T.key(q) == pk}')
     return dict(c=c, k=k, ps=ps, pp=pp, xs=xs, pq=pq, named=len(named), hid=len(hid)), bad
+
+
+def _xjob_vec(T):
+    """MC 21/11 item 3, the job path (Regia 21/11): after a window, cache entry k's club c (a CPU club) with >= 2 real
+    hidden players, one of its shipped XTRA players P moved away by SmWorld. The human takes the job at c: mkt_job_begin;
+    cseg_5DB56 copies c's cached record into careerTeam 0..15, then xtra_load's xl_read leaves xblock = the XTRA file's
+    block without the names already in 0..15, compacted (P still in it); [mkt_h3_xjob(xblock, careerTeam, n)]; the block
+    -> careerTeam 16..; mkt_job_end. Also: mkt_h3_xjob outside a job change leaves the block and n as they are.
+    Returns (facts, failed)"""
+    h, S, N = T.h, T.S, T.NONE
+    T.start()
+    T.window()
+    xt = lambda c, s: T.ref(T.word[c][0] << 16 | T.word[c][1] << 5 | s)
+    pick = None
+    for k in range(2, len(T.recs)):
+        c = T.recs[k]
+        w = T.who(c)
+        sh = T.shown(k)
+        hid = [key for key in w if key is not None and key not in sh]
+        xs = [s for s in range(16, 30) if xt(c, s) and T.key(xt(c, s)) in hid]
+        if len(hid) >= 2 and xs:
+            pick = (k, c, xs[0])
+            break
+    assert pick, 'no CPU club with 2+ hidden real players and an XTRA one of them'
+    k, c, ps = pick
+    pk = T.key(xt(c, ps))
+    pp = T.who(c)[pk]
+    kb = next(i for i in range(2, len(T.recs)) if i != k and len(T.squad(T.recs[i])) < 30)
+    assert T.note(pp, T.recs[kb], c) == 0 and T.pls()[pp][4] == T.recs[kb], 'SmWorld moving P away'
+    nct = bytearray(1292)
+    nct[:684] = T.get(k)                                        # (cseg_5DB56: the cached record, H3-file's SmWorld view)
+    tw = T.tw(c)
+    nct[0], nct[1] = tw & 0xFF, tw >> 8
+    in16 = {T.key(nct[76 + 38 * s:114 + 38 * s]) for s in range(16) if nct[76 + 38 * s + 3]}
+    fb = [r for r in (xt(c, s) for s in range(16, 30)) if r and T.key(r) not in in16]   # (xl_read: filtered, compacted)
+    blk0 = b''.join(fb) + bytes(38 * (14 - len(fb)))
+    bad = []
+    ba, ca = h.put_str(blk0), h.put_str(bytes(nct))
+    j0 = T.cnt('xjob')
+    n = h.call(S['mkt_h3_xjob'], ba, ca, len(fb))               # (no job change in progress: untouched)
+    if n != len(fb) or bytes(h.rd(ba, 38 * 14)) != blk0 or T.cnt('xjob') != j0:
+        bad.append(f'outside a job change: n {n} (want {len(fb)}), block changed {bytes(h.rd(ba, 38 * 14)) != blk0}')
+    h.call(S['mkt_job_begin'], T.pct, T.tw(T.old))
+    wb = bytearray(T.get(0))
+    wb[76:76 + 38 * 16] = T.ct()[76:76 + 38 * 16]
+    h.uc.mem_write(T.addr[0], bytes(wb))                        # (cseg_5A6A1's write-back of the old club)
+    n = h.call(S['mkt_h3_xjob'], ba, ca, len(fb))
+    blk = [bytes(h.rd(ba + 38 * s, 38)) for s in range(14)]
+    named = [T.key(r) for r in blk if r[3]]
+    w = T.who(c)
+    hid = [key for key in w if key is not None and key not in in16]
+    if n != len(named) or any(r[3] for r in blk[n:]) or T.cnt('xjob') != j0 + 1:
+        bad.append(f'mkt_h3_xjob n {n}, named {len(named)}, compacted {not any(r[3] for r in blk[n:])}, '
+                   f'xjob +{T.cnt("xjob") - j0}')
+    if pk in named:
+        bad.append(f'P ({pp}, moved to {T.recs[kb]}) still in the new club\'s XTRA block at {16 + named.index(pk)}')
+    if sorted(named) != sorted(hid) or len(set(named)) != len(named):
+        bad.append(f'the block shows {len(named)} players, want the {len(hid)} hidden real ones of club {c} '
+                   f'(extra {len(set(named) - set(hid))}, missing {len(set(hid) - set(named))})')
+    for s in range(min(n, 14)):
+        nct[76 + 38 * (16 + s):114 + 38 * (16 + s)] = blk[s]    # (xtra_load: xblock -> careerTeam 16..)
+    h.uc.mem_write(T.pnct, bytes(nct))
+    h.uc.mem_write(S['mkt_sw_ct'], bytes(nct[:2]))
+    r2 = h.call(S['mkt_job_end'], T.pnct)
+    hp, P = T.hp(), T.pls()
+    if r2 < 0 or T.human() != c + 1:
+        bad.append(f'mkt_job_end {r2}, human {T.human()} (want {c + 1})')
+    if any(hp[16 + s] == N or hp[16 + s] not in P or P[hp[16 + s]][4] != c for s in range(n)):
+        bad.append(f'careerTeam 16..{15 + n}: hpid {[hex(hp[16 + s]) for s in range(n)]} not all players of club {c}')
+    ct = bytes(h.rd(T.pnct, 1292))
+    if P[pp][4] != T.recs[kb] or any(T.key(ct[76 + 38 * s:114 + 38 * s]) == pk for s in range(32) if ct[76 + 38 * s + 3]):
+        bad.append(f'P exists twice: SmWorld club {P[pp][4]} (want {T.recs[kb]}), careerTeam shows him')
+    return dict(c=c, ps=ps, pp=pp, n=n, file=len(fb), hid=len(hid)), bad
+
+
+def test_mktbin_xjob():
+    """MC 21/11 item 3, the job path (Regia 21/11): at a job change xtra_load's XTRA block (xl_read: the XTRA file's
+    block) is rewritten from SmWorld by mkt_h3_xjob (exe: mkt_xlr_s chained on xtra_load's `call xl_read`) - the new
+    club's hidden real players, the names already in careerTeam 0..15 out, compacted; only between mkt_job_begin and
+    mkt_job_end (a new career, or no job: untouched). Vector (_xjob_vec): a shipped XTRA player P of the new club moved away
+    by SmWorld -> not loaded into careerTeam 16..; the block = the club's hidden real players, each slot's hpid a player of
+    the club; P exists once. Red twin -DMKT_RED_XJOB (xblock as xl_read leaves it: the state before) FAILs: P loaded,
+    twice"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    f, bad = _xjob_vec(_Trade())
+    assert not bad, ('the job change XTRA rewrite', f, bad)
+    r, rbad = _xjob_vec(_Trade(red='-DMKT_RED_XJOB'))
+    assert rbad, ('red twin -DMKT_RED_XJOB passes', r)
+    return True, (f'job at club {f["c"]}: its XTRA player {f["pp"]} (file slot {f["ps"]}) moved away -> careerTeam 16.. '
+                  f'gets the {f["n"]} hidden real players (file block {f["file"]}), not him, hpid all resolved; outside '
+                  f'a job untouched; red twin (-DMKT_RED_XJOB) FAILs: ' + ' | '.join(rbad))
 
 
 def test_mktbin_xtra():

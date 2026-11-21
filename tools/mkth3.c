@@ -788,6 +788,7 @@ int mkt_job_begin(const uint8_t *ct, uint32_t team)
     r = mkt_hmatch(ct, 1);              /* (the reconciliation; the buy / sale hooks: backlog-43 BLOCKER) */
     mkt_job = x->w.human;
     mkt_job_team = team & 0xFFFF;
+    x->jobon = 1;                       /* (mkt_h3_xjob: cseg_5DB56's XTRA block, this job change only) */
     x->jobrc = r;
     return r;
 }
@@ -803,6 +804,7 @@ int mkt_job_end(const uint8_t *ct)
     if ((r = mkt_hpid(ct)) >= 0 && (r = mkt_h3_sweep(0)) >= 0)
         mkt_item.dirty = 0;
     mkt_job = mkt_job_team = 0;
+    x->jobon = 0;
     x->jobs++;
     if (r < 0)
         x->jobrc = r;
@@ -866,21 +868,21 @@ static uint32_t *mkt_tail(MktCtx *x)    /* the resolver's scratch (pids + record
    the named ones, valid = 2 (rewritten: xt_block's own miss sets 1). Else e untouched. The scratch team record (684 B: the
    frame needs only its team word): the arena's free tail, zeroed after. Called by xt_block (exe: mkt_xtb_s, on an
    entry with valid 1 - a miss, or a sweep's mkt_xinv); the host calls it directly. Returns mkt_h3_team's or MKT_E_*. */
-int mkt_h3_xtra(uint8_t *e)
-{
+static int mkt_xrw(uint32_t word, uint8_t *blk, uint32_t *n)  /* the block blk (MKT_XN x 38 B) of club `word` rewritten */
+{                                       /* from SmWorld (mkt_h3_xtra's rule); *n = its players, or 0xFF: not rewritten */
     MktCtx *x = mkt_ctx;
     uint8_t sr[16], *t;
     uint32_t i;
     int rc = 0;
-    if (!x || e[0] < 101 || e[0] >= 101 + MKT_NCODE || !(t = (uint8_t *)mkt_tail(x)))
+    *n = 0xFF;
+    if (!x || (word & 0xFF) < 101 || (word & 0xFF) >= 101 + MKT_NCODE || !(t = (uint8_t *)mkt_tail(x)))
         return 0;
-    t[0] = e[0], t[1] = e[1];
+    t[0] = (uint8_t)word, t[1] = (uint8_t)(word >> 8);
     x->xn = 0xFF;
     if (!(rc = mkt_sr_file(x, t, sr)) && (rc = mkt_h3_team(t, sr)) >= 0 && x->xn != 0xFF) {
-#ifndef MKT_RED_XTRA
         uint8_t *r;
         uint32_t s, same;
-        for (s = 0, r = e + 4; s < MKT_XN; s++, r += MKT_PL) {   /* the hidden real ones, arrival order; the same */
+        for (s = 0, r = blk; s < MKT_XN; s++, r += MKT_PL) {    /* the hidden real ones, arrival order; the same */
             same = s < x->xn && r[3] && mkt_same(r, x->hrec[s]);  /* player keeps +27, +33..+37; the rest blanked */
             for (i = 0; i < MKT_PL; i++)
                 if (!same || (i != 27 && i < 33))
@@ -890,12 +892,65 @@ int mkt_h3_xtra(uint8_t *e)
                 break;
             }
         }
-        e[2] = x->xn < MKT_XN ? x->xn : MKT_XN, e[3] = 2, x->xdone++;
-#endif
+        *n = x->xn < MKT_XN ? x->xn : MKT_XN;
     }
     for (i = 0; i < MKT_TEAM; i++)
         t[i] = 0;
     return rc;
+}
+
+int mkt_h3_xtra(uint8_t *e)
+{
+#ifdef MKT_RED_XTRA
+    (void)e;
+    return 0;
+#else
+    uint32_t n = 0xFF;
+    int rc = mkt_xrw(e[0] | (uint32_t)e[1] << 8, e + 4, &n);
+    if (n != 0xFF)
+        e[2] = (uint8_t)n, e[3] = 2, mkt_ctx->xdone++;
+    return rc;
+#endif
+}
+
+/* mkt_h3_xjob(blk, ct, n) (MC 21/11 item 3, the job path; Regia 21/11): at a job change cseg_5DB56 -> xtra.py's xtra_load
+   loads the new club's XTRA block (xleft's xl_read: the XTRA file's block, its XS / XL departures and the names already
+   in careerTeam 0..15 out, compacted; n = the players kept) into xblock, then careerTeam slots 16... A player SmWorld
+   moved away from that club would come back with it (twice). So, during a job change only (mkt_job_begin ..
+   mkt_job_end; a new career is untouched) and for a market club: blk rewritten as mkt_h3_xtra rewrites a cache entry -
+   the club's hidden real players in SmWorld (during cseg_5DB56 the club is still a CPU club; H3-file has already written
+   its record = careerTeam 0..15 from SmWorld), the names already in careerTeam 0..15 out again, compacted, the rest
+   zeroed. Returns the players in blk (xtra_load's count, and xtra.py's xcount for the wage check), n when untouched. */
+uint32_t mkt_h3_xjob(uint8_t *blk, const uint8_t *ct, uint32_t n)
+{
+    MktCtx *x = mkt_ctx;
+    uint32_t m, s, k, i;
+    uint8_t *r;
+    int rc;
+#ifdef MKT_RED_XJOB
+    if (x)
+        return n;
+#endif
+    if (!x || !x->jobon)
+        return n;
+    if ((rc = mkt_xrw(ct[0] | (uint32_t)ct[1] << 8, blk, &m)) < 0)
+        x->jobrc = rc;                  /* (a skill error mid-block: the block as far as rewritten, as mkt_h3_xtra) */
+    if (m == 0xFF)
+        return n;                       /* (not a market club, or nothing read: xl_read's block as it is) */
+    for (s = k = 0, r = blk; s < MKT_XN; s++, r += MKT_PL) {
+        for (i = 0; r[3] && i < 16 && !(ct[76 + MKT_PL * i + 3] && mkt_same(r, ct + 76 + MKT_PL * i)); i++)
+            ;
+        if (!r[3] || i < 16)
+            continue;
+        if (k != s)
+            for (i = 0; i < MKT_PL; i++)
+                blk[MKT_PL * k + i] = r[i];
+        k++;
+    }
+    for (i = MKT_PL * k; i < MKT_PL * MKT_XN; i++)
+        blk[i] = 0;
+    x->xjob++;
+    return k;
 }
 
 /* club c's player a record r shows: *out = his pid, or SM_PID_NONE. fs < 16: the frame's slot fs as the fallback (t2:
@@ -959,6 +1014,9 @@ static int mkt_only(MktCtx *x, uint32_t word, uint32_t d0)   /* one club's cache
 #endif
 #if defined(MKT_RED_XTRA) && defined(MKT_SITES)
 #error "MKT_RED_XTRA: the host tests' red twin of the XTRA block rewrite (blocks left as the XTRA file has them), never in an exe"
+#endif
+#if defined(MKT_RED_XJOB) && defined(MKT_SITES)
+#error "MKT_RED_XJOB: the host tests' red twin of the job change's XTRA block rewrite (xblock left as xl_read has it), never in an exe"
 #endif
 #if defined(MKT_RED_DIR) && defined(MKT_SITES)
 #error "MKT_RED_DIR: the host tests' red twin of the main leg by slot alone (no direction), never in an exe"
@@ -1500,6 +1558,14 @@ void MKT_XTB_BODY(void);
 __asm__(".globl mkt_xtb_s\nmkt_xtb_s:\n\tcall 1f\n\ttestl %eax, %eax\n\tjz 2f\n\tcmpb $1, 3(%eax)\n\tjne 2f\n\tpushfl\n"
         "\tpushal\n\tpushl %eax\n\tcall mkt_h3_xtra\n\taddl $4, %esp\n\tpopal\n\tpopfl\n2:\tret\n"
         "1:\tpushl %ebx\n\tpushl %ecx\n\tpushl %edx\n\tpushl %esi\n\tpushl %edi\n\tjmp MKT_XTB_BODY\n");
+/* xtra_load's `call xl_read` (xleft.py; the new club's XTRA block -> xblock, eax = the players kept) -> mkt_xlr_s: that
+   call (MKT_XLR_PREV), then mkt_h3_xjob(xblock, careerTeam, eax) - a job change's block rewritten from SmWorld; its count
+   -> eax and xtra.py's xcount (the wage check's names). Other registers and flags kept. */
+void MKT_XLR_PREV(void);
+extern uint8_t MKT_XBLOCK[], MKT_XCOUNT[];
+__asm__(".globl mkt_xlr_s\nmkt_xlr_s:\n\tcall MKT_XLR_PREV\n\tpushfl\n\tpushal\n\tpushl %eax\n\tpushl $MKT_CT\n"
+        "\tpushl $MKT_XBLOCK\n\tcall mkt_h3_xjob\n\taddl $12, %esp\n\tmovb %al, MKT_XCOUNT\n\tmovl %eax, 28(%esp)\n"
+        "\tpopal\n\tpopfl\n\tret\n");
 __asm__(".globl mkt_rm_s\nmkt_rm_s:\n\tpushfl\n\tpushal\n\tpushl $1\n\tcall mkt_sale_site\n\taddl $4, %esp\n\tpopal\n"
         "\tpopfl\n\tjmp MKT_RM_PREV\n");
 #endif

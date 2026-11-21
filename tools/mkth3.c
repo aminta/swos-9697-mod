@@ -143,7 +143,7 @@ int mkt_records(uint32_t c, uint32_t *where, uint32_t *pid, uint8_t *rec, uint32
    MKT_E_* (the hpid all SM_PID_NONE). A load (mkt_start season 0) keeps NAME.MKT's hpid as the save wrote it. */
 typedef char mkt_assert_hpid[SM_MKT_HPID == SM_SQUAD_CAP && SM_MKT_HPID <= 32 ? 1 : -1];   /* (the used / got masks) */
 
-static int mkt_same(const uint8_t *p, const uint8_t *q)   /* two records' identity: nationality +0, name +3..+24 */
+__attribute__((noinline)) static int mkt_same(const uint8_t *p, const uint8_t *q)   /* two records' identity: nationality +0, name +3..+24 */
 {
     uint32_t k;
     if (p[0] != q[0])
@@ -499,6 +499,7 @@ int mkt_h3_team(uint8_t *t, const uint8_t *sr)
         if (x->loc[j] != MKT_NOLOC && !dst[j]) {
             if (nh == MKT_HREC)
                 return MKT_E_PID;
+            x->hj[nh] = (uint8_t)j;
             dst[j] = x->hrec[nh++];
         }
     if ((rc = mkt_fetch(n, x->hpid, dst, &got)) < 0)
@@ -597,6 +598,7 @@ int mkt_h3_team(uint8_t *t, const uint8_t *sr)
             r[2] = (uint8_t)k;
             used[k >> 5] |= 1u << (k & 31);
         }
+    x->xn = (uint8_t)nh;                        /* (mkt_h3_xtra: the hidden real ones, in x->hrec / x->hj) */
     return (int)fl;
 }
 
@@ -624,7 +626,7 @@ __attribute__((section(".data"))) uint32_t mkt_sweep_one = 0;  /* (test switch, 
 #define MKT_SWEEP_ONE 0u
 #endif
 
-static int mkt_sr_file(MktCtx *x, const uint8_t *t, uint8_t *sr)  /* the shipped record's slot roles, from its file */
+__attribute__((noinline)) static int mkt_sr_file(MktCtx *x, const uint8_t *t, uint8_t *sr)  /* the shipped record's slot roles, from its file */
 {
     MktCut cut[32];
     uint8_t b[32];
@@ -659,6 +661,14 @@ static int mkt_ident(uint32_t n, const uint32_t *lp, uint32_t here, const uint8_
     return 1;
 }
 
+#define MKT_XENT (4u + MKT_XN * MKT_PL)       /* (xtra.py's XTRA block cache: NC 4 entries of dw team, db players, db */
+#define MKT_XNC 4u                              /*  valid, the block - xt_block) */
+
+#ifdef MKT_SITES
+#define MKT_XENT (4u + MKT_XN * MKT_PL)       /* (xtra.py's XTRA block cache xcache: NC 4 entries of dw team, db players, */
+extern uint8_t MKT_XCACHE[];                    /*  db valid, the block - xt_block) */
+#endif
+
 int mkt_sweep(uint8_t *const *rec, uint32_t n, const uint8_t *ct, uint32_t fresh)
 {
     MktCtx *x = mkt_ctx;
@@ -670,6 +680,11 @@ int mkt_sweep(uint8_t *const *rec, uint32_t n, const uint8_t *ct, uint32_t fresh
     if (!x)
         return 0;
     x->swruns++;
+#ifdef MKT_SITES
+    for (t = MKT_XCACHE; t < MKT_XCACHE + 4 * MKT_XENT; t += MKT_XENT)   /* the cached XTRA blocks (x->only: that club's): */
+        if (t[3] && (!x->only || (t[0] | (uint32_t)t[1] << 8) == x->only - 1))  /*  valid 1, mkt_h3_xtra at the next */
+            t[3] = 1;                                                   /*  xt_block (MC 21/11 item 3) */
+#endif
     if (n > MKT_SW_MAX)
         n = MKT_SW_MAX;
     z = x->a.base + ((x->a.used + 15) & ~15u);
@@ -844,6 +859,45 @@ static uint32_t *mkt_tail(MktCtx *x)    /* the resolver's scratch (pids + record
     return x->a.size - (uint32_t)((uint8_t *)pid - x->a.base) < (4u + MKT_PL) * SM_SQUAD_CAP ? 0 : pid;
 }
 
+/* mkt_h3_xtra(e) (MC 21/11 item 3: an XTRA player SmWorld moved away must not show twice): e = an XTRA block cache entry
+   (xtra.py's xcache: dw team word, db players, db valid, MKT_XN x 38 B as xtra_readto + the sold blanks left it). A market
+   club (mkt_h3_team's rule): the block rewritten from SmWorld - the club's hidden real players (mkt_frame's, on the
+   shipped slot roles: the 16 it shows are the team record's) in arrival order, skills by q, the rest blanked; players =
+   the named ones, valid = 2 (rewritten: xt_block's own miss sets 1). Else e untouched. The scratch team record (684 B: the
+   frame needs only its team word): the arena's free tail, zeroed after. Called by xt_block (exe: mkt_xtb_s, on an
+   entry with valid 1 - a miss, or a sweep's mkt_xinv); the host calls it directly. Returns mkt_h3_team's or MKT_E_*. */
+int mkt_h3_xtra(uint8_t *e)
+{
+    MktCtx *x = mkt_ctx;
+    uint8_t sr[16], *t;
+    uint32_t i;
+    int rc = 0;
+    if (!x || e[0] < 101 || e[0] >= 101 + MKT_NCODE || !(t = (uint8_t *)mkt_tail(x)))
+        return 0;
+    t[0] = e[0], t[1] = e[1];
+    x->xn = 0xFF;
+    if (!(rc = mkt_sr_file(x, t, sr)) && (rc = mkt_h3_team(t, sr)) >= 0 && x->xn != 0xFF) {
+#ifndef MKT_RED_XTRA
+        uint8_t *r;
+        uint32_t s, same;
+        for (s = 0, r = e + 4; s < MKT_XN; s++, r += MKT_PL) {   /* the hidden real ones, arrival order; the same */
+            same = s < x->xn && r[3] && mkt_same(r, x->hrec[s]);  /* player keeps +27, +33..+37; the rest blanked */
+            for (i = 0; i < MKT_PL; i++)
+                if (!same || (i != 27 && i < 33))
+                    r[i] = s < x->xn ? x->hrec[s][i] : 0;
+            if (s < x->xn && x->abi->q_skills(x->hq[x->hj[s]], r[26] >> 5, mkt_tmpl, r + 28, r + 28)) {
+                rc = MKT_E_SRC;
+                break;
+            }
+        }
+        e[2] = x->xn < MKT_XN ? x->xn : MKT_XN, e[3] = 2, x->xdone++;
+#endif
+    }
+    for (i = 0; i < MKT_TEAM; i++)
+        t[i] = 0;
+    return rc;
+}
+
 /* club c's player a record r shows: *out = his pid, or SM_PID_NONE. fs < 16: the frame's slot fs as the fallback (t2:
    the club's team word, for the shipped roles); hint: a pid taken when it is a player of the club with no shipped
    record. Returns 0 or MKT_E_* */
@@ -902,6 +956,9 @@ static int mkt_only(MktCtx *x, uint32_t word, uint32_t d0)   /* one club's cache
 #endif
 #if defined(MKT_RED_GFULL) && defined(MKT_SITES)
 #error "MKT_RED_GFULL: the host tests' red twin of f1d9d3a's full store (a plain generated player), never in an exe"
+#endif
+#if defined(MKT_RED_XTRA) && defined(MKT_SITES)
+#error "MKT_RED_XTRA: the host tests' red twin of the XTRA block rewrite (blocks left as the XTRA file has them), never in an exe"
 #endif
 #if defined(MKT_RED_DIR) && defined(MKT_SITES)
 #error "MKT_RED_DIR: the host tests' red twin of the main leg by slot alone (no direction), never in an exe"
@@ -1436,6 +1493,13 @@ __asm__(".globl mkt_sale_s\nmkt_sale_s:\n\tpushfl\n\tpushal\n\tpushl $0\n\tcall 
         "\tpopfl\n\tjmp MKT_SALE_PREV\n");
 __asm__(".globl mkt_pick_s\nmkt_pick_s:\n\tpushfl\n\tpushal\n\tcall mkt_pick_site\n\tpopal\n\tpopfl\n"
         "\tmovl MKT_REGS+40, %eax\n\tret\n");   /* (then the replaced `mov eax, A2`) */
+/* xt_block (xtra.py: ax = team word -> eax = its XTRA block cache entry or 0) - its first 5 bytes (push ebx / ecx / edx /
+   esi / edi) become `jmp mkt_xtb_s`: those pushes, the rest of xt_block (MKT_XTB_BODY), then an entry with valid 1 (its
+   miss just read it from the XTRA file, or a sweep's mkt_xinv) -> mkt_h3_xtra (MC 21/11 item 3). eax kept. */
+void MKT_XTB_BODY(void);
+__asm__(".globl mkt_xtb_s\nmkt_xtb_s:\n\tcall 1f\n\ttestl %eax, %eax\n\tjz 2f\n\tcmpb $1, 3(%eax)\n\tjne 2f\n\tpushfl\n"
+        "\tpushal\n\tpushl %eax\n\tcall mkt_h3_xtra\n\taddl $4, %esp\n\tpopal\n\tpopfl\n2:\tret\n"
+        "1:\tpushl %ebx\n\tpushl %ecx\n\tpushl %edx\n\tpushl %esi\n\tpushl %edi\n\tjmp MKT_XTB_BODY\n");
 __asm__(".globl mkt_rm_s\nmkt_rm_s:\n\tpushfl\n\tpushal\n\tpushl $1\n\tcall mkt_sale_site\n\taddl $4, %esp\n\tpopal\n"
         "\tpopfl\n\tjmp MKT_RM_PREV\n");
 #endif

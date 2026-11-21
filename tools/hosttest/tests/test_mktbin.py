@@ -2252,7 +2252,7 @@ class _Trade:
     NONE = 0xFFFFFF
     FIELDS = ('jobs', 'hbuy', 'hsell', 'hmatch', 'jobrc', 'swruns', 'swdone', 'swrc', 'hmiss', 'trrc', 'only', 'touch',
               'rmskip', 'hnew', 'hown', 'h.hpid', 'hgone', 'hgmiss', 'hgfull', 'gpick', 'gslot', 'gpid', 'hgslot',
-              'w.ngame', 'w.game_cap', 'w.game', 'hgret', 'hdir0', 'ddir', 'w.cl')
+              'w.ngame', 'w.game_cap', 'w.game', 'hgret', 'hdir0', 'ddir', 'w.cl', 'xdone')
 
     def __init__(self, red=False):
         """red: the image built with -DMKT_RED_BUY (088157a's mkt_buy_end: the seller rewritten from SmWorld); a string:
@@ -2408,18 +2408,19 @@ class _Trade:
         return self.h.rd(self.tb, 684)
 
     # --- the game's steps ------------------------------------------------------------------------------------------
-    def buy(self, k, xs, hook=True, team=None, repl=None, price=0):
+    def buy(self, k, xs, hook=True, team=None, repl=None, price=0, xrec=None):
         """the human buys cache entry k's slot xs (>= 16: its shipped XTRA record): cseg_56379 flags the seller's record
         (+26 bit 2, +33..+36 0) and copies it into the lowest free careerTeam slot; [mkt_buy]; cseg_56615 writes an
         invented replacement over the seller's slot (repl: then 4.0.6 cpurefill FROM SQUAD writes that XTRA record over
         it); [mkt_buy_end on that slot]. Returns (our slot, the record, the hooks' values); self.pre = the seller's cached
-        record right before mkt_buy_end"""
+        record right before mkt_buy_end. xrec (xs >= 16): the XTRA record the game shows there (an XTRA block cache
+        entry's, e.g. after mkt_h3_xtra), else the shipped one"""
         h, c = self.h, self.recs[k]
         if xs < 16:
             at = self.addr[k] + 76 + 38 * xs
         else:
             at = self.psr
-            h.uc.mem_write(at, self.ref(self.word[c][0] << 16 | self.word[c][1] << 5 | xs))
+            h.uc.mem_write(at, xrec or self.ref(self.word[c][0] << 16 | self.word[c][1] << 5 | xs))
         r = bytearray(h.rd(at, 38))
         assert r[3], 'buy: an empty slot'
         r[26] |= 4
@@ -2509,7 +2510,8 @@ def test_mktbin_trade():
     (B) after a window: Y sold, X bought into Y's freed slot (hpid = X's pid); a stale hpid never decides (a trialist's
         slot poked with another player's pid: removed, nothing noted; X's slot poked: X leaves, not the other); an XTRA
         player (slot >= 16) bought by name; an XTRA record SmWorld no longer has at that club: no pid, nothing noted
-        (hmiss); a free transfer -> SM_FA, a trialist signed in the freed slot: no pid; a seller outside the map, a
+        (hmiss) - the resolver's own fallback on the shipped record, as no XTRA rewrite reached it (MC 21/11 item 3: in
+        the exe xt_block's mkt_h3_xtra no longer shows such a record, test_mktbin_xtra); a free transfer -> SM_FA, a trialist signed in the freed slot: no pid; a seller outside the map, a
         B-team call-up with human2 0: nothing; PIDMAP.W5 gone: MKT_E_SRC, nothing changed; the job change: nobody left
         to release, the old club's record = mkt_h3_team, without the free transfer and the trialist;
     (C) the market off: every entry 0, careerTeam and the cache untouched.
@@ -2603,7 +2605,7 @@ def test_mktbin_trade():
         sg, _, rv = T.buy(*gone)
         assert rv == (0, 0) and T.hp()[sg] == N and (T.cnt('hmiss'), T.cnt('hbuy')) == (m0 + 1, b0), ('XTRA left', rv)
         T.free(sg)
-    out.append(f'XTRA slot {kin[1]} bought by name' + ('; an XTRA record SmWorld moved away: no pid, hmiss' if gone else ''))
+    out.append(f'XTRA slot {kin[1]} bought by name' + ('; an XTRA record SmWorld moved away (no rewrite on it): no pid, hmiss' if gone else ''))
     hp = T.hp()
     f = next(s for s in range(16) if hp[s] not in (N, pz, pe))
     pf, frec = hp[f], T.slot(f)
@@ -3378,3 +3380,93 @@ def test_mktbin_deal():
         assert bad, ('red twin -DMKT_RED_DIR passes the shared slot', kind)
         red.append(f'{kind}: {bad[0]}')
     return True, '; '.join(out) + '; red twin (-DMKT_RED_DIR) FAILs: ' + ' | '.join(red)
+
+
+MKT_XENT = 4 + 14 * 38                          # (xtra.py's XTRA block cache entry: dw team, db players, db valid, 14 x 38 B)
+
+
+def _xtra_vec(T):
+    """MC 21/11 item 3: after a window, cache entry k's club c with >= 2 real hidden players; one of its shipped XTRA
+    players P (slot ps >= 16, in SmWorld at c) moved away by SmWorld (note_move to another CPU club). An XTRA block cache
+    entry as xt_block's miss leaves it (the XTRA file's block: P still at ps), valid 1 -> mkt_h3_xtra -> the human buys
+    XTRA slot ps (or the first named one if ps is blank now) with the record the block shows. Returns (facts, failed)"""
+    h, S, N = T.h, T.S, T.NONE
+    T.start()
+    T.window()
+    xt = lambda c, s: T.ref(T.word[c][0] << 16 | T.word[c][1] << 5 | s)
+    pick = None
+    for k in range(2, len(T.recs)):
+        c = T.recs[k]
+        w = T.who(c)
+        sh = {T.key(r) for r in (T.oracle(k, T.get(k)),) for r in [r[76 + 38 * s:114 + 38 * s] for s in range(16)] if r[3]}
+        hid = [key for key in w if key is not None and key not in sh]
+        xs = [s for s in range(16, 30) if xt(c, s) and T.key(xt(c, s)) in hid]
+        if len(hid) >= 2 and xs:
+            pick = (k, c, xs[0])
+            break
+    assert pick, 'no CPU club with 2+ hidden real players and an XTRA one of them'
+    k, c, ps = pick
+    pp = T.who(c)[T.key(xt(c, ps))]
+    kb = next(i for i in range(2, len(T.recs)) if i != k and len(T.squad(T.recs[i])) < 30)
+    assert T.note(pp, T.recs[kb], c) == 0 and T.pls()[pp][4] == T.recs[kb], 'SmWorld moving P away'
+    tw = T.tw(c)
+    e = bytearray(MKT_XENT)
+    e[0], e[1], e[3] = tw & 0xFF, tw >> 8, 1
+    for s in range(16, 30):
+        r = xt(c, s)
+        if r:
+            e[4 + 38 * (s - 16):4 + 38 * (s - 15)] = r
+    e[2] = sum(1 for s in range(14) if e[4 + 38 * s + 3])
+    ea = h.put_str(bytes(e))
+    x0 = T.cnt('xdone')
+    rc = h.call(S['mkt_h3_xtra'], ea)
+    e1 = bytes(h.rd(ea, MKT_XENT))
+    blk = [e1[4 + 38 * s:42 + 38 * s] for s in range(14)]
+    named = [T.key(r) for r in blk if r[3]]
+    w = T.who(c)
+    sh = {T.key(r) for r in (T.oracle(k, T.get(k)),) for r in [r[76 + 38 * s:114 + 38 * s] for s in range(16)] if r[3]}
+    hid = sorted((key for key in w if key is not None and key not in sh), key=lambda key: T.squad(c).index(w[key]))
+    pk = T.key(xt(c, ps))
+    bad = []
+    if rc < 0 or e1[3] != 2 or T.cnt('xdone') != x0 + 1 or e1[2] != len(named):
+        bad.append(f'mkt_h3_xtra rc {rc}, valid {e1[3]}, players {e1[2]} (named {len(named)}), xdone +{T.cnt("xdone") - x0}')
+    if pk in named:
+        bad.append(f'P ({pp}, moved to {T.recs[kb]}) still in the XTRA block at slot {16 + named.index(pk)}')
+    if sorted(named) != sorted(hid) or len(set(named)) != len(named):
+        bad.append(f'the block shows {len(named)} players, want the {len(hid)} hidden real ones of club {c} '
+                   f'(extra {len(set(named) - set(hid))}, missing {len(set(hid) - set(named))})')
+    xs = ps if blk[ps - 16][3] else 16 + next(s for s in range(14) if blk[s][3])
+    q = blk[xs - 16]
+    pq = w.get(T.key(q))
+    m0, b0 = T.cnt('hmiss'), T.cnt('hbuy')
+    sx, _, rv = T.buy(k, xs, xrec=q)
+    P, ct, hp = T.pls(), T.ct(), T.hp()
+    if pq is None or rv[0] != 1 or hp[sx] != pq or P[pq][4] != T.old or T.cnt('hbuy') != b0 + 1 or T.cnt('hmiss') != m0:
+        bad.append(f'the buy of XTRA slot {xs}: hooks {rv}, hpid {hp[sx]:#x} (want {pq}), club '
+                   f'{P[pq][4] if pq in P else None} (want {T.old}), hbuy +{T.cnt("hbuy") - b0}, hmiss +{T.cnt("hmiss") - m0}')
+    shows = [s for s in range(32) if ct[76 + 38 * s + 3] and T.key(ct[76 + 38 * s:114 + 38 * s]) == T.key(q)]
+    if len(shows) != 1:
+        bad.append(f'the bought player in careerTeam slots {shows}')
+    if P[pp][4] != T.recs[kb] or any(T.key(ct[76 + 38 * s:114 + 38 * s]) == pk for s in range(32) if ct[76 + 38 * s + 3]):
+        bad.append(f'P exists twice: SmWorld club {P[pp][4]} (want {T.recs[kb]}), careerTeam shows him '
+                   f'{T.key(q) == pk}')
+    return dict(c=c, k=k, ps=ps, pp=pp, xs=xs, pq=pq, named=len(named), hid=len(hid)), bad
+
+
+def test_mktbin_xtra():
+    """MC 21/11 item 3 (a player existing twice is a visible bug): mkt_h3_xtra rewrites an XTRA block cache entry
+    (xtra.py's xcache; the exe calls it from xt_block on an entry with valid 1 - a miss, or a sweep's mark) from SmWorld:
+    the club's hidden real players (mkt_h3_team's frame) in arrival order, skills by q, the rest blanked. Vector
+    (_xtra_vec): a shipped XTRA player P moved away by SmWorld -> the block no longer shows him and shows exactly the
+    club's hidden real players; buying the XTRA slot that showed P (or the first named) resolves (hbuy +1, hpid = his pid,
+    his club the human's, hmiss +0); P exists once (SmWorld at his new club, not in careerTeam). Red twin -DMKT_RED_XTRA
+    (the block left as the XTRA file has it: the state before item 3) FAILs: P shown, his buy unresolved (hmiss), P twice"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    f, bad = _xtra_vec(_Trade())
+    assert not bad, ('the XTRA rewrite', f, bad)
+    r, rbad = _xtra_vec(_Trade(red='-DMKT_RED_XTRA'))
+    assert rbad, ('red twin -DMKT_RED_XTRA passes', r)
+    return True, (f'club {f["c"]}: XTRA player {f["pp"]} (slot {f["ps"]}) moved away -> the block shows the {f["named"]} '
+                  f'hidden real players, not him; XTRA slot {f["xs"]} bought: {f["pq"]} resolved and noted, once; '
+                  f'red twin (-DMKT_RED_XTRA) FAILs: ' + ' | '.join(rbad))

@@ -101,11 +101,15 @@ typedef struct {
                                            took dfee; 0 outside a deal. dslot = [dseg_17A6CE] and dfee = offerAmount
                                            as the deal's entry found them */
     uint32_t hdir0;                     /* (self-check: BUY / SALE sites reached with no deal direction set) */
+    uint8_t xn, hj[SM_SQUAD_CAP - 14];  /* (MC 21/11 item 3) mkt_h3_team's hidden real players: count (in hrec), their j
+                                           (hq / hrole index) - mkt_h3_xtra's XTRA block */
+    uint32_t xdone;                     /* (the XTRA blocks rewritten: the harness's counter) */
 } MktCtx;
 #define MKT_GEMPTY 0x100u
 #define MKT_DBUY 1u
 #define MKT_DSALE 2u
 #define MKT_DMAIN 0x100u
+#define MKT_XN 14u                          /* (an XTRA block's players: xtra.py MAX_EXTRA, slots 16..29) */
 
 static inline void mkt_h3_forget(MktCtx *x)    /* (the world replaced or changed: every memo entry stale) */
 {

@@ -249,7 +249,7 @@ H3_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkth3.c')
 H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mkt_names', 'mkt_h3_team', 'mkt_h3_file',
             'mkt_h3_load', 'mkt_h3_sweep', 'mkt_h1', 'mkt_h3job', 'mkt_job_begin', 'mkt_job_end',
             'mkt_sold', 'mkt_sale_s', 'mkt_rm_s', 'mkt_pick_s', 'mkt_buy', 'mkt_buy_end', 'mkt_sale', 'mkt_sale_pick',
-            'mkt_deal_s', 'mkt_deal_b']
+            'mkt_deal_s', 'mkt_deal_b', 'mkt_xtb_s']
 
 
 def h3_patch(p, ext, flags, at):
@@ -280,6 +280,8 @@ def h3_patch(p, ext, flags, at):
     ds = deal_sites(p)                          # (the deal's direction, MC 21/11: the two deals' one call each)
     ext.update(MKT_OFFER=(2, ds['offer']), MKT_MAIN=(2, ds['main']), MKT_DEALS_PREV=p.call_target(1, ds['sale_call']),
                MKT_DEALB_PREV=p.call_target(1, ds['buy_call']))
+    xb = xtb_site(p)                            # (the XTRA block cache, MC 21/11 item 3: xt_block's entry + xcache)
+    ext.update(MKT_XCACHE=(1, xb['xcache']), MKT_XTB_BODY=(1, xb['xt_block'] + 5))
     syms, end, bss = cobj.link(p, cobj.compile_c(H3_SRC, flags, sections=True), at, (4, 0), externs=ext,
                                limit=swreg.MKTAGE_END, text_obj=4, roots=H3_ROOTS + (['mkt_sweep_one'] if TEST else []))
     assert not bss, 'mkth3.c: no .bss'
@@ -296,12 +298,26 @@ def h3_patch(p, ext, flags, at):
     p.branch(1, tr['pick'], 0xE8, *syms['mkt_pick_s'][:2])  #  mkt_pick_s: the slot it overwrites, then that mov
     p.branch(1, ds['sale_call'], 0xE8, *syms['mkt_deal_s'][:2])     # OffersCommon's `call cseg_55F53`: MKT_DSALE
     p.branch(1, ds['buy_call'], 0xE8, *syms['mkt_deal_b'][:2])      # PlayerOffersOnSelect12's `call cseg_592D5`: MKT_DBUY
+    p.branch(1, xb['xt_block'], 0xE9, *syms['mkt_xtb_s'][:2])       # xt_block's 5 pushes -> mkt_xtb_s (them + the rest)
     print(f'exe: CPU market h3 (mkth3.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTAGE_END - end} B left to '
           f'MKTAGE_END {swreg.MKTAGE_END:#x} for the age on screen); H3-file GetTeamPointer obj1+{site:#x}; h1 '
           f'cseg_942F2 obj1+{js["job"]:#x}, H3-job jmp obj1+{js["tail"]:#x} (cseg_5DB56 callers {[hex(c) for c in js["calls"]]}); '
           f'BUY cseg_56379 obj1+{tr["sold"]:#x}, SALE cseg_56129 obj1+{tr["sale"]:#x} pick obj1+{tr["pick"]:#x}, removal cseg_52EA6 obj1+{tr["rm"]:#x}; '
-          f'deals: sale obj1+{ds["sale_call"]:#x}, buy obj1+{ds["buy_call"]:#x}')
+          f'deals: sale obj1+{ds["sale_call"]:#x}, buy obj1+{ds["buy_call"]:#x}; XTRA blocks: xt_block obj1+{xb["xt_block"]:#x}')
     return end
+
+
+def xtb_site(p):
+    """the XTRA block cache (MC 21/11 item 3): xtra.py's xt_block (obj1; its first 5 bytes the pushes of ebx, ecx, edx,
+    esi, edi, no fixup in them, no jump into them: mkt_xtb_s replays them) and its xcache (NC 4 entries of 4 + MAXE_ x 38
+    B = mkth3.c's MKT_XENT)"""
+    import xtra
+    assert 'xt_block' in xtra.LABELS, 'mkth3 XTRA: no xtra.py in this build (a market build has it)'
+    xt, xc = xtra.LABELS['xt_block'], xtra.LABELS['xcache']
+    assert bytes(p.get(1, xt, 5)) == b'\x53\x51\x52\x56\x57', ('mkth3 XTRA: xt_block\'s entry', bytes(p.get(1, xt, 8)).hex())
+    assert not any(p.target(1, xt + i) for i in range(5)), 'mkth3 XTRA: a fixup in xt_block\'s first 5 bytes'
+    assert (xtra.NC, xtra.ENT, xtra.MAX_EXTRA) == (4, 4 + 14 * 38, 14), ('mkth3 XTRA: xcache != MKT_XENT', xtra.NC, xtra.ENT)
+    return {'xt_block': xt, 'xcache': xc}
 
 
 def sweep_sites(p):

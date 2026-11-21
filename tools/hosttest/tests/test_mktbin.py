@@ -2252,7 +2252,7 @@ class _Trade:
     NONE = 0xFFFFFF
     FIELDS = ('jobs', 'hbuy', 'hsell', 'hmatch', 'jobrc', 'swruns', 'swdone', 'swrc', 'hmiss', 'trrc', 'only', 'touch',
               'rmskip', 'hnew', 'hown', 'h.hpid', 'hgone', 'hgmiss', 'hgfull', 'gpick', 'gslot', 'gpid', 'hgslot',
-              'w.ngame', 'w.game_cap', 'w.game')
+              'w.ngame', 'w.game_cap', 'w.game', 'hgret')
 
     def __init__(self, red=False):
         """red: the image built with -DMKT_RED_BUY (088157a's mkt_buy_end: the seller rewritten from SmWorld); a string:
@@ -2349,6 +2349,13 @@ class _Trade:
     ct = lambda self: bytearray(self.h.rd(self.pct, 1292))
     slot = lambda self, s: bytes(self.h.rd(self.pct + 76 + 38 * s, 38))
     shown = lambda self, k: {self.key(t[76 + 38 * s:114 + 38 * s]) for t in (self.get(k),) for s in range(16) if t[76 + 38 * s + 3]}
+
+    def poke_fa(self, pid, season):
+        """SmWorld: player pid's fa_since (the season he became a free agent)"""
+        W = self.x + 4
+        pl, n = self.h.u32(W), self.h.u32(W + 4)
+        i = next(i for i in range(n) if self.h.u32(pl + 16 * i) == pid)
+        self.h.uc.mem_write(pl + 16 * i + 12, struct.pack('<H', season))
 
     def poke_hp(self, s, pid):
         self.h.uc.mem_write(self.x + self.O['h.hpid'] + 4 * s, struct.pack('<I', pid))
@@ -2933,29 +2940,21 @@ def _evict_vec(T):
     released (a free agent: in no club or list) - and a purchase's invented player (call game_cap + 1) evicts that dead
     entry: noted (hnew +1, hgfull +0, game-origin, the store = the game's record), the released player retired with it
     (never back at a club renamed), ngame still game_cap. The failed checks"""
-    h = T.h
     bad = []
     k, c, xs, px = _seller16(T)
     cap = T.u16('w.game_cap')
-    rec = bytearray(T.get(k)[76:114])
-    sc, rc = h.put_str(bytes(4)), h.put_str(bytes(38))
-    clubs = (i for i in range(T.nc) if i not in T.recs and i + 1 != T.human())
-    fill = []
-    while T.u16('w.ngame') < cap:
-        i = next(clubs)
-        rec[3:25] = (b'FILLER %d' % i).ljust(22, b'\0')
-        h.uc.mem_write(rc, bytes(rec))
-        if T.abi(32, i, rc, 1999, 1, 320, sc) == 0:
-            fill.append((struct.unpack('<I', h.rd(sc, 4))[0], i))
+    fill = _fill_store(T, T.get(k)[76:114])
     pd, cd = fill[len(fill) // 2]
     assert T.note(pd, -1, cd) == 0 and T.pls()[pd][4] == -1, 'the departing filler not released'
-    sq0, n0 = set(T.squad(c)), (T.cnt('hnew'), T.cnt('hgfull'))
+    sq0, n0, r0 = set(T.squad(c)), (T.cnt('hnew'), T.cnt('hgfull')), T.cnt('hgret')
     sx, xrec, rv = T.buy(k, xs)
     g = bytes(T.pre[76 + 38 * xs:114 + 38 * xs])
     P = T.pls()
     new = sorted(set(T.squad(c)) - sq0)
     if rv != (1, 1) or (T.cnt('hnew'), T.cnt('hgfull')) != (n0[0] + 1, n0[1]):
         bad.append(f'not noted: hooks {rv}, hnew +{T.cnt("hnew") - n0[0]}, hgfull +{T.cnt("hgfull") - n0[1]}')
+    if T.cnt('hgret') - r0 != 1:
+        bad.append(f'hgret +{T.cnt("hgret") - r0}')
     if len(new) != 1 or not P[new[0]][7] & 0x40 or T.grec(new[0]) != g:
         bad.append(f'the invented player not game-origin at the seller: {[(p, P[p][7]) for p in new]}')
     if P[pd][4] != -2 or T.grec(pd) or T.u16('w.ngame') != cap:
@@ -2964,6 +2963,50 @@ def _evict_vec(T):
     if any(not T.grec(p) for p, _ in fill if p != pd):
         bad.append('a live entry evicted')
     return bad, cap
+
+
+def _fill_store(T, r):
+    """the game-origin store filled to game_cap by sm_note_game on clubs outside the cache (record r renamed FILLER n):
+    [(pid, club)] in store order"""
+    h, rec = T.h, bytearray(r)
+    sc, rc = h.put_str(bytes(4)), h.put_str(bytes(38))
+    clubs = (i for i in range(T.nc) if i not in T.recs and i + 1 != T.human())
+    fill = []
+    while T.u16('w.ngame') < T.u16('w.game_cap'):
+        i = next(clubs)
+        rec[3:25] = (b'FILLER %d' % i).ljust(22, b'\0')
+        h.uc.mem_write(rc, bytes(rec))
+        if T.abi(32, i, rc, 1999, 1, 320, sc) == 0:
+            fill.append((struct.unpack('<I', h.rd(sc, 4))[0], i))
+    return fill
+
+
+def _order_vec(T):
+    """MC 21/11: the eviction order - four fillers released, fa_since A 3, B 1, C 2, D 1 (B's pid < D's: the tie); two
+    purchases' invented players evict B (the longest released, the lower pid of the tie), then D; A and C keep their
+    entries and stay free agents; hgret +2. The failed checks"""
+    k, c, xs, px = _seller16(T)
+    fill = _fill_store(T, T.get(k)[76:114])
+    (pa, ca), (pb, cb), (pc, cc), (pd, cd) = fill[10], fill[20], fill[30], fill[40]
+    for p, cl, fa in ((pa, ca, 3), (pb, cb, 1), (pc, cc, 2), (pd, cd, 1)):
+        assert T.note(p, -1, cl) == 0
+        T.poke_fa(p, fa)
+    r0, bad, got = T.cnt('hgret'), [], []
+    for step, want in enumerate((pb, pd)):
+        if step:
+            k, c, xs, px = _seller16(T)
+        _, _, rv = T.buy(k, xs)
+        P = T.pls()
+        gone = [p for p in (pa, pb, pc, pd) if P[p][4] == -2]
+        got.append(gone)
+        if rv != (1, 1) or want not in gone or T.grec(want):
+            bad.append(f'purchase {step + 1}: retired {gone}, want {want} (hooks {rv}, trrc {T.cnt("trrc")})')
+    P = T.pls()
+    if any(P[p][4] != -1 or not T.grec(p) for p in (pa, pc)):
+        bad.append(f'A / C touched: clubs {P[pa][4]} {P[pc][4]}, entries {bool(T.grec(pa))} {bool(T.grec(pc))}')
+    if T.cnt('hgret') - r0 != 2:
+        bad.append(f'hgret +{T.cnt("hgret") - r0}')
+    return bad, (pa, pb, pc, pd, got)
 
 
 _NOEVICT = {}
@@ -2995,7 +3038,8 @@ def _noevict_bin():
 def test_mktbin_game_evict():
     """MC 20/11 Q2 ((c) rejected: a player who vanishes is as bad as a rename): a full store EVICTS a dead entry before
     it refuses. Vector 1 (_evict_vec): one filler's player released -> his entry evicted (he retires with it), the
-    purchase's invented player noted, hgfull +0. Vector 2 = test_mktbin_game_full's (every entry live: refused, hgfull
+    purchase's invented player noted, hgfull +0, hgret +1. The order (MC 21/11, _order_vec): the longest released
+    first, ties by pid. Vector 2 = test_mktbin_game_full's (every entry live: refused, hgfull
     +1). The red twin: MARKET.BIN built with -DSM_RED_NOEVICT (no eviction) FAILs vector 1."""
     if not _have_w5():
         return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
@@ -3004,7 +3048,12 @@ def test_mktbin_game_evict():
     bad, cap = _evict_vec(T)
     assert not bad, ('Q2 vector 1', bad)
     out.append(f'store full ({cap}), one released player: his entry evicted (he retires), the invented player noted, '
-               'hgfull +0')
+               'hgfull +0, hgret +1')
+    T.start()
+    bad, (pa, pb, pc, pd, got) = _order_vec(T)
+    assert not bad, ('MC 21/11 order', bad)
+    out.append(f'order: released fa_since A 3 / B 1 / C 2 / D 1 (tie B {pb} < D {pd}): evicted B then D, A and C kept, '
+               'hgret +2')
     bin_ = _noevict_bin()
     try:
         R = _Trade(red=('bin', bin_)).start()

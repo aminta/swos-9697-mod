@@ -40,7 +40,8 @@ class Count:
 
     def room(self, w):
         """the engine's store (7480151 + MC 20/11 Q2): a free entry, else a dead one evicted - a player out of the world
-        first, else a released one (a free agent: he retires with it) -, else False (refused, nothing made)"""
+        first, else a released one (a free agent: he retires with it; the longest released, ties by pid: MC 21/11) -,
+        else False (refused, nothing made)"""
         if not self.cap or len(self.store) < self.cap:
             return True
         for i, pid in enumerate(self.store):
@@ -48,15 +49,15 @@ class Count:
                 del self.store[i]
                 self.evicted += 1
                 return True
-        for i, pid in enumerate(self.store):
-            p = w.players[pid]
-            if p.club == O.FA:
-                w.retire(p)
-                w.listed.discard(pid)
-                del self.store[i]
-                self.evicted += 1
-                self.retired_fa += 1
-                return True
+        fa = [(w.players[pid].fa_since or 0, pid, i) for i, pid in enumerate(self.store) if w.players[pid].club == O.FA]
+        if fa:                                          # (MC 21/11: the longest released first, ties by pid)
+            _, pid, i = min(fa)
+            w.retire(w.players[pid])
+            w.listed.discard(pid)
+            del self.store[i]
+            self.evicted += 1
+            self.retired_fa += 1
+            return True
         self.refused += 1
         return False
 
@@ -134,7 +135,7 @@ def main():
     print(f'driver TestHuman{"2" if a.driver == 2 else ""}, seed {a.seed}, {a.profile}, human club {hc}: '
           f'{k.made} invented in {a.seasons} seasons; in the world peak {k.peak[0]} ({k.peak[1]}), end {k.rows[-1][2]}; '
           f'LIVE peak {k.lpeak[0]} ({k.lpeak[1]}), end {k.rows[-1][3]}; store {a.cap or "no cap"}: evicted {k.evicted} '
-          f'({k.retired_fa} released players retired with theirs), refused {k.refused}')
+          f'(hgret {k.retired_fa}: released players retired with theirs), refused {k.refused} (hgfull)')
 
 
 if __name__ == '__main__':

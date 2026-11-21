@@ -88,6 +88,8 @@ typedef struct {
     uint32_t hgfull;                    /* the BUY's invented players sm_note_game refused (SM_E_FULL: every store
                                            entry live - dead ones are evicted first, MC 20/11 Q2; a guard): the seller's
                                            slot keeps the game's record, unnoted - never a NAMES.W5-named player */
+    uint32_t hgret;                     /* (the BUY's invented players noted on a full store by evicting a released
+                                           game-origin player's entry: he retired with it - SM_MORE, MC 21/11) */
     uint32_t gpick, gslot, gat, gpid;   /* the SALE's pick (MC 20/11, item 2): cseg_56129's own choice, read where it
                                            has chosen and not yet copied - the buyer's team word + 1 (0: none pending),
                                            the slot it overwrites (| MKT_GEMPTY: an empty one), that record's address,

@@ -204,7 +204,7 @@ D 9 x 18 = 162 rows; the 36 stand-ins stay off-file, pool 253, as in 4.1) theref
     club (sm_note_game, SM_F_GAME), 42 B each = pid (4) + the game's 38-B record; count u16 at **+116**, at most
     SM_GAME_MAX 128 (**5,376 B**). A format-2 file reads as format 3 with no store entries; the store full: a dead
     entry is evicted (engine dc7d294, MC 20/11 Q2: a player out of the world, else a released one - he retires with
-    it), and only with every entry's player at a club is sm_note_game refused (7480151: SM_E_FULL, nothing made, the
+    it; 9863712, MC 21/11: the longest released first, ties by pid, SM_MORE back, the Mod's hgret), and only with every entry's player at a club is sm_note_game refused (7480151: SM_E_FULL, nothing made, the
     Mod's hgfull) - never a plain generated player. 128 by tools/cpumarket/gamecount.py over 20 seasons: LIVE
     (at a club) peak TestHuman2 115 / 122 / 113 (seeds 1-3; ~10x the realistic rate, the upper bound), TestHuman 11..12;
 - **World 2026-27, measured** (oracle v3i realistic, seed 1; nc 2,226, nkeys 121):

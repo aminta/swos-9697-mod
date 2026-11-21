@@ -161,7 +161,7 @@ def loader_image(defines=(), roots=ROOTS, externs=None):
         img[off] = b
     for off, toff in p.ptrs:
         struct.pack_into('<I', img, off, LOADER_AT + toff)
-    if sites:
+    if sites and externs['MKT_CURN'] + 2 <= len(img):   # (a test on the game's own memory sets it there itself)
         struct.pack_into('<H', img, externs['MKT_CURN'], 0xFFFF)
     if 'mkt_from' in syms and 'mkt_from_mkt' in syms:   # (season 0's reader: the pointer mkthook.load_patch writes)
         struct.pack_into('<I', img, syms['mkt_from'][1], LOADER_AT + syms['mkt_from_mkt'][1])

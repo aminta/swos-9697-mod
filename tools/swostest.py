@@ -40555,7 +40555,11 @@ def gameplay_menu():
     RUOLI (the last row, gameplay.roles(); the page then has 7 rows, 18 entries): it starts at gameplay.RUOLI_DEFAULT (NO:
     GM_R 1, GP_RUOLI 0), its keys move GM_R 0 / 1 and GP_RUOLI 1 / 0 with it, it is left on SI: ORIGINALE gives GP_RUOLI 0 and
     PERSONALIZZATO gives it back, PREDEFINITI = the default again (the same logic in Unicorn: hosttest test_gameplay; the RUOLI
-    part of this scenario was written under the DOSBox hold of 16/11, first run pending)."""
+    part of this scenario was written under the DOSBox hold of 16/11, first run pending).
+    KEEPERS (4.3 keeper skills, GKSK=1 builds: the 8th row, after RUOLI): BY PRICE (GM_K 0, GP_GKSK 0, item byte 4 bit 7 clear)
+    at the start; RIGHT / LEFT / FIRE move GM_K, GP_GKSK and the bit together; its label and both values inside their 140-px
+    boxes (MC 23/11: the 8th row only if it fits in all 4 languages - run with SWOSTEST_UI it / en / fr / de); left on BY SKILLS:
+    ORIGINALE gives GP_GKSK 0 (GM_K and the bit kept), PERSONALIZZATO gives it back; PREDEFINITI = BY PRICE."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import difficulty as dfm
     import gameplay as gm
@@ -40623,8 +40627,10 @@ def gameplay_menu():
         key('left')
         gpr = lambda: (struct.unpack('<H', s.result.read(gmw - gm.GM_W_OFF + gm.GM_R_OFF, 2))[0],
                        s.result.read(gmw - gm.GM_W_OFF + gm.GP_RUOLI_OFF, 1)[0])                # (GM_R, GP_RUOLI)
-        if gm.roles():                                                         # RUOLI, the last row: SI (0) / NO (1)
-            gm_select(s, V0 + NR - 1)
+        gpk = lambda: (struct.unpack('<H', s.result.read(gmw - gm.GM_W_OFF + gm.GM_K_OFF, 2))[0],
+                       s.result.read(gmw - gm.GM_W_OFF + gm.GP_GKSK_OFF, 1)[0], s.result.read(gmu + 2, 1)[0] >> 7)   # (GM_K, GP_GKSK, bit)
+        if gm.roles():                                                         # RUOLI, the last row (KEEPERS after it): SI (0) / NO (1)
+            gm_select(s, gp_val('roles'))
             ru = [gpr()]
             for k in ('left', 'left', 'right', 'right', 'fire', 'fire'):
                 key(k)
@@ -40635,6 +40641,25 @@ def gameplay_menu():
             check(sc.find(gm.ROLES[UI], exact=True) is not None, f'the page has no {gm.ROLES[UI]!r} row', errs)
             key('left')                                                        # (left on SI: the swap trips below must keep it)
             check(gpr() == (0, 1), f'RUOLI SI: (GM_R, GP_RUOLI) {gpr()}', errs)
+        if gm.keepers():                                                       # KEEPERS, the 8th row: BY PRICE (0) / BY SKILLS (1)
+            gm_select(s, gp_val('keepers'))
+            kp = [gpk()]
+            for k in ('right', 'right', 'left', 'fire', 'fire'):
+                key(k)
+                kp.append(gpk())
+            check(kp == [(0, 0, 0), (1, 1, 1), (1, 1, 1), (0, 0, 0), (1, 1, 1), (0, 0, 0)], f'KEEPERS keys (GM_K, GP_GKSK, bit) {kp}', errs)
+            sc = s.screen()
+            li = sc.find(gm.KEEPERS[UI], exact=True)
+            check(li is not None, f'the page has no {gm.KEEPERS[UI]!r} row', errs)
+            if li is not None:
+                vi = gp_val('keepers')
+                wl, wv = sc.geom[li][2], sc.geom[vi][2]
+                for t, w in ((gm.KEEPERS[UI], wl),) + tuple((v, wv) for v in gm.KEEPERS_V[UI]):
+                    check(px(t) <= w - 2 and set(t) <= set(SMALL_W) | {' '}, f'KEEPERS {t!r}: {px(t)} px in a {w}-px box', errs)
+                notes.append(f'KEEPERS row {gm.KEEPERS[UI]!r} {px(gm.KEEPERS[UI])}/{wl - 2} px, values '
+                             + ', '.join(f'{v!r} {px(v)}/{wv - 2}' for v in gm.KEEPERS_V[UI]))
+            key('right')                                                       # (left on BY SKILLS for the swap trips)
+            s.shot('gameplay_keepers')
         # DRIBBLING: RIGHT, RIGHT reaches PERSONALIZZATO: its page opens, ESC = INDIETRO comes back to this page
         gm_select(s, V0 + 1)
         key('right')
@@ -40667,9 +40692,13 @@ def gameplay_menu():
                 s.shot('gameplay_orig')
             if gm.roles():
                 check(gpr() == (0, 0), f'ORIGINALE: (GM_R, GP_RUOLI) {gpr()} (want RUOLI kept SI, GP_RUOLI 0)', errs)
+            if gm.keepers():
+                check(gpk() == (1, 0, 1), f'ORIGINALE: (GM_K, GP_GKSK, bit) {gpk()} (want BY SKILLS kept, GP_GKSK 0)', errs)
             key('left')                                                        # -> PERSONALIZZATO
             if gm.roles():
                 check(gpr() == (0, 1), f'PERSONALIZZATO again: (GM_R, GP_RUOLI) {gpr()}', errs)
+            if gm.keepers():
+                check(gpk() == (1, 1, 1), f'PERSONALIZZATO again: (GM_K, GP_GKSK, bit) {gpk()}', errs)
             key('fire')                                                        # the page
             sc = s.screen()
             trips.append(('pers', gv(), rw()[:2], sc.n))
@@ -40688,6 +40717,8 @@ def gameplay_menu():
         if gm.roles():
             check(gpr() == (gm.RUOLI_DEFAULT, 1 - gm.RUOLI_DEFAULT),
                   f'PREDEFINITI: (GM_R, GP_RUOLI) {gpr()} (want the default {(gm.RUOLI_DEFAULT, 1 - gm.RUOLI_DEFAULT)}; it was SI)', errs)
+        if gm.keepers():
+            check(gpk() == (0, 0, 0), f'PREDEFINITI: (GM_K, GP_GKSK, bit) {gpk()} (want BY PRICE; it was BY SKILLS)', errs)
         s.shot('gameplay_page_reset')
         gm_select(s, 2 * NR + 1)
         key('fire')

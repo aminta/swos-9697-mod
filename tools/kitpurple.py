@@ -11,6 +11,8 @@ One exception: MARIBOR keeps its purple (its real colour, which the sources give
 
     python3 tools/kitpurple.py AUDIT SRC DST     copy world dir SRC to DST with only the audited kit fields changed
     python3 tools/kitpurple.py --hand SRC DST    copy SRC to DST with only the HAND kit cells changed (403c15 -> 403c16)
+    python3 tools/kitpurple.py --pink SRC DST    (4.3) copy SRC to DST with only the PINK_HAND cells changed (pink kits
+                                                 with an official source; PINK_KEEP checked unchanged)
 
 AUDIT = the audit's json (internal/hosttest/fixtures/kitpurple/audit.json): one row per kit that had a purple field:
 {cc, key, name, kit, before, fields: [[field, hex or None, hsv, source], ...]}."""
@@ -103,7 +105,7 @@ def patch(audit, src, dst):
             # (the cell is a bare 'n n n n n' with no quotes: replace that one field in place, the rest byte for byte)
             col = hdr.index(r['kit'])
             parts = lines[hit[0]].split(',')
-            assert parts[col] == r['before'] and len(parts) == len(cells), (cc, r['key'], 'quoted cells before the kit')
+            assert parts[col] == r['before'] and parts[:col + 1] == cells[:col + 1], (cc, r['key'], 'quoted cells before the kit')
             parts[col] = new
             lines[hit[0]] = ','.join(parts)
             out.append((cc, r['key'], r['kit'], r['before'], new))
@@ -113,11 +115,49 @@ def patch(audit, src, dst):
     return out
 
 
+PINK = 11                                       # (4.3) kit colour 11 = pink (purple.py)
+PINK_BAND = ((320, 350), 0.20, 0.85)            # hue, saturation >=, value >=: CANDIDATES only (MC 22/11) - a source
+                                                # colour in the band is listed, never turned pink by the rule
+# (4.3, MC 22/11) pink only where an OFFICIAL source says so: (cc, key, kit): (before, after, source)
+PINK_HAND = {
+    ('ita', 'palermo', 'kit1'): ('0 4 4 2 4', '0 11 11 2 4',      # shirt pink, shorts black, socks unchanged
+                                 'https://www.palermofc.com/en/news/puma-and-palermo-fc-present-the-new-2026-27-home-kit '
+                                 '(shirt); https://eu.puma.com/pt/en/pd/palermo-calcio-26%2F27-shorts-men/786205 '
+                                 '(shorts: PUMA Black)'),
+    ('ita', 'juventus', 'kit2'): ('3 1 0 2 1', '3 11 0 2 1',       # the shirt only
+                                  'https://www.juventus.com/en/news/articles/adidas-and-juventus-unveil-the-2026-27-away-shirt'),
+    ('usa', 'intermiami', 'kit1'): ('0 1 1 1 1', '0 11 11 11 11',
+                                    'https://intermiamicf.com/news/inter-miami-cf-unveils-euforia-club-s-new-2025-and-'
+                                    '2026-pink-home-kit (Euforia, 2025 and 2026)'),
+}
+# in the band but NOT pink, by an official source: (cc, key, kit): (kit kept, source)
+PINK_KEEP = {
+    ('usa', 'stlouiscity', 'kit1'): ('0 4 4 4 4', 'https://www.stlcitysc.com/news/forever-city-red-st-louis-city-sc-'
+                                                  'unveils-new-primary-kit ("Forever CITY Red", 2025 and 2026: red)'),
+}
+
+
+def is_pink_candidate(h):
+    """a source colour in the pink band (a candidate for an official check, never pink by itself)"""
+    (lo, hi), sat, val = PINK_BAND
+    hue, s_, v_ = hsv(h)
+    return lo <= hue <= hi and s_ >= sat and v_ >= val
+
+
+def pink_rows():
+    return [{'cc': c, 'key': k, 'kit': t, 'before': b, 'after': a} for (c, k, t), (b, a, _) in PINK_HAND.items()]
+
+
 def hand_rows():
     return [{'cc': c, 'key': k, 'kit': t, 'before': b, 'after': a} for (c, k, t), (b, a) in HAND.items()]
 
 
 if __name__ == '__main__':
     a, s, d = sys.argv[1:4]
-    for x in patch(hand_rows() if a == '--hand' else json.load(open(a)), s, d):
+    rows = hand_rows() if a == '--hand' else pink_rows() if a == '--pink' else json.load(open(a))
+    if a == '--pink':                           # (the kept ones: their cells must still be what the source says)
+        for (cc, key, kit), (want, _) in PINK_KEEP.items():
+            r = list(csv.DictReader(open(os.path.join(s, cc, 'clubs.csv'))))
+            assert [x[kit] for x in r if x['key'] == key] == [want], (cc, key, kit)
+    for x in patch(rows, s, d):
         print(*x, sep='\t')

@@ -1046,8 +1046,11 @@ void sec_post(void) {                                   /* gp_end, after the mov
         }
     }
     t = SEC_TAB + 1;                                    /* 4.0.6 next season: may each B team go up (zone colours) */
-    for (int k = 1; k < BQ_N; k++) SEC_BQ[k] = 0;
-    SEC_BQ[BQ_N - 1] = BQ_MARK;
+    if (SEC_BQ[BQ_N - 1] != BQ_MARK || SEC_BQ[0] != GP_SEAS) {   /* (this runs once per country's season end: only the first
+                                                                    of a season clears; a 4.2 save's bytes are not this format) */
+        for (int k = 1; k < BQ_N - 1; k++) SEC_BQ[k] = 0;
+        SEC_BQ[BQ_N - 1] = BQ_MARK;
+    }
     for (int c = 0, bi = 0; c < nc; c++) {
         const u8 *ct = t, *e = t + 1 + t[0] + 1;
         int n = t[1 + t[0]];

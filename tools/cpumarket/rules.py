@@ -105,3 +105,9 @@ LOAN_BUY = 1.0               # the buy price fixed at the deal = value x this (a
 # EUROPE: never for CPU deals (MC 22/11 Q-L3: the engine has no continental places; the host judges human deals)
 LOAN_OBLIG_COND = 0.25
 LOAN_RIGHT = 0.15
+# development loans (MC 22/11): a buyer with more than LOAN_DEV_YOUNG players <= LOAN_AGE_FREE outside its best XI lends
+# its best such player (STRAIGHT, no fee) to a club of a lower level of its country with a slot in that role
+LOAN_DEV_YOUNG = 2
+# the table (the engine's SM_LOAN_MAX, MC 22/11: the next power of two >= 1.25 x the measured peak); full = no new
+# loan that turn (logged once a window), never a crash. None: no limit (the measures)
+LOAN_MAX = None

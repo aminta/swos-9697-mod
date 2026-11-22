@@ -128,6 +128,14 @@ LOAN_OUT_MAX, LOAN_IN_MAX, LOAN_PAIR_MAX = R.LOAN_OUT_MAX, R.LOAN_IN_MAX, R.LOAN
 LOAN_AGE_FREE = R.LOAN_AGE_FREE
 LOAN_FEE256, LOAN_BUY256 = x256(R.LOAN_FEE), x256(R.LOAN_BUY)
 LOAN_OC16, LOAN_RIGHT16 = p16(R.LOAN_OBLIG_COND), p16(R.LOAN_RIGHT)
+LOAN_DEV_YOUNG = R.LOAN_DEV_YOUNG
+LOAN_MAX = R.LOAN_MAX
+
+
+def loan_price4(v):
+    """the 12-B SmLoan keeps a price as value / 4 in a u16 (MC 22/11 M2): round to the nearest 4 (ties up), at most
+    65535 x 4; the oracle uses the stored value, so the engine's is the same exactly (|stored - v| <= 2)"""
+    return min(65535, (v + 2) >> 2) << 2
 
 # --- the league driver (the leagues the host does not play): Poisson goals from integer tables --------------------
 LG_STEP = 11 * Q16 // 4                                      # 44: a quarter point of XI mean = 44 in a sum of 11 q16

@@ -349,7 +349,13 @@ def test_loans_armed():
 def test_loans_caps_and_europe():
     """4.3 loans, MC 22/11: the caps counted from the records - the index equals a recount at every step of a run;
     a parent with 6 over-21s out lends no more (refused before and after a recount from the records alone, the
-    engine's NAME.MKT reload); a CPU deal never has a Europe clause (Q-L3, red twin of the oracle's assert)"""
+    engine's NAME.MKT reload); a CPU deal never has a Europe clause (Q-L3, red twin of the oracle's assert).
+    Activity metric A1 (loans as a share of CPU incoming moves) - real-world source, read 22/11/2026: Wikipedia
+    "List of Italian football transfers summer 2024" (Serie A: 73 loans of 199 incoming = 36.7%) and "List of Spanish
+    football transfers summer 2024" (LaLiga: 54 of 148 = 36.5%),
+    https://en.wikipedia.org/wiki/List_of_Italian_football_transfers_summer_2024 ,
+    https://en.wikipedia.org/wiki/List_of_Spanish_football_transfers_summer_2024 ; CIES Football Observatory MR83
+    (March 2023): 19.0% of Serie A squad players on loan, https://football-observatory.com/IMG/sites/mr/mr83/en/"""
     import tempfile
     import mksample
     from collections import Counter
@@ -377,7 +383,7 @@ def test_loans_caps_and_europe():
         os.environ.pop('CPUM_LOANS', None)
     ls = [m for m in w.moves if m[1] == 'loan']
     assert ls and max(seen) > 0, 'no loans'
-    assert all(m[2] in O.LOAN_KINDS for m in ls)
+    assert all(m[2] in O.LOAN_KINDS + ('dev',) for m in ls)
     assert all(m[2] != 'europe' for m in w.moves if m[1] == 'loan-buy'), 'a CPU loan bought on a Europe clause'
     w = _loan_world()                                # 6 out: refused, also after rebuilding the index from records
     win = w.window_begin('summer', 2)
@@ -402,6 +408,33 @@ def test_loans_caps_and_europe():
         assert all(ln.cond in (1, 2) for ln in w2.loans), 'a CPU condition other than STAY_UP / PLACE'
     finally:
         I.LOAN_OC16 = orig
+
+
+def test_loans_table_full_and_price4():
+    """MC 22/11: a full loans table (SM_LOAN_MAX) = no new loan that turn - the deal falls back to no move, logged once
+    a window, never a crash (forced: LOAN_MAX = the live count); the 12-B record's price (value / 4 in a u16)
+    round-trips within 2 units, ties up, clamped at 65535 x 4"""
+    w = _loan_world()
+    win = w.window_begin('summer', 2, {'AAA'}, w.hidx['AAA'])
+    _loan_make(w, win, 'AAA')
+    old = I.LOAN_MAX
+    try:
+        I.LOAN_MAX = len(w.loans)
+        n0, m0 = len(w.loans), len(w.moves)
+        for c in w.clubs:
+            if c.country == 'AAA':
+                c.cash = 10 ** 9
+                assert not w.loan_try(win, c, 'M', 0, I.Q_MAX16) and not w.loan_dev(win, c)
+        assert len(w.loans) == n0 and len(w.moves) == m0 and w.loan_full_log == [win], 'a loan past a full table'
+        w.window_close(win)
+        assert len(w.loan_full_log) == 1
+    finally:
+        I.LOAN_MAX = old
+    for v in (0, 1, 2, 3, 4, 5, 6, 1234567, 262139, 262142, 10 ** 7):
+        q = I.loan_price4(v)
+        assert q % 4 == 0 and (abs(q - v) <= 2 or q == 65535 * 4), (v, q)
+    assert I.loan_price4(2) == 4 and I.loan_price4(1) == 0, 'ties up'
+    w.check()
 
 
 def test_row13_weeks_sample():

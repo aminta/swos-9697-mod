@@ -193,6 +193,7 @@ class World:
         self.lcnt = Counter()                       # (the caps' counts, derived from the records: ('o', parent),
         #   ('i', borrower), ('p', parent, borrower, ws) of the over-21 loans - an index, the same as counting them)
         self.loan_peak, self.loan_n, self._down = 0, 0, set()
+        self.loan_full_log = []                     # (the windows that met a full loans table)
         self.load(world)
         self.cidx = {cn: k for k, cn in enumerate(self.countries)}   # the country key (smw.py's league country index)
         self.hidx = {}                                              # row 13: the club's home (clubs.csv country) -> the
@@ -779,6 +780,7 @@ class World:
                     if c.arrivals >= win.cap_n:
                         break
                     win.nmoves += self.loan_try(win, c, role, lo, hi)
+                win.nmoves += self.loan_dev(win, c)   # (then the buyer's own development loan out)
             win.next = i + 1
 
     def window_close(self, win):
@@ -989,6 +991,8 @@ class World:
         young (<= LOAN_AGE_FREE) first, then the best q, ties by the window's stream. Kind and condition by the same
         stream. Returns 1 when a loan was made."""
         rng, wno, lst, negq = win.rng, win.wno, self.byrole[role], self.negq[role]
+        if not self.loan_room(win):
+            return 0
         i0, i1 = self.bisect(negq, -hi, False), self.bisect(negq, -lo, True)
         if i1 <= i0:
             return 0
@@ -1002,8 +1006,8 @@ class World:
                 sm.add(j if t in sm else t)
             idx = [i0 + t for t in sorted(sm)]
         xis, best, bk = {}, [], None
-        ws = wno >> 1
-        for k in idx:
+        ws = (wno >> 1) & 3                         # (the record keeps the deal season's low 2 bits: a live loan never
+        for k in idx:                               #  spans 4 seasons, so the pair key is exact)
             p = lst[k]
             if p.club < 0 or p.club == c.idx or p.moved_w != -1 or self.is_h(p.club) or p.id in self.onloan:
                 continue
@@ -1040,8 +1044,48 @@ class World:
         elif r < I.LOAN_OC16 + I.LOAN_RIGHT16:
             kind = 2
         assert cond != 3, 'a CPU loan with a Europe clause (MC 22/11 Q-L3)'
-        price = self.val(p) * I.LOAN_BUY256 >> 8 if kind else 0
-        s = self.clubs[p.club]
+        price = I.loan_price4(self.val(p) * I.LOAN_BUY256 >> 8) if kind else 0
+        self.loan_new(win, p, self.clubs[p.club], c, kind, cond, arg, price, young, ws, fee, LOAN_KINDS[kind])
+        return 1
+
+    def loan_room(self, win):
+        """MC 22/11: a full table (the engine's SM_LOAN_MAX) = no new loan this turn, logged once a window"""
+        if I.LOAN_MAX is None or len(self.loans) < I.LOAN_MAX:
+            return True
+        if win not in self.loan_full_log:
+            self.loan_full_log.append(win)
+        return False
+
+    def loan_dev(self, win, c):
+        """MC 22/11 development loan: buyer c with more than LOAN_DEV_YOUNG players <= LOAN_AGE_FREE outside its
+        best XI lends its best one (q, then the lowest id) to a club of a lower level of its own country, not human,
+        with a squad slot and that role under its target, in the group (its window open); the borrower drawn from the
+        instance's stream among them in index order. STRAIGHT, no fee, outside the caps (young). Returns 1 if made"""
+        if self.is_h(c.idx) or not self.loan_room(win):
+            return 0
+        lk = self.level_keys[c.level]
+        if lk[0] not in self.countries:
+            return 0
+        xi = set(self.xi_ids(c))
+        ys = [self.players[pid] for pid in c.players if pid not in xi and pid not in self.onloan and
+              self.players[pid].moved_w == -1 and self.age(self.players[pid]) <= I.LOAN_AGE_FREE]
+        if len(ys) <= I.LOAN_DEV_YOUNG:
+            return 0
+        p = max(ys, key=lambda p: (p.q, -p.id))
+        if len(c.players) <= I.SQUAD_MIN or c.rc[p.role] <= I.ROLE_MIN[p.role]:
+            return 0
+        bs = [b for b in self.clubs if b.country == c.country and not self.is_h(b.idx) and self.wgroup(b, win) and
+              self.level_keys[b.level][0] == lk[0] and self.level_keys[b.level][1] > lk[1] and
+              len(b.players) < I.SQUAD_MAX and b.rc[p.role] < I.TARGETS[p.role]]
+        if not bs:
+            return 0
+        b = bs[win.rng.below(len(bs))] if len(bs) > 1 else bs[0]
+        self.loan_new(win, p, c, b, 0, 0, 0, 0, True, (win.wno >> 1) & 3, 0, 'dev')
+        return 1
+
+    def loan_new(self, win, p, s, c, kind, cond, arg, price, young, ws, fee, why):
+        """a loan of p from parent s to borrower c (the record, the move, the squads)"""
+        wno = win.wno
         self.rem(s, p.id)
         self.add(c, p.id)
         s.cash += fee
@@ -1056,10 +1100,9 @@ class World:
         self.loan_index(ln, 1)
         self.loan_n += 1
         self.loan_peak = max(self.loan_peak, len(self.loans))
-        self.moves.append((self.season, 'loan', LOAN_KINDS[kind], p.id, s.idx, c.idx, fee))
+        self.moves.append((self.season, 'loan', why, p.id, s.idx, c.idx, fee))
         if len(c.players) > I.SQUAD_MAX:
             self.release(c)
-        return 1
 
     def loan_settle(self, cset, cs, native, row):
         """4.3 loans at a season end (C6), after the promotions, before the ageing: the ARMED loans whose borrower

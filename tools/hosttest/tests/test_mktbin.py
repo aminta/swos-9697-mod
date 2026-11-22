@@ -3607,7 +3607,7 @@ def _xwage_vec(T, red_hx=False):
         rb, rn = raw(cl)
         ba = h.put_str(rb)
         w0 = T.cnt('xwage')
-        m = h.call(S['mkt_h3_xwage'], ba, rn)
+        m = h.call(S['mkt_h3_xwage'], ba, T.pnct, rn)
         return (bytes(h.rd(ba, 38 * 14)), m, T.cnt('xwage') - w0), None
 
     ct = bytes(h.rd(T.pnct, 1292))

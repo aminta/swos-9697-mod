@@ -142,7 +142,13 @@ int mkt_records(uint32_t c, uint32_t *where, uint32_t *pid, uint8_t *rec, uint32
    open), zeroed again after. mkt_hmatch(ct, 1) = h1's reconciliation (part 5). Returns the slots matched, else
    MKT_E_* (the hpid all SM_PID_NONE). A load (mkt_start season 0) keeps NAME.MKT's hpid as the save wrote it. */
 typedef char mkt_assert_hpid[SM_MKT_HPID == SM_SQUAD_CAP && SM_MKT_HPID <= 32 ? 1 : -1];   /* (the used / got masks) */
-static void mkt_hx(MktCtx *x, uint32_t pid, uint32_t on);    /* (part 5: an extra's bit, MC 22/11) */
+static uint8_t *mkt_pfl(MktCtx *x, uint32_t pid);   /* (part 5: an extra's bit, MC 22/11) */
+#define MKT_F_HX        SM_F_HOST
+#ifdef MKT_RED_HXCLR
+#define MKT_HXOFF(x, pid)   ((void)0)
+#else
+#define MKT_HXOFF(x, pid)   (*mkt_pfl(x, pid) &= (uint8_t)~MKT_F_HX)
+#endif
 
 __attribute__((noinline)) static int mkt_same(const uint8_t *p, const uint8_t *q)   /* two records' identity: nationality +0, name +3..+24 */
 {
@@ -192,7 +198,7 @@ static int mkt_hmatch(const uint8_t *ct, uint32_t release)
                 if ((e = x->abi->note_move(&x->w, pid[j], SM_FA, 0, (int32_t)x->w.human - 1, 0)))
                     r = MKT_E_INIT, x->jobrc = e;
                 else
-                    x->hsell++, mkt_hx(x, pid[j], 0);
+                    x->hsell++, MKT_HXOFF(x, pid[j]);
             }
     x->hmatch += release ? m : 0;
     for (z = (uint8_t *)pid, k = 0; k < (4u + MKT_PL) * SM_SQUAD_CAP; k++)
@@ -781,35 +787,20 @@ static uint32_t mkt_club_any(const uint8_t *t)   /* careerTeam's club in SMW5's 
 
 /* MKT_F_HX (MC 22/11, the wage after a reload): SmPlayer.flags' host bit (swosmarket.h SM_F_HOST: the engine never sets,
    clears or reads it; NAME.MKT keeps it, per career) = an extra of the human's club - a player mkt_job_end found in
-   careerTeam 16.. right after the job change's load (xtra_load: the block mkt_h3_xjob rewrote). Set only there, on the
-   new club's players after clearing all of them and the old club's; cleared on every move out of the human's club the
-   hooks note (the sale, h1's release). mkt_h3_xwage rebuilds xtra_wage's block from it. */
-#define MKT_F_HX        SM_F_HOST
+   careerTeam 16.. right after the job change's load (xtra_load: the block mkt_h3_xjob rewrote). Set only there, after
+   clearing it on every player of the world (no stale bit, on the old club, the new one or anywhere); cleared on every
+   move out of the human's club the hooks note (the sale, h1's release). mkt_h3_xwage rebuilds xtra_wage's block from it. */
+__attribute__((section(".data"))) static uint8_t mkt_fl0 = 0;   /* (mkt_pfl's answer for a pid not in SmWorld) */
 
-static void mkt_hx(MktCtx *x, uint32_t pid, uint32_t on)    /* player pid's MKT_F_HX = on */
+static uint8_t *mkt_pfl(MktCtx *x, uint32_t pid)    /* player pid's SmPlayer.flags (pl[] in ascending pid order) */
 {
     uint32_t lo = 0, hi = x->w.np, m;
-#ifdef MKT_RED_HXCLR
-    if (!on)
-        return;
-#endif
     while (lo < hi)
         if (x->w.pl[m = (lo + hi) / 2].pid < pid)
             lo = m + 1;
         else
             hi = m;
-    if (lo < x->w.np && x->w.pl[lo].pid == pid)
-        x->w.pl[lo].flags = (uint8_t)((x->w.pl[lo].flags & ~MKT_F_HX) | (on ? MKT_F_HX : 0u));
-}
-
-static void mkt_hxclub(MktCtx *x, uint32_t c1)  /* club c1 - 1's players (c1 0: none): MKT_F_HX off */
-{
-    uint32_t j;
-#ifdef MKT_RED_HXCLR
-    c1 = 0;
-#endif
-    for (j = 0; c1 && c1 <= x->w.nc && j < x->w.cl[c1 - 1].n; j++)
-        x->w.pl[x->w.cl[c1 - 1].players[j]].flags &= (uint8_t)~MKT_F_HX;
+    return lo < x->w.np && x->w.pl[lo].pid == pid ? &x->w.pl[lo].flags : (mkt_fl0 = 0, &mkt_fl0);
 }
 
 int mkt_job_begin(const uint8_t *ct, uint32_t team)
@@ -837,11 +828,13 @@ int mkt_job_end(const uint8_t *ct)
     x->w.human = (uint16_t)mkt_club_any(ct);
     mkt_item.dirty = 1;
     if ((r = mkt_hpid(ct)) >= 0) {
-        mkt_hxclub(x, mkt_job);         /* (MC 22/11: no stale extra bit on either club, then the job's extras) */
-        mkt_hxclub(x, x->w.human);
+#ifndef MKT_RED_HXCLR
+        for (s = 0; s < x->w.np; s++)   /* (MC 22/11: no stale extra bit anywhere, then the job's extras) */
+            x->w.pl[s].flags &= (uint8_t)~MKT_F_HX;
+#endif
         for (s = 16; x->w.human && s < SM_MKT_HPID; s++)
             if (x->h.hpid[s] != SM_PID_NONE)
-                mkt_hx(x, x->h.hpid[s], 1);
+                *mkt_pfl(x, x->h.hpid[s]) |= MKT_F_HX;
         if ((r = mkt_h3_sweep(0)) >= 0)
             mkt_item.dirty = 0;
     }
@@ -997,42 +990,30 @@ uint32_t mkt_h3_xjob(uint8_t *blk, const uint8_t *ct, uint32_t n)
     return k;
 }
 
-/* mkt_h3_xwage(blk, n) (MC 22/11, the wage after a .CAR reload): xtra_wage (cseg_5E345's "a name of the managed club's XTRA
-   block": 66%) re-reads its block from the XTRA file (xtra_read: blk = xblock, n players) when its cache is another
-   club's or world's - after a load (mkt_loaded drops it). The human's club with players flagged MKT_F_HX (a job change
-   loaded them): blk = their records (mkt_records: shipped or game-origin), arrival order, the rest zeroed; returns their
-   count. None flagged (a new career, no job yet: the file's block is what xtra_load loaded), no market: blk, n as they
-   are. The scratch: the arena's free tail, zeroed after. Exe: mkt_xwr_s chained on xtra_wage's `call xtra_read`. */
-uint32_t mkt_h3_xwage(uint8_t *blk, uint32_t n)
+/* mkt_h3_xwage(blk, ct, n) (MC 22/11, the wage after a .CAR reload): xtra_wage (cseg_5E345's "a name of the managed club's
+   XTRA block": 66%) re-reads its block from the XTRA file (xtra_read: blk = xblock, n players) when its cache is another
+   club's or world's - after a load (mkt_loaded drops it). careerTeam ct's players whose hpid is flagged MKT_F_HX (a job
+   change loaded them): blk = their records in slot order, the rest zeroed; returns their count. None flagged (a new
+   career, no job yet: the file's block is what xtra_load loaded), no market: blk, n as they are. Exe: mkt_xwr_s chained
+   on xtra_wage's `call xtra_read` (ct = careerTeam). */
+uint32_t mkt_h3_xwage(uint8_t *blk, const uint8_t *ct, uint32_t n)
 {
     MktCtx *x = mkt_ctx;
-    const SmClub *cl;
-    uint32_t *pid, where, got, j, k = 0;
-    uint8_t *rec;
-    int r;
+    uint32_t s, k = 0, i;
 #ifdef MKT_RED_XWAGE
     if (x)
         return n;
 #endif
-    if (!x || !x->w.human || x->w.human > x->w.nc || !(pid = mkt_tail(x)))
-        return n;
-    cl = &x->w.cl[x->w.human - 1];
-    for (j = 0; j < cl->n && !(x->w.pl[cl->players[j]].flags & MKT_F_HX); j++)
-        ;
-    if (j == cl->n)
-        return n;
-    rec = (uint8_t *)(pid + SM_SQUAD_CAP);
-    r = mkt_records(x->w.human - 1u, &where, pid, rec, &got);
-    for (j = 0; r > 0 && j < (uint32_t)r && j < cl->n && k < MKT_XN; j++)
-        if (got >> j & 1 && x->w.pl[cl->players[j]].pid == pid[j] && x->w.pl[cl->players[j]].flags & MKT_F_HX) {
-            for (n = 0; n < MKT_PL; n++)
-                blk[MKT_PL * k + n] = rec[MKT_PL * j + n];
+    for (s = 0; x && x->w.human && s < SM_MKT_HPID && k < MKT_XN; s++)
+        if (x->h.hpid[s] != SM_PID_NONE && *mkt_pfl(x, x->h.hpid[s]) & MKT_F_HX) {
+            for (i = 0; i < MKT_PL; i++)
+                blk[MKT_PL * k + i] = ct[76 + MKT_PL * s + i];
             k++;
         }
-    for (j = MKT_PL * k; j < MKT_PL * MKT_XN; j++)
-        blk[j] = 0;
-    for (rec = (uint8_t *)pid, j = 0; j < (4u + MKT_PL) * SM_SQUAD_CAP; j++)
-        rec[j] = 0;
+    if (!k)
+        return n;
+    for (i = MKT_PL * k; i < MKT_PL * MKT_XN; i++)
+        blk[i] = 0;
     x->xwage++;
     return k;
 }
@@ -1449,7 +1430,7 @@ int mkt_sale(const uint8_t *ct, uint32_t buyer, uint32_t slot, int32_t price)
         return MKT_E_INIT;
     }
     x->hsell++;
-    mkt_hx(x, pid, 0);                  /* (no longer the human's extra, MC 22/11) */
+    MKT_HXOFF(x, pid);                  /* (no longer the human's extra, MC 22/11) */
     mkt_h3_forget(x);
 #ifdef MKT_RED_SALE                     /* (e65aae3: the buyer's cached copies rewritten from SmWorld) */
     if (to < 0)
@@ -1655,11 +1636,11 @@ __asm__(".globl mkt_xlr_s\nmkt_xlr_s:\n\tcall MKT_XLR_PREV\n\tpushfl\n\tpushal\n
         "\tpushl $MKT_XBLOCK\n\tcall mkt_h3_xjob\n\taddl $12, %esp\n\tmovb %al, MKT_XCOUNT\n\tmovl %eax, 28(%esp)\n"
         "\tpopal\n\tpopfl\n\tret\n");
 /* xtra_wage's `call xtra_read` (the managed club's block re-read from the XTRA file: its cache was another club's or
-   world's, or a load dropped it) -> mkt_xwr_s: that call (MKT_XWR_PREV), then mkt_h3_xwage(xblock, eax) - the human's
+   world's, or a load dropped it) -> mkt_xwr_s: that call (MKT_XWR_PREV), then mkt_h3_xwage(xblock, careerTeam, eax) - the human's
    extras flagged at his job change (MC 22/11); its count -> eax and xcount. Other registers and flags kept. */
 void MKT_XWR_PREV(void);
-__asm__(".globl mkt_xwr_s\nmkt_xwr_s:\n\tcall MKT_XWR_PREV\n\tpushfl\n\tpushal\n\tpushl %eax\n\tpushl $MKT_XBLOCK\n"
-        "\tcall mkt_h3_xwage\n\taddl $8, %esp\n\tmovb %al, MKT_XCOUNT\n\tmovl %eax, 28(%esp)\n\tpopal\n\tpopfl\n\tret\n");
+__asm__(".globl mkt_xwr_s\nmkt_xwr_s:\n\tcall MKT_XWR_PREV\n\tpushfl\n\tpushal\n\tpushl %eax\n\tpushl $MKT_CT\n"
+        "\tpushl $MKT_XBLOCK\n\tcall mkt_h3_xwage\n\taddl $12, %esp\n\tmovb %al, MKT_XCOUNT\n\tmovl %eax, 28(%esp)\n\tpopal\n\tpopfl\n\tret\n");
 __asm__(".globl mkt_rm_s\nmkt_rm_s:\n\tpushfl\n\tpushal\n\tpushl $1\n\tcall mkt_sale_site\n\taddl $4, %esp\n\tpopal\n"
         "\tpopfl\n\tjmp MKT_RM_PREV\n");
 #endif

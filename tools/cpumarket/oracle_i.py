@@ -144,7 +144,7 @@ class C:
 
 class Win:
     """row 13: one open window instance (the C module's SmWin record)"""
-    __slots__ = ('kind', 'wno', 'cset', 'g', 'rng', 'mv0', 'cap_n', 'cap', 'buyers', 'next', 'nmoves', 'b', 'e')
+    __slots__ = ('kind', 'wno', 'cset', 'g', 'rng', 'mv0', 'cap_n', 'buyers', 'next', 'nmoves', 'b', 'e')
 
 
 class World:
@@ -168,6 +168,8 @@ class World:
         #   agents still leave the pool (no draws). The windows trade as always.
         self.mv_listed, self.win_mv0 = set(), 0     # (moves of listed players; the oldest open window's first move)
         self.wopen = []                             # row 13: the open window instances (Win), in begin order
+        self.newp = set()                           # (note_new's players while a window is open: C's SM_F_NEW)
+        self.wcap = {}                              # (level key -> (95th pct + margin, lower quartile): C's SmWin.cap)
         self.ygk = True                             # (youth_gk on; tests switch it off for the before / after proof)
         self.load(world)
         self.cidx = {cn: k for k, cn in enumerate(self.countries)}   # the country key (smw.py's league country index)
@@ -317,6 +319,8 @@ class World:
               filler=False, fa_since=0, moved_w=-1, aged=(self.season - 1) & 1)
         self.players.append(p)
         self.add(c, p.id)
+        if self.wopen:                              # (C: SM_F_NEW - out of the role lists till the next begin)
+            self.newp.add(p.id)
         return p
 
     def add(self, c, pid):
@@ -454,6 +458,8 @@ class World:
                 youth += self.group_youth(key, mine, cs)
         youth += self.youth_gk([c for c in self.clubs if (self.lcountry(c) in cset if self.lcountry(c) is not None
                                                           else native)], cs)
+        if self.wopen:                              # row 13: instances open across this end - their lists (C: the
+            self.relist()                           #  season end's lists_build)
         return retired, youth, len(self.moves) - mv0
 
     def _club_ps(self, c):
@@ -680,11 +686,10 @@ class World:
         for c in self.clubs:
             if c.level in keys:
                 st[c.level] += self.xi(c)
-        cap = {}
-        for k, v in st.items():
-            v.sort()
-            cap[k] = (v[min(len(v) - 1, I.LEVEL_CAP_PCT100 * len(v) // 100)] + I.LEVEL_CAP_MARGIN16, v[len(v) // 4])
-        win.cap = cap
+        for k, v in st.items():                     # (C: ONE cap array the open instances share, MC 22/11 Q1 - a begin
+            v.sort()                                #  writes its group's level keys; the no-league keys (kind, 0) are
+            self.wcap[k] = (v[min(len(v) - 1, I.LEVEL_CAP_PCT100 * len(v) // 100)] + I.LEVEL_CAP_MARGIN16,
+                            v[len(v) // 4])         #  shared across countries: the latest begin's value holds)
         listed = set()
         for c in self.clubs:
             if self.wgroup(c, win):
@@ -698,9 +703,10 @@ class World:
                 ps.sort(key=lambda p: (self.age(p) < I.SURPLUS_AGE, p.q, p.id))
                 for p in ps[:max(0, len(ps) - I.TARGETS[r])]:
                     listed.add(p.id)
-        self.byrole = {r: sorted((p for p in self.players if p.club != RETIRED and p.role == r),
-                                 key=lambda p: (-p.q, p.id)) for r in ROLES}
-        self.negq = {r: [-p.q for p in self.byrole[r]] for r in ROLES}
+        for p in self.players:                      # (C: SM_F_MOVED cleared at every begin - one CPU move a player
+            p.moved_w = -1                          #  between two begins, whatever the group; MC 22/11 row 13)
+        self.newp = set()
+        self.relist()
         buyers = [c for c in self.clubs if self.wgroup(c, win) and not self.is_h(c.idx)
                   and rng.chance(prof['active16'][kind])]
         key = {c.idx: c.income * (I.BUYER_F0 + rng.below(I.BUYER_FN)) for c in buyers}
@@ -710,6 +716,15 @@ class World:
         self.wopen.append(win)
         return win
 
+    def relist(self):
+        """the role lists the open instances share (C: the kept lists, lists_build / lists_add): every player but the
+        retired and the ones note_new made while a window was open, by (-q, id) - rebuilt at every begin, at a close
+        that leaves instances open (its fillers) and at a season end with instances open (ages, retirements,
+        youngsters)"""
+        self.byrole = {r: sorted((p for p in self.players if p.club != RETIRED and p.role == r and p.id not in self.newp),
+                                 key=lambda p: (-p.q, p.id)) for r in ROLES}
+        self.negq = {r: [-p.q for p in self.byrole[r]] for r in ROLES}
+
     def window_step(self, win, upto):
         """the buyers of win up to `upto` (exclusive), each whole; the host's moves (self.human) before each"""
         rng, wno, kind, buyers = win.rng, win.wno, win.kind, win.buyers
@@ -717,7 +732,7 @@ class World:
             c = buyers[i]
             if self.human:
                 self.human(self, wno, i, len(buyers))
-            hi, lo25 = win.cap[c.level]
+            hi, lo25 = self.wcap[c.level]
             for role, lo, why in self.needs(c, lo25):
                 if c.arrivals >= win.cap_n:
                     break
@@ -740,6 +755,10 @@ class World:
         else:
             self.win_mv0 = self.wopen[0].mv0
         fills = self.fix_squads(win)
+        if self.wopen:
+            self.relist()
+        else:
+            self.newp = set()
         return win.nmoves, fills, len(self.moves) - win.mv0
 
     CPU_KINDS = ('summer', 'winter', 'summer-free', 'winter-free', 'release')

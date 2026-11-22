@@ -45,7 +45,9 @@
      [~] each country's own transfer windows (row 13, MC 22/11): window instances by home group, a club follows its
          home's windows (Q9 CHOSEN: clubs register with their FA), homes without pack windows the default ones
          (engine ABI 9 + oracle 82b3150; hooks to come); one CPU move a player per window of his club's country, a
-         free agent at any begin (CHOSEN, MC 22/11: no club, no federation; twin test_row13_moved_other_window)
+         free agent at any begin (CHOSEN, MC 22/11: no club, no federation; twin test_row13_moved_other_window);
+         Q5 = B (Davide 22/11 "1B"): real dates, no clip - windows open across the career's season roll, a country's
+         own season end allowed mid-window (MC's C6 ruling); open groups at once 53 on 403c20 (cap ruling pending)
      [ ] 1996-97 ages from benefactor_r's table (OpenSWOS Career+ fork; measure only, internal/ages9697): credit in
          README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it -->
 ## English
@@ -64,7 +66,9 @@ federation: a European summer window and a South American one run at different t
 the windows of its own country even when it plays in another country's league (clubs register with their own
 federation: our choice). Clubs of countries without a league in the game follow the standard summer and January
 windows. A player the computer has bought cannot move again until his new club's country opens its next window; a
-free agent can sign in any country's window (he belongs to no federation: our choice).
+free agent can sign in any country's window (he belongs to no federation: our choice). Windows follow each country's
+real dates even when one spans your career's season start (e.g. Europe's January window in an Argentine career): it
+stays open across it. With AGEING on YES, contracts can end and players retire while a window is open, as in reality.
 
 #### A new row when you start a career: CPU MARKET
 When you start a new career, the screen with your name and START CAREER AS has a new row, **CPU MARKET**, with three
@@ -175,7 +179,10 @@ all'altra. Una squadra segue le finestre del proprio paese anche se gioca nel ca
 iscritte alla propria federazione: è una nostra scelta). Le squadre dei paesi senza un campionato nel gioco seguono le
 finestre normali, estiva e di gennaio. Un giocatore comprato dal computer non può cambiare di nuovo squadra finché il
 paese del suo nuovo club non apre la finestra successiva; uno svincolato può firmare nella finestra di qualsiasi paese
-(non appartiene a nessuna federazione: è una nostra scelta).
+(non appartiene a nessuna federazione: è una nostra scelta). Le finestre seguono le date vere di ogni paese anche
+quando una scavalca l'inizio della stagione della tua carriera (per esempio la finestra europea di gennaio in una
+carriera argentina): resta aperta a cavallo. Con INVECCHIAMENTO su SI i contratti possono scadere e i giocatori
+ritirarsi mentre una finestra è aperta, come nella realtà.
 
 #### Una riga nuova quando inizi una carriera: MERCATO CPU
 Quando inizi una nuova carriera, la schermata con il tuo nome e INIZIA CARRIERA COME ha una riga nuova, **MERCATO

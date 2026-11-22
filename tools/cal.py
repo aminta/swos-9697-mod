@@ -67,7 +67,10 @@ def transfer_windows(pk, exe=None):
     window is brought into it: one that ends before S is next year's (+96: the January window of an August season, the
     pre-season window of a calendar-year league seen from a mid-year S), and B is clipped to S (the market opens at
     InitializeNewSeason at the earliest: a summer window that opened in June starts for the career at S). A window
-    left with nothing inside the season is refused, never dropped."""
+    left with nothing inside the season is refused, never dropped.
+    Q5 = B (Davide 22/11 "1B", MC's C6 ruling): no clip any more - E is brought into [S, S + 96), B keeps its distance
+    (B < S: the window opens before the season start and stays open across the roll); a window of 96 weeks or more is
+    refused, and so are windows that overlap, also across the frame's end."""
     import split
     tw = pk.get('transfer_windows') or {}
     s = season_start(pk, exe)
@@ -80,13 +83,12 @@ def transfer_windows(pk, exe=None):
             if s is not None:
                 while e < s:
                     b, e = b + 96, e + 96
-                b = max(b, s)
-                assert b <= e < s + 96, f"{pk.get('id')}: transfer window {kind} {d} outside the season from {s}"
+                assert e - b < 96 and e < s + 96, f"{pk.get('id')}: transfer window {kind} {d} outside the season from {s}"
             out.append((kind, b, e, 'data'))
         elif s is not None:
             out.append((kind, s + off, s + off + w - 1, 'default'))
     out.sort(key=lambda x: x[1])
-    for a, c in zip(out, out[1:]):
+    for a, c in zip(out, out[1:] + [(k, b + 96, e + 96, x) for k, b, e, x in out[:1]] if len(out) > 1 else []):
         assert a[2] < c[1], f"{pk.get('id')}: transfer windows overlap {out}"
     return out
 
@@ -122,16 +124,24 @@ def window_at(wins, week):
     return None
 
 
-WIN_OPEN_MAX = 48                               # row 13 (MC 22/11): open window instances at most (the engine's
-                                                #   SM_WIN_OPEN_MAX; world5tm-403c20, the real windows: 43)
+WIN_OPEN_MAX = 64                               # row 13 (MC 22/11): open window instances at most (the engine's
+                                                #   SM_WIN_OPEN_MAX; world5tm-403c20, the real windows: 53 with Q5 = B,
+                                                #   43 with the old clip; 48 -> 64 PROVISIONAL, MC's ruling pending)
 
 
 def place(b, e, s):
-    """row 13 Q5 (PROVISIONAL - MC 22/11, Davide decides): window (b, e) of a country in the career's frame [s, s + 96)
-    by its E; B' = max(B, s): the weeks before s are the previous frame's end and no window (cal.py's own clip of B
-    to S). Returns (B', E')"""
+    """row 13 Q5 = B (Davide 22/11 "1B", MC's C6 ruling): window (b, e) of a country placed by its real dates, no
+    clip: E' = E brought into the career's frame [s, s + 96), B' = E' - (E - B). B' < s: the window opens in the
+    previous frame's last weeks and stays open across the career's season roll (Europe's January window in an
+    Argentine career). Returns (B', E')"""
     e2 = s + (e - s) % 96
-    return max(e2 - (e - b), s), e2
+    return e2 - (e - b), e2
+
+
+def frame_begin(b, s):
+    """the frame week [s, s + 96) at whose start a window placed at B' (place) begins: B', or B' + 96 when it opens
+    in the previous frame (it then closes in the next career season)"""
+    return b if b >= s else b + 96
 
 
 def groups(w, s):
@@ -152,7 +162,7 @@ def open_max(w):
         n = [0] * 96
         for _, b, e, _ in groups(w, s):
             for x in range(b, e + 1):
-                n[x - s] += 1
+                n[(x - s) % 96] += 1               # (Q5 = B: a window across the roll counts in both frames' weeks)
         k = max(range(96), key=lambda i: n[i])
         best = max(best, (n[k], s, s + k), key=lambda t: t[0])
     return best

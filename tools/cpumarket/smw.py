@@ -134,7 +134,8 @@ def main():
     ap.add_argument('--revenue', help="option 2: brand0 from this revenue TSV (revenue.py; files as rv-..., the "
                     "snapshot gets SMW1's BRD0 table)")
     ap.add_argument('--weeks', help="row 13: oracle_i.run_weeks with the career in this pack (e.g. ita): window "
-                    "instances by country group; files as tables-wk-, golden-wk-")
+                    "instances by country group; files as tables-wk-, golden-wk-. CO:S: the career frame from week S "
+                    "instead of CO's own (Q5 = B twins: windows across the roll); files as tables-wr-, golden-wr-")
     ap.add_argument('--plan', help="the C6 world plan, CO:SLOT,.. (e.g. BBB:A,CCC:C): files as tables-c6-, golden-c6-")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
@@ -150,13 +151,15 @@ def main():
         a.hclub = (7 * a.seed + 3) % len(w0.clubs)
     host = () if not a.league or a.league == 'none' else tuple(a.league.split(','))
     if a.weeks:
-        w, tr, ev = O.run_weeks(a.seasons, a.seed, a.profile, a.world, career=a.weeks, events=ev)
-        tag = f'{a.profile}-s{a.seed}'
-        open(os.path.join(a.out, f'tables-wk-{tag}.smt'), 'wb').write(tables_bin(ev, a.seasons, cidx))
-        with open(os.path.join(a.out, f'golden-wk-moves-{tag}.tsv'), 'w') as f:
+        co, _, fs = a.weeks.partition(':')
+        w, tr, ev = O.run_weeks(a.seasons, a.seed, a.profile, a.world, career=co, events=ev,
+                                frame=int(fs) if fs else None)
+        tag, p = f'{a.profile}-s{a.seed}', 'wr' if fs else 'wk'
+        open(os.path.join(a.out, f'tables-{p}-{tag}.smt'), 'wb').write(tables_bin(ev, a.seasons, cidx))
+        with open(os.path.join(a.out, f'golden-{p}-moves-{tag}.tsv'), 'w') as f:
             for m in w.moves:
                 f.write('\t'.join(map(str, m)) + '\n')
-        with open(os.path.join(a.out, f'golden-wk-trace-{tag}.tsv'), 'w') as f:
+        with open(os.path.join(a.out, f'golden-{p}-trace-{tag}.tsv'), 'w') as f:
             for t in tr:
                 f.write(f'{t[0]}\t{t[1]}\t{t[2]}\t{t[3]:08x}\t{t[4]:08x}\n')
         print(f'{a.out}: --weeks {a.weeks}: {len(ev)} events, {len(w.moves)} moves')

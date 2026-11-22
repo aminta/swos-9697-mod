@@ -1510,7 +1510,7 @@ def share(nbuy, w, W):
 
 
 def run_weeks(seasons=20, seed=1, profile='realistic', world=WORLD, career=None, start=1, trace=None, events=None,
-              cal_world=None):
+              cal_world=None, frame=None):
     """row 13 (MC 22/11): the market by career weeks - every country's own transfer windows as window instances
     (cal.groups: countries with the same kind / B' / E' in the career frame; the default windows for clubs of
     countries without a pack), C6 ends at each country's E, the native end at the roll. career: the career country
@@ -1518,7 +1518,10 @@ def run_weeks(seasons=20, seed=1, profile='realistic', world=WORLD, career=None,
     plays each end group's leg 0 47 weeks before its end, leg 1 at its end. At each week end t, fixed order (Q5):
     (1) legs; (2) the open instances in (B', g) order step to share(t - B'), those with E' = t close; (3) season
     ends with E <= t not ended in this career season, by E then country; (4) instances with B' = t + 1 begin, by g
-    (t = S - 1: the season's start, after the native end; none at S in season 1, as run()). Groups: home sets (Q9;
+    (t = S - 1: the season's start, after the native end; none at S in season 1, as run()). Q5 = B (Davide 22/11,
+    MC's C6 ruling): windows by their real dates (cal.place, no clip) - one whose B' < S opens at B' + 96 and stays
+    open across the roll (native end, season += 1); its wno and stream key are its begin season's, its share runs on
+    absolute weeks (96 x season + w); a run ends with the instances still open as they are. Groups: home sets (Q9;
     one with no club at home in it never opens); g: the group's smallest home id (hidx). events: ('G', kind, season,
     wno, g, home ids ascending), ('S', season, g, upto), ('X', season, g), ('H', leg, season, countries), ('E', cs, countries, native,
     final). trace: as run()'s, a window's line at its close"""
@@ -1529,7 +1532,7 @@ def run_weeks(seasons=20, seed=1, profile='realistic', world=WORLD, career=None,
     tr = trace if trace is not None else []
     ev = events if events is not None else []
     tr.append(('init', start, 0) + w.hashes())
-    S = cw[career]['S']
+    S = cw[career]['S'] if frame is None else frame   # (frame: the career season's first week, a twin's override)
     CN = {cc: cc.upper() for cc in cw}
     gs = {}
     for cc, m in cw.items():
@@ -1543,8 +1546,8 @@ def run_weeks(seasons=20, seed=1, profile='realistic', world=WORLD, career=None,
     plan = []
     for (kind, b, e), cs in gs.items():
         hs = frozenset(h for h in cs if h in w.hidx)  # (a group with no club at home in it never opens)
-        if hs:
-            plan.append((b, min(w.hidx[h] for h in hs), kind, e, hs))
+        if hs:                                        # (Q5 = B: b' < S opens at b' + 96, across the roll)
+            plan.append((cal.frame_begin(b, S), min(w.hidx[h] for h in hs), kind, e - b, hs))
     plan.sort(key=lambda x: (x[0], x[1]))
     endw = {}                                        # C6: country -> E' (None: native)
     for cc, m in cw.items():
@@ -1568,18 +1571,18 @@ def run_weeks(seasons=20, seed=1, profile='realistic', world=WORLD, career=None,
         if e is not None and e - 47 < S:
             leg(e, 0)
             legged[e] = True
+    opn = []                                          # (Q5 = B: instances stay open across the roll)
     for s in range(start, start + seasons):
-        opn = []
         ended = set()
 
         def begin(t):
-            for b, g, kind, e, cs in plan:
+            for b, g, kind, ln, cs in plan:
                 if b == t + 1 and not (s == 1 and b == S):
                     k = 1 if kind == 'winter' else 0
                     wno = 2 * s + k
                     win = w.window_begin(kind, wno, cs, g)
-                    win.e, win.b = e, b
-                    opn.append(win)
+                    win.b, win.e = 96 * s + b, 96 * s + b + ln   # (MC C6 3: absolute weeks, 96 x season + w; the
+                    opn.append(win)                              #  begin season keeps wno and the stream key)
                     ev.append(('G', k, w.season, wno, g, sorted(w.hidx[h] for h in cs)))
             opn.sort(key=lambda x: (x.b, x.g))
 
@@ -1591,10 +1594,11 @@ def run_weeks(seasons=20, seed=1, profile='realistic', world=WORLD, career=None,
                     legged[e] = True
             if t == S + 47 and None in egroups:
                 leg(None, 0)
+            T = 96 * s + t
             for win in list(opn):                     # (2) the open instances
                 W = win.e - win.b + 1
-                if t < win.e:
-                    up = share(len(win.buyers), t - win.b, W)
+                if T < win.e:
+                    up = share(len(win.buyers), T - win.b, W)
                     w.window_step(win, up)
                     ev.append(('S', w.season, win.g, up))
                 else:
@@ -1614,7 +1618,6 @@ def run_weeks(seasons=20, seed=1, profile='realistic', world=WORLD, career=None,
                 legged[e] = False
             if t < S + 95:
                 begin(t)                              # (4) the next week's begins
-        assert not opn, 'a window open across the roll (the B clip forbids it)'
         if None in egroups:                           # the native end: the native group + every country not ended
             leg(None, 1)
         final = seas[None].final() if None in egroups else {}

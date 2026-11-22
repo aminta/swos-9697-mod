@@ -271,8 +271,9 @@ def test_c6_order():
 def test_row13_weeks_sample():
     """row 13 (MC 22/11): oracle_i.run_weeks on the synthetic sample (mksample: aaa default windows, ccc's summer =
     aaa's, bbb's longer, three winters apart; the pool's clubs in the default group): 5 groups a season (3 + 2 open at
-    once in summer), deterministic (the same events and trace twice), the world's invariants, no window across the roll,
-    every instance's steps non-decreasing and closed once"""
+    once in summer), deterministic (the same events and trace twice), the world's invariants, every instance's steps
+    non-decreasing and closed once. Q5 = B (Davide 22/11): bbb's summer (real dates 51..67) opens at week 147 and is
+    open across every roll - the only one; season 1 still has none at S"""
     import tempfile
     import mksample
     d = tempfile.mkdtemp()
@@ -282,14 +283,15 @@ def test_row13_weeks_sample():
     assert a[1] == b[1] and [e[:4] for e in a[2]] == [e[:4] for e in b[2]], 'run_weeks not deterministic'
     a[0].check()
     gs = [e for e in a[2] if e[0] == 'G']
-    assert len(gs) == 5 * 3 - 2, ('groups', len(gs))      # (season 1: none at S - the two summers at week 56)
+    assert len(gs) == 5 * 3 - 1, ('groups', len(gs))      # (season 1: none at S - aaa / ccc's summer at week 56;
+                                                           #  bbb's opens at 147 in every season, the last still open)
     h = a[0].hidx                                          # (homes: AAA 0, BBB 1, CCC 2, DDD 3 - the pool, no windows)
     assert {tuple(e[5]) for e in gs} == {(h['AAA'], h['CCC'], h['DDD']), (h['BBB'],), (h['AAA'], h['DDD']),
                                          (h['CCC'],)}, {tuple(e[5]) for e in gs}
     assert all(e[4] == min(e[5]) for e in gs), 'g = the smallest home'
     assert all((h['DDD'] in e[5]) == (h['AAA'] in e[5]) for e in gs), \
         'Q9: the pool homes (no pack windows) join the groups of the default windows (aaa: summer 56..63, winter 96..99)'
-    opn, last, mx = {}, {}, 0
+    opn, last, mx, rolls = {}, {}, 0, 0
     for e in a[2]:
         if e[0] == 'G':
             opn[e[4]] = e
@@ -301,8 +303,9 @@ def test_row13_weeks_sample():
         elif e[0] == 'X':
             assert opn.pop(e[2], None), ('close', e)
         elif e[0] == 'E' and e[3]:
-            assert not opn, ('open across the roll', opn)
-    assert mx >= 2, mx
+            assert set(opn) == {h['BBB']}, ('open across the roll: bbb\'s summer only', opn)
+            rolls += 1
+    assert mx >= 2 and rolls == 3, (mx, rolls)
 
 def _moved_violations(red):
     """row 13 MOVED (MC 22/11): run_weeks on the sample, every begin recorded (its moves index, its homes). A player

@@ -138,7 +138,9 @@ class Exe:
 
 def teams(data_dir):
     out = []
-    for f in sorted(glob.glob(os.path.join(data_dir, 'TEAM.[0-9]*'))):
+    # (a release DATA dir: the 1996-97 files TEAM.nnn + the World 2026-27's own TMW5.nnn - a test build writes the
+    #  world into TEAM.nnn; both shapes read, so a release sweep covers the world's clubs too)
+    for f in sorted(glob.glob(os.path.join(data_dir, 'TEAM.[0-9]*')) + glob.glob(os.path.join(data_dir, 'TMW[0-9].[0-9]*'))):
         d = open(f, 'rb').read()
         if len(d) < 2:
             continue

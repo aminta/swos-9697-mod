@@ -22635,19 +22635,10 @@ def purple_faces():
     with Session('purple_faces', b, {}, 'dump:2', 300) as s:
         if s.wait().outcome != 'dump':
             return False, f'no first pause ({s.result})'
-        press(s, s.screen(), 'MODIFICA SQUADRE', 3)
-        if s.screen().find('CONTINUA', exact=True) is not None:
-            press(s, s.screen(), 'CONTINUA', 3)
-        press(s, s.screen(), tn_nth(s.screen(), 0, raw=True), 3)
-        s.send('fire dump:2')
-        t = s.screen().texts()
-        if 'OK' not in t:
-            return False, f'not the edit screen: {[x for x in t if x][:8]}'
-        v = nine(s, 'edit_teams')
-        e4 = tuple(s.result.read(s.result.base2 + working + 12, 3))
-        n4 = sum(1 for i, x in enumerate(v[:64000]) if x == 4 and i % 320 < 20)    # the face column (x 9..15)
-        check(n4 > 0, 'no face pixel drawn with entry 4 (the faces moved?)', errs)
-        check(e4 == (27, 9, 0), f'entry 4 = {e4} on Edit Teams (want the faces\' shade 27, 9, 0)', errs)
+        got = pf_edit_teams(s, working, errs, nine)
+        if got is None:
+            return False, '; '.join(errs)
+        t, n4, e4 = got
         scr = s.screen()
         ok_i = scr.find('OK', exact=True)
         press(s, scr, [i for i, e in enumerate(scr.entries) if i > ok_i and e[1]][1], 2)
@@ -22665,6 +22656,67 @@ def purple_faces():
         walk(s, 1, 3)
         nine(s, 'select_kits_roma')
     return not errs, '; '.join(errs + n9s) if errs else f'{t[0]}: faces {n4} px of entry 4 = {e4}; entry 9 px: ' + ', '.join(n9s)
+
+def pf_edit_teams(s, working, errs, nine):
+    """MODIFICA SQUADRE > (SQUADRE ORIGINALI) > the first team: entry 9 drawn nowhere, the faces drawn with entry 4 =
+    the menus' skin shade (27, 9, 0); -> (texts, face px, entry 4) or None (errs: not the edit screen)"""
+    press(s, s.screen(), 'MODIFICA SQUADRE', 3)
+    if s.screen().find('CONTINUA', exact=True) is not None:
+        press(s, s.screen(), 'CONTINUA', 3)
+    press(s, s.screen(), tn_nth(s.screen(), 0, raw=True), 3)
+    s.send('fire dump:2')
+    t = s.screen().texts()
+    if 'OK' not in t:
+        errs.append(f'not the edit screen: {[x for x in t if x][:8]}')
+        return None
+    v = nine(s, 'edit_teams')
+    e4 = tuple(s.result.read(s.result.base2 + working + 12, 3))
+    n4 = sum(1 for i, x in enumerate(v[:64000]) if x == 4 and i % 320 < 20)    # the face column (x 9..15)
+    check(n4 > 0, 'no face pixel drawn with entry 4 (the faces moved?)', errs)
+    check(e4 == (27, 9, 0), f'entry 4 = {e4} on Edit Teams (want the faces\' shade 27, 9, 0)', errs)
+    return t, n4, e4
+
+
+@scenario
+def purple_faces_swospp():
+    """4.3 (backlog-43 row 59) purple_faces' Edit Teams check with SWOS++ running (SWOSTEST_UI=en; the English build
+    of this tree, or SWOSPP_BUILD = a release-recipe dir, as pink_swospp): the face icons' entry 4 = the menus' skin
+    shade, entry 9 drawn nowhere on Edit Teams. Red twin: PURPLE_FACES_BUILD = a 4.2 recipe dir FAILs (entry 4 purple)"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import swospp
+    if UI != 'en':
+        return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+    b = os.environ.get('PURPLE_FACES_BUILD') or os.environ.get('SWOSPP_BUILD') or build('pink_spp', lang='en')
+    pp = os.path.join(MAIN, 'internal', 'swospp-test')
+    out = xdir('purple_faces_swospp')
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.copytree(b, out)
+    swospp.install(os.path.join(b, 'ITALIAN.EXE'), os.path.join(out, 'ITALIAN.EXE'))
+    working = pk_working(out)
+    errs, n9s = [], []
+
+    def nine(s, tag):
+        v = s.box.dump(0xA0000, 64000)
+        s.shot('pf_' + tag)
+        n9 = v[:64000].count(9)
+        n9s.append(f'{tag} {n9}')
+        check(n9 == 0, f'{n9} pixels drawn with entry 9 on {tag}', errs)
+        return v
+
+    with Session('purple_faces_swospp', out, {'LOADER.BIN': os.path.join(pp, 'loader.bin'),
+                                              'SWOSPP.BIN': os.path.join(pp, 'swospp.bin')},
+                 'dump:3', 300, timer=True) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        on, why = swospp_on(s.result, os.path.join(out, 'ITALIAN.EXE'))
+        check(on, f'SWOS++ not running: {why}', errs)
+        got = pf_edit_teams(s, working, errs, nine)
+    if got is None:
+        return False, '; '.join(errs)
+    t, n4, e4 = got
+    return not errs, '; '.join(errs + n9s) if errs else f'SWOS++ on; {t[0]}: faces {n4} px of entry 4 = {e4}; entry 9 ' \
+                                                        f'px: ' + ', '.join(n9s)
+
 
 PINK_RGB = (60, 36, 48)
 

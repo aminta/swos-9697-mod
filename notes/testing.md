@@ -159,6 +159,13 @@ What changed (tools/swostest.py):
   (no TRASFERIMENTI), the season end runs after the chairman's opinion (read the finalists after it), MEMDUMPBIN
   retried when the typed command is lost.
 
+## pink_swospp under load (4.3, 22/11)
+
+- The test-build variant of pink_swospp FAILed with a double team pick when ~12 DOSBox ran at once (also on the
+  tree before the 43-cos2 rebase). Rerun ALONE (1 DOSBox on the machine, SWOSTEST_UI=en, fb43772): PASS in 24 s.
+  So it is harness timing under load, not a game bug (MC 22/11 harness-first rule). Run it at low load, or with
+  SWOSPP_BUILD = the release EN exe (PASS also under load).
+
 ## Not done yet / next
 
 - Friendly matches (kit-colors session): reachable with `keys` + screenshots, scenario not written.

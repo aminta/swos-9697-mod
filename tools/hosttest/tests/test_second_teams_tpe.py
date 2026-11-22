@@ -3,7 +3,7 @@ promotion play-off; the next eligible clubs fill the place by ranking): the Worl
 TAIPEI RESERVES (first team TAIPEI) and TAICHUNG ROCK 2 (first team TAICHUNG ROCK), rules 'tpe' = never into the first team's
 division (top 0xFF), no play-off; the President FA Cup keeps them (the 2025 cup had both: Sunny Bank AC Taipei Reserves,
 Taichung Rock B); the engine's second-team table (mkseason.second_table) and zones' B-team table carry them, bteam knows the
-rules code, and the world's B-team count stays inside gplay.c's BQ_N (24: SEC_BQ[0] is the season byte).
+rules code, and the world's B-team count stays inside gplay.c's BQ_CAP (88: 2 bits per team in SEC_BQ's 22 bytes after the season byte).
 Data: W2627REL_DATA, else internal/world2526/world5tm-h3s7rl3 (and world5tm-h3s when present)."""
 import csv
 import os
@@ -44,12 +44,12 @@ def test_engine_tables_and_rules():
         pk = mkseason.Pack(os.path.join(d, 'tpe'))
         assert {k for k, c in pk.clubs.items() if c.get('second_of')} == set(SECOND), d
         assert pk.league['second_teams']['rules'] == 'tpe'
-        n = 0                                           # the world's B teams (every country with 'second_of'): gplay.c BQ_N = 24, [0] is
-        for cc in sorted(os.listdir(d)):                #  the season byte: at most 23 (zones.bskip_entries asserts the same)
+        n = 0                                           # the world's B teams (every country with 'second_of'): gplay.c BQ_CAP = 88 (4.3 b: 2 bits per team), [0] is
+        for cc in sorted(os.listdir(d)):                #  the season byte: at most 88 (zones.bskip_entries asserts the same)
             f = os.path.join(d, cc, 'clubs.csv')
             if os.path.isfile(f):
                 n += sum(1 for r in csv.DictReader(open(f, encoding='utf-8')) if r.get('second_of'))
-        assert 19 <= n <= 23, (d, n)                    # (17 before Taiwan: IT 4, ES 2, DE 2, NL 4, PT 3, NZ 2 + the 2 Taiwanese)
+        assert 19 <= n <= 88, (d, n)                    # (17 before Taiwan: IT 4, ES 2, DE 2, NL 4, PT 3, NZ 2 + the 2 Taiwanese)
 
 
 def test_promotion_playoff():

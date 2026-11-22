@@ -532,7 +532,7 @@ def bskip_entries():
             bad = (top != 0xFF and target < top) or (f in pk.clubs and f in pk.league_clubs and target <= lvl(f))
             out.append((pk.where[k][0] | pk.where[k][1] << 8, bi, (1 if bad else 0) | (0 if po else 4)))
             bi += 1
-    assert bi < 24, bi                                  # (gplay.c BQ_N: [0] the season byte)
+    assert bi <= 88, bi                                 # (gplay.c BQ_CAP: 2 bits per team in the 22 bytes after [0])
     return out
 
 
@@ -1129,8 +1129,31 @@ zb_is:                                  ; ax = a team word -> dl: bit 0 a B team
     jmp .t
 .y:
     mov dl, [esi + 3]                   ; the build's flags (1 may not go up, 4 no play-offs)
-    movzx ecx, byte [esi + 2]
-    mov cl, [SEC_BQ + 1 + ecx]          ; gplay's last season end (1 may go up, 2 may not; 0: none - the build's)
+    movzx ecx, byte [esi + 2]           ; gplay's last season end (1 may go up, 2 may not; 0: none - the build's):
+    cmp byte [SEC_BQ + 23], 0B2h        ; 4.3 (b) 2 bits per team ([23] = the mark), else the 4.2 byte per team
+    jne .o
+    push ebx
+    mov ebx, ecx
+    shr ebx, 2
+    movzx ebx, byte [SEC_BQ + 1 + ebx]
+    and ecx, 3
+    add ecx, ecx
+    shr ebx, cl
+    and ebx, 3
+    mov ecx, ebx
+    pop ebx
+    jmp .g
+.o:
+    cmp ecx, 22                         ; (4.2: teams 0..22, [23] a team's value 0..2, else stale)
+    ja .z
+    cmp byte [SEC_BQ + 23], 2
+    ja .z
+    mov cl, [SEC_BQ + 1 + ecx]
+    cmp cl, 2
+    jbe .g
+.z:
+    xor ecx, ecx
+.g:
     test cl, cl
     jz .b
     push eax

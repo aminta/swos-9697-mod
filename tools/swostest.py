@@ -4473,6 +4473,14 @@ def zb_info(b):
                                  for e in m.group(3).split()], int(m.group(2), 16)
 
 
+def bq_val(v, i):
+    """SEC_BQ's value of B team i (0 none, 1 may go up, 2 may not) from its 24 bytes: the 4.3 (b) 2-bit format when [23] is
+    0xB2, else the 4.2 one (a byte per team 0..22)"""
+    if v[23] == 0xB2:
+        return v[1 + i // 4] >> (2 * (i % 4)) & 3
+    return v[1 + i] if i <= 22 and v[23] <= 2 and v[1 + i] <= 2 else 0
+
+
 @scenario
 def zones_bq_season():
     """4.0.6 gplay's season end writes SEC_BQ (may each B team go up next season; item 'BQ' in the .CAR): a World
@@ -4491,7 +4499,7 @@ def zones_bq_season():
     src = os.environ.get('W2627REL_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-403c6')
     pk = mkseason.Pack(os.path.join(src, 'esp'))
     esp = {pk.where[k][0] | pk.where[k][1] << 8 for k, c in pk.clubs.items() if c.get('second_of')}
-    ie = [1 + i for w, i, f in zb if w in esp]
+    ie = [i for w, i, f in zb if w in esp]
     keep = {x: os.environ.get(x) for x in ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K',
                                             'W8485_NOSACK', 'W8485_HEX', 'W8485_ONE')}
     os.environ.update(W8485_BUILD=b, W8485_WORLD='MONDO 2026-27', W8485_TEAM='EUROPA,SPAGNA,SEGUNDA DIVISION,ALMERIA',
@@ -4518,9 +4526,10 @@ def zones_bq_season():
                 seas.append((len(seq), cur))
             if len(q) == 3 and q[0] == 'HEX' and q[1] == f'{off:x}':
                 seq.append(bytes.fromhex(q[2]))
-    vals = [[v[i] for i in ie] for v in seq]
+    vals = [[bq_val(v, i) for i in ie] for v in seq]       # (4.3 b: 2 bits per team, [23] = 0xB2; else the 4.2 byte per team)
     first = next((j for j, v in enumerate(vals) if all(v)), None)
     check(ie and first is not None, f'ESP B bytes {vals} (SEC index {ie})', errs)
+    check(bool(seq) and all(v[23] == 0xB2 for v in seq[first or 0:]), f'the 2-bit format mark [23] = 0xB2 missing: {[v[23] for v in seq]}', errs)
     if first is not None:
         check(all(all(v) for v in vals[first:]), f'ESP B byte back to 0 after the first season end: {vals}', errs)
         st = [(j, c) for j, c in seas]                 # (the season byte: written at the season end = the season

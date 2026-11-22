@@ -58,27 +58,59 @@ def run(exe):
         uc.mem_write(bases[n], bytes(b))
     uc.mem_write(SENT, b'\xf4')
     zb = struct.unpack_from('<I', img, at + 5)[0]
-    body = bytes(img[at:at + 120])
-    sec = struct.unpack_from('<I', body, body.index(b'\x8a\x89') + 2)[0] - 1   # mov cl, [SEC_BQ + 1 + ecx]
-    assert struct.unpack_from('<I', body, body.index(b'\xa0') + 1)[0] == sec   # mov al, [SEC_BQ]
+    body = bytes(img[at:at + 260])
+    mk = body.index(b'\x80\x3d')                       # cmp byte [SEC_BQ + 23], 0B2h (4.3 b: the 2-bit format's mark)
+    sec = struct.unpack_from('<I', body, mk + 2)[0] - 23
+    assert body[mk + 6] == 0xB2
+    assert (b'\xa0' + struct.pack('<I', sec)) in body  # mov al, [SEC_BQ]
     seasonp = struct.unpack_from('<I', body, body.index(b'\x3a\x05') + 2)[0]   # cmp al, [SEASONP]
     n = uc.mem_read(zb, 1)[0]
     assert n >= 1, 'ZB table empty'
     word, idx = struct.unpack('<HB', bytes(uc.mem_read(zb + 1, 3)))
+
+    def call(flags, cur, setbq, i):
+        uc.mem_write(zb + 1 + 2, bytes([i, flags]))
+        uc.mem_write(sec, bytes(24))
+        setbq()
+        uc.mem_write(sec, bytes([40]))
+        uc.mem_write(seasonp, bytes([41 if cur else 43]))
+        uc.mem_write(STACK, struct.pack('<I', SENT))
+        uc.reg_write(UC_X86_REG_ESP, STACK)
+        uc.reg_write(UC_X86_REG_EAX, word)
+        uc.reg_write(UC_X86_REG_EDX, 0xFFFFFFFF)
+        uc.emu_start(code, SENT, count=2000)
+        return uc.reg_read(UC_X86_REG_EDX) & 0xFF
+
+    def new(i, bq):                                     # the 4.3 (b) format: 2 bits per team, [23] = 0xB2
+        def f():
+            uc.mem_write(sec + 1 + i // 4, bytes([bq << (2 * (i % 4))]))
+            uc.mem_write(sec + 23, b'\xb2')
+        return f
+
+    def old(i, bq, last=None):                          # the 4.2 format: one byte per team (teams 0..22)
+        def f():
+            if i <= 22:
+                uc.mem_write(sec + 1 + i, bytes([bq]))
+            if last is not None:
+                uc.mem_write(sec + 23, bytes([last]))
+        return f
     out = {}
     for flags in range(8):
         for bq in range(3):
             for cur in (0, 1):
-                uc.mem_write(zb + 1 + 3, bytes([flags]))
-                uc.mem_write(sec + 1 + idx, bytes([bq]))
-                uc.mem_write(sec, bytes([40]))
-                uc.mem_write(seasonp, bytes([41 if cur else 43]))
-                uc.mem_write(STACK, struct.pack('<I', SENT))
-                uc.reg_write(UC_X86_REG_ESP, STACK)
-                uc.reg_write(UC_X86_REG_EAX, word)
-                uc.reg_write(UC_X86_REG_EDX, 0xFFFFFFFF)
-                uc.emu_start(code, SENT, count=2000)
-                out[flags, bq, cur] = uc.reg_read(UC_X86_REG_EDX) & 0xFF
+                a = call(flags, cur, new(idx, bq), idx)
+                b = call(flags, cur, old(idx, bq), idx)
+                assert a == b, f'new and old formats differ: flags {flags} bq {bq} cur {cur}: {a} {b}'
+                out[flags, bq, cur] = a
+                for i in (1, 3, 4, 21, 22, 23, 24, 47, 87):      # every slot of the 22 packed bytes reads back
+                    assert call(flags, cur, new(i, bq), i) == a, f'new format idx {i}: flags {flags} bq {bq} cur {cur}'
+                    if i <= 22:
+                        assert call(flags, cur, old(i, bq), i) == a, f'old format idx {i}'
+                    else:
+                        assert call(flags, cur, old(i, bq), i) == call(flags, cur, old(i, 0), i), f'old format idx {i}: none'
+                for g in (3, 0xB1, 0xB3, 0xFF):                  # [23] neither the mark nor 0..2: the old save's stale byte -> none
+                    assert call(flags, cur, old(5, bq, g), 5) == call(flags, cur, old(5, 0), 5), f'stale [23] {g:#x}'
+                assert call(flags, cur, old(22, bq, bq), 22) == a, 'old format: team 22 is [23] itself'
     return out, f'obj{obj}+{at:#x}'
 
 

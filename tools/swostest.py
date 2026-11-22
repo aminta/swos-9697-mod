@@ -22607,9 +22607,14 @@ def purple_kits():
 def purple_faces():
     """4.3 (Shaved, backlog-43): Edit Teams (MODIFICA SQUADRE > SQUADRE ORIGINALI > the first team) lists the players
     with their face icons, shaded with menu palette entry 4. 3.3.4..4.2 drew purple in the kit editors with entry 4,
-    so every face showed purple dots; 4.3 moves purple to entry 9 (drawn nowhere on the editor screens). Checks: the
-    screen's palette entry 4 is the menus' skin shade (27, 9, 0) while the faces are drawn with it, and entry 9 (the
-    editor's purple) is drawn on no pixel. Red twin: PURPLE_FACES_BUILD = a 4.2 build (entry 4 purple) FAILs"""
+    so every face showed purple dots; 4.3 moves the editors' purple (and pink) to entry 9. Checks: on Edit Teams the
+    palette's entry 4 is the menus' skin shade (27, 9, 0) while the faces are drawn with it; and (MC 22/11) the
+    original art draws entry 9 on NO pixel of the screens where purple.py writes entry 9 (pk_setpal: the menus;
+    teams without purple / pink, so no kit is drawn with it): SELECT KITS (INTER - ROMA: both teams, with the team
+    name box; the manual kit page = the other kit chosen by hand; the keeper page), Edit Teams (+ the player
+    popup). (The line-ups screen before the match is not one: its palette is a full copy of stad.256, then only
+    entry 12 - purple_stadium; FIORENTINA's purple kit is drawn with entry 9 on SELECT KITS, purple_kits.)
+    Red twin: PURPLE_FACES_BUILD = a 4.2 build (entry 4 purple) FAILs"""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import lepatch
     import re as _re
@@ -22617,7 +22622,16 @@ def purple_faces():
     p = lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE'))
     fp = _re.search(rb'\xbf....\xbe....\xb9\x0f\x00\x00\x00', p.le.obj_bytes(1), _re.S)
     working = p.target(1, fp.start() + 6)[1]
-    errs = []
+    errs, n9s = [], []
+
+    def nine(s, tag):
+        v = s.box.dump(0xA0000, 64000)
+        s.shot('pf_' + tag)
+        n9 = v[:64000].count(9)
+        n9s.append(f'{tag} {n9}')
+        check(n9 == 0, f'{n9} pixels drawn with entry 9 on {tag}', errs)
+        return v
+
     with Session('purple_faces', b, {}, 'dump:2', 300) as s:
         if s.wait().outcome != 'dump':
             return False, f'no first pause ({s.result})'
@@ -22629,16 +22643,28 @@ def purple_faces():
         t = s.screen().texts()
         if 'OK' not in t:
             return False, f'not the edit screen: {[x for x in t if x][:8]}'
-        v = s.box.dump(0xA0000, 64000)
-        s.shot('faces')
+        v = nine(s, 'edit_teams')
         e4 = tuple(s.result.read(s.result.base2 + working + 12, 3))
         n4 = sum(1 for i, x in enumerate(v[:64000]) if x == 4 and i % 320 < 20)    # the face column (x 9..15)
-        n9 = v[:64000].count(9)
         check(n4 > 0, 'no face pixel drawn with entry 4 (the faces moved?)', errs)
         check(e4 == (27, 9, 0), f'entry 4 = {e4} on Edit Teams (want the faces\' shade 27, 9, 0)', errs)
-        check(n9 == 0, f'{n9} pixels drawn with entry 9 (the editor\'s purple) on Edit Teams', errs)
-    return not errs, '; '.join(errs) if errs else f'{t[0]}: faces {n4} px of entry 4 = {e4}, entry 9 drawn on 0 px'
-
+        scr = s.screen()
+        ok_i = scr.find('OK', exact=True)
+        press(s, scr, [i for i, e in enumerate(scr.entries) if i > ok_i and e[1]][1], 2)
+        nine(s, 'player_popup')
+    with Session('purple_faces_sk', b, {}, 'dump:3', 300, match=True) as s:
+        s.wait()
+        italy_friendly(s, 'INTER', 'ROMA')
+        walk(s, 68, 3)
+        nine(s, 'select_kits_inter')
+        walk(s, 2, 3)                           # the other kit, by hand
+        nine(s, 'select_kits_manual')
+        walk(s, 24, 2)
+        nine(s, 'keeper_page')
+        walk(s, 24, 2)
+        walk(s, 1, 3)
+        nine(s, 'select_kits_roma')
+    return not errs, '; '.join(errs + n9s) if errs else f'{t[0]}: faces {n4} px of entry 4 = {e4}; entry 9 px: ' + ', '.join(n9s)
 
 @scenario
 def purple_manual():

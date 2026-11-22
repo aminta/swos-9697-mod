@@ -123,6 +123,11 @@ SURPLUS_AGE = R.SURPLUS_AGE
 SATIATION16 = r16(R.SATIATION)
 SATIATION_MAX = R.SATIATION_MAX
 EXODUS_STREAK = R.EXODUS_STREAK
+LOANS = R.LOANS                                              # (4.3 loans: not in CONSTS / emit_* until the engine step)
+LOAN_OUT_MAX, LOAN_IN_MAX, LOAN_PAIR_MAX = R.LOAN_OUT_MAX, R.LOAN_IN_MAX, R.LOAN_PAIR_MAX
+LOAN_AGE_FREE = R.LOAN_AGE_FREE
+LOAN_FEE256, LOAN_BUY256 = x256(R.LOAN_FEE), x256(R.LOAN_BUY)
+LOAN_OC16, LOAN_RIGHT16 = p16(R.LOAN_OBLIG_COND), p16(R.LOAN_RIGHT)
 
 # --- the league driver (the leagues the host does not play): Poisson goals from integer tables --------------------
 LG_STEP = 11 * Q16 // 4                                      # 44: a quarter point of XI mean = 44 in a sum of 11 q16

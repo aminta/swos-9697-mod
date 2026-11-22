@@ -90,3 +90,18 @@ SATIATION_MAX = 3
 YOUTH_LEVEL_MIX = -0.15
 # exodus: after this many consecutive titles a club also sells starters to poorer buyers (the stars want to move)
 EXODUS_STREAK = 2
+
+# --- 4.3 loans (Marco's formulas; design internal/handoff/mercato-loans-design.md, MC 22/11 step 1: oracle only) --------
+# OFF by default: every golden byte-identical. A buyer whose role need found no buy asks for a loan (lenders: players
+# outside their club's best XI, the young first). FIFA RSTP art. 10: 6 out / 6 in at any time and 3 per club pair a
+# season for players over LOAN_AGE_FREE (age at the deal week, exempt for the whole loan); no loan of a loan. A loan
+# ends at the borrower's country's season end once ARMED (its window closed): back to the parent, or bought.
+LOANS = False
+LOAN_OUT_MAX, LOAN_IN_MAX, LOAN_PAIR_MAX = 6, 6, 3
+LOAN_AGE_FREE = 21
+LOAN_FEE = 0.10              # the loan fee (prestito oneroso) = value x this; 0 for a player <= LOAN_AGE_FREE
+LOAN_BUY = 1.0               # the buy price fixed at the deal = value x this (an obligation's / a right's)
+# the kind a CPU loan gets (the rest STRAIGHT); an OBLIG_COND's condition: STAY_UP or PLACE (top half) half and half.
+# EUROPE: never for CPU deals (MC 22/11 Q-L3: the engine has no continental places; the host judges human deals)
+LOAN_OBLIG_COND = 0.25
+LOAN_RIGHT = 0.15

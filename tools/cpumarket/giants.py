@@ -80,6 +80,10 @@ def run(profile, seed, out, seasons=20, mix=None, frozen=False):
     yo = [m for m in w.moves if m[1] == 'youth']
     snap.update(profile=profile, seed=seed, mix=mix, world=res['world'], seconds=res['seconds'],
                 youth={'n': len(yo), 'floor': sum(1 for m in yo if m[6] // 10000 == 0)})
+    if w.loans_on:                                   # (4.3 loans, CPUM_LOANS=1: the peak + activity for MC)
+        k = [m[1] for m in w.moves]
+        snap.update(loans={'peak': w.loan_peak, 'made': k.count('loan'), 'moves': len(k),
+                           'cpu_in': sum(k.count(x) for x in ('summer', 'winter', 'summer-free', 'winter-free'))})
     json.dump(snap, open(out, 'w'))
     print(f'{out}: {profile} seed {seed}, {seasons} seasons, {res["seconds"]:.0f} s')
 

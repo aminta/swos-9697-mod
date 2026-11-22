@@ -292,6 +292,118 @@ def test_c6_one_end_per_country_red():
     O.check_ends(w, 1)
 
 
+def _loan_world():
+    import tempfile
+    import mksample
+    d = tempfile.mkdtemp()
+    mksample.main(d)
+    w = O.World(1, 'realistic', d)
+    w.loans_on = True
+    return w
+
+
+def _loan_make(w, win, cc):
+    """one loan to the first club of country cc that gets one (any lender's player outside its XI)"""
+    for c in w.clubs:
+        if c.country == cc and w.wgroup(c, win):
+            c.cash = 10 ** 9
+            for role in ('M', 'D', 'A'):
+                if w.loan_try(win, c, role, 0, I.Q_MAX16):
+                    return w.loans[-1]
+    raise AssertionError('no loan made')
+
+
+def test_loans_armed():
+    """4.3 loans, MC 22/11 Q-L1 twins: (a) a loan made before a mid-window country end survives that end (unarmed)
+    and settles at the next one; (b) one made after it in the same window is armed at the close and settles at the
+    next end too; (c) a roll-spanning window's loan (the native end with the instance open) is armed at the close in
+    the next career season and settles at that season's end. (d) - save / load keeps it unarmed - is the engine's
+    (NAME.MKT format 5, step 2)"""
+    w = _loan_world()
+    win = w.window_begin('summer', 2, {'AAA'}, w.hidx['AAA'])
+    a = _loan_make(w, win, 'AAA')
+    w.season_end({}, ['AAA'], 1, False)              # (AAA's own end inside its window)
+    assert a in w.loans and not a.armed, '(a) settled by the mid-window end'
+    b = _loan_make(w, win, 'AAA')
+    w.window_close(win)
+    assert a.armed and b.armed, 'not armed at the close'
+    w.season_end({}, None, 1, True)                  # (native end: AAA already ended in season 1)
+    assert a in w.loans and b in w.loans, 'settled by another country\'s end'
+    n0 = len(w.moves)
+    w.season_end({}, ['AAA'], 2, False)
+    assert a not in w.loans and b not in w.loans, '(a) / (b) not settled at the next AAA end'
+    assert sorted(m[3] for m in w.moves[n0:] if m[1] in ('loan-end', 'loan-buy') and m[3] in (a.pid, b.pid)) == \
+        sorted((a.pid, b.pid)), 'a / b not settled by moves (loan-end / loan-buy)'
+    w2 = _loan_world()                               # (c)
+    win = w2.window_begin('winter', 3, {'AAA'}, w2.hidx['AAA'])
+    c = _loan_make(w2, win, 'AAA')
+    w2.season_end({}, None, 1, True)                 # (the roll: AAA ends here, the instance stays open)
+    assert c in w2.loans and not c.armed and w2.season == 2, '(c) settled at the roll'
+    w2.window_close(win)
+    assert c.armed
+    w2.season_end({}, ['AAA'], 2, False)
+    assert c not in w2.loans, '(c) not settled at the next season\'s end'
+    w.check(), w2.check()
+
+
+def test_loans_caps_and_europe():
+    """4.3 loans, MC 22/11: the caps counted from the records - the index equals a recount at every step of a run;
+    a parent with 6 over-21s out lends no more (refused before and after a recount from the records alone, the
+    engine's NAME.MKT reload); a CPU deal never has a Europe clause (Q-L3, red twin of the oracle's assert)"""
+    import tempfile
+    import mksample
+    from collections import Counter
+    d = tempfile.mkdtemp()
+    mksample.main(d)
+    seen = []
+    st0 = O.World.window_step
+
+    def st(self, win, upto):
+        st0(self, win, upto)
+        rc = Counter()
+        for ln in self.loans:
+            if not ln.young:
+                for k in (('o', ln.parent), ('i', ln.borrower), ('p', ln.parent, ln.borrower, ln.ws)):
+                    rc[k] += 1
+        assert +rc == +self.lcnt, 'the caps index != the records'
+        assert all(v <= 6 for k, v in rc.items() if k[0] in 'oi') and all(v <= 3 for k, v in rc.items() if k[0] == 'p')
+        seen.append(len(self.loans))
+    O.World.window_step = st
+    try:
+        os.environ['CPUM_LOANS'] = '1'
+        w, _, _ = O.run_weeks(seasons=4, seed=1, profile='realistic', world=d, career='aaa')
+    finally:
+        O.World.window_step = st0
+        os.environ.pop('CPUM_LOANS', None)
+    ls = [m for m in w.moves if m[1] == 'loan']
+    assert ls and max(seen) > 0, 'no loans'
+    assert all(m[2] in O.LOAN_KINDS for m in ls)
+    assert all(m[2] != 'europe' for m in w.moves if m[1] == 'loan-buy'), 'a CPU loan bought on a Europe clause'
+    w = _loan_world()                                # 6 out: refused, also after rebuilding the index from records
+    win = w.window_begin('summer', 2)
+    par = max(w.clubs, key=lambda c: len(c.players))
+    for k in range(6):
+        w.loans.append(O.L(pid=-1 - k, parent=par.idx, borrower=(par.idx + 1 + k) % len(w.clubs), kind=0, cond=0,
+                           arg=0, price=0, young=False, ws=1, armed=True, win=None))
+        w.loan_index(w.loans[-1], 1)
+    for rebuilt in (False, True):
+        if rebuilt:
+            w.lcnt = Counter()
+            for ln in w.loans:
+                w.loan_index(ln, 1)
+        assert w.loan_counts(par.idx, -5, 1)[0] == 6, 'the 6 out not counted'
+    try:
+        O.L(pid=0)  # (the record class takes any fields)
+        orig = I.LOAN_OC16
+        I.LOAN_OC16 = 65536                          # (every loan an OBLIG_COND: the condition draw)
+        w2 = _loan_world()
+        win2 = w2.window_begin('summer', 2)
+        _loan_make(w2, win2, 'AAA')
+        assert all(ln.cond in (1, 2) for ln in w2.loans), 'a CPU condition other than STAY_UP / PLACE'
+    finally:
+        I.LOAN_OC16 = orig
+
+
 def test_row13_weeks_sample():
     """row 13 (MC 22/11): oracle_i.run_weeks on the synthetic sample (mksample: aaa default windows, ccc's summer =
     aaa's, bbb's longer, three winters apart; the pool's clubs in the default group): 5 groups a season (3 + 2 open at

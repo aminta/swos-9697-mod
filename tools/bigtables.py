@@ -83,6 +83,13 @@ def limit_all(nats=None):
     return top
 
 
+def loop_bound():
+    """The 4 table loops' and NSUM's one bound (cseg_9487A traps unless leaguesTableCopy sums to 0 over the loop's bytes, the balance
+    byte absorbs it over NSUM bytes: the two MUST be the same number). LIMIT_CLUBS, or limit_all() when extension clubs exist
+    (4.3 option C: their deltas live in NEWT[EXT_BASE..]); builds without them keep today's bytes."""
+    return limit_all() if ext_files() else LIMIT_CLUBS
+
+
 def ext_off():
     """tmdFileBuffer + ext_off(): table[2000..LIMIT) in a big world's save, right under careerworld's BIGC mark."""
     import careerworld
@@ -188,6 +195,9 @@ def retarget(p, area, tail0=None):
     import engine                               # world 0 (not a big world): numbers 2000+ in the .CAR engine block;
     engine.save_item('BT_EXT', LIMIT - 2000, clear=False)   # a big world keeps them in its 80-record area too, and
     engine.ITEM_AT['BT_EXT'] = (2, new_t + 2000)            # bt_load already set them (no 'EN': left as loaded)
+    if ext_files():                             # 4.3 option C: the extension clubs' table bytes in the engine block 'EN' (BX), written from /
+        engine.save_item('BX', ext_n(), clear=True, grow=True)    # read into NEWT[EXT_BASE..] by trailer.items_in right after w_loadcopy
+        engine.ITEM_AT['BX'] = (2, new_t + EXT_BASE)             # (grow: a later pack at a higher ledger base lengthens it; never the area)
     SITES.update(old=table, new=(2, new_t), newcopy=(2, new_c), loops=loops)   # (the loops' 1999 -> LIMIT - 1 in
                                                 # hooks(): careerworld / worldpool / benchnum find the tables by them)
     print(f'exe: global numbers up to {LIMIT_CLUBS - 1} (tables {nall}): someLeaguesTable obj2+{table[1]:#x} -> +{new_t:#x}, '
@@ -283,7 +293,7 @@ def hooks(p, at):
     p.add_ptr(1, lab['BT_SAVE_NEXT'], 1, nxt)
     for lp in SITES['loops']:
         assert bytes(p.get(1, lp, 2)) == b'\xcf\x07'
-        p.put(1, lp, struct.pack('<H', LIMIT - 1))
+        p.put(1, lp, struct.pack('<H', loop_bound() - 1))
     p.put(1, save_call + 1, struct.pack('<i', lab['bt_save'] - (save_call + 5)))
     p.put(1, lc + k + 1, struct.pack('<i', lab['bt_load'] - (lc + k + 5)))
     print(f'exe: global numbers: save obj1+{save_call:#x} -> bt_save -> obj1+{nxt:#x}; w_loadcopy obj1+{lc + k:#x} '

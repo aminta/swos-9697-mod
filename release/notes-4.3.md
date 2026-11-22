@@ -47,7 +47,8 @@
          (engine ABI 9 + oracle 82b3150; hooks to come); one CPU move a player per window of his club's country, a
          free agent at any begin (CHOSEN, MC 22/11: no club, no federation; twin test_row13_moved_other_window);
          Q5 = B (Davide 22/11 "1B"): real dates, no clip - windows open across the career's season roll, a country's
-         own season end allowed mid-window (MC's C6 ruling); open groups at once 53 on 403c20 (cap ruling pending)
+         own season end allowed mid-window (MC's C6 ruling); open groups at once 53 on 403c20 (cap 64, MC 22/11);
+         one season end per country per career season asserted (oracle check_ends, red twin)
      [ ] 1996-97 ages from benefactor_r's table (OpenSWOS Career+ fork; measure only, internal/ages9697): credit in
          README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it -->
 ## English

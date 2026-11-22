@@ -1504,6 +1504,13 @@ def run(seasons=20, seed=1, profile='realistic', world=WORLD, quiet=False, trace
             'state_hash': f'{hp:08x}{hc:08x}', 'moves_total': len(w.moves), 'seconds': round(time.time() - t0, 1)}, w
 
 
+def check_ends(w, cs):
+    """MC's C6 point 6 (22/11, replaces the cal.py check of the design): after career season cs's native end every
+    country has had exactly ONE season end in cs - two are refused by season_end itself (c6 must be cs - 1), none here"""
+    miss = [c for c in w.countries if w.c6[c] != cs]
+    assert not miss, ('no season end in career season', cs, miss)
+
+
 def share(nbuy, w, W):
     """row 13 (MC 22/11 Q5): the buyers a window of W weeks has done after its week w's end (w = 0 .. W - 1)"""
     return (nbuy * (w + 1) + W - 1) // W
@@ -1624,6 +1631,7 @@ def run_weeks(seasons=20, seed=1, profile='realistic', world=WORLD, career=None,
         cs = sorted({c for c in w.countries if c not in ended}, key=lambda c: w.cidx[c])
         ev.append(('E', s, cs, True, final))
         out = w.season_end(final, cs, s, True)
+        check_ends(w, s)
         tr.append(('season-end', s, out[2]) + w.hashes())
         if None in egroups:
             seas[None] = Season(w, egroups[None], '')

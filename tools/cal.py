@@ -126,7 +126,7 @@ def window_at(wins, week):
 
 WIN_OPEN_MAX = 64                               # row 13 (MC 22/11): open window instances at most (the engine's
                                                 #   SM_WIN_OPEN_MAX; world5tm-403c20, the real windows: 53 with Q5 = B,
-                                                #   43 with the old clip; 48 -> 64 PROVISIONAL, MC's ruling pending)
+                                                #   43 with the old clip; 48 -> 64, MC 22/11 FINAL)
 
 
 def place(b, e, s):

@@ -268,6 +268,30 @@ def test_c6_order():
 
 
 
+def test_c6_one_end_per_country_red():
+    """MC 22/11 (C6 point 6): exactly one season end per country per career season. Red twins: a second end of AAA
+    in the same career season is refused (season_end's 'one end a career season'); a career season closed with BBB
+    never ended is refused (check_ends); the normal native end passes"""
+    import tempfile
+    import mksample
+    d = tempfile.mkdtemp()
+    mksample.main(d)
+    w = O.World(1, 'calm', d)
+    w.season_end({}, ['AAA'], 1, False)
+    try:
+        w.season_end({}, ['AAA'], 1, False)
+        raise AssertionError('a second season end of AAA in career season 1 accepted')
+    except AssertionError as e:
+        assert 'one end a career season' in str(e), e
+    try:
+        O.check_ends(w, 1)
+        raise AssertionError('career season 1 accepted with BBB / CCC never ended')
+    except AssertionError as e:
+        assert 'no season end' in str(e), e
+    w.season_end({}, None, 1, True)                  # (the native end: every country not ended yet)
+    O.check_ends(w, 1)
+
+
 def test_row13_weeks_sample():
     """row 13 (MC 22/11): oracle_i.run_weeks on the synthetic sample (mksample: aaa default windows, ccc's summer =
     aaa's, bbb's longer, three winters apart; the pool's clubs in the default group): 5 groups a season (3 + 2 open at

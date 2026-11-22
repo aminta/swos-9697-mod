@@ -90,6 +90,26 @@ def loop_bound():
     return limit_all() if ext_files() else LIMIT_CLUBS
 
 
+def bx_item(new_t):
+    """4.3 option C: the extension clubs' table bytes NEWT[EXT_BASE..+ext_n) are the engine item 'BX' ('EN', trailer.py): written from / read
+    into NEWT by trailer.items_in right after w_loadcopy (so before anything reads the table: MC I-B10), never into the 80-record area.
+    grow: a later pack at a higher ledger base lengthens it; a shorter (older) save loads its bytes and zeroes the rest."""
+    if not ext_files():
+        return False
+    import engine
+    engine.save_item('BX', ext_n(), clear=True, grow=True)
+    engine.ITEM_AT['BX'] = (2, new_t + EXT_BASE)
+    return True
+
+
+def area_extent(top):
+    """The 80-record area bytes bt_save writes for the table numbers 2000..top-1: (first, one past the last) offsets in tmdFileBuffer.
+    It must stay under careerworld's BIGC mark: numbers past LIMIT_CLUBS would overwrite it, dplay's save and the log."""
+    import careerworld
+    first = ext_off()
+    return first, first + (top - 2000), careerworld.BIGC_AT
+
+
 def ext_off():
     """tmdFileBuffer + ext_off(): table[2000..LIMIT) in a big world's save, right under careerworld's BIGC mark."""
     import careerworld
@@ -195,9 +215,7 @@ def retarget(p, area, tail0=None):
     import engine                               # world 0 (not a big world): numbers 2000+ in the .CAR engine block;
     engine.save_item('BT_EXT', LIMIT - 2000, clear=False)   # a big world keeps them in its 80-record area too, and
     engine.ITEM_AT['BT_EXT'] = (2, new_t + 2000)            # bt_load already set them (no 'EN': left as loaded)
-    if ext_files():                             # 4.3 option C: the extension clubs' table bytes in the engine block 'EN' (BX), written from /
-        engine.save_item('BX', ext_n(), clear=True, grow=True)    # read into NEWT[EXT_BASE..] by trailer.items_in right after w_loadcopy
-        engine.ITEM_AT['BX'] = (2, new_t + EXT_BASE)             # (grow: a later pack at a higher ledger base lengthens it; never the area)
+    bx_item(new_t)
     SITES.update(old=table, new=(2, new_t), newcopy=(2, new_c), loops=loops)   # (the loops' 1999 -> LIMIT - 1 in
                                                 # hooks(): careerworld / worldpool / benchnum find the tables by them)
     print(f'exe: global numbers up to {LIMIT_CLUBS - 1} (tables {nall}): someLeaguesTable obj2+{table[1]:#x} -> +{new_t:#x}, '

@@ -1,0 +1,80 @@
+"""4.3 option C, the table bytes of the extension clubs (bigtables.bx_item / loop_bound / area_extent, MC 21/11 I1 / area-isolation twin):
+(1) a build without ext packs: no BX item, loop_bound == LIMIT_CLUBS (exe + DATA stay byte-identical, checked by md5 on the real build);
+(2) with ext packs: BX = ext_n bytes at NEWT + EXT_BASE (grow, cleared by an older save), loop_bound == limit_all(), NSUM the same number;
+(3) area isolation: bt_save's copy of the numbers 2000..LIMIT_CLUBS-1 ends at or below BIGC_AT; the ext numbers are above LIMIT_CLUBS, so BX is the
+    only place they are saved. Red twin: bt_save bounded by limit_all() (today's code with the ext numbers simply allowed) writes past BIGC_AT."""
+import os
+import sys
+
+sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')))
+import bigtables as B  # noqa: E402
+import engine  # noqa: E402
+import mkseason  # noqa: E402
+
+
+class FakePack:
+    def __init__(self, pid, files):
+        self.meta = {'id': pid}
+        self.files = {f'k{f}': (f, b) for f, b, _ in files}
+        self.count = {f'k{f}': c for f, _, c in files}
+
+
+class _World:
+    def __init__(self, packs):
+        self.packs = packs
+
+    def __enter__(self):
+        self.old = mkseason.packs
+        mkseason.packs = lambda *a, **k: self.packs
+        self.items = (dict(engine.SAVE_ITEMS), dict(engine.ITEM_AT), set(engine.GROW))
+        return self
+
+    def __exit__(self, *e):
+        mkseason.packs = self.old
+        engine.SAVE_ITEMS.clear(); engine.SAVE_ITEMS.update(self.items[0])
+        engine.ITEM_AT.clear(); engine.ITEM_AT.update(self.items[1])
+        engine.GROW.clear(); engine.GROW.update(self.items[2])
+
+
+EXT = [FakePack('reg', [(220, 2620, 91)]), FakePack('nir2', [(221, 2714, 16)])]
+CLASSIC = [FakePack('a', [(144, 192, 156)])]
+
+
+def test_no_ext():
+    with _World(CLASSIC):
+        got = B.bx_item(0x1000)
+        errs = []
+        if got or 'BX' in engine.SAVE_ITEMS:
+            errs.append('BX item in a build without ext packs')
+        if B.loop_bound() != B.LIMIT_CLUBS:
+            errs.append(f'loop_bound {B.loop_bound()}')
+    return not errs, '; '.join(errs) or 'no ext packs: no BX, loop bound = LIMIT_CLUBS (today\'s bytes)'
+
+
+def test_ext_item_and_bound():
+    with _World(EXT):
+        errs = []
+        if not B.bx_item(0x1000):
+            errs.append('no BX item')
+        n = B.ext_n()
+        if engine.SAVE_ITEMS.get('BX') != (n, True) or 'BX' not in engine.GROW:
+            errs.append(f"BX {engine.SAVE_ITEMS.get('BX')} grow {'BX' in engine.GROW}")
+        if engine.ITEM_AT.get('BX') != (2, 0x1000 + B.EXT_BASE):
+            errs.append(f"ITEM_AT {engine.ITEM_AT.get('BX')}")
+        if n != 110 or B.loop_bound() != B.limit_all() or B.limit_all() != B.EXT_BASE + 110:
+            errs.append(f'ext_n {n} loop_bound {B.loop_bound()} limit_all {B.limit_all()}')
+    return not errs, '; '.join(errs) or 'BX = 110 B at NEWT + 2620, grow + clear; loop bound = NSUM = limit_all() = 2730'
+
+
+def test_area_isolation_and_red_twin():
+    first, last, mark = B.area_extent(B.LIMIT_CLUBS)
+    errs = []
+    if last > mark:
+        errs.append(f'classic area copy ends {last:#x} > BIGC mark {mark:#x}')
+    with _World(EXT):
+        rf, rl, rm = B.area_extent(B.limit_all())                    # red twin: today's bt_save with the ext numbers allowed
+        if not rl > rm:
+            errs.append(f'twin: area write ends {rl:#x}, not past the BIGC mark {rm:#x} (the twin sees nothing)')
+        if B.EXT_BASE < B.LIMIT_CLUBS:
+            errs.append('EXT_BASE inside the area range')
+    return not errs, '; '.join(errs) or f'area copy ends {last:#x} <= {mark:#x}; the twin (limit_all) would end {rl:#x}, {rl - rm} B past it'

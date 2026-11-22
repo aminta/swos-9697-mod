@@ -474,6 +474,7 @@ def patch_exe(src, dst, remap, lang='it'):
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-fr_end // 0x1000))
     import tcache                                      # 4.2 team cache bound (MC 16/11): its code in obj3's chain (option A);
     tcache.register()                                  # here: the load's count check (after_process), the refs reset
+    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.COS4_END // 0x1000))   # 4.3 COS4 (zones.py's code, MC 22/11): every build
     swe.OBJ4_PAGES = sreg.obj4_pages(swe.OBJ4_PAGES)   # (4.2 N7 / 42-s7import: + the old-save import's band, SREG2)
     if lr_tabs:                                        # (the career league's head-to-head block)
         engine.save_item('LR', lrank.LR_SIZE, world_only=True)
@@ -796,9 +797,13 @@ def patch_exe(src, dst, remap, lang='it'):
         lt_room[0] = zones.ring_patch(p, lt_room[0], lt_obj)
         if worlds:                               # 4.0.6: qualifying places skip the B teams that may not qualify
             lt_room[0] = zones.bskip_patch(p, lt_room[0], area, lt_obj)
-    cos = zones.patch(p, cos, area, lang, [e if os.sep in e else os.path.join(mkseason.PACKS, e) for e in mkseason.ENABLED],
-                      num_bss + shirtnum.BSS_SIZE + blond.BSS_SIZE + menunum.BSS_SIZE, fmtpage.BSS_SIZE,
-                      careerworld.SITES if worlds else None)   # (the FORMAT page's buffer, shared)
+    import swreg                                 # 4.3 (MC 22/11, 43-cos2): zones' code in obj4's COS4 band, out of obj1's full
+    zn_end = zones.patch(p, swreg.COS4_AT, area, lang,   # cosmetics page (obj1 237 pages, CONVENTIONS 22), every build
+                         [e if os.sep in e else os.path.join(mkseason.PACKS, e) for e in mkseason.ENABLED],
+                         num_bss + shirtnum.BSS_SIZE + blond.BSS_SIZE + menunum.BSS_SIZE, fmtpage.BSS_SIZE,
+                         careerworld.SITES if worlds else None, obj=4)   # (the FORMAT page's buffer, shared)
+    assert zn_end + swreg.COS4_FLOOR <= swreg.COS4_END, ('COS4: zones past its band floor', hex(zn_end), hex(swreg.COS4_END))
+    print(f'exe: COS4 obj4+{swreg.COS4_AT:#x}..{zn_end:#x}: {swreg.COS4_END - zn_end} B left (floor {swreg.COS4_FLOOR})')
     if LR_ROOM:                                  # 4.0.5: the real UEFA league phases of a world's first season
         import lpreal
         lpreal.patch(p, LR_ROOM[0], LR_ROOM[1], area, num_bss + shirtnum.BSS_SIZE + blond.BSS_SIZE + menunum.BSS_SIZE,

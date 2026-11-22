@@ -306,13 +306,17 @@ assert DIFF_END <= KITS_AT < KITS_END <= S7SWAP_AT < S7SWAP_END <= OBJ1MV_AT < O
     FRCH_AT < FRCH_END <= DRP8D_AT < DRP8D_END <= FPORT_AT < FPORT_END <= FPORT2_AT < FPORT2_END <= FPML_AT < FPML_END <= \
     MKTHOOK_AT < MKTHOOK_END <= MKTLOAD_AT < MKTLOAD_END <= MKTAGE_AT < MKTAGE_END <= TEST_REGION, \
     'swreg (4.2 freeze): the release bands in map order, then the 4.3 reservations (obj4pack, MC 15/11)'
+COS4_AT = 0x2EC00                       # 4.3 (MC 22/11, 43-cos2; Motore FINAL A1): the cosmetics chain's overflow - zones.py's
+COS4_END = 0x2F200                      # code, out of obj1's full cosmetics page (obj1 237 pages, CONVENTIONS 22); every build;
+COS4_FLOOR = 256                        # >= COS4_FLOOR B left (patch.py). PLACEHOLDER until Motore's A1 swreg block lands
+assert MKTAGE_END <= COS4_AT < COS4_END <= TEST_REGION, 'swreg: COS4 after the 4.3 market reservations, before the test region'
 assert TEST_REGION == SP_METER_AT < SP_METER_END == DIFF_TC_AT < DIFF_TC_END <= CDKN_AT < CDKN_END, \
     'swreg (4.2 freeze): the test-only bands after SP_METER (0x30000..0x34000) and DIFF_TC (0x34000..0x35000)'
 # --- band classes (MC 17/11, rule 0: the zero-page rule structural) -------------------------------------------------------
 # every NAME_AT / NAME_END pair is an obj4 band of one class: 'release' (linked in a release exe, or a release reserve),
 # '4.3' (a reservation, unlinked in 4.2) or 'test' (test-only builds). Release bands end before any 4.3 band starts, 4.3
 # bands before the test region: a release obj4 never carries a reservation's all-zero page (obj4check (a)).
-BAND_CLASS_43 = ('MKTHOOK', 'MKTLOAD', 'MKTAGE')
+BAND_CLASS_43 = ('MKTHOOK', 'MKTLOAD', 'MKTAGE', 'COS4')   # (COS4: linked, 4.3; placeholder class until Motore's A1 block)
 BAND_CLASS_TEST = ('CDKN', 'SP_METER', 'DIFF_TC')
 def bands():
     g = globals()

@@ -42,6 +42,9 @@
          AGEING NO (no youngsters at all): the big clubs fade a little, E 1.21-1.25 at season 20 (below 1.25),
          accepted by Davide 15/11 (B) and told in README + notes ("big CPU clubs fade ~6% over 20 seasons");
          youth renewal for NO = think-only idea, internal/cpumarket/giants/YOUTH-NO-IDEA.md
+     [~] each country's own transfer windows (row 13, MC 22/11): window instances by home group, a club follows its
+         home's windows (Q9 CHOSEN: clubs register with their FA), homes without pack windows the default ones
+         (engine ABI 9 + oracle 82b3150; hooks to come)
      [ ] 1996-97 ages from benefactor_r's table (OpenSWOS Career+ fork; measure only, internal/ages9697): credit in
          README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it -->
 ## English
@@ -53,6 +56,13 @@
 #### The CPU transfer market (World 2026-27)
 The clubs run by the computer now buy, sell and release players during the season, the way real clubs do (the CPU
 market). It works in World 2026-27 careers.
+
+#### Each country's own transfer windows
+A computer club buys and sells only while its country's transfer windows are open, on the real 2026-27 dates of each
+federation: a European summer window and a South American one run at different times, side by side. A club follows
+the windows of its own country even when it plays in another country's league (clubs register with their own
+federation: our choice). Clubs of countries without a league in the game follow the standard summer and January
+windows.
 
 #### A new row when you start a career: CPU MARKET
 When you start a new career, the screen with your name and START CAREER AS has a new row, **CPU MARKET**, with three
@@ -155,6 +165,13 @@ the same full name; now and then such a name can be the same as a famous player'
 #### Il mercato delle squadre del computer (Mondo 2026-27)
 Le squadre guidate dal computer ora comprano, vendono e svincolano giocatori durante la stagione, come le squadre
 vere (il mercato CPU). Funziona nelle carriere del Mondo 2026-27.
+
+#### Le finestre di mercato di ogni paese
+Una squadra del computer compra e vende solo mentre sono aperte le finestre di mercato del suo paese, con le date vere
+2026-27 di ogni federazione: una finestra estiva europea e una sudamericana vanno in momenti diversi, una accanto
+all'altra. Una squadra segue le finestre del proprio paese anche se gioca nel campionato di un altro (le squadre sono
+iscritte alla propria federazione: è una nostra scelta). Le squadre dei paesi senza un campionato nel gioco seguono le
+finestre normali, estiva e di gennaio.
 
 #### Una riga nuova quando inizi una carriera: MERCATO CPU
 Quando inizi una nuova carriera, la schermata con il tuo nome e INIZIA CARRIERA COME ha una riga nuova, **MERCATO

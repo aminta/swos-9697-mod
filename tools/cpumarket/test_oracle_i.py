@@ -304,6 +304,60 @@ def test_row13_weeks_sample():
             assert not opn, ('open across the roll', opn)
     assert mx >= 2, mx
 
+def _moved_violations(red):
+    """row 13 MOVED (MC 22/11): run_weeks on the sample, every begin recorded (its moves index, its homes). A player
+    bought into club c is not bought again before a begin that cleared him: his club then at a group home, or no club
+    (a free agent). red: the old rule (every player cleared at every begin) - it must break the check."""
+    import tempfile
+    import mksample
+    d = tempfile.mkdtemp()
+    mksample.main(d)
+    begins, orig = [], O.World.window_begin
+
+    def rec(self, kind, wno, cset=None, g=0):
+        win = orig(self, kind, wno, cset, g)
+        begins.append((len(self.moves), win.cset))
+        if red:
+            for p in self.players:
+                p.moved_w = -1
+        return win
+    O.World.window_begin = rec
+    try:
+        w, _, _ = O.run_weeks(seasons=4, seed=1, profile='realistic', world=d, career='aaa')
+    finally:
+        O.World.window_begin = orig
+    buys = ('summer', 'winter', 'summer-free', 'winter-free')
+    club, last, bad, nb = {}, {}, [], 0             # club: pid -> [(moves index, club after)]
+    for i, m in enumerate(w.moves):
+        club.setdefault(m[3], []).append((i, m[5]))
+    for pid, tl in club.items():
+        prev = None
+        for i, to in tl:
+            if w.moves[i][1] not in buys:
+                continue
+            nb += 1
+            if prev is not None:
+                ok = False
+                for b, cs in begins:
+                    if prev < b <= i:
+                        at = [c for j, c in tl if j < b][-1]
+                        if cs is None or at < 0 or w.clubs[at].country in cs:
+                            ok = True
+                            break
+                if not ok:
+                    bad.append((pid, prev, i))
+            prev = i
+    return bad, nb, len(begins)
+
+
+def test_row13_moved_twin():
+    bad, nb, ng = _moved_violations(False)
+    assert not bad, ('a player bought again before his club home\'s begin', bad[:5])
+    rbad, _, _ = _moved_violations(True)
+    assert rbad, 'red twin: the old rule (clear everyone) must break it'
+    print(f'    {nb} buys over {ng} begins, none again before his home\'s begin; red: {len(rbad)} breaks')
+
+
 if __name__ == '__main__':
     if not os.path.isdir(O.WORLD):
         sys.exit(f'SKIP: no World 2026-27 packs at {O.WORLD}')

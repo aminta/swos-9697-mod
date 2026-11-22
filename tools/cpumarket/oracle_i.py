@@ -667,8 +667,8 @@ class World:
         """row 13 (MC 22/11): a window instance of the country group cset (None: every country, v3i's window; else a
         set of home names, g its id = the smallest home id: hidx). Buyers: the group's clubs; sellers world-wide.
         State the open instances share (Q3; one group = v3i exactly): arrivals / sold_starters reset for the group's
-        clubs only; the listed players and the role lists rebuilt world-wide at every begin (the listed cleared when
-        the last instance closes); moved_w = wno (one CPU move a player per (season, kind), whatever the group); the
+        clubs only; the listed players and the role lists rebuilt world-wide at every begin (the listed kept till
+        the next begin, as C); moved_w cleared for the players at a group home and the free agents (MC 22/11); the
         undo chain from the oldest open instance's first move. Draws: stream(seed, season, 'win', wno) for the every-
         country group (v3i's), stream(seed, season, 'winG', wno + (g << 16)) for a group (Q4 i)"""
         win = Win()
@@ -688,7 +688,7 @@ class World:
         for k, v in st.items():                     # (C: ONE cap array the open instances share, MC 22/11 Q1 - a begin
             v.sort()                                #  writes its group's level keys; the no-league keys (kind, 0) are
             self.wcap[k] = (v[min(len(v) - 1, I.LEVEL_CAP_PCT100 * len(v) // 100)] + I.LEVEL_CAP_MARGIN16,
-                            v[len(v) // 4])         #  shared across countries: the latest begin's value holds)
+                            v[len(v) // 4])         #  shared across countries: the latest begin's value holds - CHOSEN, MC 22/11)
         listed = set()
         for c in self.clubs:
             if self.wgroup(c, win):
@@ -702,8 +702,10 @@ class World:
                 ps.sort(key=lambda p: (self.age(p) < I.SURPLUS_AGE, p.q, p.id))
                 for p in ps[:max(0, len(ps) - I.TARGETS[r])]:
                     listed.add(p.id)
-        for p in self.players:                      # (C: SM_F_MOVED cleared at every begin - one CPU move a player
-            p.moved_w = -1                          #  between two begins, whatever the group; MC 22/11 row 13)
+        for p in self.players:                      # (MC 22/11 ruling: SM_F_MOVED cleared for the group's players -
+            if p.club < 0 or self.wgroup(self.clubs[p.club], win):   # current club at a group home - and every
+                p.moved_w = -1                      #  free agent (no club, no federation): one CPU move a window of
+                                                    #  his club's country; one group = every player, as before)
         self.newp = set()
         self.relist()
         buyers = [c for c in self.clubs if self.wgroup(c, win) and not self.is_h(c.idx)
@@ -749,10 +751,8 @@ class World:
         if self.human:
             self.human(self, win.wno, len(win.buyers), len(win.buyers))
         self.wopen.remove(win)
-        if not self.wopen:
-            self.listed = set()
-        else:
-            self.win_mv0 = self.wopen[0].mv0
+        if self.wopen:                              # (the listed: kept till the next begin, as C's SM_F_LISTED -
+            self.win_mv0 = self.wopen[0].mv0        #  MC 22/11: the oracle aligned to the engine)
         fills = self.fix_squads(win)
         if self.wopen:
             self.relist()

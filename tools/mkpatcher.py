@@ -49,6 +49,15 @@ FILES = [  # (id, original path, patched path, file name in the game folder)
     ('TEAM.047', 'orig/DATA/TEAM.047', 'c/SWOS/DATA/TEAM.047', 'DATA/TEAM.047'),
     ('TEAM.055', 'orig/DATA/TEAM.055', 'c/SWOS/DATA/TEAM.055', 'DATA/TEAM.055'),
     ('TEAM.071', 'orig/DATA/TEAM.071', 'c/SWOS/DATA/TEAM.071', 'DATA/TEAM.071'),
+    # 4.3: single 1996-97 players corrected (packs/fixes-9697.tsv, fix9697.py) in original files the mod did not change before
+    ('TEAM.018', 'orig/DATA/TEAM.018', 'c/SWOS/DATA/TEAM.018', 'DATA/TEAM.018'),
+    ('TEAM.025', 'orig/DATA/TEAM.025', 'c/SWOS/DATA/TEAM.025', 'DATA/TEAM.025'),
+    ('TEAM.026', 'orig/DATA/TEAM.026', 'c/SWOS/DATA/TEAM.026', 'DATA/TEAM.026'),
+    ('TEAM.033', 'orig/DATA/TEAM.033', 'c/SWOS/DATA/TEAM.033', 'DATA/TEAM.033'),
+    ('TEAM.036', 'orig/DATA/TEAM.036', 'c/SWOS/DATA/TEAM.036', 'DATA/TEAM.036'),
+    ('TEAM.040', 'orig/DATA/TEAM.040', 'c/SWOS/DATA/TEAM.040', 'DATA/TEAM.040'),
+    ('TEAM.041', 'orig/DATA/TEAM.041', 'c/SWOS/DATA/TEAM.041', 'DATA/TEAM.041'),
+    ('TEAM.046', 'orig/DATA/TEAM.046', 'c/SWOS/DATA/TEAM.046', 'DATA/TEAM.046'),
     # Roadmap 2 (1.1): new African countries (africa.py), shipped whole (orig None): produced together with TEAM.020
     ('TEAM.052', None, 'c/SWOS/DATA/TEAM.052', 'DATA/TEAM.052'),
     ('TEAM.053', None, 'c/SWOS/DATA/TEAM.053', 'DATA/TEAM.053'),

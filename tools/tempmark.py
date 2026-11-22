@@ -23,7 +23,10 @@ import os
 
 # name -> (the file that holds the TEMP-<NAME> block, what replaces it)
 KNOWN = {
-    # (none today, 17/11: G1 / G5 / MINILG went with the engine's 05eea45, BANDS with Shaved's 42-bssat 4cfb493)
+    # (17/11: G1 / G5 / MINILG went with the engine's 05eea45, BANDS with Shaved's 42-bssat 4cfb493)
+    'MKT': ('obj4check.py', 'obj4check\'s [TEMP-MKT MC 22/11] allowance (zero pages obj4+0x26000..0x2D000, COS4 linked after '
+                            'the unlinked MKT reservations; declared by zones.patch at its COS4 link): goes when MKT links - '
+                            'the map marker, this line, the obj4check block and the zones call together'),
 }
 MARKS = {}              # name -> where / why, for the exe being built
 

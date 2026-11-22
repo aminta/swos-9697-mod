@@ -100,11 +100,24 @@ uc_add:                                 ; eax = team word, ecx = units: this sea
     add [ebp + CPTS + edx*4], ecx
     call uc_g
     cmp eax, NG
+%ifdef XN
+    jae .xt
+%else
     jae .x
+%endif
     add [ebp + KPTS + eax*2], cx
 .x:
     popad
     ret
+%ifdef XN                               ; 4.3 option C: an extension club's row (12 B: points, 5 seasons) in the UX block
+.xt:
+    sub eax, XBASE
+    cmp eax, XN
+    jae .x
+    imul eax, eax, 12
+    add [UXB + eax], cx
+    jmp .x
+%endif
 
 uc_init:                                ; zero the block, the seeds (5 seasons of the associations, the clubs)
     pushad
@@ -116,6 +129,15 @@ uc_init:                                ; zero the block, the seeds (5 seasons o
     inc edi
     dec ecx
     jnz .z
+%ifdef XN
+    mov edi, UXB
+    mov ecx, XN * 12
+.zx:
+    mov byte [edi], 0
+    inc edi
+    dec ecx
+    jnz .zx
+%endif
     mov ebp, CB
     mov word [ebp + MARK], 4355h
     mov esi, UC_SEEDC
@@ -142,7 +164,11 @@ uc_init:                                ; zero the block, the seeds (5 seasons o
     jz .x
     call uc_g
     cmp eax, NG
+%ifdef XN
+    jae .kx
+%else
     jae .k3
+%endif
     mov dx, [esi + 2]                   ; units per season
     xor ecx, ecx
 .k2:
@@ -158,6 +184,21 @@ uc_init:                                ; zero the block, the seeds (5 seasons o
 .x:
     popad
     ret
+%ifdef XN
+.kx:
+    sub eax, XBASE
+    cmp eax, XN
+    jae .k3
+    imul eax, eax, 12
+    mov dx, [esi + 2]
+    xor ecx, ecx
+.kx1:
+    mov [UXB + eax + 2 + ecx*2], dx
+    inc ecx
+    cmp ecx, 5
+    jb .kx1
+    jmp .k3
+%endif
 '''
 # (CHIST + s*1024 + c*4: ebx = s*1024 + c, so [ebp + CHIST + ebx*4] would be s*4096: fixed below in Python by the
 # layout constant CHS = 1024 dwords per season)
@@ -192,6 +233,21 @@ uc_chk:                                 ; 4.1 (engine.after_process): a loaded l
     inc ecx
     cmp ecx, 5 * NG
     jb .k
+%ifdef XN
+    mov edx, UXB
+    mov esi, XN
+.kx:
+    xor eax, eax
+.kx1:
+    cmp word [edx + 2 + eax*2], KHMAX
+    ja .bad
+    inc eax
+    cmp eax, 5
+    jb .kx1
+    add edx, 12
+    dec esi
+    jnz .kx
+%endif
 .x:
     ret
 .bad:
@@ -382,7 +438,11 @@ uc_kc:                                  ; eax = team word -> eax = its club coef
     call uc_g
     xor ebx, ebx
     cmp eax, NG
+%ifdef XN
+    jae .fx
+%else
     jae .f
+%endif
     xor ecx, ecx
 .k:
     imul edx, ecx, NG * 2
@@ -391,6 +451,21 @@ uc_kc:                                  ; eax = team word -> eax = its club coef
     inc ecx
     cmp ecx, 5
     jb .k
+%ifdef XN
+    jmp .f
+.fx:
+    sub eax, XBASE
+    cmp eax, XN
+    jae .f
+    imul eax, eax, 12
+    xor ecx, ecx
+.fx1:
+    movzx edx, word [UXB + eax + 2 + ecx*2]
+    add ebx, edx
+    inc ecx
+    cmp ecx, 5
+    jb .fx1
+%endif
 .f:
     xor eax, eax                        ; 5 seasons, thousandths of points: / 5 (20 %) / 1000 * 8 (units) = / 625
     xor ecx, ecx
@@ -602,6 +677,23 @@ uc_final:                               ; careerworld w_q_cb: the first qualifie
     inc ecx
     cmp ecx, NG
     jb .k
+%ifdef XN
+    push eax
+    push ecx
+    push edx
+    mov edx, UXB
+    mov ecx, XN
+.kxr:
+    mov ax, [edx]
+    mov [edx + 2 + ebx*2], ax
+    mov word [edx], 0
+    add edx, 12
+    dec ecx
+    jnz .kxr
+    pop edx
+    pop ecx
+    pop eax
+%endif
     inc ebx
     cmp ebx, 5
     jb .rg
@@ -773,6 +865,14 @@ def patch(p, cave, worlds, sites):
                'KPTS': (0, KPTS), 'KHIST': (0, KHIST), 'CHMAX': (0, CHMAX), 'KHMAX': (0, KHMAX), 'PREV': (0, PREV), 'FIN': (0, FIN), 'SIZE': (0, SIZE), 'NG': (0, NG),
                'CLN_BYTES': (0, db((LP_CLN + [0] * 64)[:64])), 'ELN_BYTES': (0, db((LP_ELN + [0] * 64)[:64])),
                'UEN_BYTES': (0, db((LP_UEN + [0] * 64)[:64])), 'SEEDC_BYTES': (0, db(seedc)), 'UC_SEEDK': (2, sites['area'].add(seedk))}   # (obj2: any number of clubs)
+    import bigtables
+    xn = bigtables.ext_n() if bigtables.ext_files() else 0
+    if xn:                                      # 4.3 option C: the extension clubs' coefficient rows (12 B each, prefix-stable: a new pack at a
+        import engine                           # higher ledger base appends rows) = the engine item 'UX', outside the 80-record area
+        uxb = sites['area'].add(bytes(12 * xn))
+        symbols.update({'XN': (0, xn), 'XBASE': (0, bigtables.EXT_BASE), 'UXB': (2, uxb)})
+        engine.save_item('UX', 12 * xn, clear=True, grow=True)
+        engine.ITEM_AT['UX'] = (2, uxb)
     import globnum
     split = globnum.exe_split()
     if split is not None:                       # (S7-G: a league over two files)

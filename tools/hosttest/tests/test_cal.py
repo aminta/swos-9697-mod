@@ -212,8 +212,10 @@ def test_cal_real_transfer_windows():
 
 def test_cal_rc_dir_windows():
     """RC gate (4.3, backlog-43 'windows re-applied to the shipped snapshot'): the data dir the release is built on
-    (HT_TW_RC=<world dir>, run by the rc script after tools/tw_apply.py) carries the real transfer windows in every pack
-    that has data; only the documented missing country (MISSING_TW) may stay on the default. Skipped when HT_TW_RC is unset."""
+    (HT_TW_RC=<world dir>) carries the real transfer windows in every pack that has data; only the documented missing
+    country (MISSING_TW) may stay on the default. Usage: tools/tw_apply.py --write is run ONCE by the data owner on a cp -RL of
+    the final snapshot, as the last data step BEFORE the rc suites; the rc script only runs this test (it never rewrites
+    pack.json, the shipped data must equal what the suites ran on). Skipped when HT_TW_RC is unset."""
     d = os.environ.get('HT_TW_RC')
     if not d:
         return 'skip: HT_TW_RC not set'

@@ -6353,12 +6353,16 @@ def stars_editor():
     next RIGHT moves off the name (to the kits). Row 0 (keeper): UP = the price's next floor, skills unchanged.
     Panel B: FIRE on the lit box draws the panel over the first kit (skill 0 green); DOWN / UP = the skill, RIGHT / LEFT
     = its value (stars.edit: 0..7, key kept, price = the sum), ESC = the record as the panel found it (back on the box),
-    FIRE + RIGHT + ENTER keeps; the keeper's panel: RIGHT / LEFT = his price.
+    FIRE + RIGHT + ENTER keeps; the keeper's panel opens on his price line: RIGHT / LEFT = his price.
+    (4.3 keeper skills) The keeper's panel: DOWN = his skills (gkskill names, each fitting the row), a skill edit seeds
+    an unrated keeper ((price + 3) / 7 in all 7) then +1, price kept, ESC back; Mode A on the rated keeper = every
+    value +1, price kept; the other keeper (row 1) stays unrated (MC 22/11: one rated + one unrated).
     After the edits every name field = as the editor opened (MiSTer 19/11), FIRE + ENTER on name 3 changes no byte of
     its record. OK + SAVE: CUSTOMS.EDT holds the edited team. (2) stars_friendly: a friendly with it (SQUADRE MODIFICATE) shows the
     edited stars on the pre-match team screen (the game's own star column, all 16 rows, + its red twin).
     Red twin: STARS_BUILD = a STARS-off build (42-int) FAILs (no box)."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import gkskill
     import stars
     b = ui_dir(os.environ.get('STARS_BUILD')) or build('stars', env={'STARS': '1'})
     extra, timer = {}, False
@@ -6463,7 +6467,8 @@ def stars_editor():
         s.send('enter dump:2')
         g1 = rec(s, 0)
         same(g1, stars.step(g0, 1), 'keeper UP')
-        check(g1[28:32] == g0[28:32], f'keeper skills changed {list(g0[28:32])} -> {list(g1[28:32])}', errs)
+        check(gkskill.rated(g0) or g1[28:32] == g0[28:32], f'unrated keeper skills changed {list(g0[28:32])} -> '
+              f'{list(g1[28:32])}', errs)
         notes.append(f'keeper {g0[32]} -> {g1[32]}')
         # panel B (FIRE on the lit box): the 7 skills one by one, price = their sum (stars.edit), ESC = back to the box
         se_goto(s, name)
@@ -6509,7 +6514,61 @@ def stars_editor():
         s.send('right dump:2')
         s.send('left dump:2')
         s.send('enter dump:2')
-        same(rec(s, 0), stars.edit(g2, 0, 1), 'keeper panel +2 -1')
+        same(rec(s, 0), stars.edit(g2, -1, 1), 'keeper panel +2 -1 (his price line)')
+        # (4.3 keeper skills, row 61) the keeper's panel: DOWN = his skill 0 (own names), RIGHT = seeded (unrated:
+        # (price + 3) / 7 in all 7) then +1, price kept; ESC = as the panel found him; again + ENTER keeps; then Mode A
+        # on the rated keeper = every value +1, price kept; row 1 (the other keeper) stays unrated
+        g3 = rec(s, 0)
+        check(not gkskill.rated(g3), f'row 0 keeper already rated {list(g3[28:33])}', errs)
+        s.send('down dump:1')                     # (off the used name and back, as for row 3: the box opens again)
+        s.send('up dump:1')
+        check(s.screen().selected == 39, f'keeper: back on name 39: selected {s.screen().selected}', errs)
+        s.send('dump:3')
+        s.send('dump:3')
+        s.send('right dump:2')
+        s.send('fire dump:3')
+        s.send('down dump:2')
+        s.send('right dump:2')
+        s.shot('gkpanel')
+        want = stars.edit(g3, 0, 1)
+        same(rec(s, 0), want, 'keeper panel DOWN + RIGHT (seed + skill 0)')
+        check(rec(s, 0)[32] == g3[32], f'keeper price changed by a skill edit: {g3[32]} -> {rec(s, 0)[32]}', errs)
+        s.send('down dump:2')
+        s.send('right dump:2')
+        want = stars.edit(want, 1, 1)
+        same(rec(s, 0), want, 'keeper panel skill 1 +1')
+        s.send('up dump:2')
+        s.send('up dump:2')                       # (back on his price line)
+        s.send('left dump:2')
+        want = stars.edit(want, -1, -1)
+        same(rec(s, 0), want, 'keeper panel UP UP LEFT (price line)')
+        s.send('esc dump:2')
+        same(rec(s, 0), g3, 'keeper panel ESC')
+        s.send('fire dump:3')
+        s.send('down dump:2')
+        s.send('right dump:2')
+        s.send('enter dump:2')
+        g4 = rec(s, 0)
+        same(g4, stars.edit(g3, 0, 1), 'keeper panel DOWN RIGHT ENTER')
+        s.send('dump:2')
+        s.send('down dump:1')
+        s.send('up dump:1')
+        s.send('dump:3')
+        s.send('dump:3')
+        s.send('right dump:2')
+        s.send('up dump:2')
+        s.send('enter dump:2')
+        g5 = rec(s, 0)
+        same(g5, stars.step(g4, 1), 'rated keeper UP (Mode A)')
+        check(g5[32] == g4[32] and gkskill.rated(g5), f'rated keeper UP: price {g4[32]} -> {g5[32]}', errs)
+        check(not gkskill.rated(rec(s, 1)) and rec(s, 1)[26] >> 5 == 0, f'row 1 keeper rated {list(rec(s, 1)[28:33])}',
+              errs)
+        notes.append(f'keeper skills: seeded {gkskill.seed_value(g3[32])} -> {[stars.nib_get(g4, j) & 7 for j in range(7)]}'
+                     f', Mode A -> {[stars.nib_get(g5, j) & 7 for j in range(7)]}, price {g5[32]}; row 1 unrated')
+        gkw = nf_width(s.result)
+        room = stars.PW - 4 - 20 - 2                  # (name from PX + 2, the value at PX + PW - 20)
+        wide = [(x, gkw(x)) for x in gkskill.NAMES[UI] if gkw(x) > room]
+        check(not wide, f'keeper names past the row ({room} px): {wide}', errs)
         se_goto(s, name)
         s.send('dump:3')
         s.send('dump:3')

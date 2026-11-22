@@ -208,3 +208,26 @@ def test_cal_real_transfer_windows():
         bad.append(f'{cc}: in the data file but not in the world')
     return not bad, '; '.join(bad[:5]) or f'{len(ids)} countries, 0 refused, {len(ids) - len(MISSING_TW) - len(PARTIAL_TW)} full, ' \
                                            f'partial {sorted(PARTIAL_TW)}, missing {sorted(MISSING_TW)}'
+
+
+def test_cal_rc_dir_windows():
+    """RC gate (4.3, backlog-43 'windows re-applied to the shipped snapshot'): the data dir the release is built on
+    (HT_TW_RC=<world dir>, run by the rc script after tools/tw_apply.py) carries the real transfer windows in every pack
+    that has data; only the documented missing country (MISSING_TW) may stay on the default. Skipped when HT_TW_RC is unset."""
+    d = os.environ.get('HT_TW_RC')
+    if not d:
+        return 'skip: HT_TW_RC not set'
+    data = json.load(open(os.path.join(MAIN, 'notes', 'data', 'transfer-windows-2627.json')))
+    bad, n = [], 0
+    for cc in sorted(os.listdir(d)):
+        f = os.path.join(d, cc, 'pack.json')
+        if not os.path.isfile(f):
+            continue
+        n += 1
+        tw = json.load(open(f)).get('transfer_windows')
+        if cc in data:
+            if tw != data[cc]:
+                bad.append(f'{cc}: windows differ from the data (default or stale)')
+        elif cc not in MISSING_TW:
+            bad.append(f'{cc}: no data and not documented as missing')
+    assert n and not bad, f'{n} packs, ' + '; '.join(bad[:10])

@@ -129,6 +129,12 @@ PINK_HAND = {
     ('usa', 'intermiami', 'kit1'): ('0 1 1 1 1', '0 11 11 11 11',
                                     'https://intermiamicf.com/news/inter-miami-cf-unveils-euforia-club-s-new-2025-and-'
                                     '2026-pink-home-kit (Euforia, 2025 and 2026)'),
+    ('jpn', 'cerezoosaka', 'kit1'): ('2 2 4 2 2', '2 11 4 2 2',   # the shirt only (shorts / socks: no official colour)
+                                     'https://jpn.mizuno.com/ec/disp/attgrp/P2JADY0041/ (Mizuno 2026-27 home replica, '
+                                     'colour 41 pink, "Cerezo pink")'),
+    ('eng', 'sunderland', 'kit2'): ('0 0 0 0 0', '0 11 0 0 0',     # the shirt only (shorts / socks: no official colour)
+                                    'https://www.hummel.net/sun-26-27-away-jersey-s-s-candy-pink/239282-3461.html '
+                                    '(hummel 2026-27 away jersey, Candy Pink)'),
 }
 # in the band but NOT pink, by an official source: (cc, key, kit): (kit kept, source)
 PINK_KEEP = {

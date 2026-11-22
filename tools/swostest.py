@@ -22711,13 +22711,13 @@ def pk_teamgame(b):
     return tuple(p.target(1, x + 6)[1] for x in a)
 
 
-def pk_play(s, errs, tag):
-    """from the friendly's pre-match menu: play; -> (marks, entry 12 RGB) in the match"""
-    for _ in range(22):
+def pk_play(s, errs, tag, play=9):
+    """from the friendly's pre-match menu: play (entry `play`); -> (marks, entry 12 RGB) in the match"""
+    for _ in range(22 if play is not None else 0):     # (play None: the caller pressed it)
         s.send('down dump:0.5')
-        if s.screen().selected == 9:
+        if s.screen().selected == play:
             break
-    r = s.send('fire ' + 'fire:3 ' * 8 + 'dump:2')
+    r = s.send(('fire ' if play is not None else '') + 'fire:3 ' * 8 + 'dump:2')
     check(r.outcome == 'dump', f'{tag}: match {r}', errs)
     if r.outcome != 'dump':
         return None, None
@@ -22787,7 +22787,140 @@ def pink_kits():
                 check(sorted(marks) == [0, 4] and e12 == PINK_RGB and 12 not in lose and 10 not in lose
                       and 12 in s._pk_tg[k][1:], f'{tag}: marks {marks} entry 12 {e12} kits {s._pk_tg} (want '
                       f'FIORENTINA pink, INTER without entries 12 / 10)', errs)
+    if not os.environ.get('PINK_KITS_BUILD'):     # the red twin: PKFINAL=0 (pk_final not called) -> the game's own
+        off = build('pink_kits_off', env={'PKFINAL': '0'})          # every-pair fallback: INTER drawn red
+        path = pink_team_file(off, {'FIORENTINA': fio, 'INTER': inter_p}, 'PINK_OFF')
+        with Session('pink_kits_redtwin', off, {'DATA/TEAM.020': path}, 'dump:3', 300, match=True) as s:
+            s._pk_working, s._pk_teams = pk_working(off), pk_teamgame(off)
+            s.wait()
+            italy_friendly(s, 'FIORENTINA', 'INTER')
+            marks, e12 = pk_play(s, errs, 'redtwin')
+            if marks is not None:
+                k = 0 if marks[0] == 4 else 1
+                lose = s._pk_tg[1 - k][1:]
+                check(10 in lose, f'red twin (PKFINAL=0): INTER {lose} (want red, entry 10)', errs)
+                info.append(f'red twin: kits {s._pk_tg}')
     return not errs, '; '.join(errs + info) if errs else 'pink in the match, editor and fallback; ' + '; '.join(info)
+
+@scenario
+def pink_swospp():
+    """4.3 pink with SWOS++ (SWOSTEST_UI=en; the English build of this tree, or SWOSPP_BUILD = a release-recipe dir;
+    tools/swospp.py + internal/swospp-test LOADER.BIN / SWOSPP.BIN): SWOS++ running, then pink_kits' fallback case -
+    a friendly FIORENTINA in pink v INTER all purple: FIORENTINA keeps pink (entry 12 pink, marks 4 on its side), INTER
+    drawn without entry 12 or red (pk_final's list: blue first)"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import swospp
+    if UI != 'en':
+        return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+    b = os.environ.get('SWOSPP_BUILD') or build('pink_spp', lang='en')      # (an English exe: SWOS++ patches it)
+    pp = os.path.join(MAIN, 'internal', 'swospp-test')
+    out = xdir('pink_swospp')
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.copytree(b, out)
+    swospp.install(os.path.join(b, 'ITALIAN.EXE'), os.path.join(out, 'ITALIAN.EXE'))
+    fio = (0, 11, 11, 2, 11, 0, 2, 2, 11, 2)
+    inter_p = (0, 10, 10, 10, 10, 0, 10, 10, 10, 10)
+    path = pink_team_file(out, {'FIORENTINA': fio, 'INTER': inter_p}, 'PINK_SPP')
+    errs, info = [], []
+    pink_spp_run(out, pp, path, errs, info)
+    return not errs, '; '.join(errs + info) if errs else 'SWOS++ on; pink kept, INTER redrawn: ' + '; '.join(info)
+
+
+def pink_spp_run(out, pp, path, errs, info):
+    with Session('pink_swospp', out, {'LOADER.BIN': os.path.join(pp, 'loader.bin'),
+                                      'SWOSPP.BIN': os.path.join(pp, 'swospp.bin'), 'DATA/TEAM.020': path},
+                 'dump:3', 300, match=True, timer=True) as s:          # (SWOS++ needs the timer, as swospp_bench)
+        s._pk_working, s._pk_teams = pk_working(out), pk_teamgame(out)
+        if s.wait().outcome != 'dump':
+            errs.append(f'START: no first pause ({s.result})')
+            return None
+        on, why = swospp_on(s.result, os.path.join(out, 'ITALIAN.EXE'))
+        check(on, f'SWOS++ not running: {why}', errs)
+        scr = italy_friendly(s, 'FIORENTINA', 'INTER')
+        global SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP          # PLAY MATCH under SWOS++: its fire held (SPP_PM_HOLD,
+        SLOW_FIRE, hold0 = 3, HOLD                                #  as euro_swospp / world_cgame_swospp)
+        HOLD, SPP_FIRE_HOLD, WALK_SPP = SPP_CONTI_HOLD, SPP_PM_HOLD, True
+        try:
+            check(press(s, scr, 'PARTITA', 3) is not None, f'pre-match: PLAY MATCH not pressed ({s.result})', errs)
+        finally:
+            SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP = 0, hold0, 0, False
+        marks, e12 = pk_play(s, errs, 'swospp', None)
+        if marks is not None:
+            k = 0 if marks[0] == 4 else 1
+            lose = s._pk_tg[1 - k][1:]
+            check(sorted(marks) == [0, 4] and e12 == PINK_RGB and 12 not in lose and 10 not in lose
+                  and 12 in s._pk_tg[k][1:], f'swospp: marks {marks} entry 12 {e12} kits {s._pk_tg} (want '
+                  f'FIORENTINA pink, INTER without entries 12 / 10)', errs)
+            info.append(f'marks {marks} entry 12 {e12} kits {s._pk_tg}')
+    return marks
+
+
+def pk_sites(exe):
+    """(4.3 pk_final) obj offsets from the original exe: InitializeInGameTeamsAndStartGame's call of the kit choice
+    (pk_final in a 4.3 build; the same obj1 offset), isGameFriendly, A0 (A2 = team 1 = A0 + 8, A3 = A0 + 12)"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'hosttest', 'tests'))
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'hosttest'))
+    import test_pkfinal
+    return test_pkfinal.sites()
+
+
+@scenario
+def pk_career_fr():
+    """4.3 pink, pk_final's keeper in career friendlies (MC 22/11, twin 1): the 4.2 preseason friendlies are KO ties
+    (frstep.c: home ? manager : opponent first) on the career match path, so team 1 = the home side and isGameFriendly
+    0 - pk_final's home rule, never the Play Friendly priority. A World 2026-27 career at FR_TEAMS['ita'] (LIGORNA, draw
+    pinned by FR_TICK), every match start caught at InitializeInGameTeamsAndStartGame's call of the kit choice (team
+    1 / team 2 names from A2 / A3, isGameFriendly) until a home and an away friendly were played (2 + 2 before league
+    week 1): want the club team 1 in one and team 2 in another, isGameFriendly 0 in all. PKFR_BUILD = a ready dir."""
+    exe = os.environ.get('PKFR_BUILD')             # (not fr_exe: its engine probe looks for 4.2-skeleton names)
+    if not exe:
+        src = world_data()
+        if not os.path.isdir(src):
+            raise Skipped(f'private data {src} missing')
+        order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+        exe = build('pk_career_fr', env={'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order])},
+                    lang=UI)
+    exe = nop_league_int3('pk_career_fr_' + os.path.basename(RUNS.rstrip('/')), exe)   # (real play: as bench_*)
+    path = FR_TEAMS['ita']
+    club = path.split(',')[-1]
+    st = pk_sites(exe)
+    seen = []
+    global W84_HOOK
+
+    def hook(s, season, scr):                   # (every step: the breakpoint once, at the first step)
+        if getattr(s, 'pk_bp', False):
+            return
+        s.pk_bp = True
+        base1, base2 = s.result.base1, s.result.base2
+        s.log.append(f'[pk_career_fr] breakpoint at obj1+{st["call"]:#x}')
+
+        def at_call(r):
+            ta, tb = struct.unpack('<II', r.read(base2 + st['A0'] + 8, 8))
+            name = lambda t: r.read(t + 5, 17).split(b'\0')[0].decode('latin-1')
+            seen.append((name(ta), name(tb), struct.unpack('<H', r.read(base2 + st['friendly'], 2))[0]))
+        s.bp(base1 + st['call'], at_call)
+    env = dict(W8485_BUILD=exe, W8485_REALPLAY='AMICHEVOLE', W8485_REALN='4', W8485_REALMAX='4')
+    keep = {k: os.environ.get(k) for k in list(env) + ['CAREER_TICK', 'CORE']}
+    os.environ['CAREER_TICK'] = os.environ.get('FR_TICK') or FR_TICK
+    os.environ['CORE'] = 'normal'               # (breakpoints: the normal core, as purple_stadium)
+    old_hook, W84_HOOK = W84_HOOK, hook
+    errs = []
+    try:                                        # (world8485's real play: the matches of the fixture screens titled
+        ok, msg, _ = sc_season(path, env)       #  AMICHEVOLE, all four, the rest by results)
+    finally:
+        W84_HOOK = old_hook
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    check(ok, f'season: {msg[:300]}', errs)
+    home = [x for x in seen if x[0] == club]
+    away = [x for x in seen if x[1] == club]
+    check(home and away, f'no home + away pair of matches: {seen}', errs)
+    check(all(x[2] == 0 for x in seen), f'isGameFriendly set in a career match: {seen}', errs)
+    return not errs, '; '.join(errs) if errs else f'team 1 = home, isGameFriendly 0: {seen}'
+
 
 @scenario
 def purple_manual():

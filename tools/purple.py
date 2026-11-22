@@ -24,6 +24,7 @@ and when the kits worn in the match have purple and no maroon, entry 12 becomes 
   the match; 3.3.1: the second copy, which the screen keeps, was missed) become `call pk_pal`: the
   same copy, then entry 12 = purple when a team wears purple and none wears maroon.
 """
+import os
 import re
 import struct
 
@@ -713,7 +714,8 @@ def patch(p, area, at):
     assert p.get(1, calls[0], 5) == d1[calls[0]:calls[0] + 5]
     p.put(1, calls[0], b'\xE8' + struct.pack('<i', lab['pk_sim'] - (calls[0] + 5)))
     assert p.get(1, fc[0], 5) == d1[fc[0]:fc[0] + 5]
-    p.put(1, fc[0], b'\xE8' + struct.pack('<i', lab['pk_final'] - (fc[0] + 5)))
+    if os.environ.get('PKFINAL') != '0':           # (test switch: PKFINAL=0 = the red twin, pk_final not called)
+        p.put(1, fc[0], b'\xE8' + struct.pack('<i', lab['pk_final'] - (fc[0] + 5)))
     km = info['km_measure']                         # SELECT KITS' automatic start (kitcolors auto_wear) too
     assert p.get(1, km, 1) == b'\xE9' and km + 5 + struct.unpack('<i', p.get(1, km + 1, 4))[0] == meas[0]
     p.put(1, km, b'\xE9' + struct.pack('<i', lab['pk_sim'] - (km + 5)))

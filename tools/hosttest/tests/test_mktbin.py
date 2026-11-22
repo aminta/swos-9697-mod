@@ -3689,6 +3689,48 @@ def _xwage_vec(T, red_hx=False):
     return dict(f, d=d, y=yp, n2=n2, flagged=len(ext)), bad
 
 
+def _jobrc_vec(T, red=None):
+    """MC 22/11 (the header is the contract: MktCtx.jobrc = the last job change error, MKT_E_*, 0 none): a job change
+    old -> new that succeeds leaves jobrc 0 (the reconciliation's match count is mkt_job_begin's return, never jobrc);
+    a fresh _Trade with the arena's free tail used up (a.used = a.size & ~15) -> mkt_job_begin's reconciliation fails with
+    MKT_E_ROOM and jobrc holds that code. Returns (facts, failed)"""
+    import mkthook
+    MKT_E_ROOM = -5                                             # (mkthook.h's enum)
+    T.start()
+    (r1, r2), _ = T.job()
+    f = {'r1': r1, 'r2': r2, 'ok_rc': T.cnt('jobrc')}
+    bad = []
+    if r1 < 0 or r2 < 0 or f['ok_rc'] != 0:
+        bad.append(f'a successful job change (begin {r1}, end {r2}) leaves jobrc {f["ok_rc"]} (want 0)')
+    U = _Trade(red=red) if red else _Trade()
+    U.start()
+    aa = U.x + mkthook.ctx_off('a')['a']
+    size = struct.unpack('<I', U.h.rd(aa + 4, 4))[0]
+    U.h.uc.mem_write(aa + 8, struct.pack('<I', size & ~15))     # (a.used = a.size rounded down to 16 - mkt_hmatch's own
+                                                                #  rounding up of a.size itself would wrap: < 16 B left)
+    rf = U.h.call(U.S['mkt_job_begin'], U.pct, U.tw(U.old))
+    rf = rf - (1 << 32) if rf >= 1 << 31 else rf
+    f.update(fail_r=rf, fail_rc=U.cnt('jobrc'))
+    if rf != MKT_E_ROOM or f['fail_rc'] != MKT_E_ROOM:
+        bad.append(f'the forced failure: mkt_job_begin {rf}, jobrc {f["fail_rc"]} (want {MKT_E_ROOM} both)')
+    return f, bad
+
+
+def test_mktbin_jobrc():
+    """MC 22/11 jobrc (mkt_job_begin stored mkt_hmatch's MATCH COUNT, 25 in the DOSBox job gate, where mkthook.h says
+    "the last job change error, MKT_E_*; 0 none"): fixed in the code. Vector (_jobrc_vec): a successful job change ->
+    jobrc 0; the arena's free tail used up -> MKT_E_ROOM in both the return and jobrc. Red twin -DMKT_RED_JOBRC (the
+    count stored as before) FAILs on the successful job"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    f, bad = _jobrc_vec(_Trade())
+    assert not bad, ('jobrc', f, bad)
+    r, rbad = _jobrc_vec(_Trade(red='-DMKT_RED_JOBRC'), '-DMKT_RED_JOBRC')
+    assert rbad, ('red twin -DMKT_RED_JOBRC passes', r)
+    return True, (f'job change begin {f["r1"]} (the match count) / end {f["r2"]}: jobrc {f["ok_rc"]}; forced failure '
+                  f'{f["fail_r"]} = jobrc {f["fail_rc"]}; red twin FAILs: ' + ' | '.join(rbad))
+
+
 def test_mktbin_xwage():
     """MC 22/11 (the extras' wage after a .CAR reload): mkt_job_end flags the job's extras (careerTeam 16..: SmPlayer.flags
     SM_F_HOST, NAME.MKT keeps it); xtra_wage's re-read from the XTRA file (exe: mkt_xwr_s on its `call xtra_read`) ->

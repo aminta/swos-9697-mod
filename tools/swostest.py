@@ -40437,8 +40437,8 @@ def mkt_job_gate():
     MKT_TEAM's club, REALISTICO; a job offer of MKT_JOB_CLUB (default INTER, a Serie A market club with an XTRA block and room for one more)
     poked as AddJobOffer writes it (world_job_squad's way) and kept (CONSIDERA); the season played to FINISCI STAGIONE;
     OFFERTE LAVORO > the club's letter > ACCETTA; the next season's career menu, saved MJON (+ MJON.MKT). Read there: MktCtx
-    jobrc >= 0 (mkt_job_begin keeps the reconciliation's match count there; < 0 = an error), xjob > 0, xdup 0 (the
-    second name filter dropped nobody); the extras E = careerTeam slots 16..; xtra_wage's
+    jobrc 0 (MC 22/11: an error code or 0 - before the fix mkt_job_begin left the match count there), xjob > 0, xdup 0
+    (the second name filter dropped nobody); the extras E = careerTeam slots 16..; xtra_wage's
     cache (xteam / xcount / xblock: the season start's wages used it) holds exactly E. Second session: MJON.CAR + .MKT
     loaded (mkt_load: no box, rc 0, market on); xteam = FFFF (mkt_loaded dropped the wage cache, career B after A); one
     player bought from the national list (ELENCA's first row: the purchase's cseg_5E345 runs xtra_wage, a miss -> the
@@ -40572,9 +40572,9 @@ def mkt_job_gate():
     info.append(f'job: {j["team"]}, {n} players, extras {len(ext)} {ext}; MktCtx {j["ctx"]}; xtra_wage cache team '
                 f'{j["xteam"]:#x} count {j["xcount"]}')
     check(j['team'] == club, f'careerTeam {j["team"]!r} after ACCETTA (want {club})', errs)
-    check(j['ctx'].get('jobrc', -1) >= 0 and j['ctx'].get('xjob', 0) > 0 and j['ctx'].get('xdup') == 0,
+    check(j['ctx'].get('jobrc') == 0 and j['ctx'].get('xjob', 0) > 0 and j['ctx'].get('xdup') == 0,
           f'job: jobrc {j["ctx"].get("jobrc")}, xjob {j["ctx"].get("xjob")}, xdup {j["ctx"].get("xdup")} '
-          f'(want >= 0, > 0, 0)', errs)
+          f'(want 0, > 0, 0)', errs)
     jx = [x for x in j['xblock'][:j['xcount']] if x]
     check(j['xteam'] == word and sorted(jx) == sorted(ext), f'job: the wage cache team {j["xteam"]:#x} names {jx} '
           f'!= extras {ext}', errs)

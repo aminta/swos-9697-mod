@@ -814,7 +814,11 @@ int mkt_job_begin(const uint8_t *ct, uint32_t team)
     mkt_job = x->w.human;
     mkt_job_team = team & 0xFFFF;
     x->jobon = 1;                       /* (mkt_h3_xjob: cseg_5DB56's XTRA block, this job change only) */
-    x->jobrc = r;
+#ifdef MKT_RED_JOBRC
+    x->jobrc = r;                       /* (red twin: the match count lands in jobrc, as before MC 22/11) */
+#else
+    x->jobrc = r < 0 ? r : 0;           /* (MC 22/11: the header is the contract - an error or 0, never the match count) */
+#endif
     return r;
 }
 
@@ -1085,6 +1089,9 @@ static int mkt_only(MktCtx *x, uint32_t word, uint32_t d0)   /* one club's cache
 #endif
 #if (defined(MKT_RED_HXCLR) || defined(MKT_RED_XWAGE)) && defined(MKT_SITES)
 #error "MKT_RED_HXCLR / MKT_RED_XWAGE: the host tests' red twins of the extras' bit clears / xtra_wage's rebuild, never in an exe"
+#endif
+#if defined(MKT_RED_JOBRC) && defined(MKT_SITES)
+#error "MKT_RED_JOBRC: the host test's red twin of jobrc's contract, never in an exe"
 #endif
 #if defined(MKT_RED_DIR) && defined(MKT_SITES)
 #error "MKT_RED_DIR: the host tests' red twin of the main leg by slot alone (no direction), never in an exe"

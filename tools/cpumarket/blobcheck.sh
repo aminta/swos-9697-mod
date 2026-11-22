@@ -4,7 +4,7 @@
 # sh tools/cpumarket/blobcheck.sh [SCE_DIR [OUT]]   (~3x 2.5 min + the pidmap / undo runs)
 set -u
 here=$(cd "$(dirname "$0")" && pwd)
-sce=${1:-$HOME/sce-wt/market}
+sce=${1:-$HOME/sce-wt/market-abi8}   # (the vendored header's ABI 8; ~/sce-wt/market is ABI 9)
 out=${2:-${TMPDIR:-/tmp}/blobcheck.$$}
 run=$here/sm_run_blob.sh
 export SCE_DIR=$sce

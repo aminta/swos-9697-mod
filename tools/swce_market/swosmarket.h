@@ -516,8 +516,9 @@ extern const SmAbi sm_abi;             /* (sm_abi.c, i486 blob builds only) */
 #define SM_MEM_BUDGET   2526054u            /* 2.4 MiB + 4 KB (MC 16/11: the host's part for 4.3's
                                                remaining items; the caps kept, DPMI only) + SM_GAME_MEM (ABI 8,
                                                MC 20/11: the game-origin store, 5,376 B; DPMI only) */
-#define SM_BLOB_MAX     (50u * 1024u)       /* image + .bss (mkmarketbin.py refuses more; 47,748 B at ABI 4, 49,988 B
-                                               at ABI 6 with C6). The most the table allows: SM_MEM_BUDGET -
+#define SM_BLOB_MAX     (52u * 1024u)       /* image + .bss (mkmarketbin.py refuses more; 47,748 B at ABI 4, 49,988 B
+                                               at ABI 6 with C6; 50 -> 52 KB, MC 22/11 (b): row 13 + the loans, the
+                                               budget kept - SM_MEM_HOST 17,006 -> 14,958). The most the table allows: SM_MEM_BUDGET -
                                                (SM_MEM_SUM - SM_BLOB_MAX) - the host's need (MC 13/11: raised when C6
                                                lands, not before: 48 -> 50 KB with C6, 15/11) */
 #define SM_CAP_MAX      76791u              /* player records, generated ones included (16 B + 4 B kept lists; 76,800 -
@@ -546,7 +547,7 @@ extern const SmAbi sm_abi;             /* (sm_abi.c, i486 blob builds only) */
 #define SM_MEM_HOST     (SM_MEM_BUDGET - SM_MEM_SUM)   /* the rest: the host's own */
 /* the table holds together (MC 13/11): no entry grows without another shrinking or the budget rising */
 typedef char sm_assert_budget[SM_MEM_SUM + SM_HOST_MIN <= SM_MEM_BUDGET ? 1 : -1];
-typedef char sm_assert_parts[SM_MEM_SUM == 51200u + 1535820u + 368640u + 303104u + 215040u + 29868u + 5376u ? 1 : -1];
-typedef char sm_assert_host[SM_MEM_HOST == 17006u ? 1 : -1];   /* (ABI 8: the store came with its own budget) */
+typedef char sm_assert_parts[SM_MEM_SUM == 53248u + 1535820u + 368640u + 303104u + 215040u + 29868u + 5376u ? 1 : -1];
+typedef char sm_assert_host[SM_MEM_HOST == 14958u ? 1 : -1];   /* (ABI 8: the store came with its own budget) */
 
 #endif

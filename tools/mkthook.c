@@ -53,7 +53,8 @@ static int mkt_load_h(int h, uint8_t *mem, uint32_t cap, const SmAbi **abi, uint
     if (hd[1] >> 16 != SM_ABI_VERSION)
         return MKT_E_ABI;
     img = hd[2], bss = hd[3], nrel = hd[5];
-    if (img < sizeof(SmAbi) || img > SM_BLOB_MAX || bss > SM_BLOB_MAX - img || nrel > img / 4)
+    if (img < sizeof(SmAbi) || img > SM_BLOB_MAX || bss > SM_BLOB_MAX - img || nrel > img / 4)   /* (52 KB, MC 22/11:
+                                           test_mktbin_blob_max) */
         return MKT_E_HEAD;
     need = (img + bss + 15) & ~15u;
     if ((uint32_t)mem & 15 || need > cap || 4 * nrel > cap - need)

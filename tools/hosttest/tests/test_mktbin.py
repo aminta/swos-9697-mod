@@ -8,7 +8,7 @@ Host: a read-only DOS for int 21h).
   a byte too many, a bad tag / format, another ABI version, a corrupt byte (FNV), relocations out of order or past
   the image (with a valid FNV), a table of another size / version (valid FNV), too little room;
 - one market-check run through the blob is exact against the engine's golden (the full set: blobcheck.sh).
-Needs the engine checkout (SCE_DIR, default ~/sce-wt/market): SKIP without it."""
+Needs the engine checkout (SCE_DIR, default ~/sce-wt/market-abi8, the vendored ABI 8): SKIP without it."""
 import gzip
 import os
 import re
@@ -160,6 +160,22 @@ def test_mktbin_loader_refusals():
     case('another SmWorld size in the table (valid FNV)', _fix_fnv(b), 'MKT_E_TABLE')
     case('too little room', good, 'MKT_E_ROOM', cap=img)
     return True, f'{len(cases)} cases, each the "market off" code: ' + ', '.join(cases)
+
+
+def test_mktbin_blob_max():
+    """SM_BLOB_MAX 52 KB (MC 22/11 (b)): the vendored header, mkmarketbin and the loader agree; a blob whose image +
+    .bss is exactly SM_BLOB_MAX loads (53,248 B used), one byte more is refused (MKT_E_HEAD, the "market off" code)"""
+    if not _have():
+        return True, 'SKIP: no engine checkout (SCE_DIR)'
+    hm = int(re.search(r'#define SM_BLOB_MAX\s+\((\d+)u \* 1024u\)', _H).group(1)) * 1024
+    assert hm == mkmarketbin.BLOB_MAX == 52 * 1024, (hm, mkmarketbin.BLOB_MAX)
+    good = open(B.market_bin(), 'rb').read()
+    img = struct.unpack_from('<I', good, 8)[0]
+    r, _, used = _host().load(data=good[:12] + struct.pack('<I', hm - img) + good[16:])
+    assert r == 0 and used == hm, (B.MKT_ERR.get(r, r), used)
+    r, _, _ = _host().load(data=good[:12] + struct.pack('<I', hm - img + 1) + good[16:])
+    assert r == E['MKT_E_HEAD'], B.MKT_ERR.get(r, r)
+    return True, f'image {img} B + .bss {hm - img} B = {hm} B: loaded ({used} B used); + 1 B: MKT_E_HEAD'
 
 
 def test_mktbin_sm_run_exact():

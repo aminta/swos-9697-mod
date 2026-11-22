@@ -39,6 +39,12 @@ SHIRT = [1, 2, 3, 6, 10, 11, 12, 13, 14, 15, 12, 12]      # kit colour -> palett
 ENTRY_CODE = {1: 0, 2: 1, 3: 2, 6: 3, 10: 4, 11: 5, 13: 7, 14: 8, 15: 9}
 
 
+
+# last resorts MC accepted (22/11): no colour passes the table both ways, the result no worse than the game alone.
+# (home name, away name, isGameFriendly). BELSHINA k2 (grey shirt, maroon stripes) v the historic BARCELONA k2
+# (purple + white): league fr0 in the sweep, really only a friendly / DIY pairing; black kept, purple -> blue
+ACCEPTED_LAST = {(b'BELSHINA', b'BARCELONA', 0), ('BELSHINA', 'BARCELONA', 0)}
+
 def u32(d, o):
     return struct.unpack('<I', d[o:o + 4])[0]
 
@@ -228,7 +234,7 @@ def main():
     # 1. the sweep
     pm = [(f, n, r) for f, n, r in tm if has_pmk(r)]
     count = {'same': 0, 'acted': 0, 'last': 0}
-    lasts = []
+    lasts, accepted = [], []
     for fr in (0, 1):
         for i, (fa, na, ra) in enumerate(pm):
             for j, (fb, nb, rb) in enumerate(pm):
@@ -237,8 +243,9 @@ def main():
                 r = judge(ra, rb, fr, f'{fa}:{na} v {fb}:{nb} fr{fr}')
                 count[r] += 1
                 if r == 'last':
-                    lasts.append(f'{na} v {nb} fr{fr}')
-    info.append(f'sweep: {len(pm)} clubs with P/M/K of {len(tm)}, {sum(count.values())} pairs: {count}')
+                    (accepted if (na, nb, fr) in ACCEPTED_LAST else lasts).append(f'{na} v {nb} fr{fr}')
+    info.append(f'sweep: {len(pm)} clubs with P/M/K of {len(tm)}, {sum(count.values())} pairs: {count}'
+                + (f'; accepted last resorts (MC 22/11): {accepted}' if accepted else ''))
     if lasts:
         errs.append(f'last resort {len(lasts)}x: ' + ', '.join(lasts[:40]))
 

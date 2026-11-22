@@ -62,6 +62,10 @@ LEG = {'it': 'SINISTRA/DESTRA CAMBIA FUOCO: AVANTI', 'en': 'LEFT/RIGHT CHANGE FI
 # takers: not in yet (its texts are ready, the 'present' flag off); RUOLI (Marco's traits): in, GM_NOROLES takes it out
 TAKERS = {'it': 'TIRATORI', 'en': 'TAKERS', 'fr': 'TIREURS', 'de': 'SCHUETZEN'}
 TAKERS_V = {'it': ('AUTOMATICI', 'SCELTI'), 'en': ('AUTO', 'CHOSEN'), 'fr': ('AUTO', 'CHOISIS'), 'de': ('AUTO', 'GEWAEHLT')}
+# 4.3 KEEPER SKILLS (backlog-43 row 61, gkengine.py): the page's 8th row (MC 23/11), value 0 = BY PRICE (= today, the default)
+KEEPERS = {'it': 'PORTIERI', 'en': 'KEEPERS', 'fr': 'GARDIENS', 'de': 'TORHUETER'}
+KEEPERS_V = {'it': ('DA PREZZO', 'DA ABILITA'), 'en': ('BY PRICE', 'BY SKILLS'), 'fr': ('PAR PRIX', 'PAR APTITUDES'),
+             'de': ('NACH PREIS', 'NACH WERTEN')}
 ROLES = {'it': 'RUOLI', 'en': 'ROLES', 'fr': 'APTITUDES PAR POSTE', 'de': 'SPIELERTYPEN'}      # (Marco's position traits; fr / de: Regia's audit 19/11)
 
 # the page's rows in order: (key, present, label, values, module whose mask hook reads GM_W at kick-off)
@@ -74,6 +78,7 @@ ROWS = (
     ('cpuinj', True, cpucards.LABEL_I, YESNO, 'cpucards'),
     ('gkinj', True, gkinj.LABEL, YESNO, 'gkinj'),
     ('roles', not os.environ.get('GM_NOROLES'), ROLES, YESNO, 'traits'),   # (no mask hook: GP_RUOLI, see the module's text)
+    ('keepers', os.environ.get('GKSK') == '1' and not os.environ.get('GM_NOROLES'), KEEPERS, KEEPERS_V, 'gkengine'),  # (GP_GKSK)
 )
 PAGE_MAX_ROWS = len(difficulty.DP_ROWS)  # the dribbling page's 8 rows: the same page code (title, rows, legend, PREDEFINITI / INDIETRO)
 
@@ -87,8 +92,8 @@ def page(lang):
     return [(r[2][lang], tuple(r[3][lang])) for r in present()]
 
 
-difficulty._font_guard(LABEL, VALUES, TITLE, YESNO, PRACTICE, LEG, TAKERS, TAKERS_V, ROLES)
-assert len(ROWS) <= PAGE_MAX_ROWS, 'gameplay: no room for takers + roles on the page'
+difficulty._font_guard(LABEL, VALUES, TITLE, YESNO, PRACTICE, LEG, TAKERS, TAKERS_V, ROLES, KEEPERS, KEEPERS_V)
+assert len(present()) <= PAGE_MAX_ROWS, 'gameplay: no room on the page (8 rows: a 9th needs the second page, MC 23/11)'
 assert len({r[0] for r in ROWS}) == len(ROWS)
 assert all(set(r[2]) == set(r[3]) == {'it', 'en', 'fr', 'de'} for r in ROWS), 'gameplay: a row misses a language'
 assert all(len(VALUES[k]) == 2 and VALUES[k][GM_PERSONALIZZATO] and VALUES[k][GM_ORIGINALE] for k in LABEL)
@@ -122,6 +127,21 @@ def roles():
     return any(r[0] == 'roles' for r in present())
 
 
+def keepers():
+    return any(r[0] == 'keepers' for r in present())
+
+
+GM_K_OFF, GP_GKSK_OFF = 0x23, 0x25      # KEEPERS: the row's word (0 BY PRICE / 1 BY SKILLS) and THE byte gkengine reads
+GM_K_BIT = 0x80                         # (the save: bit 7 of the item's byte 4 = GM_U[2]; set = BY SKILLS, absolute; none = BY PRICE)
+
+
+def gp_gksk():
+    """(obj, offset) of GP_GKSK: 1 = KEEPERS BY SKILLS and GAMEPLAY PERSONALIZZATO, else 0 (as GP_RUOLI)."""
+    import swreg
+    assert keepers(), 'gameplay: GP_GKSK needs the KEEPERS row (GKSK=1)'
+    return 4, swreg.GAMEPLAY_AT + GP_GKSK_OFF
+
+
 def gp_ruoli():
     """(obj, offset) of GP_RUOLI: one byte, 1 = RUOLI SI and GAMEPLAY PERSONALIZZATO, else 0 (the module's text: how to read it)."""
     import swreg
@@ -136,6 +156,7 @@ def _rows(sdf, ssp, scc, sgk, own=None, tab_ru=0):
     own: the band's own labels (RUOLI's label; None = the probe pass, its place not known yet); tab_ru: RUOLI's string table (obj3)."""
     d, s = sdf, ssp
     ru = [((0, own['S_RUL'] if own else 0), (1, tab_ru))] if roles() else []
+    ru += [((0, own['S_KL'] if own else 0), (0, own['TAB_K'] if own else 0))] if keepers() else []
     return [((0, d['S_LBL']), (0, d['TAB_D'])), ((0, d['S_RLBL']), (0, d['TAB_R'])), ((0, s['S_PLBL']), (0, s['TAB_P'])),
             ((1, scc['S_LR']), (1, scc['TAB_R'])), ((1, scc['S_LI']), (1, scc['TAB_I'])), ((1, sgk['S_LG']), (1, sgk['TAB_G']))] + ru
 
@@ -204,6 +225,10 @@ GM_U: db 0, 0, 0
 GM_SH: dd (ROLES * (1 - RU_START)) << 23 ; the session's copy (a new career zeroes the item); its RUOLI bit as GM_U's
     db 0
 GM3: dd GM3S                            ; obj3's base (cpucards / gkinj: CC_W, CC_I, GI_W, their session copies)
+%if KEEP
+GM_K: dw 0                              ; +23h  KEEPERS, the row's word: 0 BY PRICE (default) / 1 BY SKILLS (saved: GM_U[2] bit 7)
+GP_GKSK: db 0                           ; +25h  THE keeper-skills switch: 1 = BY SKILLS and PERSONALIZZATO, else 0 (gm_rs keeps it)
+%endif
 
 gm_dri:                                 ; (one rel32 fixup each into the game: every call / jump goes through these)
     jmp DRAWITEM
@@ -257,6 +282,11 @@ gm_ru:                                  ; ebp = the band: the item's RUOLI bit -
     shr eax, 7                          ;   older save - is NO, the original game)
     xor eax, 1
     mov [ebp + GMO_R], ax
+%if KEEP
+    movzx eax, byte [ebp + GMO_U + 2]   ; KEEPERS: the item's byte 4 bit 7 (absolute: set = BY SKILLS; none = BY PRICE)
+    shr eax, 7
+    mov [ebp + GMO_K], ax
+%endif
 gm_rs:                                  ; ebp = the band: GM_R -> the item's bit (set = SI; and the session copy's);
     mov al, [ebp + GMO_R]               ;  GP_RUOLI = 1 when GM_W = 0 (PERSONALIZZATO) and GM_R = 0 (SI), else 0. eax used
     xor al, 1
@@ -268,6 +298,18 @@ gm_rs:                                  ; ebp = the band: GM_R -> the item's bit
     mov al, [ebp + GMO_W]
     or al, [ebp + GMO_R]
     setz byte [ebp + GMO_GP]
+%if KEEP
+    mov al, [ebp + GMO_K]               ; KEEPERS: GM_K -> the item's byte 4 bit 7 (and the session copy's);
+    shl al, 7                           ;  GP_GKSK = 1 when GM_W = 0 (PERSONALIZZATO) and GM_K = 1 (BY SKILLS), else 0
+    and byte [ebp + GMO_U + 2], 7Fh
+    or al, [ebp + GMO_U + 2]
+    mov [ebp + GMO_U + 2], al
+    mov [ebp + GMO_SH + 4], al
+    cmp word [ebp + GMO_W], 0
+    setz al
+    and al, [ebp + GMO_K]
+    mov [ebp + GMO_GK], al
+%endif
 %endif
     ret
 
@@ -418,6 +460,14 @@ gm_fill:                                ; the page's pointers (ebp = the band)
     mov eax, [edx + CC_TABR_O + 10]
     mov [edx + GM_IMG_O + GM_TABRU + 10], eax
 %endif
+%if KEEP
+    lea eax, [ebp + GMO_K]              ; KEEPERS' string table (in the band): its word and its two strings
+    mov [ebp + TAB_K - GMB0], eax
+    lea eax, [ebp + S_K0 - GMB0]
+    mov [ebp + TAB_K - GMB0 + 6], eax
+    lea eax, [ebp + S_K1 - GMB0]
+    mov [ebp + TAB_K - GMB0 + 10], eax
+%endif
     ret
 
 gm_reset:                               ; PREDEFINITI: every switch back to its default (while ORIGINALE: the parked values)
@@ -434,6 +484,9 @@ gm_reset:                               ; PREDEFINITI: every switch back to its 
     jmp .k
 .p: xor eax, eax
     mov [ebp + GMO_U], eax
+%if KEEP
+    mov [ebp + GMO_K], ax               ; (KEEPERS' default BY PRICE = 0)
+%endif
 .k:
 %if ROLES && RU_DEF
     mov word [ebp + GMO_R], RU_DEF      ; (RUOLI's default is not 0: both paths above left it 0; gm_sync sets the bit)
@@ -471,12 +524,16 @@ TAB_GM: dd 0
 
 def _src(lang, rows, ft, h0, stride):
     db = lambda x: ', '.join(str(c) for c in x.encode('latin-1') + b'\0')
-    src = f'%define GM_H0 {h0}\n%define GM_VSTRIDE {stride}\n%define GMO_W {GM_W_OFF}\n%define GMO_U {GM_U_OFF}\n%define GMO_SH {GM_SH_OFF}\n%define GMO_3 {GM3_OFF}\n%define ROLES {int(roles())}\n%define RU_DEF {RUOLI_DEFAULT}\n%define RU_START {RUOLI_START}\n%define GMO_R {GM_R_OFF}\n%define GMO_GP {GP_RUOLI_OFF}\n%define GM_NFT {len(ft)}\n%define GM_N {len(rows)}\n%define GM_V0 {len(rows) + 1}\n' + ASM
+    src = f'%define GM_H0 {h0}\n%define GM_VSTRIDE {stride}\n%define GMO_W {GM_W_OFF}\n%define GMO_U {GM_U_OFF}\n%define GMO_SH {GM_SH_OFF}\n%define GMO_3 {GM3_OFF}\n%define ROLES {int(roles())}\n%define RU_DEF {RUOLI_DEFAULT}\n%define RU_START {RUOLI_START}\n%define GMO_R {GM_R_OFF}\n%define GMO_GP {GP_RUOLI_OFF}\n%define KEEP {int(keepers())}\n%define GMO_K {GM_K_OFF}\n%define GMO_GK {GP_GKSK_OFF}\n%define GM_NFT {len(ft)}\n%define GM_N {len(rows)}\n%define GM_V0 {len(rows) + 1}\n' + ASM
     src += f'S_GLBL: db {db(LABEL[lang])}\nS_GV0: db {db(VALUES[lang][0])}\nS_GV1: db {db(VALUES[lang][1])}\n'
     src += ('GM_RT:\n    dd DF_W - GMB0\n    db 2, 0\n    dd DF_DR - GMB0\n    db 2, 0\n    dd SP_W - GMB0\n    db 2, 0\n'
             '    dd CC_W_O\n    db 1, 1\n    dd CC_I_O\n    db 1, 1\n    dd GI_W_O\n    db 1, 1\n')
     if roles():
         src += f'    dd GM_R - GMB0\n    db 1, 0\nS_RUL: db {db(ROLES[lang])}\n'
+    if keepers():
+        src = src.replace('S_RUL: db', f'    dd GM_K - GMB0\n    db 1, 0\nS_RUL: db', 1)
+        src += (f'S_KL: db {db(KEEPERS[lang])}\nS_K0: db {db(KEEPERS_V[lang][0])}\nS_K1: db {db(KEEPERS_V[lang][1])}\n'
+                'TAB_K: dd 0\n    dw 0\n    dd 0, 0\n')
     src += f'S_GT: db {db(TITLE[lang])}\nS_GLG: db {db(LEG[lang])}\nGM_FT:\n'
     return src, db
 
@@ -501,7 +558,13 @@ def patch(p, lang, at3=None):
     assert dfl.get('df_add') and spl.get('sp_tabg'), 'gameplay: after difficulty + setpieces'
     at = swreg.GAMEPLAY_AT
     rows = _rows(dfl, spl, cc.LABELS, gk.LABELS)
-    assert [r[0] for r in present()] == ['difficulty', 'dribbling', 'setpieces', 'cpucards', 'cpuinj', 'gkinj'] + ['roles'] * roles()
+    assert [r[0] for r in present()] == ['difficulty', 'dribbling', 'setpieces', 'cpucards', 'cpuinj', 'gkinj'] + ['roles'] * roles() + \
+        ['keepers'] * keepers()
+    assert not keepers() or roles(), 'gameplay: KEEPERS lives in the RUOLI code (gm_ru / gm_rs)'
+    if keepers():
+        from complist import px
+        assert all(px(x) <= 138 and re.fullmatch(r'[A-Z ]+', x) for x in (KEEPERS[lang],) + KEEPERS_V[lang]), \
+            ('gameplay: the KEEPERS label / values (the row boxes, 140 px)', KEEPERS[lang], KEEPERS_V[lang])
     if roles():
         from complist import px
         assert px(ROLES[lang]) <= 138 and re.fullmatch(r'[A-Z ]+', ROLES[lang]), ('gameplay: the RUOLI label (the row box, as cpucards)', ROLES[lang])
@@ -547,6 +610,9 @@ def patch(p, lang, at3=None):
             ('gameplay: GM_R / GP_RUOLI offsets (the traits pieces read GP_RUOLI there)', hex(lab['GM_R'] - at), hex(lab['GP_RUOLI'] - at))
         assert code[GP_RUOLI_OFF] == 1 - RUOLI_START and code[GM_R_OFF:GM_R_OFF + 2] == bytes([RUOLI_START, 0]) and \
             code[GM_U_OFF] == code[GM_SH_OFF + 2] == (1 - RUOLI_START) * GM_R_BIT, 'gameplay: RUOLI starts at RUOLI_START (word, GP_RUOLI, the item / session bit)'
+        if keepers():
+            assert (lab['GM_K'] - at, lab['GP_GKSK'] - at) == (GM_K_OFF, GP_GKSK_OFF) and (4, lab['GP_GKSK']) == gp_gksk() and \
+                code[GM_K_OFF:GM_K_OFF + 3] == bytes(3), ('gameplay: GM_K / GP_GKSK offsets + start (BY PRICE)', hex(lab['GM_K'] - at))
         if RUOLI_START != RUOLI_DEFAULT:
             import modver
             assert modver.is_test(), 'gameplay: GM_RUOLI_SI is a TEST build switch'

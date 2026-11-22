@@ -454,7 +454,11 @@ sp_band:
     mov eax, 27
     jz .c
     mov eax, BAND_NEW
-.c: mov ecx, [ebp]
+.c:
+%if GKSK_ON
+    call near GKE + 16                  ; (keeper skills, gkengine gk_cla: a rated keeper's top = eax + CLAIM[heading] - 27)
+%endif
+    mov ecx, [ebp]
     cmp [ecx + BDZ_O], ax
     pop ecx
     pop eax
@@ -1014,7 +1018,7 @@ def _sym(p, start, df_lab, df_sym):
             'CEIL_NEW': (0, k['CEIL']), 'BAND_NEW': (0, k['BAND']), 'CPU_NEW': (0, k['CPU']),
             'FK_T': (0, k['FKT']), 'BLO_NEW': (0, k['BLO']), 'FK_C': (0, k['FKC']), 'FK_C2': (0, k['FKC2']), 'FK_MAX': (0, k['FKMAX']),
             'AF_P': (0, k['AFP']), 'AF_D0': (0, k['AFD0']), 'AF_D1': (0, k['AFD1']), 'AF_X0': (0, k['AFX0']),
-            'AF_X1': (0, k['AFX1']), 'FK_XI': (0, k['FKXI']), 'FK_XC': (0, k['FKXC']), 'FK_XC2': (0, k['FKXC2']), 'FK_XI2': (0, k['FKXI2']), 'FK_XMS': (0, k['FKXMS']), 'FK_TZM': (0, k['FKTZM']), 'FK_ZMS': (0, k['FKZMS']), 'SPXE': (4, __import__('swreg').SPX_AT), 'TKE': (4, __import__('swreg').TAKERS_AT), 'TKL': (4, __import__('swreg').TKUI_AT), 'TKL_ON': (0, 1), 'TRHD_ON': (0, int(__import__('trhead').on())), 'TRH': (4, __import__('swreg').TRHD_AT),
+            'AF_X1': (0, k['AFX1']), 'FK_XI': (0, k['FKXI']), 'FK_XC': (0, k['FKXC']), 'FK_XC2': (0, k['FKXC2']), 'FK_XI2': (0, k['FKXI2']), 'FK_XMS': (0, k['FKXMS']), 'FK_TZM': (0, k['FKTZM']), 'FK_ZMS': (0, k['FKZMS']), 'SPXE': (4, __import__('swreg').SPX_AT), 'TKE': (4, __import__('swreg').TAKERS_AT), 'TKL': (4, __import__('swreg').TKUI_AT), 'TKL_ON': (0, 1), 'TRHD_ON': (0, int(__import__('trhead').on())), 'GKSK_ON': (0, int(__import__('gkengine').on())), 'GKE': (4, __import__('swreg').GKSK_AT), 'TRH': (4, __import__('swreg').TRHD_AT),
             'FK_MIN': (0, k['FKMIN'] & 0xFFFFFFFF), 'FK_WALL': (0, k['FKWALL']), 'FK_CLR': (0, k['FKCLR']),
             **{f'FKW{i}': (0, w) for i, w in enumerate(k['FKW'])}, **{f'FKX{i}': (0, w) for i, w in enumerate(k['FKW2'])}, **{f'FKA{i}': (0, w) for i, w in enumerate(k['FKA2'])}, **{f'FKR{i}': (0, w) for i, w in enumerate(k['FKR'])}}, s
 

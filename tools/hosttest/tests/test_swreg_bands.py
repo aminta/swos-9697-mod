@@ -93,8 +93,9 @@ def test_swreg_bands():
     assert a1['DIFF_TC_END'] + 0x200 <= a1['DRP8D_TC_AT'], 'TCX overflow'
     assert a1['COS4_END'] == A1_SPARE[0] and a1['SWST_AT'] == A1_SPARE[1] and a1['SWST_END'] - a1['SWST_AT'] == 0x1400
     assert a1['SP_METER_AT'] == a1['TEST_REGION'] == a1['E2_END'] and a1['CDKN_END'] <= a1['BSS_AT']
-    rel = [n for a, e, n in bands(a1) if n not in A1 and e > A1['PRESS2'][0]]
-    assert rel == [], rel                                       # nothing else in the tail
+    rel = [n for a, e, n in bands(a1) if n not in A1 and e > A1['PRESS2'][0] and not A1_SPARE[0] <= a < e <= A1_SPARE[1]]
+    assert rel == [], rel                                       # nothing else in the tail (a 4.3 band inside the spare
+                                                                #  takes it, as A1 says: GKSK 0x2F200.., keeper skills)
     red = dict(a1, SP_METER_END=0x3C000, DIFF_TC_AT=0x3C000, DIFF_TC_END=0x3D000, DRP8D_TC_AT=0x3D200,
                DRP8D_TC_END=0x3E000, PRESS2_TC_AT=0x3E000, PRESS2_TC_END=0x3E800, CDKN_AT=0x3E800, CDKN_END=0x40800)
     assert any('CDKN' in b and 'past BSS_AT' in b for b in bands_check(red)), bands_check(red)   # SP_METER 16 KB: no fit

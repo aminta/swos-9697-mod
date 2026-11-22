@@ -423,6 +423,9 @@ def patch_exe(src, dst, remap, lang='it'):
     import trhead
     if trhead.on():                                    # 4.2 POSITION TRAITS (1)-(3): the TRHD band (TRHD_RUOLI until GP_RUOLI)
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.TRHD_END // 0x1000))
+    import gkengine
+    if gkengine.on():                                  # 4.3 keeper skills (GKSK=1): the GKSK band in the 4.3 spare
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.GKSK_END // 0x1000))
     import spmeter
     if spmeter.on():                                   # 4.2 set pieces M3: the corner meter, test builds only (SP_METER)
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, swreg.SP_METER_END // 0x1000)   # (swreg data, MC 17/11)
@@ -1044,6 +1047,8 @@ def patch_exe(src, dst, remap, lang='it'):
     st_end = gameplay.patch(p, lang, (st_end + 15) & ~15) or st_end   # (with the RUOLI row: the page image in obj3, the chain's end)
     import trhead                                # 4.2 POSITION TRAITS (1)-(3): the TRHD band + the two header distance
     trhead.patch(p, lang)                        # compares (after setpieces: its labels and CEIL sites)
+    import gkengine                              # 4.3 keeper skills: the GKSK band + 4 obj1 sites (after setpieces' SPB, gameplay's GP_GKSK)
+    gkengine.patch(p, lang)
     import spmeter                               # (M3 corner meter: SP_METER test builds only, after difficulty's df_frame)
     spmeter.patch(p, lang)
     assert not difficulty.LABELS.get('df_add') or setpieces.LABELS.get('sp_add') or setpieces.LABELS.get('sp_tabg'), \

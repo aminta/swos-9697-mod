@@ -260,6 +260,9 @@ def patch(p, add_ptr):
 COS4_AT = 0x2EC00                       # 4.3 (Shaved 43-cos2): the zones module out of the full obj1 cosmetics page, 1209 B + 256 floor
 COS4_END = 0x2F200                      # (zones.py's code, out of obj1's full cosmetics page, obj1 237 pages, CONVENTIONS 22; every build)
 COS4_FLOOR = 256                        # >= COS4_FLOOR B left (patch.py)
+GKSK_AT = 0x2F200                       # 4.3 keeper skills, the engine side (gkengine.py, Difficolta, backlog-43 row 61): the first
+GKSK_END = 0x2F800                      # 0x600 of the 4.3 RELEASE SPARE (~760 B code + 304 B entries/rows + floor 256); GKSK=1 builds only. MC to confirm
+assert COS4_END <= GKSK_AT < GKSK_END <= 0x2FC00, 'swreg: GKSK inside the 4.3 release spare'
 SWST_AT = 0x2FC00                       # 5.0 E0 STATE port (swestate.c + its adapter, E1's registry reader swnt.c; MC 19/11; A1 22/11:
 SWST_END = 0x31000                      # keeps 0x1400 and its page-aligned end, after the 4.3 spare; was 0x2EC00..0x30000)
 NTPORT_AT = 0x31000                     # 5.0 N4 the dual job's port side (ntport.c + the NT adapter, Motore; MC 22/11), floor 256
@@ -333,7 +336,7 @@ assert TEST_REGION == SP_METER_AT < SP_METER_END == DIFF_TC_AT < DIFF_TC_END <= 
 # every NAME_AT / NAME_END pair is an obj4 band of one class: 'release' (linked in a release exe, or a release reserve),
 # '4.3' (a reservation, unlinked in 4.2) or 'test' (test-only builds). Release bands end before any 4.3 band starts, 4.3
 # bands before the test region: a release obj4 never carries a reservation's all-zero page (obj4check (a)).
-BAND_CLASS_43 = ('MKTHOOK', 'MKTLOAD', 'MKTAGE', 'STARS', 'COS4')   # (COS4: linked in every 4.3 build - 43-cos2 - but after the 4.2 tail)
+BAND_CLASS_43 = ('MKTHOOK', 'MKTLOAD', 'MKTAGE', 'STARS', 'COS4', 'GKSK')   # (COS4: linked in every 4.3 build - 43-cos2 - but after the 4.2 tail; GKSK: GKSK=1)
 BAND_CLASS_TEST = ('CDKN', 'SP_METER', 'DIFF_TC', 'DRP8D_TC', 'PRESS2_TC')
 BAND_CLASS_50 = ('SWST', 'NTPORT', 'E2')   # 5.0 (MC 19/11): never linked in 4.2 / 4.3; after the 4.3 bands, before the test region
 def bands():

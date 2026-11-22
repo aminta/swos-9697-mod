@@ -116,3 +116,45 @@ def test_sel_room_grows_by_ext_items():
     finally:
         C.set_ext_room(0)
     return not errs, '; '.join(errs) or 'ext_room 1438 B: SEL_ROOM / stage grow by it, 0 restores, past B_UQ refused, BX world-only'
+
+
+def test_ext_file_capacity():
+    """countriesTable / competitionsTable / teamsCountryNumbers: one row per file number, so an ext pack's file must be a free one (MC 21/11 item 3).
+    The good set passes; each refusal has a twin: file under 101, the team cache 254, a file another pack uses, two ext packs on one file, 256+."""
+    base = [FakePack('a', [(144, 192, 156)]), FakePack('guest', [(190, 1900, 20)])]
+    nat = [FakePack('nt', [(200, 2409, 30)])]
+    good = base + [FakePack('reg', [(220, 2620, 91)]), FakePack('nir2', [(221, 2714, 16)])]
+    errs = []
+    if B.check_ext_files(good, nat):
+        errs.append(f'good set refused {B.check_ext_files(good, nat)}')
+    twins = {
+        'file 90': base + [FakePack('x', [(90, 2620, 5)])],
+        'file 254': base + [FakePack('x', [(254, 2620, 5)])],
+        'file 255': base + [FakePack('x', [(255, 2620, 5)])],
+        'a classic pack file': base + [FakePack('x', [(144, 2620, 5)])],
+        'a national file': base + [FakePack('x', [(200, 2620, 5)])],
+        'two ext on one file': base + [FakePack('x', [(220, 2620, 5)]), FakePack('y', [(220, 2700, 5)])],
+        '256 clubs': base + [FakePack('x', [(220, 2620, 256)])],
+    }
+    miss = [n for n, w in twins.items() if not B.check_ext_files(w, nat)]
+    if miss:
+        errs.append(f'NOT refused: {miss}')
+    return not errs, '; '.join(errs) or f'good set passes, {len(twins)} twins refused'
+
+
+def test_build_refuses_ledger_mismatch():
+    """bx_item (the build) refuses an ext assignment that is not the ledger's: a renumbered pack, an unknown pack, a count over the run."""
+    errs = []
+    for name, packs in {'renumbered': [FakePack('reg', [(220, 2621, 91)])],
+                        'unknown pack': [FakePack('zzz', [(220, 2620, 5)])],
+                        'count over the run': [FakePack('reg', [(220, 2620, 99)])]}.items():
+        with _World(packs):
+            try:
+                B.bx_item(0x1000)
+                errs.append(f'{name}: accepted')
+            except AssertionError:
+                pass
+    with _World(EXT):
+        if not B.bx_item(0x1000):
+            errs.append('the real ledger rows were refused')
+    return not errs, '; '.join(errs) or 'ledger mismatch refused by the build (3 twins), the ledger rows pass'

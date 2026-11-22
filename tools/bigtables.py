@@ -59,6 +59,36 @@ def ext_files(packs=None):
     return out
 
 
+EXT_FILE_RANGE = (101, 253)     # the team files an extension pack may take: 0..100 are the original game's TEAM.0nn, 254 is the team cache's name, 255 reserved
+
+
+def check_ext_files(packs=None, nats=None):
+    """MC 21/11 (audit C / G, before any ext pack data merges): countriesTable / competitionsTable / teamsCountryNumbers have one row per FILE
+    number (256 rows, the file number is the index), so the capacity of a world is its FREE file numbers. Every extension file must be
+    in EXT_FILE_RANGE, unique among the ext files, and not the file of any other pack or national pack of the build. Returns [errors]."""
+    import mkseason
+    pks = mkseason.packs() if packs is None else packs
+    nts = mkseason.nationals() if nats is None else nats
+    ex = ext_files(pks)
+    errs = []
+    seen = {}
+    other = {f: pk.meta.get('id') for pk in pks for key, (f, b) in pk.files.items() if b < EXT_BASE}
+    for pk in nts:
+        for key, (f, b) in pk.files.items():
+            other.setdefault(f, 'national pack')
+    for f, base, cnt, pid in ex:
+        if not EXT_FILE_RANGE[0] <= f <= EXT_FILE_RANGE[1]:
+            errs.append(f'ext pack {pid}: file {f} outside {EXT_FILE_RANGE} (0..100 original game, 254 team cache, 255 reserved, countriesTable has 256 rows)')
+        if f in other:
+            errs.append(f'ext pack {pid}: file {f} is also {other[f]}\'s')
+        if f in seen:
+            errs.append(f'ext packs {seen[f]} and {pid} share file {f}')
+        seen[f] = pid
+        if cnt > 255:
+            errs.append(f'ext pack {pid}: {cnt} clubs in file {f} (ordinals <= 255)')
+    return errs
+
+
 def ext_n(packs=None):
     """The extension range's used size: highest ext global + 1 - EXT_BASE (0 without extension clubs)."""
     ex = ext_files(packs)
@@ -102,6 +132,10 @@ def bx_item(new_t):
     grow: a later pack at a higher ledger base lengthens it; a shorter (older) save loads its bytes and zeroes the rest."""
     if not ext_files():
         return False
+    errs = check_ext_files()
+    import extledger                            # the build's assignment == tools/extledger.json (a missing row, a changed base, an overlap...)
+    errs += extledger.check([(pid, base, cnt) for _, base, cnt, pid in ext_files()])
+    assert not errs, errs
     import engine
     engine.save_item('BX', ext_n(), clear=True, grow=True, world_only=True)
     engine.ITEM_AT['BX'] = (2, new_t + EXT_BASE)

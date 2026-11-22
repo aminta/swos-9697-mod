@@ -22531,8 +22531,9 @@ def purple_kits():
     maroon for Inter, purple in the match Fiorentina-Inter and Fiorentina-Roma (Roma's maroon kit clashes: green away);
     3.3.1: Inter in Barcelona's kits (blue and maroon stripes): the automatic choice avoids purple vs maroon; SELECT KITS
     opens on the automatic choice (Fiorentina-Roma: Roma second kit) and OK plays it; 3.3.3: the team name box in the
-    colour of who controls the team (purple player, red computer); 3.3.4 (Marco): purple has palette entry 4 of its
-    own in the editor and entry 12 stays maroon, so a maroon part of Fiorentina's second kit leaves the first purple"""
+    colour of who controls the team (purple player, red computer); 3.3.4 (Marco): purple has a palette entry of its
+    own in the editor (4.3: entry 9, before 4) and entry 12 stays maroon, so a maroon part of Fiorentina's second kit
+    leaves the first purple"""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import lepatch
     b = builds()['it']
@@ -22564,9 +22565,9 @@ def purple_kits():
             if kits:
                 scr = walk(s, 68, 3)
                 pal = s.result.read(s.result.base2 + working + 36, 3)      # 3.3.4: purple has entry 120 of its
-                own = s.result.read(s.result.base2 + working + 12, 3)      # own, entry 12 stays the menus' maroon
+                own = s.result.read(s.result.base2 + working + 27, 3)      # own (4.3: entry 9), entry 12 stays
                 check(scr.entries[1][1] == 'FIORENTINA' and tuple(own) == PURPLE_RGB and tuple(pal) == MAROON_MENU,
-                      f'editor {scr.entries[1][1]} entry 4 {tuple(own)} entry 12 {tuple(pal)}', errs)
+                      f'editor {scr.entries[1][1]} entry 9 {tuple(own)} entry 12 {tuple(pal)}', errs)   # the maroon
                 s.shot('purple_kits_editor')        # Fiorentina: purple first kit, maroon second shorts
                 check(scr.colors[1] == 11, f'team name box {scr.colors[1]} for the human player (want 11, purple)', errs)
                 scr = walk(s, 1, 3)             # the other team
@@ -22574,9 +22575,9 @@ def purple_kits():
                 pal = s.result.read(s.result.base2 + working + 36, 3)
                 check(tuple(pal) == MAROON_MENU, f'editor {s.screen().entries[1][1]} {tuple(pal)}', errs)
                 walk(s, 20, 3)                  # ESCI
-                s.screen()                      # entry 4 back to the menus' skin brown outside the editor
-                after = tuple(s.result.read(s.result.base2 + working + 12, 3))
-                check(after == (27, 9, 0), f'entry 4 after SELECT KITS {after} (want 27, 9, 0)', errs)
+                s.screen()                      # entry 9 back to the menus' grey outside the editor
+                after = tuple(s.result.read(s.result.base2 + working + 27, 3))
+                check(after == (18, 18, 18), f'entry 9 after SELECT KITS {after} (want 18, 18, 18)', errs)
             elif away == 'ROMA':                # 3.3.1 (Marco): SELECT KITS opens on the automatic choice (Roma's
                 scr = walk(s, 68, 3)            # maroon vs purple: Roma in its second kit), and OK keeps it
                 t = scr.texts()
@@ -22600,6 +22601,43 @@ def purple_kits():
                 if away == 'INTER' and kits:
                     check(worn == 1, f'Fiorentina-Inter: purple not worn ({marks})', errs)
     return not errs, '; '.join(errs + info) if errs else 'purple in the editor (maroon for Inter) and vs Inter; ' + '; '.join(info)
+
+
+@scenario
+def purple_faces():
+    """4.3 (Shaved, backlog-43): Edit Teams (MODIFICA SQUADRE > SQUADRE ORIGINALI > the first team) lists the players
+    with their face icons, shaded with menu palette entry 4. 3.3.4..4.2 drew purple in the kit editors with entry 4,
+    so every face showed purple dots; 4.3 moves purple to entry 9 (drawn nowhere on the editor screens). Checks: the
+    screen's palette entry 4 is the menus' skin shade (27, 9, 0) while the faces are drawn with it, and entry 9 (the
+    editor's purple) is drawn on no pixel. Red twin: PURPLE_FACES_BUILD = a 4.2 build (entry 4 purple) FAILs"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import re as _re
+    b = os.environ.get('PURPLE_FACES_BUILD') or builds()['it']
+    p = lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE'))
+    fp = _re.search(rb'\xbf....\xbe....\xb9\x0f\x00\x00\x00', p.le.obj_bytes(1), _re.S)
+    working = p.target(1, fp.start() + 6)[1]
+    errs = []
+    with Session('purple_faces', b, {}, 'dump:2', 300) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'no first pause ({s.result})'
+        press(s, s.screen(), 'MODIFICA SQUADRE', 3)
+        if s.screen().find('CONTINUA', exact=True) is not None:
+            press(s, s.screen(), 'CONTINUA', 3)
+        press(s, s.screen(), tn_nth(s.screen(), 0, raw=True), 3)
+        s.send('fire dump:2')
+        t = s.screen().texts()
+        if 'OK' not in t:
+            return False, f'not the edit screen: {[x for x in t if x][:8]}'
+        v = s.box.dump(0xA0000, 64000)
+        s.shot('faces')
+        e4 = tuple(s.result.read(s.result.base2 + working + 12, 3))
+        n4 = sum(1 for i, x in enumerate(v[:64000]) if x == 4 and i % 320 < 20)    # the face column (x 9..15)
+        n9 = v[:64000].count(9)
+        check(n4 > 0, 'no face pixel drawn with entry 4 (the faces moved?)', errs)
+        check(e4 == (27, 9, 0), f'entry 4 = {e4} on Edit Teams (want the faces\' shade 27, 9, 0)', errs)
+        check(n9 == 0, f'{n9} pixels drawn with entry 9 (the editor\'s purple) on Edit Teams', errs)
+    return not errs, '; '.join(errs) if errs else f'{t[0]}: faces {n4} px of entry 4 = {e4}, entry 9 drawn on 0 px'
 
 
 @scenario

@@ -10,9 +10,12 @@ and when the kits worn in the match have purple and no maroon, entry 12 becomes 
   leaves them) -> 11-row copies: purple clashes with purple and maroon (and maroon with purple), so the game's own kit
   choice gives one of them its other kit when they meet (Fiorentina-Torino).
 - kTeamColorsTable (the kit sprites of the two kit editors, Edit Teams and SELECT KITS; palette entries 0..15 only)
-  -> 11 words; the Edit Teams kit editor cycles 0..10. 3.3.4 (Marco): purple draws with entry 4 (a skin brown the kit
-  sprites never use), purple in the editor's menu only (pk_edit records it; pk_menu, on the two `call UnpackMenu` of
-  ActivateMenu / RestorePreviousMenu, puts the brown back in every other menu), so purple and maroon show together.
+  -> 11 words; the Edit Teams kit editor cycles 0..10. 3.3.4 (Marco): purple draws with a menu entry of its own,
+  purple in the editor's menu only (pk_edit records it; pk_menu, on the two `call UnpackMenu` of ActivateMenu /
+  RestorePreviousMenu, puts the menus' colour back in every other menu), so purple and maroon show together. 4.3: that
+  entry is 9 (grey 18, drawn on neither editor screen: harness histograms of SELECT KITS incl. the keeper page and of
+  Edit Teams incl. the player popup); 3.3.4..4.2 used 4, the shade of the player faces Edit Teams lists, so every face
+  there showed purple dots.
 - ConvertTeamKitColors (writes the kit a team wears into topTeamInGame / bottomTeamInGame): its first instruction
   `mov al, [D0]` becomes `call pk_mark`, which records for that team whether shirt, stripes (not on a plain shirt),
   shorts or socks are purple or maroon.
@@ -32,9 +35,9 @@ SLOT = 12                       # the palette entry it borrows (maroon's)
 RGB = (24, 8, 34)               # 6-bit VGA purple (Fiorentina's viola)
 MAROON = 6
 MENU_MAROON = (27, 0, 9)        # entry 12 of the menu palettes (FILL.256, STAD.256)
-MENU_SLOT = 4                   # purple in the two kit editors (3.3.4): menu sprites draw with entries 0..15 only;
-                                # 4 is a skin brown the big kit sprites never use
-MENU_SKIN = (27, 9, 0)          # entry 4 of the menu palettes
+MENU_SLOT = 9                   # purple in the two kit editors (3.3.4; 4.3: 9, not 4); menu sprites: 0..15 only;
+                                # 9 (grey 18) is drawn on neither editor screen (4, a skin shade: Edit Teams' faces)
+MENU_GREY = (18, 18, 18)        # entry 9 of the menu palettes (FILL.256, STAD.256, BGSTILL.256...)
 
 ASM = r"""
 pk_mark:                                ; replaces `mov al, [D0]` at the start of ConvertTeamKitColors
@@ -111,7 +114,7 @@ pk_edit:                                ; replaces `mov dword [A6], editTeamsTea
 
 pk_menu:                                ; replaces `call UnpackMenu` in ActivateMenu and RestorePreviousMenu
     pushad                              ; (A0 -> the menu shown next): MSLOT_ purple in the kit editor's menu, the
-    mov eax, [A0V]                      ; menus' skin brown elsewhere
+    mov eax, [A0V]                      ; menus' grey elsewhere
     xor ecx, ecx
     cmp eax, [PKMENU]
     sete cl
@@ -119,7 +122,7 @@ pk_menu:                                ; replaces `call UnpackMenu` in Activate
     popad
     jmp UNPACK
 
-pk_setpal:                              ; cl = 1 purple, 0 brown in MSLOT_ (and the menus' maroon in SLOT_)
+pk_setpal:                              ; cl = 1 purple, 0 the menus' grey in MSLOT_ (and the menus' maroon in SLOT_)
     cmp cl, [PKON]
     je .out
     mov [PKON], cl
@@ -413,7 +416,7 @@ def patch(p, area, at):
            'A6': a6, 'EDITTEAM': et, 'WORKING': working, 'FADE': fade, 'SETPAL': (1, setpal),
            'MEASURE': (1, meas[0]), 'A0V': (2, A0), 'A1V': (2, A0 + 4), 'SIM': sim,
            'CURMENU': curmenu, 'PKMENU': (2, pkmenu), 'PKON': (2, pkmenu + 4), 'UNPACK': (1, unpack),
-           'BR_': (0, MENU_SKIN[0]), 'BG_': (0, MENU_SKIN[1]), 'BB_': (0, MENU_SKIN[2])}
+           'BR_': (0, MENU_GREY[0]), 'BG_': (0, MENU_GREY[1]), 'BB_': (0, MENU_GREY[2])}
     code, cfix = nasmcave.assemble(ASM, at, sym)
     lab = nasmcave.labels(ASM, at, sym)
     assert not any(p.get(1, at, len(code)))

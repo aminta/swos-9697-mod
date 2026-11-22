@@ -173,6 +173,9 @@ class World:
         self.ygk = True                             # (youth_gk on; tests switch it off for the before / after proof)
         self.load(world)
         self.cidx = {cn: k for k, cn in enumerate(self.countries)}   # the country key (smw.py's league country index)
+        self.hidx = {}                                              # row 13: the club's home (clubs.csv country) -> the
+        for c in self.clubs:                                        #  SMW's interned id (smw.py: first club order)
+            self.hidx.setdefault(c.country, len(self.hidx))
         self.plan = {cn: 'N' for cn in self.countries}             # C6: each league country's season-end slot
         self.plan.update(plan or {})
         self.c6 = {cn: start - 1 for cn in self.countries}         # C6: the career season of its last season end
@@ -654,19 +657,15 @@ class World:
         self.window_step(win, len(win.buyers))
         return self.window_close(win)
 
-    def wcountry(self, c):
-        """row 13 Q9 (MC 22/11, CHOSEN): the country whose windows club c follows - its own (clubs register with their
-        FA) when that country has a league pack, else '' (the default group: guests and other clubs without one).
-        C: SmClub.lcountry, else the league country of the club's home (one league club with that home), else none"""
-        return c.country if c.country in self.countries else ''
-
     def wgroup(self, c, win):
-        """club c is in window win's group"""
-        return win.cset is None or self.wcountry(c) in win.cset
+        """club c is in window win's group. row 13 Q9 (MC 22/11, CHOSEN): a club follows its home's windows (clubs
+        register with their FA: the clubs.csv country, C's SmClub.home); a home without pack windows (guests, pool
+        clubs) is in the default windows' groups. cset: home names"""
+        return win.cset is None or c.country in win.cset
 
     def window_begin(self, kind, wno, cset=None, g=0):
         """row 13 (MC 22/11): a window instance of the country group cset (None: every country, v3i's window; else a
-        set of country names, g its id = the smallest country index). Buyers: the group's clubs; sellers world-wide.
+        set of home names, g its id = the smallest home id: hidx). Buyers: the group's clubs; sellers world-wide.
         State the open instances share (Q3; one group = v3i exactly): arrivals / sold_starters reset for the group's
         clubs only; the listed players and the role lists rebuilt world-wide at every begin (the listed cleared when
         the last instance closes); moved_w = wno (one CPU move a player per (season, kind), whatever the group); the
@@ -1519,9 +1518,9 @@ def run_weeks(seasons=20, seed=1, profile='realistic', world=WORLD, career=None,
     plays each end group's leg 0 47 weeks before its end, leg 1 at its end. At each week end t, fixed order (Q5):
     (1) legs; (2) the open instances in (B', g) order step to share(t - B'), those with E' = t close; (3) season
     ends with E <= t not ended in this career season, by E then country; (4) instances with B' = t + 1 begin, by g
-    (t = S - 1: the season's start, after the native end; none at S in season 1, as run()). g: the smallest league
-    country index of the group, 0xFFFF for the default group alone. events: ('G', kind, season, wno, g, countries,
-    dflt), ('S', season, g, upto), ('X', season, g), ('H', leg, season, countries), ('E', cs, countries, native,
+    (t = S - 1: the season's start, after the native end; none at S in season 1, as run()). Groups: home sets (Q9;
+    one with no club at home in it never opens); g: the group's smallest home id (hidx). events: ('G', kind, season,
+    wno, g, home ids ascending), ('S', season, g, upto), ('X', season, g), ('H', leg, season, countries), ('E', cs, countries, native,
     final). trace: as run()'s, a window's line at its close"""
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     import cal
@@ -1536,13 +1535,16 @@ def run_weeks(seasons=20, seed=1, profile='realistic', world=WORLD, career=None,
     for cc, m in cw.items():
         for kind, b, e, _ in m['transfer']:
             gs.setdefault((kind,) + cal.place(b, e, S), set()).add(CN[cc])
-    if any(w.wcountry(c) == '' for c in w.clubs):
+    pw = {CN[cc] for cc, m in cw.items() if m['transfer']}
+    dh = {h for h in w.hidx if h not in pw}           # (homes without pack windows: the default windows' groups)
+    if dh:
         for kind, b, e in (('summer', S, S + cal.W_SUMMER - 1), ('winter', S + 40, S + 40 + cal.W_WINTER - 1)):
-            gs.setdefault((kind, b, e), set()).add('')
+            gs.setdefault((kind, b, e), set()).update(dh)
     plan = []
     for (kind, b, e), cs in gs.items():
-        lc = [w.cidx[c] for c in cs if c in w.cidx]
-        plan.append((b, min(lc) if lc else 0xFFFF, kind, e, frozenset(cs)))
+        hs = frozenset(h for h in cs if h in w.hidx)  # (a group with no club at home in it never opens)
+        if hs:
+            plan.append((b, min(w.hidx[h] for h in hs), kind, e, hs))
     plan.sort(key=lambda x: (x[0], x[1]))
     endw = {}                                        # C6: country -> E' (None: native)
     for cc, m in cw.items():
@@ -1578,8 +1580,7 @@ def run_weeks(seasons=20, seed=1, profile='realistic', world=WORLD, career=None,
                     win = w.window_begin(kind, wno, cs, g)
                     win.e, win.b = e, b
                     opn.append(win)
-                    lcs = sorted((c for c in cs if c), key=lambda c: w.cidx[c])
-                    ev.append(('G', k, w.season, wno, g, lcs, int('' in cs)))
+                    ev.append(('G', k, w.season, wno, g, sorted(w.hidx[h] for h in cs)))
             opn.sort(key=lambda x: (x.b, x.g))
 
         begin(S - 1)

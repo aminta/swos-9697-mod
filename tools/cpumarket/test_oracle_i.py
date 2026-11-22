@@ -283,9 +283,12 @@ def test_row13_weeks_sample():
     a[0].check()
     gs = [e for e in a[2] if e[0] == 'G']
     assert len(gs) == 5 * 3 - 2, ('groups', len(gs))      # (season 1: none at S - the two summers at week 56)
-    assert {tuple(e[5]) for e in gs} == {('AAA', 'CCC'), ('BBB',), ('AAA',), ('CCC',)}, {tuple(e[5]) for e in gs}
-    assert all(e[6] == (e[5] in (['AAA', 'CCC'], ['AAA'])) for e in gs), \
-        'the pool clubs (no pack) join the groups of the default windows (aaa: summer 56..63, winter 96..99)'
+    h = a[0].hidx                                          # (homes: AAA 0, BBB 1, CCC 2, DDD 3 - the pool, no windows)
+    assert {tuple(e[5]) for e in gs} == {(h['AAA'], h['CCC'], h['DDD']), (h['BBB'],), (h['AAA'], h['DDD']),
+                                         (h['CCC'],)}, {tuple(e[5]) for e in gs}
+    assert all(e[4] == min(e[5]) for e in gs), 'g = the smallest home'
+    assert all((h['DDD'] in e[5]) == (h['AAA'] in e[5]) for e in gs), \
+        'Q9: the pool homes (no pack windows) join the groups of the default windows (aaa: summer 56..63, winter 96..99)'
     opn, last, mx = {}, {}, 0
     for e in a[2]:
         if e[0] == 'G':

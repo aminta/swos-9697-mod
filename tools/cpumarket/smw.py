@@ -29,9 +29,9 @@ tables-*.smt (SMT2, C6 - MC 15/11; SMT1, one world-wide table set a season, conv
                         u16 country, u16 local division, u16 rows, rows of (u16 club, u16 points, u16 games) in the
                         final order.
   row 13 (MC 22/11, --weeks): window instances by country group, in place of 'W':
-  'G' a group's begin:  u8 kind, u16 season, u32 wno, u16 g (the smallest league country index, 0xFFFF: the default
-                        group alone), u8 dflt (1: the clubs of countries without a pack are in it), u16 n, n x u16
-                        country (index order)
+  'G' a group's begin:  u8 kind, u16 season, u32 wno, u16 g (the group's smallest home id), u16 n, n x u16 home
+                        (the SMW's interned clubs.csv country, ascending: SmWin.cset's bits; Q9: homes without pack
+                        windows are in the default windows' groups)
   'S' a group's step:   u8 0, u16 season, u16 g, u16 upto (its buyers done after it: share(t - B'))
   'X' a group's close:  u8 0, u16 season, u16 g (the rest of its buyers, the host's last moves, its fills)
 - --weeks CO: oracle_i.run_weeks, the career in pack CO (its S = the frame): tables-wk-, golden-wk-.
@@ -89,8 +89,8 @@ def tables_bin(events, seasons, cidx, ordered=False):
         if e[0] == 'W':
             b += struct.pack('<cBHI', b'W', e[1], e[2], e[3])
         elif e[0] == 'G':
-            _, k, se, wno, g, cs, dflt = e
-            b += struct.pack('<cBHIHBH', b'G', k, se, wno, g, dflt, len(cs)) + struct.pack(f'<{len(cs)}H', *(cidx[c] for c in cs))
+            _, k, se, wno, g, hs = e
+            b += struct.pack('<cBHIHH', b'G', k, se, wno, g, len(hs)) + struct.pack(f'<{len(hs)}H', *hs)
         elif e[0] in 'SX':
             b += struct.pack('<cBHH', e[0].encode(), 0, e[1], e[2]) + (struct.pack('<H', e[3]) if e[0] == 'S' else b'')
         elif e[0] == 'H':

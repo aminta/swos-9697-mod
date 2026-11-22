@@ -28,6 +28,7 @@ import re
 import struct
 
 import kitcolors
+import kitsim
 import nasmcave
 
 PURPLE = 10                     # the new kit colour
@@ -35,7 +36,8 @@ SLOT = 12                       # the palette entry it borrows (maroon's)
 RGB = (24, 8, 34)               # 6-bit VGA purple (Fiorentina's viola)
 PINK = 11                       # 4.3: kit colour 11 = pink, a third tenant of entry 12 (MC 22/11, option A)
 PINK_RGB = (60, 36, 48)         # 6-bit VGA pink (Palermo's rosa; Davide picks it in the visual tour)
-RED, BLUE = 4, 5                # the 4.3 fallback's nearest standard colours: pink / maroon -> red, purple -> blue
+RED, BLUE = 4, 5
+PICKS = (BLUE, 7, 2, 0, RED, 2, 3, 0, RED, 1, 3, 0)  # pk_final's replacements, in order, for purple / maroon / pink
 MAROON = 6
 MENU_MAROON = (27, 0, 9)        # entry 12 of the menu palettes (FILL.256, STAD.256)
 MENU_SLOT = 9                   # purple in the two kit editors (3.3.4; 4.3: 9, not 4); menu sprites: 0..15 only;
@@ -54,43 +56,6 @@ pk_mark:                                ; replaces `mov al, [D0]` at the start o
     jne .out
 .team:
     call .scan                          ; cl: bit 0 purple, bit 1 maroon, bit 2 pink
-    test ebx, ebx                       ; (SetInGameTeamColors converts the top team first)
-    jz .put
-    movzx eax, byte [MARKS]
-    push ecx
-    call clash3
-    pop ecx
-    jz .put
-    mov ah, MAROON_                     ; 4.3 fallback (every kit pair clashes): entry 12 keeps the top team's
-    test byte [MARKS], 1                ; colour (pink, else purple, else maroon); the bottom team's other ones
-    jz .t1                              ; are drawn in the nearest standard colour: pink and maroon red, purple
-    mov ah, PURPLE_                     ; blue (the registers only: the team record is not touched)
-.t1:
-    test byte [MARKS], 4
-    jz .t2
-    mov ah, PINK_
-.t2:
-    mov esi, 4
-.rm:
-    mov al, [D0 + esi]
-    cmp al, ah
-    je .rn
-    cmp al, PURPLE_
-    jne .r1
-    mov byte [D0 + esi], BLUE_
-    jmp .rn
-.r1:
-    cmp al, PINK_
-    je .red
-    cmp al, MAROON_
-    jne .rn
-.red:
-    mov byte [D0 + esi], RED_
-.rn:
-    add esi, 4
-    cmp esi, 20
-    jb .rm
-    call .scan
 .put:
     mov [MARKS + ebx], cl
     mov al, [D0 + 4]                    ; (trace for the harness: the shirt colour converted, after any fallback)
@@ -245,6 +210,9 @@ pk_setpal:                              ; cl = 1 purple, 2 pink, 0 the menus' gr
 pk_sim:                                 ; replaces `call MeasureTeamKitsSimilarity` in SetInGameTeamsPrimaryColors
     call MEASURE                        ; teamKitsSimilarity[i] (i = A0 kit * 2 + A1 kit, < 11 = the kits may meet)
     pushad
+    mov eax, [SIM]                      ; 4.3: the game's own measure (pk_final) and "the automatic choice ran"
+    mov [ORIG], eax
+    mov byte [PKSIMV], 1
     mov esi, [A0V]
     mov edi, [A1V]
     xor edx, edx
@@ -328,6 +296,153 @@ pk_fix:                                 ; kits set by hand (kitcolors km_fix): e
     xor byte [esi + 28], 1              ; 4. the keeping team's other kit
 .done:
     popad
+    ret
+
+pk_final:                               ; 4.3, replaces InitializeInGameTeamsAndStartGame's `call
+    mov byte [PKSIMV], 0                ; SetInGameTeamsPrimaryColors`: when every pair of kits clashes only through
+    call SITPC                          ; purple / maroon / pink sharing entry 12 (the game's own measure had a pair
+    pushad                              ; that meets), the game's every-pair fallback (fixed colours) is undone: both
+    cmp byte [PKSIMV], 0                ; teams in the first pair the game itself would take, the home team (team 1
+    je .out                             ; = top; a friendly: pink > purple > maroon) keeps its colours, the other
+    xor edx, edx                        ; one's clashing ones become the nearest colour that passes the game's table
+.all:
+    cmp byte [SIM + edx], 11
+    jb .out
+    inc edx
+    cmp edx, 4
+    jb .all
+    xor edx, edx
+.own:
+    cmp byte [ORIG + edx], 11
+    jb .pair
+    inc edx
+    cmp edx, 4
+    jb .own
+    jmp .out
+.pair:
+    mov [D7V], dx
+    call SETCOLORS                      ; both from their real kits (pk_mark marks them)
+    xor ebx, ebx                        ; ebx = the team that keeps (0 top, 1 bottom)
+    cmp word [FRIENDLY], 0
+    je .win
+    mov cl, [MARKS]
+    call pf_rank
+    mov dh, dl
+    mov cl, [MARKS + 1]
+    call pf_rank
+    cmp dl, dh
+    jbe .win
+    inc ebx
+.win:
+    mov cl, [MARKS + ebx]
+    mov ax, 0x200 | MAROON_             ; al = the colour it keeps, ah = its mark bit
+    test cl, 1
+    jz .w1
+    mov ax, 0x100 | PURPLE_
+.w1:
+    test cl, 4
+    jz .w2
+    mov ax, 0x400 | PINK_
+.w2:
+    mov [PFKEEP], al
+    push eax
+    mov edi, ebx
+    call .kit
+    mov [PFWIN], esi
+    xor edi, 1
+    call .kit                           ; esi -> the other team's kit (type, shirt, stripes, shorts, socks)
+    mov ebp, TOP
+    test edi, edi
+    jz .tg
+    mov ebp, BOTTOM
+.tg:
+    mov ecx, 1                          ; TeamGame words +2 shirt, +4 stripes, +6 shorts, +8 socks
+.part:
+    mov eax, ecx
+    cmp ecx, 2
+    jne .code
+    cmp byte [esi], 0                   ; a plain shirt: its stripes are the shirt colour
+    jne .code
+    mov eax, 1
+.code:
+    mov al, [esi + eax]
+    call pf_bad
+    jnc .next
+    call pk_pick
+    movzx eax, al
+    movzx eax, byte [SHIRTTAB + eax]
+    mov [ebp + ecx * 2], ax
+.next:
+    inc ecx
+    cmp ecx, 5
+    jb .part
+    pop eax                             ; the other team keeps only the keeping team's colour
+    and [MARKS + edi], ah
+.out:
+    popad
+    ret
+.kit:                                   ; edi = 0 top / 1 bottom -> esi = its TeamFile kit in this match
+    mov esi, [A2V]
+    mov al, 2                           ; (D7 bit 1: top in its second kit, bit 0: bottom)
+    test edi, edi
+    jz .k
+    mov esi, [A3V]
+    mov al, 1
+.k:
+    add esi, 0x1A
+    test [D7V], al
+    jz .kr
+    add esi, 5
+.kr:
+    ret
+
+pk_pick:                                ; al = the other team's purple / maroon / pink -> al = the first of its list
+    push ebx                            ; (purple: blue, light blue, black, grey; maroon: red, black, orange, grey;
+    push ecx                            ; pink: red, white, orange, grey) that clashes with no colour of the keeping
+    push edx                            ; team's kit (PFWIN) in the game's basic conflict rows, either way round;
+    push esi                            ; none: the list's first
+    mov ebx, PICKP
+    cmp al, PURPLE_
+    je .l
+    mov ebx, PICKM
+    cmp al, MAROON_
+    je .l
+    mov ebx, PICKK
+.l:
+    xor edx, edx
+.cand:
+    movzx eax, byte [ebx + edx]
+    mov esi, [PFWIN]
+    mov ecx, 1
+.w:
+    cmp ecx, 2
+    jne .wc
+    cmp byte [esi], 0
+    je .wn
+.wc:
+    push ecx
+    movzx ecx, byte [esi + ecx]
+    bt word [BASIC + eax * 2], cx
+    jc .clash
+    bt word [BASIC + ecx * 2], ax
+    jc .clash
+    pop ecx
+.wn:
+    inc ecx
+    cmp ecx, 5
+    jb .w
+    jmp .got
+.clash:
+    pop ecx
+    inc edx
+    cmp edx, 4
+    jb .cand
+    movzx eax, byte [ebx]
+.got:
+    pop esi
+    pop edx
+    pop ecx
+    pop ebx
     ret
 
 pf_rank:                                ; cl = bits -> dl = 3 pink, 2 purple, 1 maroon, 0 none
@@ -455,13 +570,20 @@ def patch(p, area, at):
     pat = rb'\x66\x81\x25....\xff\x00\x66\x81\x25....\xff\x00\x66\xd1\x25....\xc7\x05....(....)'
     sites = [m.start(1) for m in re.finditer(pat, d1, re.S)]
     assert len(sites) == 2, sites
+    basic = None
     for o in sites:
         toff = p.target(1, o)[1]
         rows = list(struct.unpack('<10H', p.get(2, toff, 20)))
+        kind = rows == list(kitsim.variants()['C'].basic)
         rows[MAROON] |= 1 << PURPLE | 1 << PINK
         rows.append(1 << PURPLE | 1 << MAROON | 1 << PINK)
         rows.append(1 << PURPLE | 1 << MAROON | 1 << PINK)
-        _retarget(p, o, area.add(struct.pack('<12H', *rows)))
+        new = area.add(struct.pack('<12H', *rows))
+        _retarget(p, o, new)
+        if kind:
+            assert basic is None
+            basic = new                             # pk_pick reads the basic rows
+    assert basic is not None
 
     # 2b. kTeamColorsTable (menu kit sprites: kit colour -> palette entry, 10 words) -> 12 words
     kt = d2.find(struct.pack('<10H', *old) + bytes([70, 71]))
@@ -531,7 +653,20 @@ def patch(p, area, at):
     assert len(calls) == 1 and d1[meas[0]:meas[0] + 2] == b'\xC7\x05' and p.target(1, meas[0] + 2) == (2, A0 + 8), calls
     sim = p.target(1, meas[0] + 6)
 
+    # 6b. isGameFriendly (4.3 pk_final): `mov ax, isGameFriendly / or ax, ax / jz / mov word [team1 injuries], 4 /
+    #     mov word [team2 injuries], 4`
+    fr = [m.start() for m in re.finditer(rb'\x66\xA1....\x66\x0B\xC0\x74.\x66\xC7\x05....\x04\x00\x66\xC7\x05....\x04\x00',
+                                         d1, re.S)]
+    fc = [c for c in range(len(d1) - 5) if d1[c] == 0xE8
+          and c + 5 + struct.unpack('<i', d1[c + 1:c + 5])[0] == info['sitpc']]
+    assert len(fc) == 1, fc                         # InitializeInGameTeamsAndStartGame's call of the kit choice
+    fr = [x for x in fr if 0 < x - fc[0] < 0x1000]   # (the same function's; another one's pattern names another flag)
+    assert len(fr) == 1, fr
+    friendly = p.target(1, fr[0] + 2)
+
     marks = area.add(b'PKMK\0\0\0\0') + 4             # tag: the harness finds the marks by it
+    pkfin = area.add(b'\0' * 12 + bytes(PICKS))     # 4.3 pk_final: ORIG (the game's own measure), PFWIN, PKSIMV;
+                                                      # the replacement lists
     pkmenu = area.add(b'\0' * 8)                      # the kit editor's menu, entry MSLOT_ (0 grey, 1 purple, 2 pink),
                                                       # PKCOL (the edited team's: 1 / 2), PFKEEP (pk_fix)
 
@@ -557,7 +692,12 @@ def patch(p, area, at):
            'BR_': (0, MENU_GREY[0]), 'BG_': (0, MENU_GREY[1]), 'BB_': (0, MENU_GREY[2]),
            'PINK_': (0, PINK), 'RED_': (0, RED), 'BLUE_': (0, BLUE),
            'PKCOL': (2, pkmenu + 5), 'PFKEEP': (2, pkmenu + 6),
-           'KR_': (0, PINK_RGB[0]), 'KG_': (0, PINK_RGB[1]), 'KB_': (0, PINK_RGB[2])}
+           'KR_': (0, PINK_RGB[0]), 'KG_': (0, PINK_RGB[1]), 'KB_': (0, PINK_RGB[2]),
+           'ORIG': (2, pkfin), 'PFWIN': (2, pkfin + 4), 'PKSIMV': (2, pkfin + 8),
+           'PICKP': (2, pkfin + 12), 'PICKM': (2, pkfin + 16), 'PICKK': (2, pkfin + 20),
+           'D7V': (2, info['D0'] + 28), 'A2V': (2, A0 + 8), 'A3V': (2, A0 + 12), 'FRIENDLY': friendly,
+           'SHIRTTAB': (2, tab), 'BASIC': (2, basic), 'SITPC': (1, info['sitpc']),
+           'SETCOLORS': (1, info['set_colors'])}
     code, cfix = nasmcave.assemble(ASM, at, sym)
     lab = nasmcave.labels(ASM, at, sym)
     assert not any(p.get(1, at, len(code)))
@@ -572,6 +712,8 @@ def patch(p, area, at):
         p.put(1, e, b'\xE8' + struct.pack('<i', lab['pk_edit'] - (e + 5)) + b'\x90' * 5)
     assert p.get(1, calls[0], 5) == d1[calls[0]:calls[0] + 5]
     p.put(1, calls[0], b'\xE8' + struct.pack('<i', lab['pk_sim'] - (calls[0] + 5)))
+    assert p.get(1, fc[0], 5) == d1[fc[0]:fc[0] + 5]
+    p.put(1, fc[0], b'\xE8' + struct.pack('<i', lab['pk_final'] - (fc[0] + 5)))
     km = info['km_measure']                         # SELECT KITS' automatic start (kitcolors auto_wear) too
     assert p.get(1, km, 1) == b'\xE9' and km + 5 + struct.unpack('<i', p.get(1, km + 1, 4))[0] == meas[0]
     p.put(1, km, b'\xE9' + struct.pack('<i', lab['pk_sim'] - (km + 5)))

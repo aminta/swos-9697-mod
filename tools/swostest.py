@@ -22696,6 +22696,21 @@ def pk_working(b):
     return p.target(1, fp.start() + 6)[1]
 
 
+def pk_teamgame(b):
+    """(topTeamInGame, bottomTeamInGame) obj2 offsets of build b: SetInGameTeamColors (`test word [D7], 2 / jnz /
+    mov esi, [A2]`), then its two `mov dword [A1], team / call ConvertTeamKitColors`"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import re as _re
+    p = lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE'))
+    d = p.le.obj_bytes(1)
+    h = [m.start() for m in _re.finditer(rb'\x66\xF7\x05....\x02\x00\x75.\x8B\x35', d, _re.S)]
+    assert len(h) == 1, h
+    a = [h[0] + m.start() for m in _re.finditer(rb'\xC7\x05(....)(....)\xE8', d[h[0]:h[0] + 0x200], _re.S)][:2]
+    assert len(a) == 2 and p.target(1, a[0] + 2) == p.target(1, a[1] + 2), a
+    return tuple(p.target(1, x + 6)[1] for x in a)
+
+
 def pk_play(s, errs, tag):
     """from the friendly's pre-match menu: play; -> (marks, entry 12 RGB) in the match"""
     for _ in range(22):
@@ -22711,6 +22726,7 @@ def pk_play(s, errs, tag):
     m = o2.find(b'PKMK')
     marks = tuple(o2[m + 4:m + 6]) if m >= 0 else None
     s._pk_shirts = tuple(o2[m + 6:m + 8]) if m >= 0 else None
+    s._pk_tg = [struct.unpack('<5H', bytes(r.read(r.base2 + t, 10))) for t in s._pk_teams]    # type, shirt, stripes,
     return marks, tuple(r.read(r.base2 + s._pk_working + 36, 3))
 
 
@@ -22725,6 +22741,7 @@ def pink_kits():
     purple (the home kit wins), entry 12 the menus' maroon. Red twin: PINK_KITS_BUILD = a 4.2 build FAILs"""
     b = os.environ.get('PINK_KITS_BUILD') or builds()['it']
     working = pk_working(b)
+    teams = pk_teamgame(b)
     errs, info = [], []
     fio = (0, 11, 11, 2, 11, 0, 2, 2, 11, 2)      # pink plain shirt + white shorts + pink socks / white, pink shorts
     inter_p = (0, 10, 10, 10, 10, 0, 10, 10, 10, 10)
@@ -22732,13 +22749,14 @@ def pink_kits():
     cases = (('inter', {'FIORENTINA': fio}, 'INTER', True),
              ('roma', {'FIORENTINA': fio}, 'ROMA', False),
              ('fallback', {'FIORENTINA': fio, 'INTER': inter_p}, 'INTER', False),
+             ('fallback_sw', {'FIORENTINA': fio, 'INTER': inter_p}, 'INTER', False),   # INTER at home: the same
              ('mix', {'FIORENTINA': fio, 'INTER': mix}, 'INTER', True))
     for tag, edits, away, editor in cases:
         path = pink_team_file(b, edits, 'PINK_' + tag.upper())
         with Session('pink_kits_' + tag, b, {'DATA/TEAM.020': path}, 'dump:3', 300, match=True) as s:
-            s._pk_working = working
+            s._pk_working, s._pk_teams = working, teams
             s.wait()
-            italy_friendly(s, 'FIORENTINA', away)
+            italy_friendly(s, *(('FIORENTINA', away) if tag != 'fallback_sw' else (away, 'FIORENTINA')))
             if editor:
                 scr = walk(s, 68, 3)
                 e9 = tuple(s.result.read(s.result.base2 + working + 27, 3))
@@ -22754,7 +22772,7 @@ def pink_kits():
                 info.append(f'{tag} editor: entry 9 {e9}')
                 walk(s, 20, 3)
             marks, e12 = pk_play(s, errs, tag)
-            info.append(f'{tag}: marks {marks} entry 12 {e12} shirts {s._pk_shirts}')
+            info.append(f'{tag}: marks {marks} entry 12 {e12} kits {s._pk_tg}')
             if marks is None:
                 continue
             worn = marks[0] | marks[1]
@@ -22763,10 +22781,12 @@ def pink_kits():
             elif tag == 'roma':
                 check(worn in (2, 4) and (e12 == PINK_RGB) == (worn == 4), f'roma: marks {marks} entry 12 {e12} '
                       f'(want one of pink / maroon only)', errs)
-            else:                               # the top team keeps its colour, the other one's is redrawn
-                want = {(4, 0): PINK_RGB, (1, 0): PURPLE_RGB}.get(marks)
-                check(want is not None and e12 == want, f'fallback: marks {marks} entry 12 {e12} (want (4, 0) pink '
-                      f'with FIORENTINA on top, (1, 0) purple with INTER on top)', errs)
+            else:                               # every pair clashes in a friendly: pink > purple, INTER's purple redrawn
+                k = 0 if marks[0] == 4 else 1   # (pk_final: the nearest colour that passes the table, never red)
+                lose = s._pk_tg[1 - k][1:]
+                check(sorted(marks) == [0, 4] and e12 == PINK_RGB and 12 not in lose and 10 not in lose
+                      and 12 in s._pk_tg[k][1:], f'{tag}: marks {marks} entry 12 {e12} kits {s._pk_tg} (want '
+                      f'FIORENTINA pink, INTER without entries 12 / 10)', errs)
     return not errs, '; '.join(errs + info) if errs else 'pink in the match, editor and fallback; ' + '; '.join(info)
 
 @scenario

@@ -742,6 +742,7 @@ def button(p, at, lang, area, extra=None):
     top, bottom = (p.target(1, x.start() + 6) for x in tb)
     convert = _rel(d, tb[0].end() - 1)
     INFO.update(top=top, bottom=bottom, convert=convert, D0=D0, A0=A0)   # for purple.py
+    INFO.update(sitpc=sitpc, set_colors=set_colors)                     # (4.3 purple.py pk_final)
     assert convert == _rel(d, tb[1].end() - 1)
     # ShowPlayMatchMenu: mov eax,[A1]; mov [playMatchTeam1Ptr],eax; mov eax,[A2]; mov [playMatchTeam2Ptr],eax; ...
     # mov dword [A6], playMatchMenu; call ShowMenu

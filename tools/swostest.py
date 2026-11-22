@@ -3557,7 +3557,7 @@ def next_season_save(s, name):
     rec_shot(s)
     if os.environ.get('W8485_FILLWATCH'):
         fill_check(s, 'before CONTINUA CARRIERA')
-    if press(s, s.screen(), 'CONTINUA CARRIERA', wait=3) is None:
+    if press(s, s.screen(), 'CARICA VECCHIA COMPETIZIONE', wait=3) is None:
         return f'no CONTINUA CARRIERA on {s.screen()}'
     for _ in range(20):                                # chairman's note, job offers ...: CONTINUA / fire
         if s.result.outcome != 'dump':
@@ -5344,7 +5344,7 @@ def world8485_nat():
         if scr.entries[i][3]:
             s.poke(s.result.base2 + s.info['menu'] + 0x16 + i * 0x38 + 6, b'\0\0')
             s.send('dump:0.5')
-        press(s, s.screen(), 'CONTINUA CARRIERA', wait=3)
+        press(s, s.screen(), 'CARICA VECCHIA COMPETIZIONE', wait=3)
         for _ in range(10):                       # chairman's opinion, then the season end runs
             scr = s.screen()
             if 'VISUALIZZA MONDO' in scr.texts() or any(squad_title(t) for t in scr.texts()):
@@ -13270,6 +13270,112 @@ def squad_gol_left():
         s.shot('after_left_fire')
         after = lit(s)
         check(after == ['ESCI', 'GOL', 'PRATICA'], f'GOL > LEFT > FIRE: the team page is not back (buttons {after}): trapped in the player list', errs)
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+@probe.red_twin(env={'SWOSTEST_BUILD': os.path.join(MAIN, 'c', 'REL412c', 'SWOS')}, id='t1', expect='ESC on the goals page',
+                 why='the 4.1.2 release exe (REL412c): the goals page has no ESCI and ESC does not leave it')
+def squad_gol_esc():
+    """4.3 row 65 (golesc.py): on the SQUADRA > GOL page the bottom buttons are not drawn; the page must show ESCI and ESC must
+    leave it for the team page with PRATICA / GOL / ESCI lit. KEYS only. SQGOL_CAR, SWOSTEST_BUILD (any language with
+    SWOSTEST_UI, the harness maps the labels), SWOS++ with the usual SWOSTEST switches."""
+    car = os.environ.get('SQGOL_CAR') or os.path.join(MAIN, 'internal', 'reports', 'luigi-4.0.1', 'PROVA.CAR')
+    if not os.path.exists(car):
+        return True, f'SKIP: {car} missing'
+    b = ui_dir(os.environ.get('SWOSTEST_BUILD') or builds()['it'])
+    errs, info = [], []
+
+    PR, GL = {'it': ('PRATICA', 'GOL'), 'en': ('TRAINING', 'GOALS'), 'fr': ('ENT.MENT', 'BUTS'), 'de': ('TRAINING', 'TORE')}[UI]
+    want = sorted([PR, GL, 'ESCI'])
+
+    def lit(s):
+        sc = s.screen()
+        return sorted(e[1] for e in sc.entries if e[1] in (PR, GL, 'ESCI') and not e[2] and sc.geom[e[0]][1] > 150)
+    with Session('squad_gol_esc', b, {'W84A.CAR': car}, 'dump:2', 300, 1) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        s.send('down down down down down fire dump:2')
+        s.send('fire dump:3')
+        for _ in range(4):
+            if s.screen().find('SQUADRA', exact=True) is not None:
+                break
+            s.send('fire dump:1.5')
+        if press(s, s.screen(), 'SQUADRA', wait=3) is None:
+            return False, 'SQUADRA not reached'
+        check(lit(s) == want, f'team page buttons {lit(s)}', errs)
+        if press(s, s.screen(), GL, wait=3) is None:
+            return False, 'the goals button not found'
+        goals = lit(s)
+        s.shot('gol')
+        check('ESCI' in goals, f'ESC on the goals page: ESCI not shown (buttons {goals})', errs)
+        s.send('esc dump:1.5')
+        s.shot('after_esc')
+        after = lit(s)
+        check(after == want, f'ESC on the goals page: the team page is not back (buttons {after})', errs)
+        if after == want and press(s, s.screen(), GL, wait=3) is not None:
+            s.send('esc dump:1.5')
+            check(lit(s) == want, f'second GOL > ESC: buttons {lit(s)}', errs)
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+@spp_restore
+def squad_gol_esc_spp():
+    """squad_gol_esc under SWOS++ 1.9.2.2 (SWOSTEST_UI=en; SWOSTEST_BUILD = a dir whose ITALIAN.EXE is the English exe): the
+    SWOS++ timer feed, one tap at a time (WALK_SPP). Smoke: ESCI on the GOALS page, ESC back to the team page."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import swospp
+    if UI != 'en':
+        return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+    car = os.environ.get('SQGOL_CAR') or os.path.join(MAIN, 'internal', 'reports', 'luigi-4.0.1', 'PROVA.CAR')
+    b = ui_dir(os.environ.get('SWOSTEST_BUILD') or builds()['it'])
+    if not os.path.exists(car):
+        return True, f'SKIP: {car} missing'
+    pp = os.path.join(MAIN, 'internal', 'swospp-test')
+    out = xdir('squad_gol_esc_spp' + os.environ.get('SWOSTEST_TAG', ''))
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.copytree(b, out)
+    swospp.install(os.path.join(b, 'ITALIAN.EXE'), os.path.join(out, 'ITALIAN.EXE'))
+    errs, info = [], []
+    PR, GL = 'TRAINING', 'GOALS'
+    want = sorted([PR, GL, 'ESCI'])
+
+    def lit(s):
+        sc = s.screen()
+        return sorted(e[1] for e in sc.entries if e[1] in (PR, GL, 'ESCI') and not e[2] and sc.geom[e[0]][1] > 150)
+    with Session('squad_gol_esc_spp', out, {'LOADER.BIN': os.path.join(pp, 'loader.bin'), 'SWOSPP.BIN': os.path.join(pp, 'swospp.bin'),
+                                            'W84A.CAR': car, 'SETUP.DAT': setup_file('squad_gol_esc_spp', 0)}, 'dump:3', 900, timer=True) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        on, why = swospp_on(s.result, os.path.join(out, 'ITALIAN.EXE'))
+        check(on, f'SWOS++ not running: {why}', errs)
+        global SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP
+        SLOW_FIRE, hold0 = 3, HOLD
+        HOLD, SPP_FIRE_HOLD, WALK_SPP = SPP_CONTI_HOLD, SPP_TAP, True
+        try:
+            path = ['CARRIERA', 'SCEGLI SQUADRA', 'EUROPA']
+            for k, t in enumerate(path):
+                walk(s, t, 3, nxt=path[k + 1:])
+            for _ in range(4):                              # any club: fire on the first of each list
+                if 'CONTINUA' in s.screen().texts() or 'PROSS. PARTITA' in s.screen().texts():
+                    break
+                s.send('fire:0.3 dump:3')
+        finally:
+            SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP = 0, hold0, 0, False
+        for _ in range(10):
+            if 'PROSS. PARTITA' in s.screen().texts():
+                break
+            spp_go(s, 'CONTINUA', 3) or spp_go(s, 'ESCI', 3) or s.send('fire dump:2')
+        if spp_go(s, 'SQUADRA', 3) is None:
+            return False, 'SQUADRA not reached: ' + str([x for x in s.screen().texts() if x][:8])
+        check(lit(s) == want, f'team page buttons {lit(s)}', errs)
+        if spp_go(s, GL if False else 'GOL', 3) is None and spp_go(s, GL, 3) is None:
+            return False, 'the goals button not found'
+        check('ESCI' in lit(s), f'ESC on the goals page: ESCI not shown (buttons {lit(s)})', errs)
+        s.send('esc:0.3 dump:1.5')
+        s.shot('after_esc')
+        check(lit(s) == want, f'ESC on the goals page: the team page is not back (buttons {lit(s)})', errs)
     return not errs, '; '.join(errs + info)
 
 
@@ -47148,7 +47254,7 @@ def ffp_season():
                     press(s, s.screen(), 'CONTINUA') or s.send('fire dump:2')
                 wend = struct.unpack('<I', bytes(s.result.obj2(fin['D6B9E'][1], 4)))[0] * \
                     struct.unpack('<H', bytes(s.result.obj2(fin['D6CA2'][1], 2)))[0]   # (the season-end W: option C)
-                if press(s, s.screen(), 'CONTINUA CARRIERA', wait=3) is None:
+                if press(s, s.screen(), 'CARICA VECCHIA COMPETIZIONE', wait=3) is None:
                     errs.append(f'{tag}: no CONTINUA CARRIERA on {s.screen()}')
                     continue
                 memo, wage = None, None
@@ -47324,7 +47430,7 @@ def ffp_star():
             bank1 = word(s.result, nb_at)
             wend = struct.unpack('<I', bytes(s.result.obj2(fin['D6B9E'][1], 4)))[0] * \
                 struct.unpack('<H', bytes(s.result.obj2(fin['D6CA2'][1], 2)))[0]       # (the season-end W: option C)
-            press(s, s.screen(), 'CONTINUA CARRIERA', wait=3)
+            press(s, s.screen(), 'CARICA VECCHIA COMPETIZIONE', wait=3)
             memo = False
             for _ in range(12):
                 scr = s.screen()

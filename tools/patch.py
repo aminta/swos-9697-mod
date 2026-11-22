@@ -954,6 +954,8 @@ def patch_exe(src, dst, remap, lang='it'):
     bn_end = kittrain.patch(p, (bn_end + 15) & ~15)   # obj3 right after benchx
     import squadnum                              # 4.0.6 (Marco): editable shirt numbers on the club's squad screen
     bn_end = squadnum.patch(p, (bn_end + 15) & ~15)   # (shirtedit's editor), obj3 after kittrain
+    import golesc                                # 4.3 (Davide 21/11, row 65): the squad screen's GOL page shows ESCI, ESC leaves it
+    bn_end = golesc.patch(p, (bn_end + 15) & ~15)     # obj3 after squadnum
     import mklist                                # 4.0.6 (Enzo): the market list keeps its page after an offer,
     bn_end = mklist.patch(p, (bn_end + 15) & ~15)     # obj3 after squadnum
     import oppl                                  # 4.0.6 (Davide): the opponent squad, read only, in the in-match bench

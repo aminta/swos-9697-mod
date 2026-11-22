@@ -144,7 +144,7 @@ class C:
 
 class Win:
     """row 13: one open window instance (the C module's SmWin record)"""
-    __slots__ = ('kind', 'wno', 'cset', 'g', 'rng', 'mv0', 'cap_n', 'cap', 'buyers', 'next', 'nmoves')
+    __slots__ = ('kind', 'wno', 'cset', 'g', 'rng', 'mv0', 'cap_n', 'cap', 'buyers', 'next', 'nmoves', 'b', 'e')
 
 
 class World:
@@ -648,9 +648,15 @@ class World:
         self.window_step(win, len(win.buyers))
         return self.window_close(win)
 
+    def wcountry(self, c):
+        """row 13 Q9 (MC 22/11, CHOSEN): the country whose windows club c follows - its own (clubs register with their
+        FA) when that country has a league pack, else '' (the default group: guests and other clubs without one).
+        C: SmClub.lcountry, else the league country of the club's home (one league club with that home), else none"""
+        return c.country if c.country in self.countries else ''
+
     def wgroup(self, c, win):
-        """club c is in window win's group: its own country's windows (MC 22/11 Q9: clubs register with their FA)"""
-        return win.cset is None or c.country in win.cset
+        """club c is in window win's group"""
+        return win.cset is None or self.wcountry(c) in win.cset
 
     def window_begin(self, kind, wno, cset=None, g=0):
         """row 13 (MC 22/11): a window instance of the country group cset (None: every country, v3i's window; else a
@@ -1478,6 +1484,127 @@ def run(seasons=20, seed=1, profile='realistic', world=WORLD, quiet=False, trace
     return {'seed': seed, 'profile': profile, 'seasons': seasons, 'rules_version': f'{I.RULES_VERSION}i',
             'world': os.path.basename(world), 'rows': rows, 'titles': {k: dict(v) for k, v in titles.items()},
             'state_hash': f'{hp:08x}{hc:08x}', 'moves_total': len(w.moves), 'seconds': round(time.time() - t0, 1)}, w
+
+
+def share(nbuy, w, W):
+    """row 13 (MC 22/11 Q5): the buyers a window of W weeks has done after its week w's end (w = 0 .. W - 1)"""
+    return (nbuy * (w + 1) + W - 1) // W
+
+
+def run_weeks(seasons=20, seed=1, profile='realistic', world=WORLD, career=None, start=1, trace=None, events=None,
+              cal_world=None):
+    """row 13 (MC 22/11): the market by career weeks - every country's own transfer windows as window instances
+    (cal.groups: countries with the same kind / B' / E' in the career frame; the default windows for clubs of
+    countries without a pack), C6 ends at each country's E, the native end at the roll. career: the career country
+    (pack dir, e.g. 'ita'): its S is the frame's first week, it ends at the native end. The float league (Season)
+    plays each end group's leg 0 47 weeks before its end, leg 1 at its end. At each week end t, fixed order (Q5):
+    (1) legs; (2) the open instances in (B', g) order step to share(t - B'), those with E' = t close; (3) season
+    ends with E <= t not ended in this career season, by E then country; (4) instances with B' = t + 1 begin, by g
+    (t = S - 1: the season's start, after the native end; none at S in season 1, as run()). g: the smallest league
+    country index of the group, 0xFFFF for the default group alone. events: ('G', kind, season, wno, g, countries,
+    dflt), ('S', season, g, upto), ('X', season, g), ('H', leg, season, countries), ('E', cs, countries, native,
+    final). trace: as run()'s, a window's line at its close"""
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    import cal
+    cw = cal_world if cal_world is not None else cal.world(world)
+    w = World(seed, profile, world, start)
+    tr = trace if trace is not None else []
+    ev = events if events is not None else []
+    tr.append(('init', start, 0) + w.hashes())
+    S = cw[career]['S']
+    CN = {cc: cc.upper() for cc in cw}
+    gs = {}
+    for cc, m in cw.items():
+        for kind, b, e, _ in m['transfer']:
+            gs.setdefault((kind,) + cal.place(b, e, S), set()).add(CN[cc])
+    if any(w.wcountry(c) == '' for c in w.clubs):
+        for kind, b, e in (('summer', S, S + cal.W_SUMMER - 1), ('winter', S + 40, S + 40 + cal.W_WINTER - 1)):
+            gs.setdefault((kind, b, e), set()).add('')
+    plan = []
+    for (kind, b, e), cs in gs.items():
+        lc = [w.cidx[c] for c in cs if c in w.cidx]
+        plan.append((b, min(lc) if lc else 0xFFFF, kind, e, frozenset(cs)))
+    plan.sort(key=lambda x: (x[0], x[1]))
+    endw = {}                                        # C6: country -> E' (None: native)
+    for cc, m in cw.items():
+        cn = CN[cc]
+        if cn not in w.countries:
+            continue
+        e = m['end']
+        endw[cn] = None if (e is None or e[1] == 'native' or cn == CN[career]) else S + (e[0] - S) % 96
+    egroups = defaultdict(set)
+    for cn, e in endw.items():
+        egroups[e].add(cn)
+    seas = {e: Season(w, cs, '' if e is None else f'E{e}') for e, cs in egroups.items()}
+    legged = {e: False for e in egroups}
+
+    def leg(e, k):
+        cs = egroups[e]
+        ev.append(('H', k, w.season, sorted(cs, key=lambda c: w.cidx[c])))
+        seas[e].half(k)
+
+    for e in egroups:                                 # (a group whose leg 0 fell before the career start: at once)
+        if e is not None and e - 47 < S:
+            leg(e, 0)
+            legged[e] = True
+    for s in range(start, start + seasons):
+        opn = []
+        ended = set()
+
+        def begin(t):
+            for b, g, kind, e, cs in plan:
+                if b == t + 1 and not (s == 1 and b == S):
+                    k = 1 if kind == 'winter' else 0
+                    wno = 2 * s + k
+                    win = w.window_begin(kind, wno, cs, g)
+                    win.e, win.b = e, b
+                    opn.append(win)
+                    lcs = sorted((c for c in cs if c), key=lambda c: w.cidx[c])
+                    ev.append(('G', k, w.season, wno, g, lcs, int('' in cs)))
+            opn.sort(key=lambda x: (x.b, x.g))
+
+        begin(S - 1)
+        for t in range(S, S + 96):
+            for e in egroups:                         # (1) legs
+                if e is not None and t == (e - 47 if e - 47 >= S else e - 47 + 96) and not legged[e]:
+                    leg(e, 0)
+                    legged[e] = True
+            if t == S + 47 and None in egroups:
+                leg(None, 0)
+            for win in list(opn):                     # (2) the open instances
+                W = win.e - win.b + 1
+                if t < win.e:
+                    up = share(len(win.buyers), t - win.b, W)
+                    w.window_step(win, up)
+                    ev.append(('S', w.season, win.g, up))
+                else:
+                    _, _, k = w.window_close(win)
+                    opn.remove(win)
+                    ev.append(('X', w.season, win.g))
+                    tr.append((win.kind, s, k) + w.hashes())
+            for e in sorted(x for x in egroups if x is not None and x == t):   # (3) season ends
+                leg(e, 1)
+                cs = sorted(egroups[e], key=lambda c: w.cidx[c])
+                final = seas[e].final()
+                ev.append(('E', s, cs, False, final))
+                out = w.season_end(final, cs, s, False)
+                tr.append(('country-end', s, out[2]) + w.hashes())
+                ended |= set(cs)
+                seas[e] = Season(w, egroups[e], f'E{e}')
+                legged[e] = False
+            if t < S + 95:
+                begin(t)                              # (4) the next week's begins
+        assert not opn, 'a window open across the roll (the B clip forbids it)'
+        if None in egroups:                           # the native end: the native group + every country not ended
+            leg(None, 1)
+        final = seas[None].final() if None in egroups else {}
+        cs = sorted({c for c in w.countries if c not in ended}, key=lambda c: w.cidx[c])
+        ev.append(('E', s, cs, True, final))
+        out = w.season_end(final, cs, s, True)
+        tr.append(('season-end', s, out[2]) + w.hashes())
+        if None in egroups:
+            seas[None] = Season(w, egroups[None], '')
+    return w, tr, ev
 
 
 def write(out, res, w, trace):

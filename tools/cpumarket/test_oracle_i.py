@@ -267,6 +267,40 @@ def test_c6_order():
         ref = st
 
 
+
+def test_row13_weeks_sample():
+    """row 13 (MC 22/11): oracle_i.run_weeks on the synthetic sample (mksample: aaa default windows, ccc's summer =
+    aaa's, bbb's longer, three winters apart; the pool's clubs in the default group): 5 groups a season (3 + 2 open at
+    once in summer), deterministic (the same events and trace twice), the world's invariants, no window across the roll,
+    every instance's steps non-decreasing and closed once"""
+    import tempfile
+    import mksample
+    d = tempfile.mkdtemp()
+    mksample.main(d)
+    a = O.run_weeks(seasons=3, seed=2, profile='calm', world=d, career='aaa')
+    b = O.run_weeks(seasons=3, seed=2, profile='calm', world=d, career='aaa')
+    assert a[1] == b[1] and [e[:4] for e in a[2]] == [e[:4] for e in b[2]], 'run_weeks not deterministic'
+    a[0].check()
+    gs = [e for e in a[2] if e[0] == 'G']
+    assert len(gs) == 5 * 3 - 2, ('groups', len(gs))      # (season 1: none at S - the two summers at week 56)
+    assert {tuple(e[5]) for e in gs} == {('AAA', 'CCC'), ('BBB',), ('AAA',), ('CCC',)}, {tuple(e[5]) for e in gs}
+    assert all(e[6] == (e[5] in (['AAA', 'CCC'], ['AAA'])) for e in gs), \
+        'the pool clubs (no pack) join the groups of the default windows (aaa: summer 56..63, winter 96..99)'
+    opn, last, mx = {}, {}, 0
+    for e in a[2]:
+        if e[0] == 'G':
+            opn[e[4]] = e
+            last[e[4]] = 0
+            mx = max(mx, len(opn))
+        elif e[0] == 'S':
+            assert e[2] in opn and e[3] >= last[e[2]], ('step', e)
+            last[e[2]] = e[3]
+        elif e[0] == 'X':
+            assert opn.pop(e[2], None), ('close', e)
+        elif e[0] == 'E' and e[3]:
+            assert not opn, ('open across the roll', opn)
+    assert mx >= 2, mx
+
 if __name__ == '__main__':
     if not os.path.isdir(O.WORLD):
         sys.exit(f'SKIP: no World 2026-27 packs at {O.WORLD}')

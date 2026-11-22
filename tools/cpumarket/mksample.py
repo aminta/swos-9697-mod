@@ -18,6 +18,12 @@ LEAGUES = [   # (dir, country, nat, divisions [(teams, promoted, relegated)], pa
     ('ccc', 'CCC', 3, [(8, 0, 0)], None, [(10, 22)]),
 ]
 POOL = ('ddd', 'DDD', 4, 6, (6, 18))
+TW = {   # row 13 (MC 22/11): real-style transfer windows (pack.json, cal.py) so the week runs have several overlapping
+         # groups - aaa keeps the default (summer S..S+7 = weeks 56..63, winter 96..99); ccc's summer = aaa's (one
+         # group of two countries); bbb's summer runs on past both (another group, open with them); every winter its own
+    'bbb': {'summer': {'from': '15/07', 'to': '15/09'}, 'winter': {'from': '01/02', 'to': '28/02'}},
+    'ccc': {'summer': {'from': '01/08', 'to': '31/08'}, 'winter': {'from': '02/01', 'to': '31/01'}},
+}
 ROLES = [('G', 'G')] * 3 + [('D', 'D'), ('D', 'RB'), ('D', 'LB')] * 3 + [('M', 'M'), ('M', 'RW'), ('M', 'LW')] * 3 + \
     [('A', 'A')] * 4
 
@@ -71,7 +77,7 @@ def main(out):
         lg = {'type': 'league', 'divisions': [{'teams': t, 'promoted': p, 'relegated': rl} for t, p, rl in divs]}
         if par:
             lg['parallel'] = par
-        write(os.path.join(out, d), clubs, pls, {'competitions': [lg]})
+        write(os.path.join(out, d), clubs, pls, dict({'competitions': [lg]}, **({'transfer_windows': TW[d]} if d in TW else {})))
     d, cn, nat, n, qs = POOL
     clubs = club_rows(r, d, cn, 'pool', None, 0, n)
     pls = [p for c in clubs for p in players(r, c['key'], nat, *qs)]

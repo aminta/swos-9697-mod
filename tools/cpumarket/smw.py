@@ -28,6 +28,13 @@ tables-*.smt (SMT2, C6 - MC 15/11; SMT1, one world-wide table set a season, conv
                         career season it belongs to), u16 n, n x u16 country (key order), u16 tables, per table:
                         u16 country, u16 local division, u16 rows, rows of (u16 club, u16 points, u16 games) in the
                         final order.
+  row 13 (MC 22/11, --weeks): window instances by country group, in place of 'W':
+  'G' a group's begin:  u8 kind, u16 season, u32 wno, u16 g (the smallest league country index, 0xFFFF: the default
+                        group alone), u8 dflt (1: the clubs of countries without a pack are in it), u16 n, n x u16
+                        country (index order)
+  'S' a group's step:   u8 0, u16 season, u16 g, u16 upto (its buyers done after it: share(t - B'))
+  'X' a group's close:  u8 0, u16 season, u16 g (the rest of its buyers, the host's last moves, its fills)
+- --weeks CO: oracle_i.run_weeks, the career in pack CO (its S = the frame): tables-wk-, golden-wk-.
 - --revenue TSV: option 2, brand0 from revenue (revenue.py): world-rv.smw (with SMW1's BRD0 table), tables-rv-,
   golden-rv-.
 - --plan CO:SLOT,..: the C6 world plan (slot A / B / N / C + an optional group name, oracle_i.run's plan): files as
@@ -81,6 +88,11 @@ def tables_bin(events, seasons, cidx, ordered=False):
     for e in events:
         if e[0] == 'W':
             b += struct.pack('<cBHI', b'W', e[1], e[2], e[3])
+        elif e[0] == 'G':
+            _, k, se, wno, g, cs, dflt = e
+            b += struct.pack('<cBHIHBH', b'G', k, se, wno, g, dflt, len(cs)) + struct.pack(f'<{len(cs)}H', *(cidx[c] for c in cs))
+        elif e[0] in 'SX':
+            b += struct.pack('<cBHH', e[0].encode(), 0, e[1], e[2]) + (struct.pack('<H', e[3]) if e[0] == 'S' else b'')
         elif e[0] == 'H':
             b += struct.pack('<cBHH', b'H', e[1], e[2], len(e[3])) + struct.pack(f'<{len(e[3])}H', *(cidx[c] for c in e[3]))
         else:
@@ -121,6 +133,8 @@ def main():
                     "(comma-separated codes, or 'none')")
     ap.add_argument('--revenue', help="option 2: brand0 from this revenue TSV (revenue.py; files as rv-..., the "
                     "snapshot gets SMW1's BRD0 table)")
+    ap.add_argument('--weeks', help="row 13: oracle_i.run_weeks with the career in this pack (e.g. ita): window "
+                    "instances by country group; files as tables-wk-, golden-wk-")
     ap.add_argument('--plan', help="the C6 world plan, CO:SLOT,.. (e.g. BBB:A,CCC:C): files as tables-c6-, golden-c6-")
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
@@ -135,6 +149,18 @@ def main():
     if a.hclub is None and hum:
         a.hclub = (7 * a.seed + 3) % len(w0.clubs)
     host = () if not a.league or a.league == 'none' else tuple(a.league.split(','))
+    if a.weeks:
+        w, tr, ev = O.run_weeks(a.seasons, a.seed, a.profile, a.world, career=a.weeks, events=ev)
+        tag = f'{a.profile}-s{a.seed}'
+        open(os.path.join(a.out, f'tables-wk-{tag}.smt'), 'wb').write(tables_bin(ev, a.seasons, cidx))
+        with open(os.path.join(a.out, f'golden-wk-moves-{tag}.tsv'), 'w') as f:
+            for m in w.moves:
+                f.write('\t'.join(map(str, m)) + '\n')
+        with open(os.path.join(a.out, f'golden-wk-trace-{tag}.tsv'), 'w') as f:
+            for t in tr:
+                f.write(f'{t[0]}\t{t[1]}\t{t[2]}\t{t[3]:08x}\t{t[4]:08x}\n')
+        print(f'{a.out}: --weeks {a.weeks}: {len(ev)} events, {len(w.moves)} moves')
+        return
     res, w = O.run(a.seasons, a.seed, a.profile, a.world, quiet=True, trace=tr, tables_out=tabs, human=hum,
                    league='int' if a.league else 'float', host=host, hclub=a.hclub, frozen=a.frozen,
                    hclub2=(a.hclub + 1) % len(w0.clubs) if a.humanb else None,

@@ -90,6 +90,12 @@ def loop_bound():
     return limit_all() if ext_files() else LIMIT_CLUBS
 
 
+def ext_room():
+    """The 'EN' bytes the extension items add to the save: BX (4 + n) + UX (4 + 12 n); 0 without ext packs."""
+    n = ext_n() if ext_files() else 0
+    return 8 + 13 * n if n else 0
+
+
 def bx_item(new_t):
     """4.3 option C: the extension clubs' table bytes NEWT[EXT_BASE..+ext_n) are the engine item 'BX' ('EN', trailer.py): written from / read
     into NEWT by trailer.items_in right after w_loadcopy (so before anything reads the table: MC I-B10), never into the 80-record area.
@@ -97,7 +103,7 @@ def bx_item(new_t):
     if not ext_files():
         return False
     import engine
-    engine.save_item('BX', ext_n(), clear=True, grow=True)
+    engine.save_item('BX', ext_n(), clear=True, grow=True, world_only=True)
     engine.ITEM_AT['BX'] = (2, new_t + EXT_BASE)
     return True
 

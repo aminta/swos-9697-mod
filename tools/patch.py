@@ -228,6 +228,7 @@ CAREER_END = [None]                # the career cave's end after its code (4.0.1
 def patch_exe(src, dst, remap, lang='it'):
     __import__('gphooks').reset()                # (4.2: the gplay hook registry, per exe)
     __import__('tempmark').reset()               # (MC 17/11: the TEMP markers of this exe)
+    careerworld.set_ext_room(bigtables.ext_room())    # (4.3 option C: SEL_ROOM grows by BX + UX; 0 = today's builds)
     CAREER_END[0] = None
     LT_SPACE.clear()
     LR_ROOM.clear()

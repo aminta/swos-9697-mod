@@ -59,6 +59,19 @@ B_SEL, SEL_ROOM = 0x5C000, SEL_CAP * TEAM_SIZE + 0x4000 + 0x280  # (+ the traile
 # items, EXT_BASE) without moving anything else in the tail. The old stage room (0x7AE40..) is dead space. Same move as 5.0 piece 4.
 B_STAGE = 0x1E0000
 STAGE_SIZE = 95153 + SEL_ROOM
+SEL_ROOM_BASE = SEL_ROOM
+EXT_ROOM = [0]
+
+
+def set_ext_room(n):
+    """4.3 option C: grow SEL_ROOM (and the stage with it) by the extension items' 'EN' bytes (bigtables.ext_room(): BX + UX with their headers), so
+    TC_CAP / TC_FLOOR are exactly what they are without them (MC 21/11 ruling 3: EN growth is paid by SEL_ROOM, never by the cache). Called
+    first thing in patch_exe, before any user of SEL_ROOM; n = 0 restores today's values (byte-identical builds)."""
+    global SEL_ROOM, STAGE_SIZE
+    EXT_ROOM[0] = n
+    SEL_ROOM = SEL_ROOM_BASE + n
+    STAGE_SIZE = 95153 + SEL_ROOM
+    assert B_SEL + SEL_ROOM <= B_UQ, (hex(B_SEL + SEL_ROOM), hex(B_UQ))
 # UEFA qualifying rounds (uefaq.py, league-phase worlds only: BSS_SIZE grows then): the C code's .bss, then the
 # season end's copies of the clubs' records (55 associations x (top 9 + cup winner) + 3)
 B_UQ, UQ_BSS, UQ_RECS = 0xB1000, 0x7000, 563

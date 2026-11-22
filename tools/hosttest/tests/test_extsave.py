@@ -78,3 +78,41 @@ def test_area_isolation_and_red_twin():
         if B.EXT_BASE < B.LIMIT_CLUBS:
             errs.append('EXT_BASE inside the area range')
     return not errs, '; '.join(errs) or f'area copy ends {last:#x} <= {mark:#x}; the twin (limit_all) would end {rl:#x}, {rl - rm} B past it'
+
+
+def test_sel_room_grows_by_ext_items():
+    """MC 21/11 ruling 3: EN growth is paid by SEL_ROOM, never by the cache: ext_room() = BX + UX with headers, careerworld.set_ext_room grows
+    SEL_ROOM and the stage by exactly that (so TC_CAP and the floor are what they are without ext), 0 restores today's values; the room stays
+    below the qualifying rounds' area; the items are world-only (a world-0 save does not carry them)."""
+    import careerworld as C
+    base, stage = C.SEL_ROOM_BASE, 95153 + C.SEL_ROOM_BASE
+    errs = []
+    with _World(CLASSIC):
+        if B.ext_room() != 0:
+            errs.append('ext_room != 0 without ext')
+    with _World(EXT):
+        r = B.ext_room()
+        if r != 8 + 13 * 110:
+            errs.append(f'ext_room {r}')
+        B.bx_item(0x1000)
+        if 'BX' not in engine.WORLD_ONLY:
+            errs.append('BX not world-only')
+        C.set_ext_room(r)
+        try:
+            if C.SEL_ROOM != base + r or C.STAGE_SIZE != stage + r or C.B_SEL + C.SEL_ROOM > C.B_UQ:
+                errs.append(f'SEL_ROOM {C.SEL_ROOM} STAGE {C.STAGE_SIZE}')
+            en = sum(4 + sz for n, (sz, _) in engine.SAVE_ITEMS.items() if n == 'BX')
+            if en + 4 + 12 * 110 > C.EXT_ROOM[0]:
+                errs.append('BX + UX larger than the room')
+        finally:
+            C.set_ext_room(0)
+    if C.SEL_ROOM != base or C.STAGE_SIZE != stage:
+        errs.append('set_ext_room(0) did not restore')
+    try:
+        C.set_ext_room(10 ** 6)
+        errs.append('a room past B_UQ was accepted')
+    except AssertionError:
+        pass
+    finally:
+        C.set_ext_room(0)
+    return not errs, '; '.join(errs) or 'ext_room 1438 B: SEL_ROOM / stage grow by it, 0 restores, past B_UQ refused, BX world-only'

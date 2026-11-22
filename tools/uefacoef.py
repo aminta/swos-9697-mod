@@ -871,7 +871,7 @@ def patch(p, cave, worlds, sites):
         import engine                           # higher ledger base appends rows) = the engine item 'UX', outside the 80-record area
         uxb = sites['area'].add(bytes(12 * xn))
         symbols.update({'XN': (0, xn), 'XBASE': (0, bigtables.EXT_BASE), 'UXB': (2, uxb)})
-        engine.save_item('UX', 12 * xn, clear=True, grow=True)
+        engine.save_item('UX', 12 * xn, clear=True, grow=True, world_only=True)
         engine.ITEM_AT['UX'] = (2, uxb)
     import globnum
     split = globnum.exe_split()

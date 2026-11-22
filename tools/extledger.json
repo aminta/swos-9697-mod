@@ -2,10 +2,56 @@
  "format": 1,
  "ext_base": 2620,
  "ext_n_cap": 256,
- "reserved_for_43": {"lo": 2620, "n": 150, "note": "Regia 22/11: the 3 new 4.3 leagues (NI Championship, LOI First Division, Regionalliga); pool stand-ins share the pool's global (0 numbers)"},
+ "reserved_for_43": {
+  "lo": 2620,
+  "n": 219,
+  "note": "Regia 22/11: Panchina 4.3 new leagues, 204 clubs + 3 spare per pack; pool stand-ins share the pool's global (0 numbers)"
+ },
  "rows": [
-  {"pack": "reg",  "base": 2620, "count": 91, "spare": 3, "since": "4.3", "what": "German Regionalliga, 5 groups 18+18+18+18+19 (the 4 off-file stand-ins become real rows)", "status": "reserved"},
-  {"pack": "nir2", "base": 2714, "count": 16, "spare": 3, "since": "4.3", "what": "NIFL Championship 2026-27", "status": "reserved"},
-  {"pack": "irl2", "base": 2733, "count": 10, "spare": 3, "since": "4.3", "what": "League of Ireland First Division", "status": "reserved"}
+  {
+   "pack": "reg",
+   "base": 2620,
+   "count": 91,
+   "spare": 3,
+   "since": "4.3",
+   "what": "German Regionalliga, 5 groups 18+18+18+18+19 (the 4 off-file stand-ins become real rows)",
+   "status": "reserved"
+  },
+  {
+   "pack": "nir2",
+   "base": 2714,
+   "count": 16,
+   "spare": 3,
+   "since": "4.3",
+   "what": "NIFL Championship 2026-27",
+   "status": "reserved"
+  },
+  {
+   "pack": "irl2",
+   "base": 2733,
+   "count": 10,
+   "spare": 3,
+   "since": "4.3",
+   "what": "League of Ireland First Division",
+   "status": "reserved"
+  },
+  {
+   "pack": "fai",
+   "base": 2746,
+   "count": 15,
+   "spare": 3,
+   "since": "4.3",
+   "what": "FAI National League (Panchina, private CM data)",
+   "status": "reserved"
+  },
+  {
+   "pack": "eng5",
+   "base": 2764,
+   "count": 72,
+   "spare": 3,
+   "since": "4.3",
+   "what": "English National League + North + South, 24+24+24",
+   "status": "reserved"
+  }
  ]
 }

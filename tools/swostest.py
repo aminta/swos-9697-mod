@@ -29060,6 +29060,33 @@ def ctc_same(s, title):
                                                                             #  single match's result screen, 4.1 S2b)
 
 
+def ctc_play_to_round(s, max_days=10):
+    """4.2 data: a season-2 save (the season's first day) has no continental round drawn yet - every confederation's button opens the
+    summary page. Play the game's own match days (advance) until CONMEBOL's button opens a round (its rounds menu or a round in
+    progress), so that the cursor's rounds menus exist to be read. Returns the match days played."""
+    for k in range(max_days + 1):
+        if WALK_SPP:                                    # (SWOS++: the first taps after a load are not taken - let it settle)
+            s.send('dump:2')
+        ctc_to_conti(s)
+        how = ctc_open(s, 1, f'adv{k}')
+        for _ in range(5):                               # (back to the career menu)
+            if 'TRASFERIMENTI' in s.screen().texts():
+                break
+            press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+        if how != 'page':
+            return k
+        cnt = [0]
+
+        def stop(scr):
+            if 'TRASFERIMENTI' in scr.texts():
+                cnt[0] += 1
+                return cnt[0] > 1
+            return False
+        ok, msg = advance(s, stop, 200)
+        assert ok, f'ctc_play_to_round: {msg}'
+    raise AssertionError(f'ctc_play_to_round: no CONMEBOL round after {max_days} match days')
+
+
 def ctc_to_conti(s):
     """The career menu (after a load / a new career's first screens) -> VISUAL. COMPETIZ. -> COPPE CONTINENTALI."""
     for _ in range(6):
@@ -29142,6 +29169,7 @@ def world_ctcursor():
                 press(s, s.screen(), 'CONTINUA', 3) or s.send('fire dump:2')
         else:
             s.send(LOAD1 + ' dump:3')
+        info.append(f'{ctc_play_to_round(s)} match days played to the first drawn round')
         ctc_to_conti(s)
         d2 = []
         g2 = ctc_confs(s, 's2', errs, d2)

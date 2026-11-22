@@ -78,21 +78,35 @@ def rescale(rec, t):
 
 
 def edit(rec, j, d):
-    """the reference of st_edit (panel B): skill j +d (0..7, key kept), price = sum; a keeper: price +d (0..49)"""
+    """the reference of st_edit (panel B): skill j +d (0..7, key kept), price = sum; a keeper: j = -1 = price +d
+    (0..49), a skill: seeded first when unrated (gkskill.seed), price kept"""
+    import gkskill
     rec = bytearray(rec)
-    if rec[26] >> 5 == 0:
+    gk = rec[26] >> 5 == 0
+    if gk and j == -1:
         if 0 <= rec[32] + d <= 49:
             rec[32] += d
         return rec
+    if gk:
+        rec = gkskill.seed(rec)
     n = nib_get(rec, j)
     v = (n & 7) + d
     if 0 <= v <= 7:
         nib_put(rec, j, v | (n & 8))
-        rec[32] = sum(nib_get(rec, i) & 7 for i in range(7))
+        if not gk:
+            rec[32] = sum(nib_get(rec, i) & 7 for i in range(7))
     return rec
 
 
 def step(rec, dirn):
+    import gkskill
+    if rec[26] >> 5 == 0 and gkskill.rated(rec):        # a rated keeper: every value +-1 in 0..7, price kept
+        rec = bytearray(rec)
+        for j in range(7):
+            n = nib_get(rec, j)
+            if 0 <= (n & 7) + dirn <= 7:
+                nib_put(rec, j, ((n & 7) + dirn) | (n & 8))
+        return rec
     lv = min(max(level(rec[32]) + dirn, 0), NLEV - 1)
     return rescale(rec, FLOOR[lv])
 
@@ -195,7 +209,11 @@ st_mcc:                                 ; se_ctl's first `call MenuCheckControls
     mov [st_pold + 4], al
     mov byte [st_on], 2
     mov byte [st_fl], 1                 ; (the opening fire: wait for its release)
-    mov byte [st_sel], 0
+    movzx eax, byte [esi + 26]
+    shr eax, 5                          ; outfield: skill 0; a keeper: -1 = his price line (4.3 keeper skills)
+    cmp eax, 1
+    sbb eax, eax
+    mov [st_sel], al
     jmp .eaten
 .panel:                                 ; panel B: UP / DOWN = the skill, LEFT / RIGHT = its value (a keeper: the
     movzx eax, word [LASTKEY]           ; price), FIRE / ENTER = done, ESC = the skills as the panel found them, back
@@ -221,7 +239,7 @@ st_mcc:                                 ; se_ctl's first `call MenuCheckControls
     test eax, eax
     js .eaten
     mov esi, [st_rec]
-    movzx ecx, byte [st_sel]
+    movsx ecx, byte [st_sel]            ; (-1 = a keeper's price line)
     test eax, eax
     jz .pup
     cmp eax, 4
@@ -234,13 +252,18 @@ st_mcc:                                 ; se_ctl's first `call MenuCheckControls
     je .pchg
     jmp .eaten
 .pup:
+    cmp ecx, -1
+    je .eaten
     test ecx, ecx
-    jz .eaten
+    jnz .pu1
+    test byte [esi + 26], 0E0h          ; skill 0: up to the price line only for a keeper
+    jnz .eaten
+.pu1:
     dec byte [st_sel]
     jmp .eaten
 .pdown:
     cmp ecx, 6
-    jae .eaten
+    jge .eaten
     inc byte [st_sel]
     jmp .eaten
 .pchg:
@@ -395,11 +418,22 @@ st_panel:                               ; panel B over the first kit (x 201..319
     ITEM PX, PY, PW, PH, 2, 9, 0, 0, 0
     mov ecx, [st_prec]
     movzx edi, byte [ecx + 26]
-    shr edi, 5                          ; the position (0 = keeper)
+    shr edi, 5                          ; the position (0 = keeper); bit 8: keeper skills OFF (gray keeper rows)
+%ifdef GKSW
+    test byte [GKSW], GKBIT
+    jnz .on
+    or edi, 100h
+.on:
+%endif
+    call .pic
+.pic:
+    pop ebp                             ; (PIC base: no fixup record for st_sel / st_gkn, LE padding)
     mov edx, 0Ah
-    test edi, edi
+    test edi, 7
     jnz .h
-    mov edx, HL                         ; a keeper: the price line is the lit one
+    cmp byte [ebp + st_sel - .pic], -1
+    jne .h
+    mov edx, HL                         ; a keeper on his price line: lit
 .h: ITEM PX + 2, PY + 2, PW - 4, 10, 2, dx, 0, 0, 0
     mov ecx, [st_prec]
     movzx eax, byte [ecx + 32]
@@ -422,28 +456,38 @@ st_panel:                               ; panel B over the first kit (x 201..319
     pop esi
     movzx eax, al
     mov [st_pv], eax
-    mov edx, 0Ah                        ; the bar: red, the selected skill green (outfield)
-    test edi, edi
-    jz .c
+    mov edx, 0Ah                        ; the bar: red, the selected skill green
     cmp bl, [st_sel]
     jne .c
     mov edx, HL
-.c: mov ecx, 8000h                      ; the game's skill name, left: white, a key skill yellow, a keeper's gray
-    test edi, edi
+.c: mov ecx, 8000h                      ; the skill name, left: white, a key skill yellow; a keeper: his own
+    test edi, 7                         ; names (gkskill), gray when keeper skills are OFF
     jnz .k
-    mov ecx, 8001h
-    jmp .s
+    mov eax, edi
+    shr eax, 8
+    or ecx, eax
+    call .p2
+.p2:
+    pop eax                             ; (PIC: st_gkn + 16 x skill, no fixup record)
+    add eax, st_gkn - .p2
+    push ebx
+    shl ebx, 4
+    add eax, ebx
+    pop ebx
+    jmp .s2
 .k: test byte [st_pv], 8
     jz .s
     mov ecx, 800Fh
 .s: mov eax, [st_skn + 4 * ebx]
+.s2:
     ITEM PX + 2, bp, PW - 4, RH - 1, 2, dx, 2, cx, eax
     mov eax, [st_pv]
     and eax, 7
-    mov ecx, 0
-    test edi, edi
+    xor ecx, ecx
+    test edi, 7
     jnz .n
-    mov ecx, 1
+    mov ecx, edi
+    shr ecx, 8
 .n: ITEM PX + PW - 20, bp, 16, RH - 1, 0, 0, 6, cx, eax
     mov ebx, [st_prow]
     inc ebx
@@ -486,6 +530,30 @@ st_level:                               ; eax = price -> eax = level 0..9
 
 st_step:                                ; esi -> record, edx = +1 / -1
     push eax
+    test byte [esi + 26], 0E0h
+    jnz .lv
+    call gk_rated                       ; a rated keeper: every skill value +1 / -1 (each kept in 0..7), price kept
+    jz .lv
+    pushad
+    xor ecx, ecx
+.g: call st_nib
+    mov bl, al
+    and bl, 8
+    and eax, 7
+    add eax, edx
+    js .gn
+    cmp eax, 7
+    ja .gn
+    or al, bl
+    call st_put
+.gn:
+    inc ecx
+    cmp ecx, 7
+    jb .g
+    popad
+    pop eax
+    ret
+.lv:
     movzx eax, byte [esi + 32]
     call st_level
     add eax, edx
@@ -502,10 +570,15 @@ st_step:                                ; esi -> record, edx = +1 / -1
     ret
 
 st_edit:                                ; panel B: esi -> record, ecx = skill 0..6, edx = +1 / -1: outfield: that
-    pushad                              ; skill's value (0..7, its key bit kept), price = the 7 skills' sum; a keeper
-    movzx ebx, byte [esi + 26]          ; (skills 0): the price (0..49)
-    shr ebx, 5
+    pushad                              ; skill's value (0..7, its key bit kept), price = the 7 skills' sum; a keeper:
+    movzx edi, byte [esi + 26]          ; ecx = -1: his price (0..49); a skill: seeded first if unrated (gk_seed),
+    shr edi, 5                          ; the price kept
     jnz .of
+    cmp ecx, -1
+    je .pr
+    call gk_seed
+    jmp .of
+.pr:
     movzx eax, byte [esi + 32]
     add eax, edx
     js .x
@@ -526,6 +599,8 @@ st_edit:                                ; panel B: esi -> record, ecx = skill 0.
     or ebx, ebp
     mov eax, ebx
     call st_put
+    test edi, edi
+    jz .x
     xor edx, edx                        ; price = the sum
     xor ecx, ecx
 .sum:
@@ -737,6 +812,14 @@ def sites(p):
 SK_ANCHOR = (b'PASSING*', b'PASSARE*', b'PASSER\0', b'PASSEN*')   # skill 0's name in the 4 exes (EN IT FR DE)
 
 
+def lang_of(p):
+    """the exe's language by skill 0's name (SK_ANCHOR order)"""
+    d = p.le.obj_bytes(2)
+    at = [k for k, a in enumerate(SK_ANCHOR) if d.find(a) >= 0]
+    assert len(at) == 1, ('stars: language', at)
+    return ('en', 'it', 'fr', 'de')[at[0]]
+
+
 def skill_names(p):
     """the game's own 7 skill names (the transfer market's SKILLS criteria list: ANY + P V H T C S F, the record's
     nibble order), '*' padding cut: found by the one obj2 pointer to skill 0's name, the 7 after it"""
@@ -778,11 +861,19 @@ def patch(p):
     if not on():
         return None
     at = swreg.STARS_AT
-    src = f'%define NLEV {NLEV}\n' + ASM + data_asm()
+    import gkskill
+    src = f'%define NLEV {NLEV}\n' + ASM + data_asm() + gkskill.SEED_ASM
     sym, mcc, bdj = {}, None, None
     if 'se_row' in shirtedit.INFO:                      # (the editor's hooks: only with shirtedit / edteam)
         sym, mcc, bdj = sites(p)
-        src += CTL_ASM + names_asm(skill_names(p))
+        src += CTL_ASM + names_asm(skill_names(p)) + gkskill.names_asm(lang_of(p))
+        sw = gkskill.switch(p)                          # keeper skills' GAMEPLAY switch (gray rows when OFF)
+        if sw:
+            sym.update(GKSW=sw[0], GKBIT=(0, sw[1]))
+    if gkskill.owner() == 'stars':                      # the one gk_rated (MC 22/11): here until the engine links it
+        src += gkskill.RATED_ASM
+    else:
+        sym['gk_rated'] = gkskill.rated_label()
     code, fix, rel = nasmcave.assemble_obj(src, at, sym, 4)
     lab = nasmcave.labels(src, at, sym)
     end = at + len(code)

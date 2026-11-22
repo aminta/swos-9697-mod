@@ -15,6 +15,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '..'))
+import gkskill  # noqa: E402
 import stars  # noqa: E402
 import swreg  # noqa: E402
 
@@ -27,7 +28,7 @@ class M:
     def __init__(self, asm=None):
         import nasmcave
         from unicorn import Uc, UC_ARCH_X86, UC_MODE_32
-        src = f'%define NLEV {stars.NLEV}\n' + (asm or stars.ASM) + stars.data_asm() + 'st_halt: hlt\n'
+        src = f'%define NLEV {stars.NLEV}\n' + (asm or stars.ASM) + stars.data_asm() + gkskill.SEED_ASM + gkskill.RATED_ASM + 'st_halt: hlt\n'
         self.code, _, _ = nasmcave.assemble_obj(src, ORG, {}, 4)
         self.lab = nasmcave.labels(src, ORG, {})
         self.uc = Uc(UC_ARCH_X86, UC_MODE_32)
@@ -133,7 +134,14 @@ def test_stars_levels_and_steps():
     _, k2 = m.call('st_step', edx=1, rec=k)
     if k2[32] != 34 or k2[28:32] != k[28:32]:
         errs.append(f'keeper step: {list(k2[28:33])}')
-    return not errs, '; '.join(errs) or f'50 prices, 10 floors, {len(seen)} steps, keeper price only'
+    for nibs in ([3, 0, 7, 1, 0, 2, 9], [7] * 7, [1, 0, 0, 0, 0, 0, 0]):    # (4.3) a rated keeper: values +-1, price kept
+        for d in (1, -1):
+            k = rec_of(0, nibs, 20, unused=5)
+            _, k2 = m.call('st_step', edx=d, rec=k)
+            if k2 != stars.step(k, d) or k2[32] != 20:
+                errs.append(f'rated keeper {nibs} {d:+}: {list(k2[28:33])} want {list(stars.step(k, d)[28:33])}')
+    return not errs, '; '.join(errs) or (f'50 prices, 10 floors, {len(seen)} steps, unrated keeper price only, '
+                                         'rated keeper values +-1 price kept')
 
 
 def edit_check(m):
@@ -141,7 +149,7 @@ def edit_check(m):
     first = None
     for pos, nibs in cases():
         for price in ((sum(x & 7 for x in nibs),) if pos else (0, 1, 33, 48, 49)):
-            for j in range(7):
+            for j in range(-1 if pos == 0 else 0, 7):      # (a keeper: -1 = his price line)
                 for d in (1, -1):
                     r0 = rec_of(pos, nibs, price, unused=5)
                     want = stars.edit(r0, j, d)

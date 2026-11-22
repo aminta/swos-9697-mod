@@ -1379,12 +1379,16 @@ def test_mktbin_load_name():
     run(False)
     run(True)
     del h.dos_files['C1.CAR']                   # (the hash from memory: the .CAR is not read back)
+    xteam = B.LOADER_AT + B.MKT_SWEEP_EXT['MKT_XTEAM']
+    h.uc.mem_write(xteam, b'\x65\x03')         # (xtra_wage's cached block: a team word)
     h.call(syms['mkt_loaded'])
+    assert h.rd(xteam, 2) == b'\xff\xff', ('MC 22/11: mkt_loaded drops xtra_wage\'s cached block', h.rd(xteam, 2).hex())
     x = h.u32(syms['mkt_ctx'])
     assert x and h.u32(syms['mkt_load_rc']) == 0 and _hash(h, x) == mem, B.MKT_ERR.get(h.u32(syms['mkt_load_rc']))
     assert not h.u32(syms['mkt_car_mem'])
     return True, ('name from A0 before LoadFile (it clobbers A0), LoadFile once, its eax / ZF / registers kept; the .CAR '
-                  'hashed from [A1] for D1 bytes only on ZF = 1 (MC 14/11 C); mkt_loaded with no .CAR on the disk: the pair back')
+                  'hashed from [A1] for D1 bytes only on ZF = 1 (MC 14/11 C); mkt_loaded with no .CAR on the disk: the pair back, '
+                  'xtra_wage\'s cached team word dropped (0xFFFF, MC 22/11)')
 
 
 def test_mktbin_menu_site():
@@ -2252,7 +2256,7 @@ class _Trade:
     NONE = 0xFFFFFF
     FIELDS = ('jobs', 'hbuy', 'hsell', 'hmatch', 'jobrc', 'swruns', 'swdone', 'swrc', 'hmiss', 'trrc', 'only', 'touch',
               'rmskip', 'hnew', 'hown', 'h.hpid', 'hgone', 'hgmiss', 'hgfull', 'gpick', 'gslot', 'gpid', 'hgslot',
-              'w.ngame', 'w.game_cap', 'w.game', 'hgret', 'hdir0', 'ddir', 'w.cl', 'xdone', 'xjob')
+              'w.ngame', 'w.game_cap', 'w.game', 'hgret', 'hdir0', 'ddir', 'w.cl', 'xdone', 'xjob', 'xdup', 'xwage')
 
     def __init__(self, red=False):
         """red: the image built with -DMKT_RED_BUY (088157a's mkt_buy_end: the seller rewritten from SmWorld); a string:
@@ -3489,7 +3493,7 @@ def _xjob_vec(T):
     blk0 = b''.join(fb) + bytes(38 * (14 - len(fb)))
     bad = []
     ba, ca = h.put_str(blk0), h.put_str(bytes(nct))
-    j0 = T.cnt('xjob')
+    j0, d0 = T.cnt('xjob'), T.cnt('xdup')
     n = h.call(S['mkt_h3_xjob'], ba, ca, len(fb))               # (no job change in progress: untouched)
     if n != len(fb) or bytes(h.rd(ba, 38 * 14)) != blk0 or T.cnt('xjob') != j0:
         bad.append(f'outside a job change: n {n} (want {len(fb)}), block changed {bytes(h.rd(ba, 38 * 14)) != blk0}')
@@ -3510,6 +3514,19 @@ def _xjob_vec(T):
     if sorted(named) != sorted(hid) or len(set(named)) != len(named):
         bad.append(f'the block shows {len(named)} players, want the {len(hid)} hidden real ones of club {c} '
                    f'(extra {len(set(named) - set(hid))}, missing {len(set(hid) - set(named))})')
+    if T.cnt('xdup') != d0:
+        bad.append(f'xdup +{T.cnt("xdup") - d0}: hidden players dropped as already in careerTeam 0..15 (want 0)')
+    if n and T.cnt('xjob') == j0 + 1:                           # (probe: careerTeam slot 0 = the block's first player)
+        dct = bytearray(nct)
+        dct[76:114] = blk[0]
+        n2 = h.call(S['mkt_h3_xjob'], ba, h.put_str(bytes(dct)), n)
+        if n2 != n - 1 or T.cnt('xdup') != d0 + 1:
+            bad.append(f'xdup probe: a name in careerTeam 0..15 -> n {n2} (want {n - 1}), '
+                       f'xdup +{T.cnt("xdup") - d0} (want 1)')
+        n3 = h.call(S['mkt_h3_xjob'], ba, ca, n)                # (the block again, from the real careerTeam)
+        if n3 != n or [bytes(h.rd(ba + 38 * s, 38)) for s in range(14)] != blk:
+            bad.append(f'the block rewritten again: n {n3} (want {n}), same block '
+                       f'{[bytes(h.rd(ba + 38 * s, 38)) for s in range(14)] == blk}')
     for s in range(min(n, 14)):
         nct[76 + 38 * (16 + s):114 + 38 * (16 + s)] = blk[s]    # (xtra_load: xblock -> careerTeam 16..)
     h.uc.mem_write(T.pnct, bytes(nct))
@@ -3532,7 +3549,8 @@ def test_mktbin_xjob():
     club's hidden real players, the names already in careerTeam 0..15 out, compacted; only between mkt_job_begin and
     mkt_job_end (a new career, or no job: untouched). Vector (_xjob_vec): a shipped XTRA player P of the new club moved away
     by SmWorld -> not loaded into careerTeam 16..; the block = the club's hidden real players, each slot's hpid a player of
-    the club; P exists once. Red twin -DMKT_RED_XJOB (xblock as xl_read leaves it: the state before) FAILs: P loaded,
+    the club; P exists once; xdup (names dropped as already in careerTeam 0..15) stays 0, and a probe with the block's
+    first player put in careerTeam slot 0 moves it by 1 (MC 21/11). Red twin -DMKT_RED_XJOB (xblock as xl_read leaves it: the state before) FAILs: P loaded,
     twice"""
     if not _have_w5():
         return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
@@ -3543,6 +3561,154 @@ def test_mktbin_xjob():
     return True, (f'job at club {f["c"]}: its XTRA player {f["pp"]} (file slot {f["ps"]}) moved away -> careerTeam 16.. '
                   f'gets the {f["n"]} hidden real players (file block {f["file"]}), not him, hpid all resolved; outside '
                   f'a job untouched; red twin (-DMKT_RED_XJOB) FAILs: ' + ' | '.join(rbad))
+
+
+def _w66(ct, blk, n):
+    """xtra_wage's rule on careerTeam ct: {slot: paid as an extra (66%)} - its 23-B name (+3) among the first n entries of
+    the block blk (38-B records, compared one by one as xtra_wage's loop over xcount)"""
+    names = [bytes(blk[38 * i + 3:38 * i + 26]) for i in range(n)]
+    return {s: bytes(ct[76 + 38 * s + 3:76 + 38 * s + 26]) in names for s in range(32) if ct[76 + 38 * s + 3]}
+
+
+def _xwage_vec(T, red_hx=False):
+    """MC 22/11 (the extras' wage after a reload): after _xjob_vec's job at club c, xtra_wage's block = the job's (xtra_load:
+    careerTeam 16..); after a save + load of the career its cache is gone (mkt_loaded) and xtra_read re-reads the XTRA file
+    -> [mkt_h3_xwage]: the 66% slots must be the job's. Then (stale bits) the human sells a flagged extra Y to club d and
+    takes the job at d: after a save + load the 66% slots are the job-at-d block's (Y, now at d among its 16, is not an
+    extra). Then (two careers, one exe) a new career B at the first club, saved, and the two loaded in turn: A's rebuild
+    every time, B untouched. red_hx: the image has no bit clears (MKT_RED_HXCLR). Returns (facts, failed)"""
+    h, S, N = T.h, T.S, T.NONE
+    f, bad = _xjob_vec(T)
+    if bad:
+        return f, ['the job: ' + ' | '.join(bad)]
+    c, n = f['c'], f['n']
+    xt = lambda c, s: T.ref(T.word[c][0] << 16 | T.word[c][1] << 5 | s)
+    flag = lambda: {p for p, v in T.pls().items() if v[7] & 0x80}
+    car = bytes((i * 71 + 3) & 0xFF for i in range(163689))
+
+    def raw(cl):                                                # (xtra_read: the XTRA file's block of club cl)
+        fb = [r for r in (xt(cl, s) for s in range(16, 30)) if r]
+        return b''.join(fb) + bytes(38 * (14 - len(fb))), len(fb)
+
+    def reload(name, ctb, save=True):                           # (SaveCareerFile + NAME.MKT, then a load of it)
+        h.uc.mem_write(T.pnct, bytes(ctb))
+        if save:
+            h.dos_files[name.decode()] = car
+            if h.call(S['mkt_save_car'], h.put_str(name)) != 0:
+                return 'save'
+        r = h.call(S['mkt_load_car'], h.put_str(name), 5, T.pnct)
+        T.x = h.u32(S['mkt_ctx'])
+        return None if r == 0 and T.x else f'load {r}'
+
+    def after(name, ctb, cl, save=True):                        # (the load, then xtra_wage's miss on club cl)
+        e = reload(name, ctb, save)
+        if e:
+            return None, e
+        rb, rn = raw(cl)
+        ba = h.put_str(rb)
+        w0 = T.cnt('xwage')
+        m = h.call(S['mkt_h3_xwage'], ba, rn)
+        return (bytes(h.rd(ba, 38 * 14)), m, T.cnt('xwage') - w0), None
+
+    ct = bytes(h.rd(T.pnct, 1292))
+    job = _w66(ct, ct[76 + 38 * 16:], n)
+    hp = T.hp()
+    ext = {hp[16 + s] for s in range(n)}
+    if flag() != ext:
+        bad.append(f'the bit after the job: {len(flag())} flagged, want the {n} extras (extra {len(flag() - ext)}, '
+                   f'missing {len(ext - flag())})')
+    res, e = after(b'WA.CAR', ct, c)
+    if e:
+        return f, bad + [e]
+    blk, m, dw = res
+    if _w66(ct, blk, m) != job or dw != 1:
+        d = [s for s in job if _w66(ct, blk, m)[s] != job[s]]
+        bad.append(f'after save + load: the 66% slots differ from the job\'s at {d} (rebuilt {m}, xwage +{dw})')
+    if flag() != ext:
+        bad.append(f'the bit after the load: {len(flag())} flagged, want the {n} extras')
+    # stale bits: sell a flagged extra Y to club d, then the job at d
+    h.uc.mem_write(T.pct, ct)
+    ys = next(s for s in range(16, 16 + n) if hp[s] != N)
+    yp = hp[ys]
+    k = next(i for i, x in enumerate(T.recs) if x == c)
+    kd = next(i for i in range(2, len(T.recs)) if i != k and T.recs[i] != c and len(T.squad(T.recs[i])) < 30)
+    d = T.recs[kd]
+    T.sale(ys, kd)
+    if T.pls()[yp][4] != d:
+        return f, bad + [f'the sale: Y {yp} at club {T.pls()[yp][4]}, want {d}']
+    if (yp in flag()) != red_hx:
+        bad.append(f'the sale: Y {yp} still flagged as an extra')
+    h.call(S['mkt_job_begin'], T.pct, T.tw(c))
+    wb = bytearray(T.get(k))
+    wb[76:76 + 38 * 16] = T.ct()[76:76 + 38 * 16]
+    h.uc.mem_write(T.addr[k], bytes(wb))
+    nct = bytearray(1292)
+    nct[:684] = T.get(kd)
+    tw = T.tw(d)
+    nct[0], nct[1] = tw & 0xFF, tw >> 8
+    in16 = {bytes(nct[76 + 38 * s + 3:76 + 38 * s + 26]) for s in range(16) if nct[76 + 38 * s + 3]}
+    yname = bytes(T.rec_of(yp)[3:26]) if T.rec_of(yp) else None
+    rb, rn = raw(d)
+    fb = [rb[38 * i:38 * i + 38] for i in range(rn) if bytes(rb[38 * i + 3:38 * i + 26]) not in in16]
+    ba, ca = h.put_str(b''.join(fb) + bytes(38 * (14 - len(fb)))), h.put_str(bytes(nct))
+    n2 = h.call(S['mkt_h3_xjob'], ba, ca, len(fb))
+    for s in range(min(n2, 14)):
+        nct[76 + 38 * (16 + s):114 + 38 * (16 + s)] = h.rd(ba + 38 * s, 38)
+    h.uc.mem_write(T.pnct, bytes(nct))
+    h.uc.mem_write(S['mkt_sw_ct'], bytes(nct[:2]))
+    if h.call(S['mkt_job_end'], T.pnct) < 0 or T.human() != d + 1:
+        return f, bad + [f'the job at d {d}: human {T.human()}']
+    if yname not in in16:
+        return f, bad + [f'the vector: Y {yp} is not among club {d}\'s 16 after the sale (pick another d)']
+    jd = _w66(nct, nct[76 + 38 * 16:], n2)
+    res, e = after(b'WD.CAR', nct, d)
+    if e:
+        return f, bad + [e]
+    blk, m, dw = res
+    if _w66(nct, blk, m) != jd:
+        ys16 = next((s for s in range(16) if bytes(nct[76 + 38 * s + 3:76 + 38 * s + 26]) == yname), None)
+        bad.append(f'job at d {d}, save + load: the 66% slots differ from the job\'s at '
+                   f'{[s for s in jd if _w66(nct, blk, m)[s] != jd[s]]} (Y {yp} in slot {ys16}: 66% '
+                   f'{_w66(nct, blk, m).get(ys16)})')
+    # two careers in one exe: B (a new career at the first club, no job) saved; A and B loaded in turn
+    ctd = bytes(nct)
+    T.start()
+    ctb = bytes(T.careerteam(T.old))
+    if reload(b'WB.CAR', ctb):
+        return f, bad + ['career B: save / load']
+    for name, ctx, cl, want in ((b'WD.CAR', ctd, d, jd), (b'WB.CAR', ctb, T.old, None), (b'WD.CAR', ctd, d, jd)):
+        res, e = after(name, ctx, cl, False)
+        if e:
+            return f, bad + [f'{name}: {e}']
+        blk, m, dw = res
+        rb, rn = raw(cl)
+        if want is None and (blk != rb or m != rn or dw):
+            bad.append(f'career B ({name.decode()}): the file\'s block not kept (rebuilt {m}, xwage +{dw})')
+        if want is not None and _w66(ctx, blk, m) != want:
+            bad.append(f'career A ({name.decode()}) after B: the 66% slots differ from its job\'s')
+    return dict(f, d=d, y=yp, n2=n2, flagged=len(ext)), bad
+
+
+def test_mktbin_xwage():
+    """MC 22/11 (the extras' wage after a .CAR reload): mkt_job_end flags the job's extras (careerTeam 16..: SmPlayer.flags
+    SM_F_HOST, NAME.MKT keeps it); xtra_wage's re-read from the XTRA file (exe: mkt_xwr_s on its `call xtra_read`) ->
+    mkt_h3_xwage rebuilds the block from the human club's flagged players. Vector (_xwage_vec): the job at c, save +
+    load -> the 66% slots = the job's; Y (a flagged extra) sold to club d, job at d, save + load -> = the job-at-d
+    block's (Y among d's 16: 100%); a new career B saved, A and B loaded in turn -> A's rebuild each time, B the file's
+    block. Red twins: -DMKT_RED_XWAGE (3fa0132: no rebuild, the file's block) FAILs; -DMKT_RED_HXCLR (no bit clears)
+    FAILs on Y"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    f, bad = _xwage_vec(_Trade())
+    assert not bad, ('the extras\' wage after a reload', f, bad)
+    r, rbad = _xwage_vec(_Trade(red='-DMKT_RED_XWAGE'))
+    assert rbad, ('red twin -DMKT_RED_XWAGE passes', r)
+    q, qbad = _xwage_vec(_Trade(red='-DMKT_RED_HXCLR'), red_hx=True)
+    assert qbad, ('red twin -DMKT_RED_HXCLR passes', q)
+    return True, (f'job at club {f["c"]}: {f["flagged"]} extras flagged, after save + load the 66% slots = the job\'s; '
+                  f'extra {f["y"]} sold to club {f["d"]}, job there ({f["n2"]} extras): the same after save + load, him '
+                  f'100%; careers A / B in turn independent. Red -DMKT_RED_XWAGE: ' + ' | '.join(rbad) +
+                  '; red -DMKT_RED_HXCLR: ' + ' | '.join(qbad))
 
 
 def test_mktbin_xtra():

@@ -123,7 +123,7 @@ ROOTS = ['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err
          'mkt_car_hash', 'mkt_car_mem', 'mkt_wait', 'mkt_waits', 'mkt_waitp', 'mkt_rowseen', 'mkt_frame', 'mkt_names', 'mkt_h3_team',
          'mkt_sweep', 'mkt_h3_sweep', 'mkt_sw_rec', 'mkt_sw_n', 'mkt_sw_ct', 'mkt_sweep_one',
          'mkt_job_begin', 'mkt_job_end', 'mkt_job', 'mkt_job_team', 'mkt_buy', 'mkt_buy_end', 'mkt_sale', 'mkt_callup',
-         'mkt_sale_pick', 'mkt_deal', 'mkt_leg', 'mkt_h3_xtra', 'mkt_h3_xjob']
+         'mkt_sale_pick', 'mkt_deal', 'mkt_leg', 'mkt_h3_xtra', 'mkt_h3_xjob', 'mkt_h3_xwage']
 HOST_ONLY = ('mkt_sw_rec', 'mkt_sw_n', 'mkt_sw_ct', 'mkt_sweep_one')   # (mkth3.c without MKT_SITES: the host cache + switch)
 
 
@@ -133,7 +133,8 @@ MKT_SWEEP_EXT = {'MKT_SELP': 0xF900, 'MKT_NSEL': 0xF904, 'MKT_CURN': 0xF906, 'MK
                  'MKT_REGS': 0xF3C0,            # (the BUY / SALE hooks': stand-ins + the pseudo registers, 60 B)
                  'MKT_DEALS_PREV': 0xF400, 'MKT_DEALB_PREV': 0xF410, 'MKT_OFFER': 0xF420, 'MKT_MAIN': 0xF424,
                  'MKT_XTB_BODY': 0xF430, 'MKT_XCACHE': 0x10000,     # (xt_block's rest; xtra's XTRA block cache, 4 x 536 B:
-                 'MKT_XLR_PREV': 0xF440, 'MKT_XBLOCK': 0x10880, 'MKT_XCOUNT': 0x10AA0}   # (the job's XTRA block: xl_read's
+                 'MKT_XLR_PREV': 0xF440, 'MKT_XBLOCK': 0x10880, 'MKT_XCOUNT': 0x10AA0,
+                 'MKT_XWR_PREV': 0xF450, 'MKT_XTEAM': 0x10AA2}   # (the job's XTRA block: xl_read's
                                                 # stand-in, xtra's xblock 14 x 38 B and xcount, past the XTRA cache)
                                                 # past the image, zero memory = no cached block)
                                                 # (the deal's direction, MC 21/11: the two deals + offerAmount / 17A6CE)

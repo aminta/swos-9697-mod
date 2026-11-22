@@ -44,6 +44,9 @@ enum { SM_G = 0, SM_D = 1, SM_M = 2, SM_A = 3, SM_ROLES = 4 };
                                          38-B record, name and fields - is kept in SmWorld.game (sm_game_rec); the host
                                          shows that record, never a generated one (NAMES.W5 names only the market's own
                                          players). Kept for life (moves, releases, NAME.MKT); set with SM_F_GEN */
+#define SM_F_HOST   128u              /* reserved to the host (MC 22/11; the Mod's exe: the human's extras, for their
+                                         wages): the engine never sets, clears or reads it; kept as it is by moves and
+                                         saves (NAME.MKT) */
 
 typedef struct {
     uint32_t pid;                     /* the player's id, never reused: moves, hashes and draws name it. pl[] is in

@@ -330,8 +330,11 @@ void mkt_new(void)
     mkt_new_in(MKT_WORLD, MKT_CT);
 }
 
+extern uint8_t MKT_XTEAM[];             /* (xtra.py's xteam: the team word of the block xtra_wage has cached) */
+
 void mkt_loaded(void)
 {
+    MKT_XTEAM[0] = MKT_XTEAM[1] = 0xFF; /* (MC 22/11: the cached block may be another career's - the next wage re-reads) */
     mkt_load_car(mkt_car, MKT_WORLD, MKT_CT);
 }
 

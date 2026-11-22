@@ -104,8 +104,10 @@ typedef struct {
     uint8_t xn, hj[SM_SQUAD_CAP - 14];  /* (MC 21/11 item 3) mkt_h3_team's hidden real players: count (in hrec), their j
                                            (hq / hrole index) - mkt_h3_xtra's XTRA block */
     uint32_t xdone;                     /* (the XTRA blocks rewritten: the harness's counter) */
-    uint32_t jobon, xjob;               /* a job change in progress (mkt_job_begin .. mkt_job_end): cseg_5DB56's XTRA
-                                           block is rewritten from SmWorld (mkt_h3_xjob); xjob = those rewrites done */
+    uint32_t jobon, xjob, xdup, xwage;  /* a job change in progress (mkt_job_begin .. mkt_job_end): cseg_5DB56's XTRA
+                                           block is rewritten from SmWorld (mkt_h3_xjob); xjob = those rewrites done,
+                                           xdup = its players dropped as already in careerTeam 0..15 (expected 0); xwage =
+                                           xtra_wage's blocks rebuilt from the extras' bit (mkt_h3_xwage) */
 } MktCtx;
 #define MKT_GEMPTY 0x100u
 #define MKT_DBUY 1u
@@ -126,6 +128,7 @@ int mkt_h3_sweep(uint32_t fresh);       /* (mkth3.c; 0.. the clubs rewritten, or
 int mkt_job_begin(const uint8_t *ct, uint32_t team);   /* (mkth3.c, h1: before cseg_5A6A1's write-back) */
 int mkt_job_end(const uint8_t *ct);                    /* (mkth3.c, H3-job: after cseg_5DB56, the new club) */
 uint32_t mkt_h3_xjob(uint8_t *blk, const uint8_t *ct, uint32_t n);   /* (mkth3.c: the job's XTRA block, xl_read's tail) */
+uint32_t mkt_h3_xwage(uint8_t *blk, uint32_t n);    /* (mkth3.c: xtra_wage's re-read, the human's extras) */
 int mkt_buy(const uint8_t *ct, const uint8_t *sr, uint32_t team, uint32_t slot, int32_t price);   /* (mkth3.c part 6: */
 int mkt_buy_end(const uint8_t *sr);                    /*  the human's purchase, before / after the game's tail; */
 int mkt_sale(const uint8_t *ct, uint32_t buyer, uint32_t slot, int32_t price);   /* his sale (buyer: a team word) or any

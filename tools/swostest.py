@@ -17936,8 +17936,9 @@ def engine_omm_spp():
                     f'{"(inv)" if e[11][1] else ""}, grey {grey}')
         walk(s, 'COMP. PREDEFINITA', 2)
         sc = s.screen()
-        check(sc.find('EUROPA', exact=True) is not None and not av_rows_ok(sc, 'preset', [], 'spp'),
-              f'COMP. PREDEFINITA {sc.texts()[:6]}', errs)
+        base96 = sc.find('EUROPA', exact=True) is not None or (       # (4.2: the 1996-97 game's preset list opens inside Europe: the title
+            sc.find('EUROPEAN CHAMPIONSHIPS', exact=True) is not None and 'EUROPE' in (sc.texts() or [''])[0])   # names it, entry 1 = its first cup)
+        check(base96 and not av_rows_ok(sc, 'preset', [], 'spp'), f'COMP. PREDEFINITA {sc.texts()[:6]}', errs)
         info.append(f'preset {sc.texts()[1:4]}')
         check(wm_to_main(s), 'COMP. PREDEFINITA: main menu not reached', errs)
         sc = walk(s, 4, 3)                              # (last: leaving SWOS++'s own menu is swospp_menu's step 3)

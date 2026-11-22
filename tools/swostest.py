@@ -40431,6 +40431,190 @@ def mkt_xtra_buy():
 
 
 @scenario
+def mkt_job_gate():
+    """4.3 DOSBox job gate (MC 22/11, 520eaae: the job-change XTRA block + the extras' wage after a reload). MKT_BUILD = a
+    market RELEASE SWOS dir with ITALIAN.syms.json, MKT_DATA its DATA. One session: a new World 2026-27 career at
+    MKT_TEAM's club, REALISTICO; a job offer of MKT_JOB_CLUB (default INTER, a Serie A market club with an XTRA block and room for one more)
+    poked as AddJobOffer writes it (world_job_squad's way) and kept (CONSIDERA); the season played to FINISCI STAGIONE;
+    OFFERTE LAVORO > the club's letter > ACCETTA; the next season's career menu, saved MJON (+ MJON.MKT). Read there: MktCtx
+    jobrc >= 0 (mkt_job_begin keeps the reconciliation's match count there; < 0 = an error), xjob > 0, xdup 0 (the
+    second name filter dropped nobody); the extras E = careerTeam slots 16..; xtra_wage's
+    cache (xteam / xcount / xblock: the season start's wages used it) holds exactly E. Second session: MJON.CAR + .MKT
+    loaded (mkt_load: no box, rc 0, market on); xteam = FFFF (mkt_loaded dropped the wage cache, career B after A); one
+    player bought from the national list (ELENCA's first row: the purchase's cseg_5E345 runs xtra_wage, a miss -> the
+    rebuild from careerTeam + the SM_F_HOST bits, mkt_h3_xwage) -> MktCtx xwage +1, xblock = E again (as at the job,
+    before the save), xcount = |E|, hbuy +1, hmiss 0; the extras' wages as saved. Reported: the shipped XTW5 block of the
+    club vs E (when they differ, the pre-520eaae exe would have rebuilt the shipped block here: the gate discriminates).
+    IT only; SKIP without MKT_BUILD."""
+    x = it_only('mkt_job_gate')
+    if x:
+        return x
+    if not os.environ.get('MKT_BUILD'):
+        return True, 'SKIP: MKT_BUILD (a market release SWOS dir with ITALIAN.syms.json) not set'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import mkthook
+    import xtra
+    errs, info = [], []
+    b = mkt_build()
+    if not os.path.exists(os.path.join(b, 'ITALIAN.syms.json')):
+        return False, f'{b}: no ITALIAN.syms.json (rebuild ITALIAN.EXE with HOSTTEST_SYMS=1, cmp-identical)'
+    files = mkt_files(b)
+    sy = mkt_syms(b)
+    xs = {k: tuple(v) for k, v in json.load(open(os.path.join(b, 'ITALIAN.syms.json')))['xtra'].items()}
+    club = os.environ.get('MKT_JOB_CLUB', 'INTER')     # (8 extras: 24 players, room for the buy; CAGLIARI's 30 drew
+                                                        #  the chairman's 'squad too big' note, no purchase - run 1)
+    blk = xtra_club_block(b, club)
+    if not blk:
+        return False, f'{club}: no XTRA block in {b}'
+    word, shipped = blk[0], [n for n in blk[1] if n]
+    num, offers = job_offer_sites(b)
+    wt = xtra.wage_table(lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE')))
+    keys = ('jobon', 'xjob', 'xdup', 'xwage', 'hbuy', 'hmiss', 'trrc')
+    off = mkthook.ctx_off(*keys)
+    off_rc = mkthook.ctx_off('jobrc')['jobrc']
+    nm = lambda rec: bytes(rec[3:26]).split(b'\0')[0].decode('latin1')
+    nh_, hm_ = home_market_sites()              # (the national market list, MC 21/11 baseline: market ON here)
+
+    def state(s):
+        r = s.result
+        ctx = struct.unpack('<I', r.read(r.lin(sy['mkt_ctx']), 4))[0]
+        c = {k: struct.unpack('<i', r.read(ctx + off[k], 4))[0] for k in keys} if ctx else {}
+        if ctx:
+            c['jobrc'] = struct.unpack('<i', r.read(ctx + off_rc, 4))[0]
+        ct = bytes(r.obj2(xs['CT'][1], 1292))
+        xb = bytes(r.read(r.base1 + xs['xblock'][1], 14 * 38))
+        return {'ctx': c, 'team': ct[5:22].split(b'\0')[0].decode('latin1'),
+                'slots': [nm(ct[76 + 38 * i:114 + 38 * i]) for i in range(32)],
+                'xteam': struct.unpack('<H', bytes(r.read(r.base1 + xs['xteam'][1], 2)))[0],
+                'xcount': r.read(r.base1 + xs['xcount'][1], 1)[0],
+                'xblock': [nm(xb[38 * i:38 * i + 38]) for i in range(14)],
+                'wages': struct.unpack('<32I', bytes(r.obj2(wt, 128))),
+                'home': [struct.unpack('<HB', bytes(r.obj2(hm_ + 4 * i, 3)))
+                         for i in range(min(25, struct.unpack('<H', bytes(r.obj2(nh_, 2)))[0]))]}
+
+    def leave(s):
+        for _ in range(8):
+            if 'PROSS. PARTITA' in s.screen().texts():
+                break
+            press(s, s.screen(), 'CONTINUA', 3) or press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+
+    got = {}
+    old = os.environ.get('CYCLES')
+    os.environ['CYCLES'] = old or MKT_CYCLES
+    try:
+        with Session('mkt_job_gate', b, dict(files, **{'SETUP.DAT': setup_file('mkt_job_gate', 0)}), 'dump:3',
+                     int(os.environ.get('MKT_JOB_TMO', 3600))) as s:
+            if s.wait().outcome != 'dump':
+                return False, f'no first pause ({s.result})'
+            ct_, lg, tm = MKT_TEAM
+            new_career(s, ct_, lg, tm, menu=lambda s_: mkt_menu_check(s_, errs, info, True, 1))
+            leave(s)
+            st0 = state(s)
+            c0 = st0['ctx']
+            got['home0'] = st0['home']
+            if not check(c0, 'the market is off after the start (mkt_ctx 0)', errs):
+                return False, '; '.join(errs + info)
+            b2 = s.result.base2                         # (the job offer, as AddJobOffer writes it: world_job_squad)
+            s.poke(b2 + offers, struct.pack('<H', word) + b'\xff' + bytes(17) + struct.pack('<I', 500000) + bytes(2))
+            s.poke(b2 + num, struct.pack('<H', 1))
+            walk(s, s.screen().find('VISUAL. COMPETIZ.', exact=True), 3)   # (back: ContestMenuOnReturn -> CheckJobOffers)
+            press(s, s.screen(), 'ESCI', 3)
+            leave(s)
+            i = next((e[0] for e in s.screen().entries if e[1] and 'LAVORO' in e[1] and not e[2] and not e[3]), None)
+            if i is None:
+                return False, f'no job offer entry: {s.screen().texts()[:20]}'
+            walk(s, i, 3)
+            letter = s.screen()
+            if letter.find('CONSIDERA', exact=True) is None:   # (the offers list: the offer's row first)
+                rows = [j for j, g in enumerate(letter.geom) if g[0] == 8 and g[2] == 304 and not letter.entries[j][2]
+                        and not letter.entries[j][3]]
+                if rows:
+                    walk(s, rows[0], 3)
+            if press(s, s.screen(), 'CONSIDERA', 3) is None:
+                return False, f'no CONSIDERA on the letter: {s.screen().texts()[:14]}'
+            for _ in range(6):
+                if 'TRASFERIMENTI' in s.screen().texts():
+                    break
+                press(s, s.screen(), 'CONTINUA', 3) or press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+            ok, msg = advance(s, lambda scr: scr.find('FINISCI STAGIONE', exact=True) is not None, 700)
+            if not check(ok, f'season 1: {msg}', errs):
+                return False, '; '.join(errs + info)
+            got['home1'] = state(s)['home']
+            hl = lambda h: f'{len(h)} entries, {sum(1 for _, k in h if k >= 16)} XTRA (index >= 16)'
+            info.append(f'national list (market ON): start {hl(got["home0"])}, at FINISCI STAGIONE {hl(got["home1"])}'
+                        f'{" (same)" if got["home0"] == got["home1"] else " (changed)"}')
+            press(s, s.screen(), 'FINISCI STAGIONE', 3)
+            if press(s, s.screen(), 'OFFERTE LAVORO', 3) is None:
+                return False, '; '.join(errs + [f'season end: no OFFERTE LAVORO {s.screen().texts()[:14]}'])
+            scr = s.screen()
+            row = next((e[0] for e in scr.entries if e[1] and club in e[1] and not e[2] and not e[3]), None)
+            if row is None:
+                return False, '; '.join(errs + [f'season end: no offer of {club}: {scr.texts()[:10]}'])
+            rows = [j for j, g in enumerate(scr.geom) if g[0] == 8 and g[2] == 304 and not scr.entries[j][2]
+                    and not scr.entries[j][3]]
+            walk(s, next((j for j in rows if abs(scr.geom[j][1] - scr.geom[row][1]) <= 4), rows[-1] if rows else row), 3)
+            if press(s, s.screen(), 'ACCETTA', 3) is None:
+                return False, '; '.join(errs + [f'season end: no ACCETTA {s.screen().texts()[:14]}'])
+            car = next_season_save(s, 'MJON')
+            if not str(car).endswith('.CAR'):
+                return False, '; '.join(errs + [f'next season: {car}'])
+            got['job'] = state(s)
+            s.shot('job')
+    finally:
+        if old is None:
+            os.environ.pop('CYCLES', None)
+        else:
+            os.environ['CYCLES'] = old
+    j = got['job']
+    n = max([i + 1 for i, x in enumerate(j['slots']) if x] or [0])
+    ext = [x for x in j['slots'][16:n] if x]
+    info.append(f'job: {j["team"]}, {n} players, extras {len(ext)} {ext}; MktCtx {j["ctx"]}; xtra_wage cache team '
+                f'{j["xteam"]:#x} count {j["xcount"]}')
+    check(j['team'] == club, f'careerTeam {j["team"]!r} after ACCETTA (want {club})', errs)
+    check(j['ctx'].get('jobrc', -1) >= 0 and j['ctx'].get('xjob', 0) > 0 and j['ctx'].get('xdup') == 0,
+          f'job: jobrc {j["ctx"].get("jobrc")}, xjob {j["ctx"].get("xjob")}, xdup {j["ctx"].get("xdup")} '
+          f'(want >= 0, > 0, 0)', errs)
+    jx = [x for x in j['xblock'][:j['xcount']] if x]
+    check(j['xteam'] == word and sorted(jx) == sorted(ext), f'job: the wage cache team {j["xteam"]:#x} names {jx} '
+          f'!= extras {ext}', errs)
+    disc = sorted(shipped) != sorted(ext)
+    info.append(f'shipped XTW5 block of {club} {"differs" if disc else "= the extras"} '
+                f'({len(shipped)}: {sorted(set(shipped) - set(ext))} not loaded, {sorted(set(ext) - set(shipped))} '
+                f'not shipped){"" if disc else " - the reload check cannot tell the old exe apart on this run"}')
+    mk = car[:-4] + '.MKT'
+    if not check(os.path.exists(mk), f'no {mk} next to {car}', errs):
+        return False, '; '.join(errs + info)
+    with Session('mkt_job_gate_load', b, dict(files, **{'MJON.CAR': car, 'MJON.MKT': mk}), 'dump:3', 900) as s:
+        if s.wait().outcome != 'dump':
+            return False, '; '.join(errs + [f'load: no first pause ({s.result})'])
+        _, box, st = mkt_load(s, 'MJON', b, False)
+        check(box is None and st['rc'] == 0 and st['ctx'] and st['menu'], f'load: box {box}, {st}', errs)
+        l0 = state(s)
+        check(l0['xteam'] == 0xFFFF, f'load: the wage cache team {l0["xteam"]:#x} (want ffff: mkt_loaded)', errs)
+        ans = xtra_buy_first(s)
+        info.append(f'buy answer {ans[:3]}')
+        l1 = state(s)
+        s.shot('bought')
+    d = {k: l1['ctx'].get(k, 0) - l0['ctx'].get(k, 0) for k in keys}
+    lx = [x for x in l1['xblock'][:l1['xcount']] if x]
+    info.append(f'after the reload + buy: MktCtx {l1["ctx"]} (delta {d}); wage cache team {l1["xteam"]:#x} count '
+                f'{l1["xcount"]} {lx}')
+    check(d['hbuy'] == 1 and d['hmiss'] == 0 and l1['ctx'].get('trrc', 0) == 0,
+          f'the buy: hbuy +{d["hbuy"]}, hmiss +{d["hmiss"]}, trrc {l1["ctx"].get("trrc")}', errs)
+    check(d['xwage'] >= 1, f'xwage +{d["xwage"]}: the wage cache was not rebuilt from the bits after the reload', errs)
+    check(l1['xteam'] == word and sorted(lx) == sorted(ext),
+          f'after the reload: wage cache team {l1["xteam"]:#x} names {lx} != the job\'s extras {ext}', errs)
+    we = [(i, j['wages'][i], l1['wages'][i]) for i in range(16, n) if j['slots'][i] and l1['slots'][i] == j['slots'][i]]
+    check(all(a == c for _, a, c in we), f'extras\' wages changed across save + load: {we}', errs)
+    nb = [i for i in range(32) if l1['slots'][i] and l1['slots'][i] not in j['slots']]
+    info.append(f'extras\' wages {[(j["slots"][i], a) for i, a, _ in we]}; bought {[(l1["slots"][i], l1["wages"][i]) for i in nb]}')
+    check(len(nb) == 1 and l1['wages'][nb[0]] > 0 and l1['slots'][nb[0]] not in lx,
+          f'the bought player {nb}: not one new slot with a wage, or counted as an extra', errs)
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
 def mkt_h3_world():
     """4.3 h3 H3-file in a World 2026-27 career (MC 15-16/11): MKT_TEST build, a new career REALISTICO (MKT_TEAM),
     saved, then the career played on (advance) through the first league match played for real (W8485_REALPLAY on the

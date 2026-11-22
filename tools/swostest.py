@@ -4762,21 +4762,30 @@ def zone_colours():
     langs = os.environ.get('ZONES_LANGS')              # 'en=DIR,fr=DIR,de=DIR': full 2026-27 builds whose ITALIAN.EXE is
     for item in (langs.split(',') if langs else []):    # that language's exe: Italy's and Germany's tables, the keys
         lang, d = item.split('=', 1)                    # being the exe language's titles
-        menu = {'en': ['CAREER', 'CHOOSE TEAM', 'CLASSIC CAREERS', 'WORLD 2026-27', 'EUROPE'],
-                'fr': ['CARRIERE', 'CHOISIR UNE EQUIPE', "CARR. D'ANTAN", 'MONDE 2026-27', 'EUROPE'],
-                'de': ['KARRIERE', '#10', 'KLASS. KARRIERE', 'WELT 2026-27', 'EUROPA']}[lang]
+        menu = {'en': ['CAREER', 'CHOOSE TEAM', 'EUROPE'],            # (4.2: the default world is 2026-27 in every mode - CHOOSE TEAM
+                'fr': ['CARRIERE', 'CHOISIR UNE EQUIPE', 'EUROPE'],   #  opens its list at once: no CLASSIC CAREERS / WORLD step; probed
+                'de': ['KARRIERE', '#10', 'EUROPA']}[lang]            #  on REL42rc4n en / fr / de)
         view = {'en': 'VIEW COMPETITIONS', 'fr': 'AFFICHER COMPET.', 'de': 'WETTBWRBE ANZEIGN'}[lang]
         sys.path.insert(0, os.path.join(ROOT, 'tools'))
         import zones
         L = zones.LABELS[lang]
         cases = ((({'en': 'ITALY', 'fr': 'ITALIE', 'de': 'ITALIEN'}[lang], 'SERIE A', 'INTER'),
-                  ['lb'] * 4 + ['gr', 'db'] + ['pl'] * 11 + ['gy'] * 3, [L['cl'], L['el'], L['conf'], L['down']]),
+                  ['lb'] * 4 + ['gr', 'db'] + ['pl'] * 10 + ['or'] * 2 + ['gy'] * 2,   # (4.2 data: Serie A's relegation play-out
+                  [L['cl'], L['el'], L['conf'], L['po'], L['out'], L['down']]),        #  17th v 18th, the ita pack's 'playout' tie)
                  (({'en': 'GERMANY', 'fr': 'ALLEMAGNE', 'de': 'DEUTSCHLAND'}[lang], 'BUNDESLIGA', 'BAYERN|BAYERN MUNICH'),
                   ['lb'] * 4 + ['gr', 'db'] + ['pl'] * 9 + ['or'] + ['gy'] * 2,
                   [L['cl'], L['el'], L['conf'], L['out'], L['down']]))
         for path, want_l, leg_l in cases:
             with Session(f'zone_colours_{lang}_' + path[1].split()[-1].lower(), d, {}, 'dump:2', 1500) as s:
                 s.wait()
+                for _ in range(6):                      # (a harness run's SETUP.DAT starts on the 1996-97 world: the world button
+                    wb = next((x for x in s.screen().texts() if re.match(r'(WORLD|WELT|MONDE|EUROP[EA] 1984)', x)), None)
+                    if wb and '2026' in wb:             # cycles 1996-97 > EUROPE 1984-85 > ... > 2026-27; fire until it reads 2026-27)
+                        break
+                    if wb is None or press(s, s.screen(), wb, 3) is None:
+                        return False, f'{lang}: no world button ({s.screen().texts()[:12]})'
+                else:
+                    return False, f'{lang}: the world button never read 2026-27 ({s.screen().texts()[:12]})'
                 for t in menu + list(path):
                     if t.startswith('#'):
                         walk(s, int(t[1:]), 3)

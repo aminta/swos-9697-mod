@@ -3731,6 +3731,48 @@ def test_mktbin_jobrc():
                   f'{f["fail_r"]} = jobrc {f["fail_rc"]}; red twin FAILs: ' + ' | '.join(rbad))
 
 
+
+def _asize_vec(U):
+    """MC 22/11 (the free tail's wrap): mkt_start rounds the arena's size down to 16, so a free tail's start
+    (used + 15) & ~15 never passes size and the free checks (mkt_hmatch's scratch, the sweep, mkt_tail) never wrap.
+    Vector: a fresh _Trade (the arena as mkt_start made it: SM_MEM_BUDGET - at, at data-dependent), a.used = a.size
+    (full, legal) -> mkt_job_begin's reconciliation must find no room (MKT_E_ROOM). Returns (facts, failed)"""
+    import mkthook
+    MKT_E_ROOM = -5
+    U.start()
+    aa = U.x + mkthook.ctx_off('a')['a']
+    size = struct.unpack('<I', U.h.rd(aa + 4, 4))[0]
+    f, bad = {'size': size, 'mod16': size % 16}, []
+    if size % 16:
+        bad.append(f'the arena\'s size {size} is not a multiple of 16 ({size % 16} over)')
+    U.h.uc.mem_write(aa + 8, struct.pack('<I', size))                # (a.used = a.size: no byte free)
+    try:
+        r = U.h.call(U.S['mkt_job_begin'], U.pct, U.tw(U.old))
+        r = r - (1 << 32) if r >= 1 << 31 else r
+    except Exception as ex:                                         # (the red twin may write past the block)
+        r = f'fault {type(ex).__name__}'
+    f['r'] = r
+    if r != MKT_E_ROOM:
+        bad.append(f'a full arena (used = size {size}): mkt_job_begin {r} (want {MKT_E_ROOM})')
+    return f, bad
+
+
+def test_mktbin_asize():
+    """MC 22/11 (latent: a.size - ((used + 15) & ~15) unsigned wraps to a huge free count when the rounded used passes a
+    size that is not a multiple of 16): mkt_start rounds a.size down to 16 at the arena's setup, the one cause; the
+    three free checks stay as they are. Vector (_asize_vec): the arena's size % 16 == 0 and a full arena -> MKT_E_ROOM.
+    Red twin -DMKT_RED_ASIZE (no rounding: the size as SM_MEM_BUDGET - at gives it) FAILs - provided that size is not
+    a multiple of 16 with this data (checked: else the vector is lost and the test says so)"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    f, bad = _asize_vec(_Trade())
+    assert not bad, ('arena size', f, bad)
+    r, rbad = _asize_vec(_Trade(red='-DMKT_RED_ASIZE'))
+    assert r['mod16'], ('vector lost: the unrounded arena size is a multiple of 16 with this data', r)
+    assert rbad, ('red twin -DMKT_RED_ASIZE passes', r)
+    return True, (f'arena size {f["size"]} (% 16 = 0), full -> {f["r"]}; red twin (size {r["size"]}, % 16 = '
+                  f'{r["mod16"]}) FAILs: ' + ' | '.join(rbad))
+
 def test_mktbin_xwage():
     """MC 22/11 (the extras' wage after a .CAR reload): mkt_job_end flags the job's extras (careerTeam 16..: SmPlayer.flags
     SM_F_HOST, NAME.MKT keeps it); xtra_wage's re-read from the XTRA file (exe: mkt_xwr_s on its `call xtra_read`) ->

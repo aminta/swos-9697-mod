@@ -175,8 +175,8 @@ static int mkt_hmatch(const uint8_t *ct, uint32_t release)
         return 0;
     pid = (uint32_t *)(x->a.base + ((x->a.used + 15) & ~15u));   /* (the scratch: the arena's free tail, as the
                                            sweep's - a job change may come with a league leg open: SmLeague is saved) */
-    if (x->a.size - (uint32_t)((uint8_t *)pid - x->a.base) < (4u + MKT_PL) * SM_SQUAD_CAP)
-        return MKT_E_ROOM;
+    if (x->a.size - (uint32_t)((uint8_t *)pid - x->a.base) < (4u + MKT_PL) * SM_SQUAD_CAP)   /* (a.size % 16 == 0: */
+        return MKT_E_ROOM;                                                           /*  mkt_start, no wrap) */
     rec = (uint8_t *)(pid + SM_SQUAD_CAP);
     r = mkt_records(x->w.human - 1u, &where, pid, rec, &got);
     for (n = r > 0 ? (uint32_t)r : 0, s = 0; s < SM_MKT_HPID; s++) {
@@ -695,7 +695,7 @@ int mkt_sweep(uint8_t *const *rec, uint32_t n, const uint8_t *ct, uint32_t fresh
     if (n > MKT_SW_MAX)
         n = MKT_SW_MAX;
     z = x->a.base + ((x->a.used + 15) & ~15u);
-    nz = x->a.size - (uint32_t)(z - x->a.base);
+    nz = x->a.size - (uint32_t)(z - x->a.base);    /* (no wrap: mkt_start keeps a.size a multiple of 16) */
     if (nz < n * (8 + sizeof(MktCut)))
         return x->swrc = MKT_E_ROOM;        /* (never: the arena keeps >= SM_ARENA_MAX - its live part) */
     E = (uint32_t *)z, K = E + n, cut = (MktCut *)(K + n);
@@ -897,7 +897,8 @@ int mkt_job_end(const uint8_t *ct)
 static uint32_t *mkt_tail(MktCtx *x)    /* the resolver's scratch (pids + records): the arena's free tail, as hpid's */
 {
     uint32_t *pid = (uint32_t *)(x->a.base + ((x->a.used + 15) & ~15u));
-    return x->a.size - (uint32_t)((uint8_t *)pid - x->a.base) < (4u + MKT_PL) * SM_SQUAD_CAP ? 0 : pid;
+    return x->a.size - (uint32_t)((uint8_t *)pid - x->a.base) < (4u + MKT_PL) * SM_SQUAD_CAP ? 0 : pid;  /* (no wrap: */
+                                                                                /*  a.size % 16 == 0, mkt_start) */
 }
 
 /* mkt_h3_xtra(e) (MC 21/11 item 3: an XTRA player SmWorld moved away must not show twice): e = an XTRA block cache entry

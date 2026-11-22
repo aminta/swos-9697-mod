@@ -297,6 +297,12 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
     MKT_TICK(4);
     if (abi->arena_init(&x->a, m + at, SM_MEM_BUDGET - at))
         FAIL;
+#ifndef MKT_RED_ASIZE
+    x->a.size &= ~15u;                  /* (MC 22/11: the arena's size a multiple of 16, so a free tail's start */
+#endif                                  /*  (used + 15) & ~15 <= size always - the free checks never wrap) */
+#if defined(MKT_RED_ASIZE) && defined(MKT_SITES)
+#error "MKT_RED_ASIZE: the host test's red twin of the arena size invariant, never in an exe"
+#endif
     MKT_TICK(5);
     ag = mkt_item.ageing & 1 ? SM_AGEING_SI : SM_AGEING_NO;   /* (the .CAR's MKT0 byte: the one home; ABI 7: never UNSET) */
     if (season) {                       /* (a fresh market: the human found in the club map) */

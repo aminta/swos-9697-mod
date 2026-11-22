@@ -44,7 +44,8 @@
          youth renewal for NO = think-only idea, internal/cpumarket/giants/YOUTH-NO-IDEA.md
      [~] each country's own transfer windows (row 13, MC 22/11): window instances by home group, a club follows its
          home's windows (Q9 CHOSEN: clubs register with their FA), homes without pack windows the default ones
-         (engine ABI 9 + oracle 82b3150; hooks to come)
+         (engine ABI 9 + oracle 82b3150; hooks to come); one CPU move a player per window of his club's country, a
+         free agent at any begin (CHOSEN, MC 22/11: no club, no federation; twin test_row13_moved_other_window)
      [ ] 1996-97 ages from benefactor_r's table (OpenSWOS Career+ fork; measure only, internal/ages9697): credit in
          README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it -->
 ## English
@@ -62,7 +63,8 @@ A computer club buys and sells only while its country's transfer windows are ope
 federation: a European summer window and a South American one run at different times, side by side. A club follows
 the windows of its own country even when it plays in another country's league (clubs register with their own
 federation: our choice). Clubs of countries without a league in the game follow the standard summer and January
-windows.
+windows. A player the computer has bought cannot move again until his new club's country opens its next window; a
+free agent can sign in any country's window (he belongs to no federation: our choice).
 
 #### A new row when you start a career: CPU MARKET
 When you start a new career, the screen with your name and START CAREER AS has a new row, **CPU MARKET**, with three
@@ -171,7 +173,9 @@ Una squadra del computer compra e vende solo mentre sono aperte le finestre di m
 2026-27 di ogni federazione: una finestra estiva europea e una sudamericana vanno in momenti diversi, una accanto
 all'altra. Una squadra segue le finestre del proprio paese anche se gioca nel campionato di un altro (le squadre sono
 iscritte alla propria federazione: è una nostra scelta). Le squadre dei paesi senza un campionato nel gioco seguono le
-finestre normali, estiva e di gennaio.
+finestre normali, estiva e di gennaio. Un giocatore comprato dal computer non può cambiare di nuovo squadra finché il
+paese del suo nuovo club non apre la finestra successiva; uno svincolato può firmare nella finestra di qualsiasi paese
+(non appartiene a nessuna federazione: è una nostra scelta).
 
 #### Una riga nuova quando inizi una carriera: MERCATO CPU
 Quando inizi una nuova carriera, la schermata con il tuo nome e INIZIA CARRIERA COME ha una riga nuova, **MERCATO

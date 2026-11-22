@@ -358,6 +358,41 @@ def test_row13_moved_twin():
     print(f'    {nb} buys over {ng} begins, none again before his home\'s begin; red: {len(rbad)} breaks')
 
 
+def test_row13_moved_other_window():
+    """row 13, the 403c20 bug's twin (MC 22/11): a player bought into an AAA club in a winter window (moved_w = that
+    window's wno) stays blocked in a later summer window of a group without AAA - find() reads the flag (moved_w !=
+    -1), not the window number (the bug: moved_w == wno let him go again). Control: the same call with the flag
+    cleared finds him, so the flag alone decides."""
+    import copy
+    import tempfile
+    import mksample
+    d = tempfile.mkdtemp()
+    mksample.main(d)
+    w = O.World(1, 'calm', d)
+    sel = next(c for c in w.clubs if c.country == 'AAA' and len(c.players) > I.SQUAD_MIN + 4)
+    p = max((w.players[x] for x in sel.players if w.players[x].role != 'G'
+             and sel.rc[w.players[x].role] > I.ROLE_MIN[w.players[x].role]), key=lambda q: q.q)
+    p.moved_w = 2 * 1 + 1                           # (bought in season 1's winter window: wno 3)
+    oc = next(c for c in w.clubs if c.country == 'CCC' and len(c.players) > I.SQUAD_MIN + 4)
+    fa = w.players[oc.players[-1]]                  # (a free agent the human released: MOVED too)
+    w.rem(oc, fa.id)
+    fa.club, fa.moved_w = O.FA, 3
+    win = w.window_begin('summer', 2 * 2, frozenset({'BBB'}), w.hidx['BBB'])
+    assert p.moved_w == 3, 'the BBB group cleared an AAA player'
+    assert fa.moved_w == -1, 'CHOSEN (MC 22/11): a free agent (no club, no federation) is cleared at every begin'
+    buyer = next(c for c in w.clubs if c.country == 'BBB' and not w.is_h(c.idx))
+    buyer.cash = 10 ** 9
+    got = []
+    for flag in (3, -1):
+        p.moved_w = flag
+        r = w.find(copy.deepcopy(win.rng), buyer, p.role, 0, 1 << 20, [p], [-p.q], {p.id}, win.wno)
+        got.append(r[0])
+    assert got[0] is None, 'a player moved in another window bought again before his home group begins'
+    assert got[1] is p, ('control: with the flag cleared he is found', got[1])
+    print(f'    pid {p.id} (AAA, q {p.q}) moved in window 3: blocked in BBB\'s summer window 4; found with the flag clear;'
+          f' free agent {fa.id} cleared at BBB\'s begin')
+
+
 if __name__ == '__main__':
     if not os.path.isdir(O.WORLD):
         sys.exit(f'SKIP: no World 2026-27 packs at {O.WORLD}')

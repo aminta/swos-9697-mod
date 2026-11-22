@@ -22666,6 +22666,109 @@ def purple_faces():
         nine(s, 'select_kits_roma')
     return not errs, '; '.join(errs + n9s) if errs else f'{t[0]}: faces {n4} px of entry 4 = {e4}; entry 9 px: ' + ', '.join(n9s)
 
+PINK_RGB = (60, 36, 48)
+
+
+def pink_team_file(b, edits, tag):
+    """TEAM.020 of build b with kits rewritten: edits = {club name: 10 kit bytes (type, shirt, stripes, shorts, socks
+    x 2)}; returns the saved path (for Session cars {'DATA/TEAM.020': path})"""
+    d = bytearray(open(os.path.join(b, 'DATA', 'TEAM.020'), 'rb').read())
+    seen = set()
+    for t in range(struct.unpack('>H', d[:2])[0]):
+        o = 2 + t * 684
+        n = bytes(d[o + 5:o + 22]).split(b'\0')[0].decode('latin-1')
+        if n in edits:
+            d[o + 26:o + 36] = bytes(edits[n])
+            seen.add(n)
+    assert seen == set(edits), (seen, edits)
+    path = os.path.join(WORK, 'saves', f'TEAM020_{tag}.BIN')
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, 'wb').write(d)
+    return path
+
+
+def pk_working(b):
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import re as _re
+    p = lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE'))
+    fp = _re.search(rb'\xbf....\xbe....\xb9\x0f\x00\x00\x00', p.le.obj_bytes(1), _re.S)
+    return p.target(1, fp.start() + 6)[1]
+
+
+def pk_play(s, errs, tag):
+    """from the friendly's pre-match menu: play; -> (marks, entry 12 RGB) in the match"""
+    for _ in range(22):
+        s.send('down dump:0.5')
+        if s.screen().selected == 9:
+            break
+    r = s.send('fire ' + 'fire:3 ' * 8 + 'dump:2')
+    check(r.outcome == 'dump', f'{tag}: match {r}', errs)
+    if r.outcome != 'dump':
+        return None, None
+    s.shot('pink_match_' + tag)
+    o2 = r.read(r.base2, 0x100000)
+    m = o2.find(b'PKMK')
+    marks = tuple(o2[m + 4:m + 6]) if m >= 0 else None
+    s._pk_shirts = tuple(o2[m + 6:m + 8]) if m >= 0 else None
+    return marks, tuple(r.read(r.base2 + s._pk_working + 36, 3))
+
+
+@scenario
+def pink_kits():
+    """4.3 pink (kit colour 11, MC 22/11 option A; Shaved): FIORENTINA in pink (its purple parts -> 11) at home:
+    (1) vs INTER: entry 12 pink in the match, marks (4, 0); (2) vs ROMA (maroon first kit): the kit choice gives one
+    of them the other kit (never pink vs maroon); (3) vs INTER in purple, both kits (every pair clashes): the 4.3
+    fallback, the team on the top half at kick-off keeps its colour in entry 12, the other one's is drawn in the
+    nearest standard colour (FIORENTINA on top: pink, INTER's purple blue; marks (4, 0)); (4) SELECT KITS:
+    editor entry 9 pink for FIORENTINA (pink first kit); a team with a purple first kit and a pink second kit shows
+    purple (the home kit wins), entry 12 the menus' maroon. Red twin: PINK_KITS_BUILD = a 4.2 build FAILs"""
+    b = os.environ.get('PINK_KITS_BUILD') or builds()['it']
+    working = pk_working(b)
+    errs, info = [], []
+    fio = (0, 11, 11, 2, 11, 0, 2, 2, 11, 2)      # pink plain shirt + white shorts + pink socks / white, pink shorts
+    inter_p = (0, 10, 10, 10, 10, 0, 10, 10, 10, 10)
+    mix = (0, 10, 10, 2, 10, 0, 11, 11, 2, 11)    # (4) INTER: purple first kit, pink second kit
+    cases = (('inter', {'FIORENTINA': fio}, 'INTER', True),
+             ('roma', {'FIORENTINA': fio}, 'ROMA', False),
+             ('fallback', {'FIORENTINA': fio, 'INTER': inter_p}, 'INTER', False),
+             ('mix', {'FIORENTINA': fio, 'INTER': mix}, 'INTER', True))
+    for tag, edits, away, editor in cases:
+        path = pink_team_file(b, edits, 'PINK_' + tag.upper())
+        with Session('pink_kits_' + tag, b, {'DATA/TEAM.020': path}, 'dump:3', 300, match=True) as s:
+            s._pk_working = working
+            s.wait()
+            italy_friendly(s, 'FIORENTINA', away)
+            if editor:
+                scr = walk(s, 68, 3)
+                e9 = tuple(s.result.read(s.result.base2 + working + 27, 3))
+                e12 = tuple(s.result.read(s.result.base2 + working + 36, 3))
+                s.shot('pink_editor_' + tag)
+                check(scr.entries[1][1] == 'FIORENTINA' and e9 == PINK_RGB and e12 == MAROON_MENU,
+                      f'{tag} editor {scr.entries[1][1]}: entry 9 {e9} (want pink), entry 12 {e12}', errs)
+                scr = walk(s, 1, 3)
+                e9 = tuple(s.result.read(s.result.base2 + working + 27, 3))
+                if tag == 'mix':                # (a plain INTER shows purple: no pink in its kits)
+                    check(e9 == PURPLE_RGB, f'mix editor INTER (purple first kit, pink second): entry 9 {e9} '
+                          f'(want purple: the home kit wins)', errs)
+                info.append(f'{tag} editor: entry 9 {e9}')
+                walk(s, 20, 3)
+            marks, e12 = pk_play(s, errs, tag)
+            info.append(f'{tag}: marks {marks} entry 12 {e12} shirts {s._pk_shirts}')
+            if marks is None:
+                continue
+            worn = marks[0] | marks[1]
+            if tag in ('inter', 'mix'):         # (marks: top / bottom half at kick-off, either team)
+                check(worn == 4 and e12 == PINK_RGB, f'{tag}: marks {marks}, entry 12 {e12} (want pink)', errs)
+            elif tag == 'roma':
+                check(worn in (2, 4) and (e12 == PINK_RGB) == (worn == 4), f'roma: marks {marks} entry 12 {e12} '
+                      f'(want one of pink / maroon only)', errs)
+            else:                               # the top team keeps its colour, the other one's is redrawn
+                want = {(4, 0): PINK_RGB, (1, 0): PURPLE_RGB}.get(marks)
+                check(want is not None and e12 == want, f'fallback: marks {marks} entry 12 {e12} (want (4, 0) pink '
+                      f'with FIORENTINA on top, (1, 0) purple with INTER on top)', errs)
+    return not errs, '; '.join(errs + info) if errs else 'pink in the match, editor and fallback; ' + '; '.join(info)
+
 @scenario
 def purple_manual():
     """3.3.2 (Marco): kits set by hand never put purple against maroon. Fiorentina-Roma with Roma forced into its maroon

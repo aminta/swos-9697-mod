@@ -862,8 +862,8 @@ class World:
             best, bq = [], -1
             for k in idx:
                 p = lst[k]
-                if p.club == RETIRED or p.club == c.idx or p.moved_w == wno or \
-                        self.is_h(p.club):
+                if p.club == RETIRED or p.club == c.idx or p.moved_w != -1 or \
+                        self.is_h(p.club):          # (C's SM_F_MOVED: set till a begin clears it - row 13)
                     continue
                 if p.club == FA:
                     price = self.val(p) * I.PRICE_FREE256 >> 8

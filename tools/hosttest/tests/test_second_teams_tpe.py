@@ -4,7 +4,8 @@ TAIPEI RESERVES (first team TAIPEI) and TAICHUNG ROCK 2 (first team TAICHUNG ROC
 division (top 0xFF), no play-off; the President FA Cup keeps them (the 2025 cup had both: Sunny Bank AC Taipei Reserves,
 Taichung Rock B); the engine's second-team table (mkseason.second_table) and zones' B-team table carry them, bteam knows the
 rules code, and the world's B-team count stays inside gplay.c's BQ_CAP (88: 2 bits per team in SEC_BQ's 22 bytes after the season byte).
-Data: W2627REL_DATA, else internal/world2526/world5tm-h3s7rl3 (and world5tm-h3s when present)."""
+Data: W2627REL_DATA, else internal/world2526/world5tm-h3s7rl3-supc (the 4.2 release data; MC 23/11: the older h3s / h3s7rl3
+snapshots predate the second_of column)."""
 import csv
 import os
 import sys
@@ -13,7 +14,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.normpath(os.path.join(HERE, '..', '..')))
 MAIN = os.path.expanduser('~/swos-mod')
 DATA = [os.environ['W2627REL_DATA']] if os.environ.get('W2627REL_DATA') else \
-    [d for d in (os.path.join(MAIN, 'internal', 'world2526', n) for n in ('world5tm-h3s', 'world5tm-h3s7rl3')) if os.path.isdir(d)]
+    [d for d in (os.path.join(MAIN, 'internal', 'world2526', n) for n in ('world5tm-h3s7rl3-supc',)) if os.path.isdir(d)]
 SECOND = {'taipeireserves': 'taipei', 'taichungrock2': 'taichungrock'}
 
 

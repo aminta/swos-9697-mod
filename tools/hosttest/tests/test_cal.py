@@ -112,3 +112,38 @@ def test_cal_season_end():
             if not (m['S'] <= e < m['S'] + 96) or (e - max(lu, r)) % 96:
                 bad.append(f'{cc}: end {e} ({src}), S {m["S"]}, league {lu}, reserved {r}')
     return not bad, '; '.join(bad[:5]) or f'{sum(kinds.values())} countries: {kinds}'
+
+
+def test_cal_window_groups_cap():
+    """row 13 (MC 22/11): the window groups (countries with the same kind / B' / E' in the career frame, place() clips
+    B to S - PROVISIONAL) open at once stay <= cal.WIN_OPEN_MAX (48), else cal.world refuses the world. Vectors: a
+    synthetic world of 49 countries with 49 different overlapping windows -> refused, 48 -> accepted; the real windows
+    (world5tm-403c20, if present) -> accepted with 43, and refused under a cap of 42 (red twin of the cap)"""
+    import cal
+
+    def synth(n):
+        return {f'c{i:02d}': {'S': 56, 'transfer': [('summer', 57 + i, 140, 'data'),        # (all open at 105..140)
+                                                     ('winter', 145, 146, 'data')]} for i in range(n)}
+    bad, facts = [], []
+    try:
+        cal.check_open(synth(49))
+        bad.append('49 groups open at once accepted')
+    except AssertionError as e:
+        facts.append(f'49 refused ({e})')
+    try:
+        facts.append(f'48 accepted ({cal.check_open(synth(48))})')
+    except AssertionError as e:
+        bad.append(f'48 refused: {e}')
+    if [g[3] for g in cal.groups(synth(3), 56)][:3] != [['c00'], ['c01'], ['c02']]:
+        bad.append('groups not in (B, first country) order')
+    real = os.path.join(MAIN, 'internal', 'world2526', 'world5tm-403c20')
+    if os.path.isdir(real) and os.path.isfile(EXE):
+        w = cal.world(real, EXE, check=False)
+        n = cal.check_open(w)
+        facts.append(f'403c20: {n} open at most, accepted')
+        try:
+            cal.check_open(w, n - 1)
+            bad.append(f'403c20 accepted under a cap of {n - 1}')
+        except AssertionError:
+            facts.append(f'refused under {n - 1}')
+    return not bad, '; '.join(bad) or '; '.join(facts)

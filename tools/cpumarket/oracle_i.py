@@ -142,6 +142,11 @@ class C:
         self.rc = Counter()
 
 
+class Win:
+    """row 13: one open window instance (the C module's SmWin record)"""
+    __slots__ = ('kind', 'wno', 'cset', 'g', 'rng', 'mv0', 'cap_n', 'cap', 'buyers', 'next', 'nmoves')
+
+
 class World:
     def __init__(self, seed, profile, world=WORLD, start=1, plan=None, revenue=None):
         self.seed = seed
@@ -161,7 +166,8 @@ class World:
         self.frozen = False                         # the career option "Invecchiamento NO" (C: SmWorld.frozen; Davide
         #   12/11, one switch for every club): no ageing, no retirement, no contract end, no youngsters; unsigned free
         #   agents still leave the pool (no draws). The windows trade as always.
-        self.mv_listed, self.win_mv0 = set(), 0     # (moves of listed players; the window's first move)
+        self.mv_listed, self.win_mv0 = set(), 0     # (moves of listed players; the oldest open window's first move)
+        self.wopen = []                             # row 13: the open window instances (Win), in begin order
         self.ygk = True                             # (youth_gk on; tests switch it off for the before / after proof)
         self.load(world)
         self.cidx = {cn: k for k, cn in enumerate(self.countries)}   # the country key (smw.py's league country index)
@@ -636,21 +642,47 @@ class World:
         return I.TRANSFER_SHARE256 * 256 // (256 + I.WAGE_K * max(0, r - I.WAGE_FREE256))
 
     def window(self, kind, wno):
-        rng = stream(self.seed, self.season, 'win', wno)
-        mv0 = len(self.moves)
-        self.win_mv0 = mv0
+        """a transfer window, whole: the every-country group (row 13) begun, stepped to its end and closed - v3i's
+        window, byte for byte"""
+        win = self.window_begin(kind, wno)
+        self.window_step(win, len(win.buyers))
+        return self.window_close(win)
+
+    def wgroup(self, c, win):
+        """club c is in window win's group: its own country's windows (MC 22/11 Q9: clubs register with their FA)"""
+        return win.cset is None or c.country in win.cset
+
+    def window_begin(self, kind, wno, cset=None, g=0):
+        """row 13 (MC 22/11): a window instance of the country group cset (None: every country, v3i's window; else a
+        set of country names, g its id = the smallest country index). Buyers: the group's clubs; sellers world-wide.
+        State the open instances share (Q3; one group = v3i exactly): arrivals / sold_starters reset for the group's
+        clubs only; the listed players and the role lists rebuilt world-wide at every begin (the listed cleared when
+        the last instance closes); moved_w = wno (one CPU move a player per (season, kind), whatever the group); the
+        undo chain from the oldest open instance's first move. Draws: stream(seed, season, 'win', wno) for the every-
+        country group (v3i's), stream(seed, season, 'winG', wno + (g << 16)) for a group (Q4 i)"""
+        win = Win()
+        win.kind, win.wno, win.cset, win.g = kind, wno, (None if cset is None else frozenset(cset)), g
+        win.rng = rng = stream(self.seed, self.season, 'win', wno) if cset is None else \
+            stream(self.seed, self.season, 'winG', wno + (g << 16))
+        win.mv0 = len(self.moves)
+        if not self.wopen:
+            self.win_mv0 = win.mv0
         prof = self.prof
-        cap_n = prof['arrivals'][kind]
+        win.cap_n = prof['arrivals'][kind]
+        keys = {c.level for c in self.clubs if self.wgroup(c, win)}
         st = defaultdict(list)
         for c in self.clubs:
-            st[c.level] += self.xi(c)
+            if c.level in keys:
+                st[c.level] += self.xi(c)
         cap = {}
         for k, v in st.items():
             v.sort()
             cap[k] = (v[min(len(v) - 1, I.LEVEL_CAP_PCT100 * len(v) // 100)] + I.LEVEL_CAP_MARGIN16, v[len(v) // 4])
+        win.cap = cap
         listed = set()
         for c in self.clubs:
-            c.arrivals, c.sold_starters = 0, 0
+            if self.wgroup(c, win):
+                c.arrivals, c.sold_starters = 0, 0
             if self.is_h(c.idx):
                 continue
             by = defaultdict(list)
@@ -660,31 +692,49 @@ class World:
                 ps.sort(key=lambda p: (self.age(p) < I.SURPLUS_AGE, p.q, p.id))
                 for p in ps[:max(0, len(ps) - I.TARGETS[r])]:
                     listed.add(p.id)
-        byrole = {r: sorted((p for p in self.players if p.club != RETIRED and p.role == r),
-                            key=lambda p: (-p.q, p.id)) for r in ROLES}
-        negq = {r: [-p.q for p in byrole[r]] for r in ROLES}
-        buyers = [c for c in self.clubs if not self.is_h(c.idx) and rng.chance(prof['active16'][kind])]
+        self.byrole = {r: sorted((p for p in self.players if p.club != RETIRED and p.role == r),
+                                 key=lambda p: (-p.q, p.id)) for r in ROLES}
+        self.negq = {r: [-p.q for p in self.byrole[r]] for r in ROLES}
+        buyers = [c for c in self.clubs if self.wgroup(c, win) and not self.is_h(c.idx)
+                  and rng.chance(prof['active16'][kind])]
         key = {c.idx: c.income * (I.BUYER_F0 + rng.below(I.BUYER_FN)) for c in buyers}
         buyers.sort(key=lambda c: (-key[c.idx], c.idx))
-        n_moves = 0
+        win.buyers, win.next, win.nmoves = buyers, 0, 0
         self.listed = listed
-        for i, c in enumerate(buyers):
+        self.wopen.append(win)
+        return win
+
+    def window_step(self, win, upto):
+        """the buyers of win up to `upto` (exclusive), each whole; the host's moves (self.human) before each"""
+        rng, wno, kind, buyers = win.rng, win.wno, win.kind, win.buyers
+        for i in range(win.next, min(upto, len(buyers))):
+            c = buyers[i]
             if self.human:
                 self.human(self, wno, i, len(buyers))
-            hi, lo25 = cap[c.level]
+            hi, lo25 = win.cap[c.level]
             for role, lo, why in self.needs(c, lo25):
-                if c.arrivals >= cap_n:
+                if c.arrivals >= win.cap_n:
                     break
-                p, price = self.find(rng, c, role, lo, hi, byrole[role], negq[role], listed, wno)
+                p, price = self.find(rng, c, role, lo, hi, self.byrole[role], self.negq[role], self.listed, wno)
                 if p is None:
                     continue
-                self.transfer(p, c, price, kind, why, wno, listed)
-                n_moves += 1
+                self.transfer(p, c, price, kind, why, wno, self.listed)
+                win.nmoves += 1
+            win.next = i + 1
+
+    def window_close(self, win):
+        """the rest of win's buyers, the host's last moves, the group's squad fixes; win leaves the open instances.
+        Returns (CPU moves, fills, all moves since its begin)"""
+        self.window_step(win, len(win.buyers))
         if self.human:
-            self.human(self, wno, len(buyers), len(buyers))
-        self.listed = set()
-        fills = self.fix_squads()
-        return n_moves, fills, len(self.moves) - mv0
+            self.human(self, win.wno, len(win.buyers), len(win.buyers))
+        self.wopen.remove(win)
+        if not self.wopen:
+            self.listed = set()
+        else:
+            self.win_mv0 = self.wopen[0].mv0
+        fills = self.fix_squads(win)
+        return win.nmoves, fills, len(self.moves) - win.mv0
 
     CPU_KINDS = ('summer', 'winter', 'summer-free', 'winter-free', 'release')
 
@@ -854,10 +904,10 @@ class World:
                 self.moves.append((self.season, 'release', 'squad-max', p.id, c.idx, FA, 0))
                 return
 
-    def fix_squads(self):
+    def fix_squads(self, win=None):
         fills = 0
         for c in self.clubs:
-            if self.is_h(c.idx):
+            if self.is_h(c.idx) or (win is not None and not self.wgroup(c, win)):
                 continue
             while len(c.players) > I.SQUAD_MAX:
                 self.release(c)

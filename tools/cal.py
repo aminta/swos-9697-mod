@@ -122,14 +122,59 @@ def window_at(wins, week):
     return None
 
 
+WIN_OPEN_MAX = 48                               # row 13 (MC 22/11): open window instances at most (the engine's
+                                                #   SM_WIN_OPEN_MAX; world5tm-403c20, the real windows: 43)
+
+
+def place(b, e, s):
+    """row 13 Q5 (PROVISIONAL - MC 22/11, Davide decides): window (b, e) of a country in the career's frame [s, s + 96)
+    by its E; B' = max(B, s): the weeks before s are the previous frame's end and no window (cal.py's own clip of B
+    to S). Returns (B', E')"""
+    e2 = s + (e - s) % 96
+    return max(e2 - (e - b), s), e2
+
+
+def groups(w, s):
+    """row 13: the window groups of world model w (world()) for a career whose season starts at week s: [(kind, B', E',
+    [countries])], countries in w's order (the country index), the groups in (B', first country) order - the engine
+    forms them at run time from CALW the same way"""
+    gs, order = {}, {cc: k for k, cc in enumerate(w)}
+    for cc, m in w.items():
+        for kind, b, e, _ in m['transfer']:
+            gs.setdefault((kind,) + place(b, e, s), []).append(cc)
+    return sorted(((k, b, e, ccs) for (k, b, e), ccs in gs.items()), key=lambda x: (x[1], order[x[3][0]]))
+
+
+def open_max(w):
+    """(the most window groups open in one week over every career start s of w's countries, that s, that week)"""
+    best = (0, None, None)
+    for s in sorted({m['S'] for m in w.values() if m['S'] is not None}):
+        n = [0] * 96
+        for _, b, e, _ in groups(w, s):
+            for x in range(b, e + 1):
+                n[x - s] += 1
+        k = max(range(96), key=lambda i: n[i])
+        best = max(best, (n[k], s, s + k), key=lambda t: t[0])
+    return best
+
+
+def check_open(w, cap=None):
+    """row 13 (MC 22/11): a world with more than WIN_OPEN_MAX groups open at once is refused"""
+    cap = WIN_OPEN_MAX if cap is None else cap
+    n, s, wk = open_max(w)
+    assert n <= cap, f'{n} transfer-window groups open at week {wk} (career start {s}), more than {cap}'
+    return n
+
+
 def country(pk, exe=None):
     """the whole model of one country: {'S', 'league', 'reserved', 'transfer'}"""
     return {'S': season_start(pk, exe), 'league': league_units(pk, exe), 'reserved': reserved(pk, exe),
             'transfer': transfer_windows(pk, exe), 'end': season_end(pk, exe)}
 
 
-def world(src, exe=None):
-    """{country id: country model} for a world snapshot dir (packs as <cc>/pack.json), as fport.world"""
+def world(src, exe=None, check=True):
+    """{country id: country model} for a world snapshot dir (packs as <cc>/pack.json), as fport.world; check: refuse a
+    world past WIN_OPEN_MAX open window groups (row 13)"""
     out = {}
     for cc in sorted(os.listdir(src)):
         f = os.path.join(src, cc, 'pack.json')
@@ -137,6 +182,8 @@ def world(src, exe=None):
             pk = json.load(open(f))
             pk['dir'] = os.path.join(src, cc)
             out[cc] = country(pk, exe)
+    if check:
+        check_open(out)
     return out
 
 

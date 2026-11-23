@@ -133,3 +133,60 @@ uint32_t dbo_apply(uint8_t *team, uint32_t len, uint32_t world, const uint8_t *o
         miss += dbo_apply_rec(team + 2 + r * DBO_TEAM, world, ovl);
     return miss;
 }
+
+#ifdef DBO_EXE
+/* ---- db_ovl: the exe link (dbedx.py; dbedit-screen-43.md section 14, dbedit-h3-link.md sections 2-7) ----
+   LoadTeamFile's TEAM.nnn read -> [ri_load] -> [s7_load] -> SETGLOBALS -> db_ovl (LAST): the overlay in DBO_BUF on the
+   records just read into teamFileBuffer, keyed on each record's own (file +0, ordinal +1). State in swe.c's .bss. */
+extern uint8_t DBO_BUF[];               /* swe.c (-DDBO_BUF_SZ): the overlay file as read, header + entries */
+extern uint16_t DBO_N;                  /* valid entries (0 = none / refused: the one compare of the common path) */
+extern uint32_t DBO_MISS;               /* guard misses since the start (the harness reads it) */
+extern uint8_t DBO_RAW;                 /* != 0: the editor's pristine read (db_raw) - no overlay */
+extern uint8_t DBO_KCPROBE;             /* != 0: KC50's step 1 reads team files (kc_probe) - no overlay */
+extern uint8_t TEAMBUF[];               /* teamFileBuffer */
+extern uint8_t TEAMNAME[];              /* "data/team.nnn" (careerworld w_ns_stem rewrites +5..+8: tmwN) */
+#ifdef DBO_WTPHYS
+extern uint8_t WTPHYS;                  /* careerworld w_tfile: the physical file just read */
+#endif
+#ifdef DBO_MKT
+int mkt_owns(const uint8_t *t);         /* mkth3.c (43-age): a world club the market owns -> skip */
+#endif
+
+/* the world of the file just read: tmwN -> N; a 'team' file >= 101 -> the base world (DBO_BASEW, the build's lowest
+   career world; none in a 1996-97 build); else 1996-97 (0). -> the overlay's world byte, or 0xFF: no entries apply. */
+static uint32_t dbo_world(void)
+{
+    uint32_t w = 0;
+    if (TEAMNAME[5] == 't' && TEAMNAME[6] == 'm' && TEAMNAME[7] == 'w')
+        w = TEAMNAME[8] - '0';
+#if defined(DBO_WTPHYS) && defined(DBO_BASEW)
+    else if (WTPHYS >= 101)
+        w = DBO_BASEW;
+#endif
+    return w == 0 ? 0 : w == 5 ? 1 : 0xFF;
+}
+
+void db_ovl(void)
+{
+    uint32_t w, cnt, r;
+    if (!DBO_N || DBO_RAW || DBO_KCPROBE)
+        return;
+    w = dbo_world();
+    if (w == 0xFF)
+        return;
+    cnt = (uint32_t)TEAMBUF[0] << 8 | TEAMBUF[1];
+    for (r = 0; r < cnt; r++) {
+        uint8_t *t = TEAMBUF + 2 + r * DBO_TEAM;
+#ifdef DBO_MKT
+        if (mkt_owns(t))
+            continue;
+#endif
+        DBO_MISS += dbo_apply_rec(t, w, DBO_BUF);
+    }
+}
+
+#ifndef DBO_HOST                        /* (test_dbovl_link compiles db_ovl on the host: no stub there) */
+void DBO_PREV(void);                    /* the call's previous target: ripool's ri_load, or SetLoadedTeamsGlobalNumbers */
+__asm__(".globl db_ovl_hook\ndb_ovl_hook:\n\tcall DBO_PREV\n\tpushfl\n\tpushal\n\tcall db_ovl\n\tpopal\n\tpopfl\n\tret\n");
+#endif
+#endif

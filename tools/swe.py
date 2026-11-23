@@ -334,6 +334,9 @@ def patch(p):
     import fpad
     if fpad.on():                                   # 4.2 fixture port P2: fpad.c's state (FP_PORT, FP_ST) in .bss
         flags += (f'-DFPORT_ON={fpad.PORT_SIZE}', f'-DFP_ST_SZ={fpad.ST_SIZE}', f'-DFP_SAVE_SZ={fpad.SAVE_SIZE}', f'-DFP_ML_SZ={fpad.ML_N * fpad.ML_SIZE}')
+    import dbedx
+    if dbedx.on():                                  # 4.3 DATABASE editor: dbovl.c's state (DBO_BUF ...) in .bss
+        flags += (f'-DDBO_BUF_SZ={dbedx.BUF_SZ}',)
     import frnd
     if frnd.on():                                   # 4.2 friendlies: frstep.c's FRSS slice buffer (FR_BUF)
         flags += (f'-DFRND_BUF={frnd.BUFSZ}',)

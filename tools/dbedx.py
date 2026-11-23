@@ -1,0 +1,60 @@
+"""4.3 DATABASE editor, the exe side (Shaved; dbedit-screen-43.md section 14, dbedit-h3-link.md sections 2-7).
+
+Step 2 of section 14: db_ovl, the load link. tools/dbovl.c (the one copy of the reader / apply core, C == dbedit.py) is
+linked into obj4's DBED band (swreg.DBED_AT..DBED_END); its state (DBO_BUF, DBO_N, DBO_MISS, DBO_RAW, DBO_KCPROBE) is
+swe.c's .bss (-DDBO_BUF_SZ, swe.py). LoadTeamFile's TEAM.nnn `call SetLoadedTeamsGlobalNumbers` (ripool._load_site) gets
+db_ovl_hook, installed LAST: it calls the previous target (ripool's ri_load or the game's routine), then db_ovl.
+DBEDIT=1 only (test builds) until the editor ships; a build without it has no byte of this.
+"""
+import os
+import re
+import struct
+
+BUF_SZ = 16 + 384 * 44                  # DBO_BUF: header + cap 384 entries (MC 23/11)
+FLOOR = 512                             # DBED band: bytes left at link (MC 23/11)
+LABELS = {}
+ROOTS = ('db_ovl_hook', 'dbo_read', 'dbo_apply_rec')
+
+
+def on():
+    return os.environ.get('DBEDIT') == '1'
+
+
+def patch(p, swe_labels):
+    """db_ovl in DBED + the hook; call after every other module on the LoadTeamFile site (ripool, s7swap). Returns the
+    end, or None (DBEDIT off)."""
+    if not on():
+        return None
+    import careerworld
+    import cobj
+    import mkseason
+    import ripool
+    import swreg
+    at, lim = swreg.DBED_AT, swreg.DBED_END
+    assert not any(p.get(4, at, lim - at)), 'dbedx: obj4 DBED band not free'
+    call, _, teambuf, _ = ripool._load_site(p)
+    assert p.get(1, call, 1) == b'\xe8', 'dbedx: the LoadTeamFile site is not a call'
+    d2 = p.le.obj_bytes(2)
+    k = d2.find(b'data/team.nnn\0')
+    assert k > 0 and d2.find(b'data/team.nnn\0', k + 1) < 0, 'dbedx: data/team.nnn'
+    ext = {'DBO_PREV': p.call_target(1, call), 'TEAMBUF': teambuf, 'TEAMNAME': (2, k)}
+    for n in ('DBO_BUF', 'DBO_N', 'DBO_MISS', 'DBO_RAW', 'DBO_KCPROBE'):
+        ext[n] = swe_labels[n]
+    flags = ['-Oz', '-fno-zero-initialized-in-bss', '-DDBO_EXE']
+    if 'WTPHYS' in careerworld.LABELS and mkseason.worlds():
+        ext['WTPHYS'] = (1, careerworld.LABELS['WTPHYS'])
+        flags += ['-DDBO_WTPHYS', f'-DDBO_BASEW={mkseason.ns_base()}']
+    obj = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dbovl.c'), flags, sections=True)
+    syms, end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4, roots=ROOTS)
+    assert bss == 0, ('dbovl.c: no .bss of its own (its state is swe.c\'s)', bss)
+    assert lim - end >= FLOOR, ('dbedx: the DBED band floor (512 B free, MC 23/11)', hex(end), hex(lim))
+    if p.rel_target(1, call + 1):
+        p.remove(1, call + 1)
+    p.branch(1, call, 0xE8, *syms['db_ovl_hook'][:2], n=5)
+    LABELS.clear()
+    LABELS.update(syms)
+    LABELS['ext'] = ext
+    print(f'exe: DATABASE editor db_ovl (4.3, DBEDIT=1): obj4+{at:#x}..{end:#x} ({lim - end} B left in DBED); '
+          f'LoadTeamFile obj1+{call:#x} -> db_ovl_hook (after {ext["DBO_PREV"]}); state in swe.c .bss DBO_BUF '
+          f'{swe_labels["DBO_BUF"]} ({BUF_SZ} B)' + (f'; base world {mkseason.ns_base()}' if 'WTPHYS' in ext else ''))
+    return end

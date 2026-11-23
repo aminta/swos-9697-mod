@@ -433,6 +433,9 @@ def patch_exe(src, dst, remap, lang='it'):
     import stars                                       # 4.3 custom-team STARS editor (MC 19/11): obj4 STARS band, STARS=1 only
     if stars.on():
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.STARS_END // 0x1000))
+    import dbedx                                       # 4.3 DATABASE editor's db_ovl (DBEDIT=1 only): obj4 DBED band
+    if dbedx.on():
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.DBED_END // 0x1000))
     import s7swap
     if s7swap.on():                                    # 4.2 S7: s7_load reads the two league files (the file layer)
         swe.SWEFILE = True
@@ -1202,6 +1205,8 @@ def patch_exe(src, dst, remap, lang='it'):
     kits.patch(p)
     import stars                                 # 4.3 STARS editor (obj4 STARS band; STARS=1 only, never in a 4.2 build)
     stars.patch(p)
+    import dbedx                                 # 4.3 DATABASE editor's db_ovl (obj4 DBED band; DBEDIT=1 only): LAST on
+    dbedx.patch(p, swe.LABELS)                   # LoadTeamFile's SETGLOBALS chain (after ripool / s7swap)
     if R17_ON[0]:
         import r17                               # 4.2 the row-17 hint ("+13"), after benchx (its counts) and kits
         r17.patch(p)

@@ -37,6 +37,12 @@ A1G = dict(A1, E2=(0x32000, 0x39000), SP_METER=(0x39000, 0x3B000), DIFF_TC=(0x3B
            PRESS2_TC=(0x3D000, 0x3D800), CDKN=(0x3E000, 0x40000))
 A1G_TEST_REGION = 0x39000
 A1_SPARE = (0x2F200, 0x2FC00)           # the 4.3 release spare: the next 4.3 band takes it before anything shifts
+# A1K (MC 23/11, kitcolours50-k0.md ruling (c)): the 4.3 tail GKSK | KC50 0x2F800..0x2FF00 | DBED 0x2FF00..0x30C00, the 5.0
+# reservations +0x1000 (SWST 0x30C00..0x32000, NTPORT, E2 ending at TEST_REGION 0x39000), the test bands as A1G (CDKN AT BSS_AT)
+A1K = dict(A1G, GKSK=(0x2F200, 0x2F800), KC50=(0x2F800, 0x2FF00), DBED=(0x2FF00, 0x30C00), SWST=(0x30C00, 0x32000),
+           NTPORT=(0x32000, 0x33000), E2=(0x33000, 0x39000))
+A1K_TEST_REGION = 0x39000
+KC_BANDS = ('KC50', 'DBED')             # (the A1 / A1G models predate them: dropped there)
 
 
 def bands(g):
@@ -63,6 +69,9 @@ def bands_check(g, nested=NESTED):
 
 def a1_model(g, plan=None, tr=A1_TEST_REGION):
     m = dict(g, TEST_REGION=tr)
+    if plan is not A1K:
+        for k in KC_BANDS:
+            m.pop(k + '_AT', None), m.pop(k + '_END', None)
     for k, (a, e) in (plan or A1).items():
         m[k + '_AT'], m[k + '_END'] = a, e
     return m
@@ -88,6 +97,15 @@ def test_swreg_bands():
     a1g = a1_model(g, A1G, A1G_TEST_REGION)                      # the swgrp growth, at the NTPORT link
     assert bands_check(a1g) == [] and a1g['DIFF_TC_END'] + 0x200 <= a1g['DRP8D_TC_AT'], bands_check(a1g)
     assert a1g['SP_METER_AT'] == a1g['TEST_REGION'] == a1g['E2_END'] and a1g['CDKN_END'] == a1g['BSS_AT']
+    a1k = a1_model(g, A1K, A1K_TEST_REGION)                     # KC50 + DBED, the 5.0 reservations +0x1000 (MC 23/11)
+    assert bands_check(a1k) == [], bands_check(a1k)
+    assert (a1k['GKSK_END'], a1k['KC50_END'], a1k['DBED_END']) == (a1k['KC50_AT'], a1k['DBED_AT'], a1k['SWST_AT']) and \
+        a1k['SWST_END'] - a1k['SWST_AT'] == 0x1400 and a1k['SWST_END'] % 0x1000 == 0 and \
+        a1k['SP_METER_AT'] == a1k['TEST_REGION'] == a1k['E2_END'] and a1k['CDKN_END'] == a1k['BSS_AT']
+    red = dict(a1k, KC50_END=0x30000)                           # KC50 past its 0x700 into DBED
+    assert any('KC50' in b and 'DBED' in b for b in bands_check(red)), bands_check(red)
+    red = dict(a1k, SWST_AT=0x30800, SWST_END=0x31C00)          # the 5.0 block not moved: SWST inside DBED
+    assert any('DBED' in b and 'SWST' in b for b in bands_check(red)), bands_check(red)
     a1 = a1_model(g)
     assert bands_check(a1) == [], bands_check(a1)
     assert a1['DIFF_TC_END'] + 0x200 <= a1['DRP8D_TC_AT'], 'TCX overflow'
@@ -105,11 +123,14 @@ def test_swreg_bands():
     carried = 'NTPORT_AT' in g                                  # a tree with the A1 block: exactly A1's values
     if carried:
         have = {k: (g[k + '_AT'], g[k + '_END']) for k in A1 if k + '_AT' in g}
-        P, tr = (A1G, A1G_TEST_REGION) if have.get('E2') == A1G['E2'] else (A1, A1_TEST_REGION)
+        have.update({k: (g[k + '_AT'], g[k + '_END']) for k in A1K if k not in A1 and k + '_AT' in g})
+        P, tr = ((A1K, A1K_TEST_REGION) if have.get('E2') == A1K['E2'] else (A1G, A1G_TEST_REGION) if have.get('E2') == A1G['E2']
+                 else (A1, A1_TEST_REGION))
         assert have == {k: P[k] for k in have}, {k: (hex(v[0]), hex(v[1])) for k, v in have.items() if v != P[k]}
         assert g['TEST_REGION'] == tr and {'COS4', 'SWST', 'NTPORT', 'E2'} <= set(have), sorted(have)
-    return True, (f'{len(bs)} bands disjoint (6 sub-bands) under BSS_AT {g["BSS_AT"]:#x}; 6 red twins; A1 + A1G (swgrp) models OK'
-                  + (f'; this tree carries {"A1G" if g.get("E2_END") == A1G["E2"][1] else "A1"} exactly' if carried
+    which = 'A1K' if g.get('E2_AT') == A1K['E2'][0] else 'A1G' if g.get('E2_END') == A1G['E2'][1] else 'A1'
+    return True, (f'{len(bs)} bands disjoint (6 sub-bands) under BSS_AT {g["BSS_AT"]:#x}; 8 red twins; A1 + A1G (swgrp) + A1K (KC50 / DBED) models OK'
+                  + (f'; this tree carries {which} exactly' if carried
                      else '; this tree is pre-A1'))
 
 

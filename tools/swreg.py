@@ -25,7 +25,7 @@ id WMENU + 0 (mkseason: the 1996-97 game's entry in their STORICO box). Presets 
 import struct
 
 REG_AT = 0x1800                         # obj4: swe.c's code + data below it, the manifest up to the object end
-TEST_REGION = 0x38000                   # obj4 test-only bands from here (MC A1 ruling 22/11, was 0x30000): SP_METER 0x38000..0x3A000,
+TEST_REGION = 0x39000                   # (MC 23/11 KC50 / DBED: the 5.0 reservations + the test region +0x1000, was 0x38000) obj4 test-only bands from here (MC A1 ruling 22/11, was 0x30000): SP_METER 0x38000..0x3A000,
                                         # DIFF_TC 0x3A000..0x3B000 (+0x200 in DIFF_TC / DIFF_D8DBG builds), DRP8D_TC, PRESS2_TC, CDKN;
                                         # the release bands, the 4.3 reservations and the 5.0 bands end below it
 BSS_AT = 0x40000                        # swe.c's .bss (MC 16/11): FIXED above every band, test bands included, so neither a release-tail
@@ -67,17 +67,17 @@ SETPIECE_MIN = 256                      # (MC 15/11: the release floor, as every
 S7GEO_AT = 0x16900                      # 4.2 Serie D geography (MC 14/11 room ruling, 42-geo-d): the geography chain's own TU (s7geo.c:
 S7GEO_END = 0x17B00                     # code + neighbour table + log + the per-club coordinates), after FPORT; linked only with
                                         # GP_S7; >= 256 B left
-SP_METER_AT = 0x38000                   # (MC 17/11: the obj4 map's two test bands, one source here - spmeter.SPM_AT / SPM_END and
-SP_METER_END = 0x3A000                  # difficulty.TCX_AT read them) Difficolta's M3 corner meter (SP_METER builds only; 8 KB since MC
+SP_METER_AT = 0x39000                   # (MC 17/11: the obj4 map's two test bands, one source here - spmeter.SPM_AT / SPM_END and
+SP_METER_END = 0x3B000                  # difficulty.TCX_AT read them) Difficolta's M3 corner meter (SP_METER builds only; 8 KB since MC
                                         # 22/11: spmeter.LOG_AT 0x600, 43-difficolta 471c368 - the next meter feature moves LOG_AT)
-DIFF_TC_AT = 0x3A000                    # Difficolta's DIFF_TC counters' page (DIFF_TC / DIFF_TRACE builds only)
-DIFF_TC_END = 0x3B000
-DRP8D_TC_AT = 0x3B200                   # (MC 19/11, test class only) drp8d linked here in DIFF_TRACE+DIFF_TC builds (43-difficolta; A1
-DRP8D_TC_END = 0x3C000                  #  22/11: 0x3B000..0x3B200 = TCX's overflow)
-PRESS2_TC_AT = 0x3C000                  # (MC 19/11, test class only) PRESS2 code + knob row in TC builds (43-difficolta; A1 22/11)
-PRESS2_TC_END = 0x3C800
-CDKN_AT = 0x3D000                       # 4.2 S2 knockouts (cdkn.c: the Coppa D's rounds 0-1 by the engine's sr_kn; MC 14/11, 42-cdkn):
-CDKN_END = 0x3F000                      # code + const after DIFF2 (0x1A000..0x1A800, 42-drp, not merged yet), >= 256 B left at link;
+DIFF_TC_AT = 0x3B000                    # Difficolta's DIFF_TC counters' page (DIFF_TC / DIFF_TRACE builds only)
+DIFF_TC_END = 0x3C000
+DRP8D_TC_AT = 0x3C200                   # (MC 19/11, test class only) drp8d linked here in DIFF_TRACE+DIFF_TC builds (43-difficolta; A1
+DRP8D_TC_END = 0x3D000                  #  22/11: 0x3B000..0x3B200 = TCX's overflow)
+PRESS2_TC_AT = 0x3D000                  # (MC 19/11, test class only) PRESS2 code + knob row in TC builds (43-difficolta; A1 22/11)
+PRESS2_TC_END = 0x3D800
+CDKN_AT = 0x3E000                       # 4.2 S2 knockouts (cdkn.c: the Coppa D's rounds 0-1 by the engine's sr_kn; MC 14/11, 42-cdkn):
+CDKN_END = 0x40000                      # code + const after DIFF2 (0x1A000..0x1A800, 42-drp, not merged yet), >= 256 B left at link;
                                         # its work area in swe.c's .bss (CDKN_WORK), linked only in CD_KN builds
 PRACTICE_AT = 0x18E80                   # 4.2 set-piece practice (Shaved, 42-practice; MC 14/11): the last 4.2 band; unlinked until 42-practice
 PRACTICE_END = 0x19B00                  # is merged; 3 KB (MC 15/11, option B: +0x400 for Davide's practice fixes; the 4.3
@@ -257,18 +257,28 @@ def patch(p, add_ptr):
 # obj4 tail, MC A1 ruling 22/11 (internal/handoff/motore-fixport-plan.md "FINAL obj4 tail"; host check test_swreg_bands):
 #   4.3: PRESS2 0x2D000..0x2D800 + STARS 0x2D800..0x2EC00 (43-globals), COS4 0x2EC00..0x2F200, then the 4.3 RELEASE SPARE
 #   0x2F200..0x2FC00 (0xA00: the next 4.3 band takes it before anything shifts); 5.0: SWST, NTPORT, E2; TEST_REGION 0x38000.
+#   MC 23/11 (kitcolours50-k0.md (c)): GKSK 0x2F200..0x2F800, KC50 0x2F800..0x2FF00, DBED 0x2FF00..0x30C00; the 5.0
+#   reservations (SWST 0x30C00.., NTPORT, E2) and the test region (TEST_REGION 0x39000, CDKN ending AT BSS_AT) +0x1000.
 COS4_AT = 0x2EC00                       # 4.3 (Shaved 43-cos2): the zones module out of the full obj1 cosmetics page, 1209 B + 256 floor
 COS4_END = 0x2F200                      # (zones.py's code, out of obj1's full cosmetics page, obj1 237 pages, CONVENTIONS 22; every build)
 COS4_FLOOR = 256                        # >= COS4_FLOOR B left (patch.py)
 GKSK_AT = 0x2F200                       # 4.3 keeper skills, the engine side (gkengine.py, Difficolta, backlog-43 row 61): the first
 GKSK_END = 0x2F800                      # 0x600 of the 4.3 RELEASE SPARE (~760 B code + 304 B entries/rows + floor 256); GKSK=1 builds only (MC 23/11 OK; spare left 0x2F800..0x2FC00)
 assert COS4_END <= GKSK_AT < GKSK_END <= 0x2FC00, 'swreg: GKSK inside the 4.3 release spare'
-SWST_AT = 0x2FC00                       # 5.0 E0 STATE port (swestate.c + its adapter, E1's registry reader swnt.c; MC 19/11; A1 22/11:
-SWST_END = 0x31000                      # keeps 0x1400 and its page-aligned end, after the 4.3 spare; was 0x2EC00..0x30000)
-NTPORT_AT = 0x31000                     # 5.0 N4 the dual job's port side (ntport.c + the NT adapter, Motore; MC 22/11), floor 256
-NTPORT_END = 0x32000
-E2_AT = 0x32000                         # 5.0 E2 engine (swunl + swnts + swko + swntcal + swstg = 23128 B, 50-state adb5d12; MC 22/11)
-E2_END = 0x38000
+KC50_AT = 0x2F800                       # 4.3 50 kit colours (Shaved, MC 23/11 kitcolours50-k0.md ruling (c)): kc_collect / kc_alloc /
+KC50_END = 0x2FF00                      # kc_conf / MAP / pk_pal / the pitch remap / editors / the G1 save guard; 0x700 (est. 1.2 KB + floor 512)
+DBED_AT = 0x2FF00                       # 4.3 in-game database editor screen (Shaved, dbedit-screen-43.md; MC 23/11: STARS would keep
+DBED_END = 0x30C00                      # ~430 B < its 512 floor with 43-gksk); 0xD00 (~1.7 KB + floor 512 + headroom)
+# (KC50 / DBED: unlinked reservations until their code; each linker raises OBJ4_PAGES in ceiling form from its own end,
+#  -(-NAME_END // 0x1000), and keeps >= 512 B left at link, as TKUI / the traits bands do)
+SWST_AT = 0x30C00                       # 5.0 E0 STATE port (swestate.c + its adapter, E1's registry reader swnt.c; MC 19/11; A1 22/11:
+SWST_END = 0x32000                      # keeps 0x1400 and its page-aligned end, after the 4.3 spare; was 0x2EC00..0x30000)
+NTPORT_AT = 0x32000                     # 5.0 N4 the dual job's port side (ntport.c + the NT adapter, Motore; MC 22/11), floor 256
+NTPORT_END = 0x33000
+E2_AT = 0x33000                         # 5.0 E2 engine (swunl + swnts + swko + swntcal + swstg = 23128 B, 50-state adb5d12; MC 22/11)
+E2_END = 0x39000
+assert (GKSK_END, KC50_END - KC50_AT, KC50_END, DBED_END - DBED_AT, DBED_END) == (KC50_AT, 0x700, DBED_AT, 0xD00, SWST_AT), \
+    'swreg (MC 23/11): GKSK | KC50 0x700 | DBED 0xD00 back to back, the 5.0 reservations right after DBED'
 # New release bands (official lines): DRP8D (42-drp8d clamp, 451 B), TAKERS (Difficolta's set-piece takers), GAMEPLAY
 # (reserve: the GAMEPLAY page, gameplay-menu-design.md).
 # 4.2 release tail after FRCH (MC 17/11, option X: the release bands BEFORE the 4.3 reservations, so a release obj4 never
@@ -336,7 +346,7 @@ assert TEST_REGION == SP_METER_AT < SP_METER_END == DIFF_TC_AT < DIFF_TC_END <= 
 # every NAME_AT / NAME_END pair is an obj4 band of one class: 'release' (linked in a release exe, or a release reserve),
 # '4.3' (a reservation, unlinked in 4.2) or 'test' (test-only builds). Release bands end before any 4.3 band starts, 4.3
 # bands before the test region: a release obj4 never carries a reservation's all-zero page (obj4check (a)).
-BAND_CLASS_43 = ('MKTHOOK', 'MKTLOAD', 'MKTAGE', 'STARS', 'COS4', 'GKSK')   # (COS4: linked in every 4.3 build - 43-cos2 - but after the 4.2 tail; GKSK: GKSK=1)
+BAND_CLASS_43 = ('MKTHOOK', 'MKTLOAD', 'MKTAGE', 'STARS', 'COS4', 'GKSK', 'KC50', 'DBED')   # (COS4: linked in every 4.3 build - 43-cos2 - but after the 4.2 tail; GKSK: GKSK=1)
 BAND_CLASS_TEST = ('CDKN', 'SP_METER', 'DIFF_TC', 'DRP8D_TC', 'PRESS2_TC')
 BAND_CLASS_50 = ('SWST', 'NTPORT', 'E2')   # 5.0 (MC 19/11): never linked in 4.2 / 4.3; after the 4.3 bands, before the test region
 def bands():

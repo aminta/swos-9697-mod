@@ -108,7 +108,7 @@ def patch(p, ssyms, gsyms):
     site, f3d = call_site(p)
     assert p.call_target(1, site) == f3d, ('frnd: InitializeNewSeason\'s call cseg_3D204 already hooked', p.call_target(1, site))
     roots = ['fr_season', 'fr_step', 'fr_row', 'fr_leg', 'fr_gate', 'fr_pick', 'fr_given', 'fr_level', 'FR_NSTEP', 'FR_NLEG', 'FR_NROW',
-             'FR_CHOOSE', 'FR_AFTER4', 'FR_NAMES', 'FR_SV', 'fr_presave', 'fr_postload']
+             'FR_CHOOSE', 'FR_AFTER4', 'FR_NAMES', 'FR_SV', 'fr_presave', 'fr_postload', 'FR_RNI']
     test = os.environ.get('FRND_TEST') == '1'         # (the friendlies scenarios' builds: FR_TRACE, FR_GIVENW, FR_FEE, FR_G, FR_FB,
                                                     #  FR_ROWC. Its own TEST_VAR, never HOSTTEST_SYMS: a syms build = the release
                                                     #  bytes + labels beside them; MC 19/11, hosttest test_syms_bytes)
@@ -139,6 +139,9 @@ def patch(p, ssyms, gsyms):
         p.add_rel(4, at + o, t_obj, t_off)
     lab = nasmcave.labels(ASM, at, gsym)
     p.put(*syms['FR_NAMES'], gsyms['FR_NAMEB'])
+    import rnames
+    if rnames.LABELS.get('FR_I') and not os.environ.get('FRNM_TWIN'):   # 4.2.1: fr_postload's calendar round byte (FRNM_TWIN:
+        p.put(*syms['FR_RNI'], bytes([rnames.LABELS['FR_I'], 0, 0, 0]))   #  the red twin keeps the saved one)
     # the hooks (gphooks, MC 17/11): FRND first in every chain, the next module through FR_NSTEP / FR_NLEG / FR_NROW
     import gphooks
     assert 'GP_PROW' in gsyms, 'frnd: gplay without GP_PROW (gp_scrow_c\'s hook, GP_FRND)'

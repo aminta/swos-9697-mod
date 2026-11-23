@@ -166,6 +166,9 @@ TABLE = {
                                 'gp_draw_c\'s guard)'},
                             {'1 2 3 4 5 6 7 8 9 10 11 12 T2': 'another contest in slot 4: the calendar\'s own slot-4 '
                              'entries win (slot4_busy / sc_busy)'}),
+    'frstep.c:fr_postload': row(1, {'13': 'a live friendly of this season after a load: its calendar entry\'s round byte '
+                                           '(+9) = this exe\'s FR_I (4.2.1 groups-redraw-2, GIORN. 1)'},
+                                {'1 2 3 4 5 6 7 8 9 10 11 12 T2': 'not a friendly: the calendar left as loaded'}),
     'frstep.c:fr_leg': row(1, {'13': 'a friendly of this season: its result (W / D / L)'},
                            {'1 2 3 4 5 6 7 8 9 10 11 12 T2': 'not a friendly'}),
     'frstep.c:fr_gate': row(1, {'13': 'the friendly\'s gate = its fee'},

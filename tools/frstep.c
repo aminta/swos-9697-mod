@@ -233,8 +233,22 @@ void fr_presave(void) {                 /* engine before_save */
     for (int i = 0; i < FR_SZ; i++) FR_SV[i] = FR_ST[i];
 }
 
+FR_DATA u8 FR_RNI[4];                   /* 4.2.1: rnames' FR_I (frnd.py; 0 = none - FRNM_TWIN, the scenario's red twin) */
+
 void fr_postload(void) {                /* engine after_load */
     for (int i = 0; i < FR_SZ; i++) FR_ST[i] = FR_SV[i];
+    /* 4.2.1 (groups-redraw-2, the second line 'GIORN. 1'): the calendar entry of a live friendly holds its round name as
+       the rnames index the SAVING exe had (cseg_8C21C, entry +9: FR_I there); another build's index is another name
+       here. The slot-4 entry at the K_FR tie's week gets this exe's FR_I (gp_fixload_c gives ko[0] its names). */
+    if (!FR_RNI[0] || *(const u16 *)KO0 != C_MAGIC || KO0[O_KIND] != C_KFR || KO0[O_SEASON] != FR_SEASON) return;
+    u32 n = *(const u16 *)(FR_CAL - 4);
+    u8 *e = FR_CAL;
+    for (u32 i = 0; i < n; i++) {
+        u32 len = *(const u16 *)(e + 2);
+        if (!len) break;
+        if (e[0] == 4 && e[1] == KO0[O_D1]) e[9] = FR_RNI[0];   /* (one match: d1 = d2) */
+        e += len;
+    }
 }
 
 void fr_leg(void) {                     /* gp_rec, every match of ours */

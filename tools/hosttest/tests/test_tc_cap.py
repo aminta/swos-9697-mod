@@ -73,7 +73,9 @@ def test_tc_cap_arith():
     assert (careerworld.SEL_CAP, careerworld.SEL_ROOM) == (160, 160 * TEAM + 0x4280)
     assert (tcache.TC_FLOOR, tcache.TC_FLOOR_FP) == (159, 155), (tcache.TC_FLOOR, tcache.TC_FLOOR_FP)
     assert careerworld.B_SEL + careerworld.SEL_ROOM <= careerworld.B_STAGE
-    assert careerworld.B_STAGE + T.FIXED + careerworld.SEL_ROOM <= careerworld.B_UQ      # the stage holds a whole file
+    assert careerworld.B_SEL + careerworld.SEL_ROOM <= careerworld.B_UQ                  # (43-globals a27cfec: the cache + its trailer room end below the qualifying rounds' area; the stage moved ABOVE the obj2 tail)
+    assert careerworld.STAGE_SIZE == T.FIXED + careerworld.SEL_ROOM                      # the stage holds a whole file
+    assert careerworld.B_STAGE >= careerworld.B_UQ                                       # and sits above every other tail consumer (patch.py asserts the tail ends below it)
     assert careerworld.SAVE_SIZE == 2 + careerworld.SEL_CAP * TEAM                       # the season-end parking
     fl = flavours()
     if not fl:

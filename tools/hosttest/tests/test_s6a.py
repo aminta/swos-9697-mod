@@ -22,7 +22,8 @@ C = {('gplay', 'gp_notin'), ('gplay', 'cf_a6'), ('gplay', 'cf_mem'), ('gplay', '
      ('benchx', '.car'), ('benchx', 'bx_xnamed'), ('careerworld', 'w_ntw'), ('careerworld', 'w_nc'),
      ('careerworld', 'w_dok'), ('careerworld', 'w_se'), ('gplay', 'gp_mrec'), ('gplay', 'gp_sack'), ('gplay', '.e'),
      ('gplay', 'gp_sc'), ('gplay', 'gp_scgl'), ('gplay', 'vc5_lay'), ('gplay', '.e8'), ('kitcolors', 'km_mode'),
-     ('kitcolors', 'km_keep'), ('kits', 'kk_club'), ('kits', 'kk_rec'), ('quietend', 'qe_call'), ('winners', '.close'),
+     ('kitcolors', 'km_keep'), ('kits', 'kk_club'), ('kits', 'kk_rec'), ('kits', 'kk_human'),   # (4.3 kk_human: a career's kept keeper kit goes to the human side only)
+      ('quietend', 'qe_call'), ('winners', '.close'),
      ('winners', '.x'),
      ('gplay', '.free'), ('gplay', '.t'),
      ('nasmcave', None)}   # (rc4, MC 21/11: nasmcave's WGT_STUB - a world-less build's `call W_GT` becomes the pre-S6a

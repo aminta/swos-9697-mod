@@ -303,9 +303,34 @@ kk_fill:                                ; a career's new match: the club's keepe
     mov byte [ebp + 21], 1
 .x: ret
 
+kk_human:                               ; esi -> TeamGame: CF = 1 = NOT the career club's side. 4.3 (MC / Davide 23/11, backlog-43): a career's
+    cmp word [GAMETYPE], 4              ; kept keeper kit is the HUMAN team's: an opponent of the same name (NACIONAL URU v NACIONAL COL) must not
+    jne .y                              ; take it (both would, the two equal kits clash, both fall to automatic). Not in a training game (its two
+    cmp word [TRAIN], 0                 ; teams share the name and the slots tell them apart); a TeamGame that is neither of the two team structs
+    jne .y                              ; (TeamGeneralInfo.game +0Ah) keeps the old by-name rule. Human = playerNumber | playerCoachNumber (+4 / +6).
+    push eax
+    cmp esi, [TDT + 0Ah]
+    jne .b
+    mov ax, [TDT + 4]
+    or ax, [TDT + 6]
+    jmp .t
+.b: cmp esi, [TDB + 0Ah]
+    jne .z
+    mov ax, [TDB + 4]
+    or ax, [TDB + 6]
+.t: pop eax
+    jnz .y
+    stc
+    ret
+.z: pop eax
+.y: clc
+    ret
+
 kk_rec:                                 ; kick-off, esi -> TeamGame: the career club's record -> [ebx]
     cmp word [GAMETYPE], 4
     jne .x
+    call kk_human
+    jc .x
     push esi
     push edi
     add esi, 16h
@@ -749,6 +774,8 @@ kg_match:                               ; esi / edi -> TeamGame 1 / 2: HS1 / HS2
     call kk_rec                         ; (no armed slot of that name: the career club's KEEPKIT.DAT record)
 .x: ret
 .try:                                   ; ebp -> slot: CF = 1 not this team's; its name: CF = 0, SET -> [ebx] (AUTO:
+    call kk_human                       ; (4.3: a career's slot is the human team's)
+    jc .no
     push esi                            ; as is - SOLO PARTITA's AUTO wins over a stored record too)
     push edi
     add esi, 16h                        ; TeamGame.teamName
@@ -1069,6 +1096,22 @@ def hand_data():
     return kitmasks.HC, kitmasks.HP
 
 
+def team_info(p):
+    """(top, bottom) obj2 offsets of the two TeamGeneralInfo (145 B: +4 playerNumber, +6 playerCoachNumber, +0Ah the TeamGame), from
+    MainKeysCheck's PgUp / PgDn code in the exe's own original bytes (the same match as the harness's swostest.team_data)."""
+    import re
+    import lepatch
+    q = lepatch.LEPatch(bytes(p.le.data))
+    d = q.le.obj_bytes(1)
+    m = [[q.target(1, x.start(g))[1] for g in (1, 2, 3)] for x in re.finditer(
+        rb'\x66\xa1(....)\x66[\x09\x0b]\xc0\x75.\x66\xa1(....)\x66[\x09\x0b]\xc0(?:\x0f\x84....|\x74.)'
+        rb'\x66\xc7\x05(....)\x01\x00', d, re.S)]
+    v = [(b[0] - 4, a[0] - 4) for a, b in zip(m, m[1:]) if a[1] == a[0] + 2 and b[1] == b[0] + 2
+         and a[0] - b[0] == 145 and a[2] == b[2] + 2]
+    assert len(v) == 1, ('kits: the team structs (MainKeysCheck)', v)
+    return v[0]
+
+
 def find(p):
     """the ChainFont call after LoadSpritesAndFixOffsets / D0 = 227 (then `cmp EGA_graphics, -1`) and the four keeper
     loops' `mov A0, offset teamNPlayersColorTable` (their `cmp word [D0], 1005 / 1063 / 1121 / 1179`)"""
@@ -1162,6 +1205,10 @@ def patch(p):
     assert kc.get('kg_sites') and kc.get('sym'), 'kits: kitcolors.button first (the keeper page)'
     sym.update(kc['sym'], GK_BUF=kc['gkbuf'], KS_=(0, KS_), SLOT_=(0, kitcolors.SLOT))
     sym['W27V'] = swe.LABELS.get('SWE_W27', (0, 0))
+    td = team_info(p)                                   # 4.3: the two team structs (kk_human), the training word
+    sym.update(TDT=(2, td[0]), TDB=(2, td[1]))
+    import benchx
+    sym['TRAIN'] = benchx.INFO['TRAIN']
     sym['W27FN'] = swe.LABELS.get('swe_match_w27', (0, 0))
     if w27:
         sym['SWE_W27F'] = swe.LABELS['swe_match_w27']

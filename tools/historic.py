@@ -553,7 +553,8 @@ def build_m34(src_dir):
         assert not any(pools.values()), (club, pools)
         recs.append(bytes(r))
     print(f'TEAM.090: Mitropa 1934, {len(fillers)} invented names: {fillers}')
-    return struct.pack('>H', len(recs)) + b''.join(recs)
+    import gkskill
+    return gkskill.unrate_file(struct.pack('>H', len(recs)) + b''.join(recs))   # (4.3 KEEPERS 1c: the DLC's keepers too)
 
 
 def build_fa():
@@ -611,7 +612,8 @@ def build_fa():
         assert not any(pools.values()), (club, pools)
         recs.append(bytes(r))
     print(f'TEAM.091: FA Cup 1871-72, {len(fillers)} invented names: {fillers}')
-    return struct.pack('>H', len(recs)) + b''.join(recs)
+    import gkskill
+    return gkskill.unrate_file(struct.pack('>H', len(recs)) + b''.join(recs))   # (4.3 KEEPERS 1c: the DLC's keepers too)
 
 
 def _calls(p):

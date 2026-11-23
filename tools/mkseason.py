@@ -1075,6 +1075,7 @@ class Pack:
             fixed += n
         if fixed:
             self.log(f'{fixed} shirt numbers outside 1..99 renumbered (shirtnum draws 1..99)')
+        self._keepers(out)
         if self.meta.get('numbers') == 'place':
             moved = 0
             for k in out:
@@ -1107,6 +1108,34 @@ class Pack:
         self.pool_data = out.pop(self.files['pool'][0], None) if getattr(self, 'pool_key', None) else None
         self.xtra.pop(self.files['pool'][0], None) if getattr(self, 'pool_key', None) else None
         return out                                      # (the off-file pool: rs_files)
+
+    def _keepers(self, out):
+        """(4.3 KEEPERS, MC 22/11 + Davide 23/11 1c) GKSK=1 builds: a pack's keepers are ALL unrated (every value 0, as
+        the original game's: zeroed here, whatever the builder copied or stepped) unless pack.json says "keepers":
+        "rated" - then every keeper must be rated (all or none: rated and price-based keepers never mix)."""
+        import gkskill
+        if not gkskill.data_unrated():
+            return
+        rated = self.meta.get('keepers')
+        _need(rated in (None, 'rated'), f"{self.meta['id']}: \"keepers\" is \"rated\" or absent")
+        zeroed = bad = 0
+        for f in out:
+            r = bytearray(out[f])
+            for i in range((len(r) - 2) // TEAM_SIZE):
+                for j in range(16):
+                    p = 2 + TEAM_SIZE * i + 76 + 38 * j
+                    q = r[p:p + 38]
+                    if not gkskill.is_keeper(q):
+                        continue
+                    if rated:
+                        bad += not gkskill.rated(q)
+                    elif gkskill.unrate(q):
+                        r[p:p + 38] = q
+                        zeroed += 1
+            out[f] = bytes(r)
+        _need(not bad, f"{self.meta['id']}: \"keepers\": \"rated\" but {bad} keepers unrated (all or none, MC 22/11)")
+        if zeroed:
+            self.log(f'{zeroed} keepers unrated (4.3 KEEPERS: their values 0, as the original game\'s)')
 
     def _empty_record(self, key, template):
         c = self.clubs[key]
@@ -1487,6 +1516,10 @@ class Pack:
         for i in range(4):
             q[28 + i] = nib[2 * i] << 4 | nib[2 * i + 1]
         q[32] = _num(row, 'price', 0, 49, w)
+        import gkskill
+        if gkskill.data_unrated() and (getattr(self, 'meta', None) or {}).get('keepers') != 'rated':   # (4.3 KEEPERS, 1c;
+            # guests.py calls it with self None: its keepers unrated too)
+            gkskill.unrate(q)
         return bytes(q)
 
     def log(self, s):

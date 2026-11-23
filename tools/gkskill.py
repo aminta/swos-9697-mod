@@ -46,6 +46,40 @@ def rated(rec):
     return any(rec[28 + i] & m for i, m in enumerate(MASK))
 
 
+def data_unrated():
+    """(1c, Davide 23/11 = MC's rec) the converters' keeper zeroing ships WITH KEEPERS: on in GKSK=1 builds only (the
+    data's keepers play like the original's - all seven values zero - unless a pack declares "keepers": "rated")"""
+    import os
+    return os.environ.get('GKSK') == '1'
+
+
+def is_keeper(rec):
+    return rec[26] >> 5 == 0
+
+
+def unrate(rec):
+    """a keeper's 7 values (and key bits) zeroed in place; 28's high nibble kept. True when something changed"""
+    if not is_keeper(rec) or not any(rec[28:32]) or (rec[28] & 0x0F == 0 and not any(rec[29:32])):
+        return False
+    rec[28] &= 0xF0
+    rec[29:32] = bytes(3)
+    return True
+
+
+def unrate_file(data):
+    """a whole team file (2-byte count + 684-byte records): every keeper unrated when data_unrated(), else as it is"""
+    if not data_unrated():
+        return data
+    d = bytearray(data)
+    for i in range((len(d) - 2) // 684):
+        for j in range(16):
+            p = 2 + 684 * i + 76 + 38 * j
+            q = d[p:p + 38]
+            if unrate(q):
+                d[p:p + 38] = q
+    return bytes(d)
+
+
 def seed_value(price):
     return min(7, (price + 3) // 7)
 

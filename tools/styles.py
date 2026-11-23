@@ -225,7 +225,9 @@ def patch(p, lang):
     if force:
         import modver
         assert modver.is_test(), 'STYLE_FORCE is a TEST build switch'
-    assert buildup.LABELS.get('bu_opp') and buildup.SYMS, 'styles: after buildup (DRIBBLING NUOVO linked)'
+    if not (buildup.LABELS.get('bu_opp') and buildup.SYMS):   # (a recipe without DRIBBLING NUOVO's build-up - diff_trace's
+        print('exe: CPU STYLES not linked: no build-up (bu_opp) in this recipe')   #  REF -: nothing to hook, the exe as before)
+        return None
     L = df.LABELS
     kick = df.SITES['KICK']
     kprev = p.call_target(1, kick)

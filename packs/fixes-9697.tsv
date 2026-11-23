@@ -1,0 +1,95 @@
+# 4.3: single players of the original 1996-97 world corrected (tools/fix9697.py; Davide 22/11, backlog-43 row 64).
+# Flagged by a cross-check with the CM 01/02 "Season 95/96" fan database; changed only where a second source confirms.
+# file	team	player	field	old	new	source	note	[if: price=N, for two records of one name]
+file	team	player	field	old	new	source	note	if
+TEAM.013	LAVAL	BENJAMIN CLEMENT	pos	RB	A	https://en.wikipedia.org/wiki/Benjamin_Cl%C3%A9ment	striker, Laval 1995-98
+TEAM.036	ORGRYTE	SEBASTIAN HENRIKSSON	pos	D	A	https://en.wikipedia.org/wiki/Sebastian_Henriksson	forward, Orgryte 1995-96
+TEAM.025	NEC	PATRICK POTHUIZEN	pos	A	D	https://en.wikipedia.org/wiki/Patrick_Pothuizen	defender (centre-back); ESPN and 11v11 agree
+TEAM.073	LOS ANGELES	KARAPETYAN	pos	D	A	https://en.wikipedia.org/wiki/Harut_Karapetyan	forward (LA Salsa, LA Galaxy 1996-98); the Galaxy's site agrees
+TEAM.008	BARNET	DAVID MCDONALD	nat	ENG	IRL	https://www.11v11.com/players/david-mcdonald-27807/team/peterborough-united/	11v11: born Dublin 2 Jan 1971; Rep. of Ireland U21 (1991) and B (1992); Tottenham/Peterborough, Barnet League Cup 1997-98 (single stats site)
+TEAM.008	BARNSLEY	ANDY LIDDELL	nat	ENG	SCO	https://en.wikipedia.org/wiki/Andy_Liddell	Scotland U21; Premier League profile nationality Scotland (born Leeds 28 Jun 1973)
+TEAM.008	BOLTON WANDERERS	KEITH BRANAGAN	nat	ENG	IRL	https://en.wikipedia.org/wiki/Keith_Branagan	1 senior cap Rep. of Ireland 11 Feb 1997 v Wales; born Fulham
+TEAM.008	BRISTOL ROVERS	MARCUS BROWNING	nat	ENG	WAL	https://en.wikipedia.org/wiki/Marcus_Browning	5 caps for Wales; born Bristol 22 Apr 1971; Bristol Rovers until Feb 1997
+TEAM.008	BURNLEY	WAYNE RUSSELL	nat	ENG	WAL	https://en.wikipedia.org/wiki/Wayne_Russell	born Cardiff 29 Nov 1967, described Welsh goalkeeper; no caps listed; Burnley 1993-97
+TEAM.008	BURY	IAN HUGHES	nat	ENG	WAL	https://en.wikipedia.org/wiki/Ian_Hughes_(footballer,_born_1974)	15 caps Wales U21; born Bangor, Wales 2 Aug 1974 (cm dob 4 Aug); Bury 1991-97
+TEAM.008	CARDIFF CITY	LEE JARMAN	nat	ENG	WAL	https://en.wikipedia.org/wiki/Lee_Jarman	born Cardiff 16 Dec 1977; capped by Wales at all ages up to U21
+TEAM.008	CARDIFF CITY	SCOTT YOUNG	nat	ENG	WAL	https://en.wikipedia.org/wiki/Scott_Young_(Welsh_footballer)	born Tonypandy 14 Jan 1976; capped by Wales U21 and B; Cardiff 1993-2004
+TEAM.008	CARLISLE UNITED	RORY DELAP	nat	ENG	IRL	https://en.wikipedia.org/wiki/Rory_Delap	11 caps Rep. of Ireland 1998-2004; born Sutton Coldfield; Carlisle 1996-97
+TEAM.008	CARLISLE UNITED	LEE PEACOCK	nat	ENG	SCO	https://en.wikipedia.org/wiki/Lee_Peacock	Scotland U21 (1 cap 1997); born Paisley 9 Oct 1976 (cm dob 7 Oct); Carlisle
+TEAM.008	CHARLTON ATH.	JOHN ROBINSON	nat	ENG	WAL	https://en.wikipedia.org/wiki/John_Robinson_(footballer,_born_1971)	30 caps Wales; born Bulawayo 29 Aug 1971; Charlton 1992-2003
+TEAM.008	CHESTER CITY	IAIN JENKINS	nat	ENG	NIR	https://en.wikipedia.org/wiki/Iain_Jenkins	6 caps Northern Ireland 1997-99 + NI B; born Liverpool 24 Nov 1972 (cm dob 22 Nov); Chester 1993-98
+TEAM.008	COLCHESTER UTD	CHRIS FRY	nat	ENG	WAL	https://en.wikipedia.org/wiki/Chris_Fry_(footballer)	born Cardiff 23 Oct 1969; described Welsh former footballer; no caps; Colchester 1993-97
+TEAM.008	COVENTRY CITY	PAUL TELFER	nat	ENG	SCO	https://en.wikipedia.org/wiki/Paul_Telfer_(footballer)	1 senior cap Scotland 2000 + U21 and B; born Edinburgh 21 Oct 1971; Coventry
+TEAM.008	CRYSTAL PALACE	DANNY BOXALL	nat	ENG	IRL	https://en.wikipedia.org/wiki/Danny_Boxall	8 caps Rep. of Ireland U21 1998-99; born Croydon 24 Aug 1977; Crystal Palace
+TEAM.008	DERBY COUNTY	LEE CARSLEY	nat	ENG	IRL	https://en.wikipedia.org/wiki/Lee_Carsley	40 senior caps Rep. of Ireland 1997-2008; born Birmingham; Derby 1996-97
+TEAM.008	GRIMSBY TOWN	PETER HANDYSIDE	nat	ENG	SCO	https://en.wikipedia.org/wiki/Peter_Handyside	8 caps Scotland U21 1993-95; born Dumfries; Grimsby 1996-97
+TEAM.008	HULL CITY	ROY CARROLL	nat	ENG	NIR	https://en.wikipedia.org/wiki/Roy_Carroll	45 senior caps Northern Ireland; born Enniskillen 30 Sep 1977; Hull 1996-97
+TEAM.008	HULL CITY	KENNY GILBERT	nat	ENG	SCO	https://www.11v11.com/players/kenny-gilbert-1316/	11v11/ESPN: Scottish, born Aberdeen 8 Mar 1975; Hull City 1996-Feb 1997 (no caps found)
+TEAM.008	LEEDS UNITED	ANDY GRAY	nat	ENG	SCO	https://en.wikipedia.org/wiki/Andy_Gray_(footballer,_born_1977)	2 senior caps Scotland 2003; born Harrogate 15 Nov 1977; Leeds 1996-97
+TEAM.008	MIDDLESBROUGH	JOHN HENDRIE	nat	ENG	SCO	https://www.11v11.com/players/john-hendrie-31841/team/bradford-city/	11v11: Scottish, born Lennoxtown 24 Oct 1963 (Wikipedia article not located; no cap data checked)
+TEAM.008	NORWICH CITY	JOHNNY WRIGHT	nat	ENG	NIR	https://en.wikipedia.org/wiki/Johnny_Wright_(footballer)	born Belfast 24 Nov 1975; Northern Ireland B; Norwich 1994-97
+TEAM.008	NORWICH CITY	MATTHEW RUSH	nat	ENG	IRL	https://en.wikipedia.org/wiki/Matthew_Rush_(footballer)	4 caps Rep. of Ireland U21; born Hackney 6 Aug 1971; Norwich/Northampton/Oldham 1996-97
+TEAM.008	NORWICH CITY	ANDY JOHNSON	nat	ENG	WAL	https://en.wikipedia.org/wiki/Andy_Johnson_(footballer,_born_1974)	15 caps Wales 1998-2004; born Bristol 2 May 1974; Norwich 1992-97
+TEAM.008	OLDHAM ATHLETIC	CRAIG FLEMING	nat	NIR	ENG	https://en.wikipedia.org/wiki/Craig_Fleming	born Halifax 6 Oct 1971; English; no caps at any level found (Wikipedia, 11v11 and others describe him as English)
+TEAM.008	OLDHAM ATHLETIC	SEAN MCCARTHY	nat	ENG	WAL	https://en.wikipedia.org/wiki/Sean_McCarthy_(Welsh_footballer)	born Bridgend, Wales 12 Sep 1967 (Welsh footballer); no caps listed; Oldham 1993-98
+TEAM.008	PRESTON N. END	DEAN BARRICK	nat	SCO	ENG	https://en.wikipedia.org/wiki/Dean_Barrick	born Hemsworth, England 30 Sep 1969; no caps listed; Preston 1995-98
+TEAM.008	PRESTON N. END	DAVID MOYES	nat	ENG	SCO	https://en.wikipedia.org/wiki/David_Moyes	born Glasgow 25 Apr 1963; Scotland U18 captain 1980; Preston 1993-98
+TEAM.008	PRESTON N. END	SIMON DAVEY	nat	ENG	WAL	https://en.wikipedia.org/wiki/Simon_Davey	born Swansea 1 Oct 1970; no caps listed; Preston 1995-98
+TEAM.008	PRESTON N. END	IAN BRYSON	nat	ENG	SCO	https://en.wikipedia.org/wiki/Ian_Bryson	born Kilmarnock 26 Nov 1962; no caps listed; Preston 1993-97
+TEAM.008	PRESTON N. END	KEVIN KILBANE	nat	ENG	IRL	https://en.wikipedia.org/wiki/Kevin_Kilbane	110 caps Rep. of Ireland + 11 U21; born Preston 1 Feb 1977; Preston 1996-97
+TEAM.008	SHREWSBURY TOWN	DEAN SPINK	nat	WAL	ENG	https://en.wikipedia.org/wiki/Dean_Spink	born Birmingham 22 Jan 1967; English former footballer; no caps; Shrewsbury 1990-97
+TEAM.008	SHREWSBURY TOWN	PAUL EVANS	nat	ENG	WAL	https://en.wikipedia.org/wiki/Paul_Evans_(footballer,_born_1974)	Wales U18, U21 and 2 senior caps (2002); born Oswestry 1 Sep 1974; Shrewsbury
+TEAM.008	SHREWSBURY TOWN	MARK DEMPSEY	nat	ENG	IRL	https://en.wikipedia.org/wiki/Mark_Dempsey_(Irish_footballer)	5 caps Rep. of Ireland U21; Dublin footballer; article dob 10 Dec 1972 (cm 8 Dec); Gillingham/Leyton Orient then Shrewsbury (season not stated)
+TEAM.008	SHREWSBURY TOWN	DARREN ROWBOTHAM	nat	ENG	WAL	https://en.wikipedia.org/wiki/Darren_Rowbotham	born Cardiff 22 Oct 1966; no caps listed; Exeter 1996-2000
+TEAM.008	SOUTHEND UNITED	MIKE MARSH	nat	IRL	ENG	https://en.wikipedia.org/wiki/Mike_Marsh_(footballer)	born Liverpool 21 Jul 1969; no caps at any level; Southend 1995-98
+TEAM.008	STOCKPORT COUNTY	TOM BENNETT	nat	ENG	SCO	https://en.wikipedia.org/wiki/Tom_Bennett_(footballer)	born Falkirk area (Bo'ness) 12 Dec 1969; no caps listed; Stockport 1995-2000
+TEAM.008	STOKE CITY	MARK DEVLIN	nat	ENG	SCO	https://en.wikipedia.org/wiki/Mark_Devlin_(footballer)	born Irvine, Scotland 18 Jan 1973; no caps listed; Stoke 1996-97
+TEAM.008	SWANSEA CITY	KWAME AMPADU	nat	ENG	IRL	https://en.wikipedia.org/wiki/Kwame_Ampadu	4 caps Rep. of Ireland U21 1989-92; born Bradford 20 Dec 1970; Swansea 1994-98
+TEAM.008	SWANSEA CITY	SHAUN CHAPPLE	nat	ENG	WAL	https://en.wikipedia.org/wiki/Shaun_Chapple	1 Wales B cap 1992; born Swansea 14 Feb 1973; Swansea 1991-97
+TEAM.008	SWANSEA CITY	CHRISTIAN EDWARDS	nat	ENG	WAL	https://en.wikipedia.org/wiki/Christian_Edwards	1 senior cap Wales + 2 B + 7 U21; born Caerphilly 23 Nov 1975; Swansea
+TEAM.008	SWANSEA CITY	DAVID PENNEY	nat	NIR	ENG	https://en.wikipedia.org/wiki/Dave_Penney	born Wakefield 17 Aug 1964; English; no caps; Swansea 1994-97
+TEAM.008	SWANSEA CITY	JONATHAN COATES	nat	ENG	WAL	https://en.wikipedia.org/wiki/Jonathan_Coates	Wales U21 (5) and B; born Swansea 27 Jun 1975; Swansea
+TEAM.008	SWINDON TOWN	KEVIN HORLOCK	nat	ENG	NIR	https://en.wikipedia.org/wiki/Kevin_Horlock	32 caps Northern Ireland 1995-2003; born Erith; Swindon until Jan 1997
+TEAM.008	SWINDON TOWN	WAYNE O'SULLIVAN	nat	ENG	IRL	https://en.wikipedia.org/wiki/Wayne_O%27Sullivan	2 caps Rep. of Ireland U21 1995; born Akrotiri Cyprus 25 Feb 1974; Swindon 1994-97
+TEAM.008	TORQUAY UNITED	MARK HAWTHORNE	nat	ENG	SCO	https://en.wikipedia.org/wiki/Mark_Hawthorne_(footballer)	born Glasgow 31 Oct 1973, described Scottish; no caps; Torquay 1995-97
+TEAM.008	TRANMERE ROVERS	ALAN MAHON	nat	ENG	IRL	https://en.wikipedia.org/wiki/Alan_Mahon	2 senior caps + 18 U21 Rep. of Ireland; born Dublin; Tranmere
+TEAM.008	WALSALL	TREVOR WOOD	nat	ENG	NIR	https://en.wikipedia.org/wiki/Trevor_Wood	1 cap Northern Ireland 1995 + B 1996; born St Helier Jersey (British passport rule); Walsall from 1994 (dob 3 Nov per sources vs 1 Nov)
+TEAM.008	WATFORD	ROBERT PAGE	nat	ENG	WAL	https://en.wikipedia.org/wiki/Robert_Page_(footballer)	41 senior caps Wales; born Llwynypia; Watford 1996-97
+TEAM.008	WATFORD	DARREN BAZELEY	nat	SCO	ENG	https://en.wikipedia.org/wiki/Darren_Bazeley	1 cap England U21 (1992); born Northampton 5 Oct 1972; Watford
+TEAM.008	WEST BROMWICH	PAUL MARDON	nat	ENG	WAL	https://en.wikipedia.org/wiki/Paul_Mardon	1 senior cap Wales 1995; born Bristol 14 Sep 1969; West Brom 1993-2001
+TEAM.008	WIGAN ATHLETIC	JOHN PENDER	nat	ENG	IRL	https://en.wikipedia.org/wiki/John_Pender_(footballer)	5 caps Rep. of Ireland U21 1983-85; born Luton 19 Nov 1963; Wigan 1995-97
+TEAM.008	WIMBLEDON	JON GOODMAN	nat	ENG	IRL	https://en.wikipedia.org/wiki/Jon_Goodman	4 senior caps Rep. of Ireland 1997; born Walthamstow; Wimbledon
+TEAM.008	WREXHAM	ANDREW MARRIOTT	nat	ENG	WAL	https://en.wikipedia.org/wiki/Andy_Marriott	5 senior caps Wales 1996-98 (+1 England U21); born Sutton-in-Ashfield 11 Oct 1970; Wrexham
+TEAM.018	CORK CITY	PHIL HARRINGTON	nat	IRL	WAL	https://en.wikipedia.org/wiki/Phil_Harrington	born Bangor, Wales, described Welsh; Wales Youth call-up 1981; Cork City 1988-97
+TEAM.018	DERRY CITY	PETER HUTTON	nat	IRL	NIR	https://en.wikipedia.org/wiki/Peter_Hutton_(footballer)	born Derry, described Northern Irish footballer (2 Mar 1973); no caps found; Derry City (Wikipedia)
+TEAM.018	DERRY CITY	PAUL CURRAN	nat	IRL	NIR	https://en.wikipedia.org/wiki/Paul_Curran_(association_footballer)	born Derry, Northern Ireland, 5 Oct 1966; no caps found; Derry City 1987-99
+TEAM.018	DERRY CITY	STUART GAULD	nat	IRL	SCO	https://en.wikipedia.org/wiki/Stuart_Gauld	born Edinburgh 26 Mar 1964, Scottish footballer; ex-Hearts; Derry City
+TEAM.018	DERRY CITY	LIAM COYLE	nat	IRL	NIR	https://nifootball.blogspot.com/2006/08/liam-coyle.html	1 cap Northern Ireland; born Derry 21 May 1968; Derry City (nifootball.blogspot + Wikipedia listing)
+TEAM.018	DUNDALK	TOM MCNULTY	nat	IRL	SCO	https://dundalkfcwhoswho.com/player.php?id=403	born Hamilton, Scotland 23 Feb 1962; club Who's Who nationality SCO; Dundalk 1984-99
+TEAM.026	NEWRY TOWN	OLLIE RALPH	nat	NIR	IRL	https://dundalkfcwhoswho.com/player.php?id=365	Dundalk who's who: born Dundalk Oct 1957, nationality IRE, junior international cap; Newry from 1983
+TEAM.033	AIRDRIE	STEVE COOPER	nat	SCO	ENG	https://en.wikipedia.org/wiki/Steve_Cooper_(footballer,_born_1964)	born Birmingham 22 Jun 1964 (cm dob 20 Jun); no caps listed; Airdrie 1994-99
+TEAM.033	CLYDE	EDDIE ANNAND	nat	NIR	SCO	https://en.wikipedia.org/wiki/Eddie_Annand	born Glasgow 24 Mar 1973; no caps listed; Clyde 1995-97
+TEAM.033	CLYDEBANK	DEAN CONNELLY	nat	ENG	SCO	https://www.wiganathleticheritage.co.uk/player-profile/92/dean-connelly	born St Helier Jersey 6 Jan 1970, Scottish nationality per Wigan heritage site; Clydebank from Aug 1995 (club site, no Wikipedia article)
+TEAM.033	DUNDEE	GARY MCKEOWN	nat	SCO	ENG	https://en.wikipedia.org/wiki/Gary_McKeown	born Oxford 19 Oct 1970; no caps; Dundee 1992-97
+TEAM.033	FALKIRK	JAMIE MCGOWAN	nat	SCO	ENG	https://en.wikipedia.org/wiki/Jamie_McGowan_(footballer,_born_1970)	born Morecambe 5 Dec 1970; English footballer; no caps; Falkirk 1994-98
+TEAM.033	GREENOCK MORTON	WARREN HAWKE	nat	SCO	ENG	https://en.wikipedia.org/wiki/Warren_Hawke	born Durham 20 Sep 1970; no caps; Greenock Morton 1995-99
+TEAM.033	PARTICK THISTLE	ROD MCDONALD	nat	SCO	ENG	https://en.wikipedia.org/wiki/Rod_McDonald_(footballer,_born_1967)	born Westminster, London 20 Mar 1967; English striker; no caps; Partick Thistle 1996
+TEAM.033	ST. JOHNSTONE	KEVIN MCGOWNE	nat	ENG	SCO	https://en.wikipedia.org/wiki/Kevin_McGowne	born Kilmarnock 16 Dec 1969; no caps listed; Kilmarnock 1996-2002 (single-source article)
+TEAM.033	ST. MIRREN	STEPHEN WATSON	nat	SCO	ENG	https://en.wikipedia.org/wiki/Stephen_Watson_(footballer)	born Liverpool 4 Apr 1973, English midfielder/defender; St Mirren 1994-98
+TEAM.073	MONTREAL IMPACT	DASOVIC	nat	USA	CAN	https://en.wikipedia.org/wiki/Nick_Dasovic	63 caps Canada 1992-2004; born Vancouver 5 Dec 1968
+TEAM.073	VANCOUVER 86	DOLAN	nat	USA	CAN	https://en.wikipedia.org/wiki/Paul_Dolan_(soccer)	53 caps Canada 1984-97; born Ottawa; Vancouver 86ers
+TEAM.073	VANCOUVER 86	NORMAN	nat	USA	CAN	https://en.wikipedia.org/wiki/David_Norman_(soccer)	49 senior caps Canada 1983-94; born Glasgow 6 May 1962; Vancouver 86ers until 1996
+TEAM.073	VANCOUVER 86	VALENTINE	nat	USA	CAN	https://en.wikipedia.org/wiki/Carl_Valentine	31 caps Canada; born Manchester 4 Jul 1958; Vancouver 86ers player-manager
+TEAM.073	VANCOUVER 86	MITCHELL	nat	USA	CAN	https://en.wikipedia.org/wiki/Dale_Mitchell_(soccer)	55 senior caps Canada 1980-93; born Vancouver 21 Apr 1958; Vancouver 86ers staff
+TEAM.073	VANCOUVER 86	MOBILIO	nat	USA	CAN	https://en.wikipedia.org/wiki/Domenic_Mobilio	25 caps Canada 1986-97; born Vancouver 14 Jan 1969; Vancouver 86ers
+TEAM.040	BANGOR CITY	NIGEL ADKINS	nat	WAL	ENG	https://en.wikipedia.org/wiki/Nigel_Adkins	born Birkenhead 11 Mar 1965; no caps; left Bangor City 1996 (article does not confirm club 1996-97)
+TEAM.040	INTER CARDIFF	GEORGE WOOD	nat	WAL	SCO	https://en.wikipedia.org/wiki/George_Wood_(footballer)	4 senior caps Scotland 1979-82; born Douglas, Lanarkshire 26 Sep 1952; Inter Cardiff 1992-97
+TEAM.040	NEWTOWN	BRIAN COYNE	nat	WAL	SCO	https://en.wikipedia.org/wiki/Brian_Coyne	born Glasgow 13 Dec 1959, Scottish footballer; no caps; Newtown manager 1992-2003
+TEAM.041	RED STAR B'GRADE	DRAGOSLAV JEVRIC	pos	D	G	https://en.wikipedia.org/wiki/Dragoslav_Jevri%C4%87	goalkeeper, Red Star 1995-99; the squad holds two DRAGOSLAV JEVRIC records, the value-15 one becomes the keeper (Davide 23/11)	price=15
+TEAM.046	PALMEIRAS	CAFU	price	22	39	https://en.wikipedia.org/wiki/Cafu	Brazil 41 caps by the end of 1996, 1994 World Cup winner, Palmeiras 1996 Paulista champion
+TEAM.035	REAL MADRID	ALVARO BENITO	price	35	9	https://en.wikipedia.org/wiki/%C3%81lvaro_Benito	1996-97: 7 first-team matches (Real Madrid B 1995-97), on loan to Tenerife 1997-98
+TEAM.008	LEEDS UNITED	ANDY GRAY	price	23	8	https://en.wikipedia.org/wiki/Andy_Gray_(footballer,_born_1977)	1996-97: 9 matches (7 Premier League), 0 goals; on loan to Bury 1997-98
+TEAM.008	CARLISLE UNITED	PAUL CONWAY	nat	ENG	USA	https://en.wikipedia.org/wiki/Paul_Conway_(soccer)	third source (Davide 23/11 C): American, born Portland, Oregon 1970 (Wikipedia; Portland Timbers club release; 11v11 lists him American); CM's IRL rejected
+TEAM.008	STOCKPORT COUNTY	JIM GANNON	nat	ENG	IRL	https://www.11v11.com/players/jim-gannon-4204/	third source (Davide 23/11 C): born Southwark, raised in Ireland from a young age, Dundalk/Shelbourne (Wikipedia); 11v11, FotMob, Sports Mole list him Irish
+TEAM.008	BARNET	SEAN DEVINE	nat	ENG	IRL	https://grecianarchive.exeter.ac.uk/items/show/1036	third source (Davide 23/11 C): Rep. of Ireland B cap Feb 1998 v Northern Ireland at Tolka Park (Exeter City archive; Irish Times; 11v11 lists 2 B caps 1997-98); born Lewisham
+TEAM.026	NEWRY TOWN	JOHN WHYTE	nat	NIR	IRL	https://dundalkdemocrat.ie/news/sport/542955/dundalk-fc-hero-s-road-to-fai-cup-glory-entailed-checkpoints-ruc-officers-and-soccering.html	third source (Davide 23/11 C): a Louth man (Louth minor GAA title with Roche Emmets, crossed the border to play for Newry 1990-99, then Dundalk; Dundalk Democrat); worldfootball lists him Ireland; footballdatabase.eu Newry 1990-99

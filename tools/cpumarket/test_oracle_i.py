@@ -474,6 +474,40 @@ def test_loans_cash_first():
     assert res['k'] == res['k2'], 'lever b not deterministic'
 
 
+def test_loans_l3_l4():
+    """MC 23/11 L1' / L2 / L4: at every loan of a 4-season sample run (k on) - the borrower's XI sum strictly below
+    the lender's; never same top flight with the borrower in its top half last season; a player <= LOAN_AGE_FREE
+    STRAIGHT; at most LOAN_LEND_WIN players out per lender per window instance"""
+    import tempfile
+    import mksample
+    from collections import Counter
+    d = tempfile.mkdtemp()
+    mksample.main(d)
+    seen, lent = [], Counter()
+    ln0 = O.World.loan_new
+
+    def ln(self, win, p, s, c, kind, cond, arg, price, young, ws, fee, why):
+        assert sum(self.xi(c)) < sum(self.xi(s)), 'L1: a loan to a club not weaker'
+        lk = self.level_keys[c.level]
+        assert not (s.level == c.level and lk[1] == 0 and lk[0] in self.countries and c.plevel == c.level and
+                    c.nplace and 2 * c.place < c.nplace), "L1': a loan to a top-half rival"
+        assert young == (self.age(p) <= I.LOAN_AGE_FREE) and (kind == 0 or not young), 'L2: a young player with a clause'
+        lent[(win, s.idx)] += 1
+        assert lent[(win, s.idx)] <= I.LOAN_LEND_WIN, 'L4'
+        seen.append((why, young, s.level == c.level))
+        ln0(self, win, p, s, c, kind, cond, arg, price, young, ws, fee, why)
+    O.World.loan_new = ln
+    try:
+        os.environ['CPUM_LOANS'] = '1'
+        w, _, _ = O.run_weeks(seasons=4, seed=1, profile='realistic', world=d, career='aaa')
+        w.check()
+    finally:
+        O.World.loan_new = ln0
+        os.environ.pop('CPUM_LOANS', None)
+    assert seen and any(y for _, y, _ in seen) and any(not y for _, y, _ in seen), Counter(seen)
+    assert max(lent.values()) == I.LOAN_LEND_WIN, 'L4 never reached: the cap untested'
+
+
 def test_row13_weeks_sample():
     """row 13 (MC 22/11): oracle_i.run_weeks on the synthetic sample (mksample: aaa default windows, ccc's summer =
     aaa's, bbb's longer, three winters apart; the pool's clubs in the default group): 5 groups a season (3 + 2 open at

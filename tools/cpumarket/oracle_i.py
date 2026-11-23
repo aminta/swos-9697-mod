@@ -132,7 +132,7 @@ class P:
 
 class C:
     __slots__ = ('idx', 'key', 'name', 'country', 'kind', 'div', 'players', 'income', 'cash', 'brand', 'place',
-                 'nplace', 'arrivals', 'sold_starters', 'level', 'rc', 'nat', 'streak')
+                 'nplace', 'arrivals', 'sold_starters', 'level', 'rc', 'nat', 'streak', 'plevel')
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -140,6 +140,7 @@ class C:
         self.players = []                           # the club's players in arrival order (the C module keeps it)
         self.streak = 0
         self.rc = Counter()
+        self.plevel = None                          # (4.3 loans L1': the level of the table place / nplace)
 
 
 class L:
@@ -161,7 +162,7 @@ LOAN_CONDS = ('none', 'stay-up', 'place', 'europe')     # (europe: human deals o
 
 class Win:
     """row 13: one open window instance (the C module's SmWin record)"""
-    __slots__ = ('kind', 'wno', 'cset', 'g', 'rng', 'mv0', 'cap_n', 'buyers', 'next', 'nmoves', 'b', 'e')
+    __slots__ = ('kind', 'wno', 'cset', 'g', 'rng', 'mv0', 'cap_n', 'buyers', 'next', 'nmoves', 'b', 'e', 'lent')
 
 
 class World:
@@ -456,7 +457,7 @@ class World:
             d = max(1, n - 1)
             for k, i in enumerate(order):
                 c = self.clubs[i]
-                c.place, c.nplace = k, n
+                c.place, c.nplace, c.plevel = k, n, c.level
                 c.streak = c.streak + 1 if k == 0 else 0
                 c.brand = asr(c.brand * I.BRAND_KEEP256, 8) + (2 * I.BRAND_SUCC * (d - k)) // d - I.BRAND_SUCC
         self._down = set()
@@ -705,6 +706,7 @@ class World:
         win.rng = rng = stream(self.seed, self.season, 'win', wno) if cset is None else \
             stream(self.seed, self.season, 'winG', wno + (g << 16))
         win.mv0 = len(self.moves)
+        win.lent = Counter()                        # (4.3 loans L4: players a lender sent out in this instance)
         if not self.wopen:
             self.win_mv0 = win.mv0
         prof = self.prof
@@ -1011,6 +1013,7 @@ class World:
                 sm.add(j if t in sm else t)
             idx = [i0 + t for t in sorted(sm)]
         xis, best, bk = {}, [], None
+        xs = {c.idx: sum(self.xi(c))}               # (L1': XI sums, the borrower's and each lender's, this call)
         ws = (wno >> 1) & 3                         # (the record keeps the deal season's low 2 bits: a live loan never
         for k in idx:                               #  spans 4 seasons, so the pair key is exact)
             p = lst[k]
@@ -1023,6 +1026,8 @@ class World:
             if s.idx not in xis:
                 xis[s.idx] = set(self.xi_ids(s))
             if p.id in xis[s.idx]:
+                continue
+            if not self.loan_ok(win, s, c, xs):
                 continue
             young = self.age(p) <= I.LOAN_AGE_FREE
             if not young:
@@ -1040,9 +1045,9 @@ class World:
         if not best:
             return 0
         p, fee, young = best[rng.below(len(best))] if len(best) > 1 else best[0]
-        r = rng.below(65536)
         kind, cond, arg = 0, 0, 0
-        if r < I.LOAN_OC16:
+        r = 65535 if young else rng.below(65536)    # (L2, MC 23/11: a player <= LOAN_AGE_FREE always comes back -
+        if r < I.LOAN_OC16:                         #  STRAIGHT, no draw)
             kind = 1
             cond = 2 if rng.below(2) and c.nplace else 1
             arg = max(1, (c.nplace or 0) // 2) if cond == 2 else 0
@@ -1052,6 +1057,23 @@ class World:
         price = I.loan_price4(self.val(p) * I.LOAN_BUY256 >> 8) if kind else 0
         self.loan_new(win, p, self.clubs[p.club], c, kind, cond, arg, price, young, ws, fee, LOAN_KINDS[kind])
         return 1
+
+    def loan_ok(self, win, s, c, xs):
+        """MC 23/11 L1' + L4: lender s may lend to borrower c - s has lent fewer than LOAN_LEND_WIN in this instance;
+        c's XI sum strictly below s's; not both in the same top flight with c in its top half last season (place k of
+        n, 2k < n, the table of that same level)"""
+        if win.lent[s.idx] >= I.LOAN_LEND_WIN:
+            return False
+        for x in (s, c):
+            if x.idx not in xs:
+                xs[x.idx] = sum(self.xi(x))
+        if xs[c.idx] >= xs[s.idx]:
+            return False
+        lk = self.level_keys[c.level]
+        if s.level == c.level and lk[1] == 0 and lk[0] in self.countries and c.plevel == c.level and \
+                c.nplace and 2 * c.place < c.nplace:
+            return False
+        return True
 
     def loan_room(self, win):
         """MC 22/11: a full table (the engine's SM_LOAN_MAX) = no new loan this turn, logged once a window"""
@@ -1077,11 +1099,12 @@ class World:
         if len(ys) <= I.LOAN_DEV_YOUNG:
             return 0
         p = max(ys, key=lambda p: (p.q, -p.id))
-        if len(c.players) <= I.SQUAD_MIN or c.rc[p.role] <= I.ROLE_MIN[p.role]:
+        if len(c.players) <= I.SQUAD_MIN or c.rc[p.role] <= I.ROLE_MIN[p.role] or win.lent[c.idx] >= I.LOAN_LEND_WIN:
             return 0
+        xs = {}
         bs = [b for b in self.clubs if b.country == c.country and not self.is_h(b.idx) and self.wgroup(b, win) and
               self.level_keys[b.level][0] == lk[0] and self.level_keys[b.level][1] > lk[1] and
-              len(b.players) < I.SQUAD_MAX and b.rc[p.role] < I.TARGETS[p.role]]
+              len(b.players) < I.SQUAD_MAX and b.rc[p.role] < I.TARGETS[p.role] and self.loan_ok(win, c, b, xs)]
         if not bs:
             return 0
         b = bs[win.rng.below(len(bs))] if len(bs) > 1 else bs[0]
@@ -1102,6 +1125,7 @@ class World:
                ws=ws, armed=False, win=win)
         self.loans.append(ln)
         self.onloan[p.id] = ln
+        win.lent[s.idx] += 1
         self.loan_index(ln, 1)
         self.loan_n += 1
         self.loan_peak = max(self.loan_peak, len(self.loans))

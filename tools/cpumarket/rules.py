@@ -108,6 +108,10 @@ LOAN_RIGHT = 0.15
 # development loans (MC 22/11): a buyer with more than LOAN_DEV_YOUNG players <= LOAN_AGE_FREE outside its best XI lends
 # its best such player (STRAIGHT, no fee) to a club of a lower level of its country with a slot in that role
 LOAN_DEV_YOUNG = 2
+# MC 23/11 (L3 + L4): a loan only to a club whose XI is strictly weaker than the lender's, never to a same-top-flight
+# club that finished in that league's top half last season; a player <= LOAN_AGE_FREE always STRAIGHT (no obligation
+# or right: he comes back); a lender sends out at most LOAN_LEND_WIN players a window instance
+LOAN_LEND_WIN = 3
 # the table (the engine's SM_LOAN_MAX, MC 22/11: the next power of two >= 1.25 x the measured peak); full = no new
 # loan that turn (logged once a window), never a crash. None: no limit (the measures)
 LOAN_MAX = None

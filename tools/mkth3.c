@@ -12,6 +12,21 @@ static uint32_t mkt_slot(uint32_t loc)  /* a loc's file slot in SMW5's table (fo
     return 1 + (f & 127) + ((f & 128 ? 2 : 0) + (s >= 16)) * MKT_NCODE;   /* team / XTRA, pool / pool XTRA (XP) */
 }
 
+#define MKT_LOC_NOBORN 0x8000u          /* PIDMAP loc bit 15 (43-age, MC 23/11): the player has no birth year (rules
+                                           BORN_MISSING); ordinal <= 255 (pidmap.pack_loc asserts) leaves bits 13-15 0 */
+
+static uint32_t mkt_loc_take(uint32_t *loc, uint32_t n)   /* n locs as read from PIDMAP: their BORN_MISSING bits as a
+                                                             mask (bit j), cleared - every reader goes through it */
+{
+    uint32_t j, m = 0;
+    for (j = 0; j < n; j++)
+        if (loc[j] != 0xFFFFFFu && loc[j] & MKT_LOC_NOBORN) {
+            m |= 1u << j;
+            loc[j] &= ~MKT_LOC_NOBORN;
+        }
+    return m;
+}
+
 static int mkt_head(MktCtx *x, MktCut *c, uint32_t nc)  /* SMW5's [0, pre) again: the cuts, its FNV as at the start */
 {
     uint32_t f;
@@ -55,6 +70,7 @@ int mkt_locs(uint32_t c, uint32_t *where, uint32_t *pid)
     for (j = 0; j < n; j++)
         if (pid[j] >= npid)
             x->loc[j] = 0xFFFFFFu;
+    x->bmiss = mkt_loc_take(x->loc, n);
     return (int)n;
 }
 
@@ -143,6 +159,7 @@ int mkt_records(uint32_t c, uint32_t *where, uint32_t *pid, uint8_t *rec, uint32
    MKT_E_* (the hpid all SM_PID_NONE). A load (mkt_start season 0) keeps NAME.MKT's hpid as the save wrote it. */
 typedef char mkt_assert_hpid[SM_MKT_HPID == SM_SQUAD_CAP && SM_MKT_HPID <= 32 ? 1 : -1];   /* (the used / got masks) */
 static uint8_t *mkt_pfl(MktCtx *x, uint32_t pid);   /* (part 5: an extra's bit, MC 22/11) */
+static void mkt_age_stamp(const MktCtx *x, uint8_t *r, uint32_t c, uint32_t j);   /* (the age on screen, part 3) */
 #define MKT_F_HX        SM_F_HOST
 #ifdef MKT_RED_HXCLR
 #define MKT_HXOFF(x, pid)   ((void)0)
@@ -186,6 +203,7 @@ static int mkt_hmatch(const uint8_t *ct, uint32_t release)
         for (j = 0; j < n; j++) {
             if (got >> j & 1 && !(used >> j & 1) && mkt_same(p, rec + MKT_PL * j)) {
                 x->h.hpid[s] = pid[j];
+                mkt_age_stamp(x, (uint8_t *)p, x->w.human - 1u, j);    /* (the age on screen) */
                 used |= 1u << j;
                 m++;
                 break;
@@ -461,6 +479,45 @@ static void mkt_sr_of(const uint8_t *t, uint8_t *sr)     /* a record's own slot 
         sr[s] = t[76 + MKT_PL * s + 3] ? mkt_role8[t[76 + MKT_PL * s + 26] >> 5] : MKT_NOJ;
 }
 
+/* ---- the age on screen (backlog-43 row 22, Davide 23/11 option B) -----------------------------------------------
+   A record carries its player's birth year: PlayerFile byte 25 (field_19: the game never reads it; blond.py's bits 0-2
+   bald / shaved / white) bits 3-7 = born mod 31 + 1, 0 = no age. Stamped wherever h3 knows the pid (mkt_h3_team's
+   slots, the fresh sweep's identity clubs, the human's squad by hpid), so the age moves with the record (copies,
+   purchases, saves, cache reloads) and is never stale. Shown: 15 + (Y - 15 - born) mod 31, Y = the age's year (AGEING SI:
+   start_year + season - 1, sm_market's age_of; NO: start_year, frozen). Never stamped (0: no age, never a guess, MC
+   23/11): an age outside 15..44, a 22-character name (r[24] != 0: byte 25 is its NUL), a game-origin player (SM_F_GAME:
+   invented data). The 23-B name compares of xtra / xleft / cpurefill compare 22 B (the name) since 43-age. No market
+   (no mkt_ctx): no age. */
+#define MKT_AGEB    25u
+#define MKT_AGE_LO  15
+#define MKT_AGE_N   31
+
+__attribute__((noinline)) static int32_t mkt_age_year(const MktCtx *x)
+{
+    return (int32_t)x->w.start_year + (x->w.ageing == SM_AGEING_SI ? (int32_t)x->w.season - 1 : 0);
+}
+
+__attribute__((noinline)) static void mkt_age_stamp(const MktCtx *x, uint8_t *r, uint32_t c, uint32_t j)
+{                                       /* (record r <- club c's player j's birth year) */
+    const SmPlayer *q = &x->w.pl[x->w.cl[c].players[j]];
+    int32_t a = mkt_age_year(x) - (int32_t)q->born;
+    if (r[MKT_AGEB - 1])                /* (byte 24 set: a 22-character name, byte 25 its NUL - never touched) */
+        return;
+    r[MKT_AGEB] = (uint8_t)((r[MKT_AGEB] & 7u) | (!(q->flags & SM_F_GAME) && !(x->bmiss >> j & 1) && a >= MKT_AGE_LO
+                                                  && a <= MKT_AGE_LO + MKT_AGE_N - 2 ? (q->born % MKT_AGE_N + 1u) << 3 : 0u));
+}
+
+int32_t mkt_age(const uint8_t *r)       /* a record's age, or -1: none */
+{
+    const MktCtx *x = mkt_ctx;
+    uint32_t v = r[MKT_AGEB] >> 3;
+    int32_t d;
+    if (!x || !v || r[MKT_AGEB - 1])
+        return -1;
+    d = (mkt_age_year(x) - MKT_AGE_LO - (int32_t)(v - 1u)) % MKT_AGE_N;
+    return MKT_AGE_LO + (d < 0 ? d + MKT_AGE_N : d);
+}
+
 int mkt_h3_team(uint8_t *t, const uint8_t *sr)
 {
     MktCtx *x = mkt_ctx;
@@ -605,6 +662,9 @@ int mkt_h3_team(uint8_t *t, const uint8_t *sr)
             r[2] = (uint8_t)k;
             used[k >> 5] |= 1u << (k & 31);
         }
+    for (s = 0; s < 16; s++)                    /* the age on screen: every held slot's birth year */
+        if ((j = x->hout[s]) != MKT_NOJ)
+            mkt_age_stamp(x, t + 76 + MKT_PL * s, c, j);
     x->xn = (uint8_t)nh;                        /* (mkt_h3_xtra: the hidden real ones, in x->hrec / x->hj) */
     return (int)fl;
 }
@@ -651,6 +711,14 @@ __attribute__((noinline)) static int mkt_sr_file(MktCtx *x, const uint8_t *t, ui
     for (s = 0; s < 16; s++)
         sr[s] = b[2 * s] ? mkt_role8[b[2 * s + 1] >> 5] : MKT_NOJ;
     return 0;
+}
+
+__attribute__((noinline)) static void mkt_age_ident(const MktCtx *x, uint8_t *t, uint32_t c, const uint32_t *lp)
+{
+    uint32_t j;
+    for (j = 0; j < x->w.cl[c].n; j++)
+        if ((lp[j] & 31) < 16)
+            mkt_age_stamp(x, t + 76 + MKT_PL * (lp[j] & 31), c, j);
 }
 
 static int mkt_ident(uint32_t n, const uint32_t *lp, uint32_t here, const uint8_t *sr)
@@ -741,10 +809,13 @@ int mkt_sweep(uint8_t *const *rec, uint32_t n, const uint8_t *ct, uint32_t fresh
         here = (uint32_t)(t[0] - 101u) << 16 | (uint32_t)t[1] << 5;
         if (fresh) {
             const uint32_t *lp = L ? L + K[k] : x->loc;
+            if (L)
+                x->bmiss = mkt_loc_take(L + K[k], x->w.cl[c].n);
             if (!L && (rc = mkt_locs(c, &where, x->hpid)) < 0)
                 goto out;
             mkt_sr_of(t, sr);
             if (mkt_ident(x->w.cl[c].n, lp, here, sr)) {
+                mkt_age_ident(x, t, c, lp);   /* (the age on screen: the shipped slots' stamps) */
                 x->swskip++;
                 continue;
             }
@@ -1651,4 +1722,117 @@ __asm__(".globl mkt_xwr_s\nmkt_xwr_s:\n\tcall MKT_XWR_PREV\n\tpushfl\n\tpushal\n
         "\tpushl $MKT_XBLOCK\n\tcall mkt_h3_xwage\n\taddl $12, %esp\n\tmovb %al, MKT_XCOUNT\n\tmovl %eax, 28(%esp)\n\tpopal\n\tpopfl\n\tret\n");
 __asm__(".globl mkt_rm_s\nmkt_rm_s:\n\tpushfl\n\tpushal\n\tpushl $1\n\tcall mkt_sale_site\n\taddl $4, %esp\n\tpopal\n"
         "\tpopfl\n\tjmp MKT_RM_PREV\n");
+
+/* the age on screen, F1 (backlog-43 row 22, Davide 23/11 option B): the market rows - cseg_54116, one call per row,
+   A6 + 4Ch its record (A6 != 0 there), A4 the club's name or 0 (no club column: VIS. SQUADRA's own club).
+   1. mkt_age_nf = namefit's market site (cseg_54116's `call ExtractSurname` -> nf_mk, chained: MKT_NF_PREV): with an
+      age, A4 -> "CLUB nn" (no club: "nn") for that call only (the game pushes / pops A4 around it), so nf_mk's room
+      (the club entry's right edge - the name's x - 6 - width(A4) - width("()")) leaves the age its 15 px;
+   2. mkt_age_f1 = the club builder's `cmp A4, 0` (7 B, its fixup removed): with an age, the club entry (A0, hidden by
+      the game just before) gets "(CLUB) nn" / "nn" in its own 70-B STDMENUTEXT buffer and is shown, ZF = 1 (the
+      game's builder skipped: A1 / A2 are dead after it); no age: the game's compare, its builder as before. */
+void MKT_NF_PREV(void);
+__attribute__((section(".data"))) static uint8_t mkt_age_nfb[32] = { 0 };
+
+__attribute__((noinline)) static void mkt_age_txt(uint8_t *o, const uint8_t *club, uint32_t open, int32_t a)
+{
+    uint32_t k;
+    if (club) {
+        if (open)
+            *o++ = '(';
+        for (k = 0; k < 24 && club[k]; k++)
+            *o++ = club[k];
+        if (open)
+            *o++ = ')';
+        *o++ = ' ';
+    }
+    *o++ = (uint8_t)('0' + a / 10);
+    *o++ = (uint8_t)('0' + a % 10);
+    *o = 0;
+}
+
+static int32_t mkt_age_row(void)       /* (cseg_54116's row: A6 + 4Ch its record) */
+{
+    return mkt_age((const uint8_t *)(uintptr_t)MKT_REGS[14] + 0x4C);
+}
+
+void mkt_age_nf_c(void)
+{
+    int32_t a = mkt_age_row();
+    if (a >= 0) {
+        mkt_age_txt(mkt_age_nfb, (const uint8_t *)(uintptr_t)MKT_REGS[12], 0, a);
+        MKT_REGS[12] = (uint32_t)(uintptr_t)mkt_age_nfb;
+    }
+}
+
+int mkt_age_f1_c(void)
+{
+    uint8_t *e = (uint8_t *)(uintptr_t)MKT_REGS[8];
+    int32_t a = mkt_age_row();
+    if (a < 0)
+        return 0;
+    mkt_age_txt(*(uint8_t **)(e + 0x26), (const uint8_t *)(uintptr_t)MKT_REGS[12], 1, a);
+    *(uint16_t *)(e + 4) = 0;
+    return 1;
+}
+
+/* F2 / F3 (option B's toggle): the price column of the squad screens (SquadAfterDrawCommon, DrawPlayerEntries) and of
+   the tactics list (EditTacticsAfterDrawPlayerNames) - each `call cseg_247C8` (A0 = A6 the row's player, its record at
+   + 4Ch; A1 -> fundsBuffer, the text) -> mkt_age_px: the price text first (MKT_PX_PREV), then with mkt_age_on (1 = the
+   age column, not saved: 0 at every exe start) and an age, the text = 'nn'. National teams (cseg_3E04F) untouched. */
+void MKT_PX_PREV(void);
+__attribute__((section(".data"))) uint8_t mkt_age_on = 0;
+
+void mkt_age_px_c(uint32_t a0, uint8_t *txt)
+{
+    int32_t a = mkt_age_on ? mkt_age((const uint8_t *)(uintptr_t)a0 + 0x4C) : -1;
+    if (a >= 0)
+        mkt_age_txt(txt, 0, 0, a);
+}
+
+__asm__(".globl mkt_age_px\nmkt_age_px:\n\tpushl MKT_REGS+36\n\tpushl MKT_REGS+32\n\tcall MKT_PX_PREV\n\tpushfl\n"
+        "\tpushal\n\tpushl 40(%esp)\n\tpushl 40(%esp)\n\tcall mkt_age_px_c\n\taddl $8, %esp\n\tpopal\n\tpopfl\n"
+        "\tleal 8(%esp), %esp\n\tret\n");
+__asm__(".globl mkt_age_nf\nmkt_age_nf:\n\tpushfl\n\tpushal\n\tcall mkt_age_nf_c\n\tpopal\n\tpopfl\n\tjmp MKT_NF_PREV\n");
+__asm__(".globl mkt_age_f1\nmkt_age_f1:\n\tpushal\n\tcall mkt_age_f1_c\n\ttestl %eax, %eax\n\tpopal\n\tjz 1f\n"
+        "\tcmpl %eax, %eax\n\tret\n1:\n\tcmpl $0, MKT_REGS+48\n\tret\n");
+
+/* The VALORE / ETA' button (option B, toggle (i), MC 23/11: the player/coach row of playMatchMenu, no menu copy).
+   ShowUseMatchTeamIfTraining (called by SetVariableButtons, OnSwapPlayer, cseg_3FEC4, PlayMatchChangeTactics) ->
+   mkt_age_btn: the game's body first (entry 5 "USE MATCH TEAM", shown only for a training game's B team; A0 = entry 5
+   after it), then in a market career (mkt_ctx) outside training games entry 5 becomes the button: shown at the right
+   end of the coach row (entry 4, the coach name: its 142 px give MKT_BTN_W + 2 to it), its text = the column shown
+   now (mkt_age_lbl, the exe's language, mkthook), fire -> mkt_age_tog (mkt_age_on ^= 1, then TogglePlayerCoach's own
+   tail: SetVariableButtons, DrawMenu). Guard: entry 5 is still the game's (x 0, y 165, w 105) or already ours. */
+void MKT_SUM_REST(void);
+void MKT_SVB(void);
+void MKT_DRAWMENU(void);
+extern uint16_t MKT_TRAINING;                    /* (g_trainingGame) */
+void mkt_age_tog(void);
+__attribute__((section(".data"))) char mkt_age_lbl[2][8] = { "VALORE", "ETA'" };
+#define MKT_BTN_W 40u
+#define ME16(e, o) (*(uint16_t *)((e) + (o)))   /* MenuEntry: +4 isInvisible, +20 x, +22 y, +24 w, +26 h, +38 text,
+                                                   +42 onSelect; 38h B each */
+
+void mkt_age_btn_c(void)
+{
+    uint8_t *e = (uint8_t *)(uintptr_t)MKT_REGS[8], *c = e - 0x38;
+    if (!mkt_ctx || MKT_TRAINING)
+        return;
+    if (*(void (**)(void))(e + 42) != mkt_age_tog && (ME16(e, 20) || ME16(e, 22) != 165 || ME16(e, 24) != 105))
+        return;
+    if (ME16(c, 24) == 142)
+        ME16(c, 24) = (uint16_t)(142u - MKT_BTN_W - 2u);
+    ME16(e, 20) = (uint16_t)(ME16(c, 20) + 142u - MKT_BTN_W);
+    ME16(e, 22) = (uint16_t)(ME16(c, 22) - 1u);
+    ME16(e, 24) = (uint16_t)MKT_BTN_W;
+    ME16(e, 26) = (uint16_t)(ME16(c, 26) + 2u);
+    ME16(e, 4) = 0;
+    *(char **)(e + 38) = mkt_age_lbl[mkt_age_on & 1u];
+    *(void (**)(void))(e + 42) = mkt_age_tog;
+}
+
+__asm__(".globl mkt_age_btn\nmkt_age_btn:\n\tmovw $5, MKT_REGS\n\tcall MKT_SUM_REST\n\tpushfl\n\tpushal\n"
+        "\tcall mkt_age_btn_c\n\tpopal\n\tpopfl\n\tret\n");
+__asm__(".globl mkt_age_tog\nmkt_age_tog:\n\txorb $1, mkt_age_on\n\tcall MKT_SVB\n\tjmp MKT_DRAWMENU\n");
 #endif

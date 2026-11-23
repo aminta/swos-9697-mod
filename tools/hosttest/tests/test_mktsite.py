@@ -784,3 +784,177 @@ def test_mktsite_sellback():
     assert not bad, ('the sell-back', bad)
     return True, (f'kb {c}: Y (our slot {ys}) written over D (its slot {ds}) and bought back into slot {ys2[0]}; D gone once; '
                   f'notes C 0 / Y {fee} out / Y 0 back; hpid = careerTeam, no orphan; hbuy +2 hsell +1 hgone +1')
+
+
+def test_mktsite_age():
+    """4.3 the age on screen (backlog-43 row 22, Davide 23/11 option B; mkth3.c part 3, mkt_age_nf / mkt_age_f1) on
+    _Site's career (a NEW CAREER: mkt_new_in, its fresh sweep):
+    1. the stamps: careerTeam's slots with a pid (mkt_hmatch) and every occupied slot of the cached CPU clubs (the
+       sweep: rewritten or identity) carry byte 25 bits 3-7 = born mod 31 + 1, so the shown age (C mkt_age =
+       h3team.age_shown) = 2026 - born of that slot's SmWorld player (15..44; else no stamp); bits 0-2 (the looks) =
+       the shipped record's; a generated player's age from his SmWorld born;
+    2. mkt_age_f1 (the club builder's `cmp A4, 0`): with an age, '(CLUB) nn' / 'nn' in the entry's own buffer, entry
+       shown, ZF 1; no age (a record without stamp, or the market off): the entry untouched, ZF = (A4 == 0) - the
+       game's compare;
+    3. mkt_age_nf (namefit's market call, chained): the previous target sees A4 -> 'CLUB nn' ('nn' with no club); no
+       age: A4 as the game set it;
+    4. a purchase (T.buy: the game's cseg_56379 / cseg_56615): the bought player's careerTeam record shows his age;
+    5. mkt_age_px (F2 / F3's price calls): the price text, or 'nn' with mkt_age_on and an age;
+    6. mkt_age_btn / mkt_age_tog (toggle (i)): playMatchMenu's entry 5 becomes the VALORE / ETA' button at the coach
+       row's right end, flips mkt_age_on; a training game, another entry 5 and the market off: the game's entry."""
+    if not M._have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    import h3team as H
+    T = _Site().start()
+    h, S, A, g = T.h, T.S, T.A, T.g
+    P = T.pls()
+    import pidmap
+    nob = pidmap.read_pidmap(T.files['PIDMAP.W5'])['noborn']   # (BORN_MISSING, loc bit 15: never an age)
+    want = lambda pid: None if pid in nob else (lambda a: a if 15 <= a <= 44 else None)(2026 - P[pid][2])
+    wantr = lambda pid, r: None if r[24] else want(pid)   # (byte 24 set: a 22-character name, never stamped)
+    rb = h.put_str(bytes(38))
+    c_age = lambda r: (h.uc.mem_write(rb, bytes(r)), h.call(S['mkt_age'], rb))[1]
+    n = {'ct': 0, 'cache': 0, 'none': 0, 'gen': 0, 'n22': 0, 'nob': 0, 'y1999': 0}
+    ct, hp = T.ct(), T.hp()
+    for s in range(32):
+        r = ct[76 + 38 * s:114 + 38 * s]
+        if not r[3] or hp[s] == M._Trade.NONE:
+            continue
+        w = wantr(hp[s], r)
+        assert H.age_shown(r, 2026) == w and c_age(r) == (w if w else -1), ('careerTeam', s, H.age_shown(r, 2026), w,
+                                                                             c_age(r))
+        n['ct'] += 1
+    for k in range(2, len(T.recs)):             # (the CPU clubs: recs[0] the human's, recs[1] the job's)
+        c, t, ship = T.recs[k], T.get(k), T.ship(T.recs[k])
+        who = T.who(c)
+        sk = {T.key(ship[76 + 38 * s:114 + 38 * s]): ship[76 + 38 * s + 25] for s in range(16) if ship[76 + 38 * s + 3]}
+        for s in range(16):
+            r = t[76 + 38 * s:114 + 38 * s]
+            if not r[3]:
+                continue
+            pid = who.get(T.key(r))
+            if pid is None:                     # (a generated player: his SmWorld born by name is not known here -
+                n['gen'] += 1                   #  the stamp only checked in range)
+                assert H.age_shown(r, 2026) is None or 15 <= H.age_shown(r, 2026) <= 45, (c, s)
+                continue
+            w = wantr(pid, r)
+            assert H.age_shown(r, 2026) == w, ('cache', c, s, H.age_shown(r, 2026), w, bytes(r[3:26]))
+            assert c_age(r) == (w if w else -1), ('C mkt_age', c, s)
+            n['n22'] += bool(r[24])
+            n['nob'] += pid in nob
+            n['y1999'] += pid not in nob and P[pid][2] == 1999 and w == 27
+            assert r[25] & 7 == sk.get(T.key(r), 0) & 7, ('looks bits', c, s, r[25], sk.get(T.key(r)))
+            n['cache' if w else 'none'] += 1
+    assert n['ct'] >= 11 and n['cache'] >= 200 and n['y1999'], n   # (twin: real 1999 players aged 27; BORN_MISSING
+                                                                       #  shown with no age: test_mktbin_h3_team)
+    # 2. + 3. the two stubs on one CPU record with an age and the same record without its stamp
+    k = 2
+    t = T.get(k)
+    s = next(s for s in range(16) if t[76 + 38 * s + 3] and H.age_shown(t[76 + 38 * s:114 + 38 * s], 2026))
+    rec = T.addr[k] + 76 + 38 * s
+    age = H.age_shown(t[76 + 38 * s:114 + 38 * s], 2026)
+    bare = bytearray(t[76 + 38 * s:114 + 38 * s])
+    bare[25] &= 7
+    rbare = h.put_str(bytes(bare))
+    club, buf, ent = h.put_str(b'JUVENTUS'), h.put_str(bytes(70)), h.put_str(bytes(56))
+    D0 = A(g['D0'])
+    setr = lambda a0, a4, a6: h.uc.mem_write(D0 + 0x20, struct.pack('<I', a0)) or \
+        h.uc.mem_write(D0 + 0x30, struct.pack('<I', a4)) or h.uc.mem_write(D0 + 0x38, struct.pack('<I', a6))
+
+    def f1(a4, r):
+        h.uc.mem_write(buf, b'STDMENUTEXT'.ljust(70, b'\0'))
+        h.uc.mem_write(ent, bytes(4) + b'\x01\x00' + bytes(32) + struct.pack('<I', buf) + bytes(14))
+        setr(ent, a4, r - 0x4C)
+        h.call(S['mkt_age_f1'])
+        return h.cstr(buf), struct.unpack('<H', h.rd(ent + 4, 2))[0], bool(h.reg('eflags') & 0x40)
+
+    got = [f1(club, rec), f1(0, rec), f1(club, rbare), f1(0, rbare)]
+    x = h.u32(S['mkt_ctx'])
+    h.uc.mem_write(S['mkt_ctx'], bytes(4))
+    got.append(f1(club, rec))
+    h.uc.mem_write(S['mkt_ctx'], struct.pack('<I', x))
+    exp = [(f'(JUVENTUS) {age}', 0, True), (f'{age}', 0, True), ('STDMENUTEXT', 1, False), ('STDMENUTEXT', 1, True),
+           ('STDMENUTEXT', 1, False)]
+    assert [(a.decode('latin-1') if isinstance(a, bytes) else a, b, c) for a, b, c in got] == exp, (got, exp)
+    prev, cap = B.LOADER_AT + 0xF460, B.LOADER_AT + 0xF470     # (MKT_NF_PREV's stand-in: A4 captured, ret)
+    h.uc.mem_write(prev, b'\xa1' + struct.pack('<I', D0 + 0x30) + b'\xa3' + struct.pack('<I', cap) + b'\xc3')
+
+    def nf(a4, r):
+        setr(0, a4, r - 0x4C)
+        h.uc.mem_write(cap, bytes(4))
+        h.call(S['mkt_age_nf'])
+        p = h.u32(cap)
+        return p if p in (0, club) else h.cstr(p).decode('latin-1')
+
+    gn = [nf(club, rec), nf(0, rec), nf(club, rbare), nf(0, rbare)]
+    assert gn == [f'JUVENTUS {age}', f'{age}', club, 0], gn
+    h.uc.mem_write(B.LOADER_AT + 0xF480, b'\xc3')    # 5. mkt_age_px (MKT_PX_PREV's stand-in: the price text kept)
+    pbuf = h.put_str(bytes(16))
+
+    def px(on, r):
+        h.uc.mem_write(S['mkt_age_on'], bytes([on]))
+        h.uc.mem_write(pbuf, b'L 280MN'.ljust(16, b'\0'))
+        h.uc.mem_write(D0 + 0x24, struct.pack('<I', pbuf))
+        setr(r - 0x4C, 0, r - 0x4C)
+        h.call(S['mkt_age_px'])
+        return h.cstr(pbuf).decode('latin-1')
+
+    gp = [px(0, rec), px(1, rec), px(1, rbare)]
+    h.uc.mem_write(S['mkt_ctx'], bytes(4))
+    gp.append(px(1, rec))
+    h.uc.mem_write(S['mkt_ctx'], struct.pack('<I', x))
+    h.uc.mem_write(S['mkt_age_on'], b'\0')
+    assert gp == ['L 280MN', f'{age}', 'L 280MN', 'L 280MN'], gp
+    # 6. the VALORE / ETA' button: ShowUseMatchTeamIfTraining's rest (stand-in: A0 = entry 5), SetVariableButtons and
+    #    DrawMenu (ret), g_trainingGame; entries 4 (coach name: x 44, y 221, 142 x 8) and 5 (USE MATCH TEAM: x 0, y 165,
+    #    105 x 10, hidden) as the game unpacks them
+    ents = h.put_str(bytes(0x38 * 2))
+    e4, e5 = ents, ents + 0x38
+    L = B.LOADER_AT
+    h.uc.mem_write(L + 0xF4A0, b'\xc7\x05' + struct.pack('<II', D0 + 0x20, e5) + b'\xc3')
+    h.uc.mem_write(L + 0xF4C0, b'\xc3')
+    h.uc.mem_write(L + 0xF4E0, b'\xc3')
+    U = lambda e, o: struct.unpack('<H', h.rd(e + o, 2))[0]
+
+    def unpack(x5=0, train=0):
+        h.uc.mem_write(L + 0xF500, struct.pack('<H', train))
+        h.uc.mem_write(e4, bytes(4) + struct.pack('<H', 0) + bytes(14) + struct.pack('<HHHH', 44, 221, 142, 8) + bytes(28))
+        h.uc.mem_write(e5, bytes(4) + struct.pack('<H', 1) + bytes(14) + struct.pack('<HHHH', x5, 165, 105, 10)
+                       + bytes(10) + struct.pack('<II', 0x1234, 0x5678) + bytes(10))
+
+    def btn():
+        h.uc.mem_write(D0, bytes(4))
+        h.call(S['mkt_age_btn'])
+        assert struct.unpack('<H', h.rd(D0, 2))[0] == 5, 'the game\'s mov word [D0], 5'
+        return (U(e5, 4), U(e5, 20), U(e5, 22), U(e5, 24), U(e5, 26), h.cstr(h.u32(e5 + 38)).decode('latin-1')
+                if h.u32(e5 + 38) != 0x1234 else 0x1234, h.u32(e5 + 42) == S['mkt_age_tog'], U(e4, 24))
+
+    unpack()
+    gb = [btn(), btn()]                         # (twice: SetVariableButtons + OnSwapPlayer - the same, entry 4 once)
+    h.call(S['mkt_age_tog'])
+    gb.append(btn())
+    on1 = h.rd(S['mkt_age_on'], 1)[0]
+    h.call(S['mkt_age_tog'])
+    gb.append(btn())
+    btn_ = (0, 146, 220, 40, 10)
+    assert gb == [btn_ + ('VALORE', True, 100)] * 2 + [btn_ + ("ETA'", True, 100), btn_ + ('VALORE', True, 100)] \
+        and on1 == 1 and h.rd(S['mkt_age_on'], 1)[0] == 0, gb
+    game = (1, 0, 165, 105, 10, 0x1234, False, 142)
+    for tag, kw, off in (('training game', {'train': 1}, False), ('not entry 5 (x 5)', {'x5': 5}, False),
+                         ('market off', {}, True)):
+        unpack(**kw)
+        if off:
+            h.uc.mem_write(S['mkt_ctx'], bytes(4))
+        g6 = btn()
+        h.uc.mem_write(S['mkt_ctx'], struct.pack('<I', x))
+        assert g6 == (game[:1] + ((5,) if 'x5' in kw else (0,)) + game[2:]), (tag, g6)
+    k, c, xs, px = M._seller16(T)               # 4. a purchase through the game's code: the record and its stamp
+    sx, _, rv = T.buy(k, xs)                    #    move into careerTeam together
+    r = T.slot(sx)
+    assert T.hp()[sx] == px and H.age_shown(r, 2026) == wantr(px, r), ("bought", sx, px, H.age_shown(r, 2026), wantr(px, r))
+    return True, (f'stamps: careerTeam {n["ct"]} slots, cache {n["cache"]} real players = 2026 - born (C = Python), '
+                  f'{n["none"]} outside 15..44 or 22-char names ({n["n22"]}) unstamped, BORN_MISSING {n["nob"]} no age vs real 1999 {n["y1999"]} aged 27, {n["gen"]} generated in range; looks bits kept; '
+                  f'F1 {got[0][0].decode()!r} / {got[1][0].decode()!r}, no age / market off = the game\'s; nf A4 {gn[0]!r} / {gn[1]!r}; '
+                  f'px {gp[1]!r} with ETA\' on, the price off / no age / market off; button VALORE / ETA\' at x 146 y 220 '
+                  f'40 px (coach name 142 -> 100), toggles, untouched in a training game / another entry / market off; '
+                  f'bought player {px} in slot {sx}: age {H.age_shown(r, 2026)}')

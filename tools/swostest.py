@@ -39497,7 +39497,7 @@ def mkt_hpid_check(car, hpid, errs, tag):
         if not r[3]:
             bad += [(k, 'empty', hex(p))] if p != 0xFFFFFF else []
             continue
-        loc = int.from_bytes(pm[32 + 3 * p:35 + 3 * p], 'little') if p < npid else 0xFFFFFF
+        loc = pidmap.pidmap_loc(pm, p)
         want = ref(loc) if loc != 0xFFFFFF else None
         if want is None or ident(want) != ident(r):
             bad.append((k, ident(r)[1].decode('latin-1'), hex(p)))

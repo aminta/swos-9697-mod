@@ -13,6 +13,7 @@ asserts, before the exe is saved, that obj4's pages 18-24 are in use when the ma
 (test builds only) and link the test switch MKT_H4 (h4's check: cached record vs SmWorld; never in a release -
 the build.log grep for 'MKT_H4' on the release exe is the gate)."""
 import os
+import struct
 import re
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkthook.c')
@@ -249,7 +250,8 @@ H3_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkth3.c')
 H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mkt_names', 'mkt_h3_team', 'mkt_h3_file',
             'mkt_h3_load', 'mkt_h3_sweep', 'mkt_h1', 'mkt_h3job', 'mkt_job_begin', 'mkt_job_end',
             'mkt_sold', 'mkt_sale_s', 'mkt_rm_s', 'mkt_pick_s', 'mkt_buy', 'mkt_buy_end', 'mkt_sale', 'mkt_sale_pick',
-            'mkt_deal_s', 'mkt_deal_b', 'mkt_xtb_s', 'mkt_xlr_s', 'mkt_xwr_s']
+            'mkt_deal_s', 'mkt_deal_b', 'mkt_xtb_s', 'mkt_xlr_s', 'mkt_xwr_s', 'mkt_age', 'mkt_age_nf',
+            'mkt_age_f1', 'mkt_age_px', 'mkt_age_on', 'mkt_age_btn', 'mkt_age_tog', 'mkt_age_lbl']
 
 
 def h3_patch(p, ext, flags, at):
@@ -259,6 +261,7 @@ def h3_patch(p, ext, flags, at):
     the last linked byte)"""
     import cobj
     import swreg
+    import swe
     import t3
     at = (at + 15) & ~15
     ext = dict(ext, **{k: LABELS[k][:2] for k in ('mkt_ctx', 'mkt_pass', 'mkt_file_ok', 'mkt_name')})
@@ -285,6 +288,11 @@ def h3_patch(p, ext, flags, at):
     xj = xjob_site(p)                           # (the job change's XTRA block, MC 21/11 item 3: xtra_load's call xl_read)
     ext.update(MKT_XLR_PREV=p.call_target(1, xj['call']), MKT_XBLOCK=(1, xj['xblock']), MKT_XCOUNT=(1, xj['xcount']),
                MKT_XWR_PREV=p.call_target(1, xj['wage']))   # (xtra_wage's call xtra_read, MC 22/11: the extras' wage)
+    ag = age_sites(p)                           # (the age on screen F1, backlog-43 row 22: namefit's market call + the
+    ext['MKT_NF_PREV'] = p.call_target(1, ag['nf'])  #  club builder's `cmp A4, 0`; F2 / F3 the 3 price calls)
+    ext['MKT_PX_PREV'] = p.call_target(1, ag['px'][0])
+    ext.update(MKT_SUM_REST=(1, ag['sum'] + 9), MKT_SVB=(1, ag['svb']), MKT_DRAWMENU=(1, ag['draw']),
+               MKT_TRAINING=ag['training'])         # (the VALORE / ETA' button: ShowUseMatchTeamIfTraining's rest)
     syms, end, bss = cobj.link(p, cobj.compile_c(H3_SRC, flags, sections=True), at, (4, 0), externs=ext,
                                limit=swreg.MKTAGE_END, text_obj=4, roots=H3_ROOTS + (['mkt_sweep_one'] if TEST else []))
     assert not bss, 'mkth3.c: no .bss'
@@ -304,6 +312,15 @@ def h3_patch(p, ext, flags, at):
     p.branch(1, xb['xt_block'], 0xE9, *syms['mkt_xtb_s'][:2])       # xt_block's 5 pushes -> mkt_xtb_s (them + the rest)
     p.branch(1, xj['call'], 0xE8, *syms['mkt_xlr_s'][:2])           # xtra_load's `call xl_read` -> xl_read, mkt_h3_xjob
     p.branch(1, xj['wage'], 0xE8, *syms['mkt_xwr_s'][:2])           # xtra_wage's `call xtra_read` -> it, mkt_h3_xwage
+    p.branch(1, ag['nf'], 0xE8, *syms['mkt_age_nf'][:2])            # cseg_54116's ExtractSurname (namefit nf_mk): age room
+    p.remove(1, ag['cmp'] + 2)                                      # its `cmp A4, 0` before the club builder (A4's address)
+    p.branch(1, ag['cmp'], 0xE8, *syms['mkt_age_f1'][:2], 7)        #  -> mkt_age_f1: "(CLUB) nn", or the game's compare
+    for c in ag['px']:                                              # the squad / play-match / tactics price calls
+        p.branch(1, c, 0xE8, *syms['mkt_age_px'][:2])               #  -> mkt_age_px: the price, or the age (mkt_age_on)
+    p.remove(1, ag['sum'] + 3)                                      # ShowUseMatchTeamIfTraining's `mov word [D0], 5`
+    p.branch(1, ag['sum'], 0xE9, *syms['mkt_age_btn'][:2], 9)       #  -> mkt_age_btn: it + the body, then the button
+    lbl = AGE_BTN[swe.LANG[0]]                                      # (its two texts in the exe's language)
+    p.put(*syms['mkt_age_lbl'][:2], b''.join(t.encode('ascii').ljust(8, b'\0') for t in lbl))
     print(f'exe: CPU market h3 (mkth3.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTAGE_END - end} B left to '
           f'MKTAGE_END {swreg.MKTAGE_END:#x} for the age on screen); H3-file GetTeamPointer obj1+{site:#x}; h1 '
           f'cseg_942F2 obj1+{js["job"]:#x}, H3-job jmp obj1+{js["tail"]:#x} (cseg_5DB56 callers {[hex(c) for c in js["calls"]]}); '
@@ -311,6 +328,58 @@ def h3_patch(p, ext, flags, at):
           f'deals: sale obj1+{ds["sale_call"]:#x}, buy obj1+{ds["buy_call"]:#x}; XTRA blocks: xt_block obj1+{xb["xt_block"]:#x}, '
           f'job xtra_load obj1+{xj["call"]:#x}, wage xtra_wage obj1+{xj["wage"]:#x}')
     return end
+
+
+AGE_BTN = {'it': ('VALORE', "ETA'"), 'en': ('VALUE', 'AGE'), 'fr': ('VALEUR', 'AGE'), 'de': ('WERT', 'ALTER')}
+for _t in sum(AGE_BTN.values(), ()):            # (the button's 40 px; the small font's letters and ')
+    assert len(_t) < 8 and all(c.isupper() or c == "'" for c in _t) and __import__('complist').px(_t) <= 36, _t
+
+
+def age_btn_sites(p):
+    """the VALORE / ETA' button (toggle (i), MC 23/11): ShowUseMatchTeamIfTraining (`mov word [D0], 5; call
+    CalcMenuEntryAddress; mov esi, [A0]; mov word [esi+4], 1; mov ax, [g_trainingGame]` - kitcolors.button's pattern),
+    SetVariableButtons (its caller after SetGameStartButtonText) and DrawMenu (TogglePlayerCoach's `call
+    SetVariableButtons; jmp DrawMenu`) -> {'sum', 'training', 'svb', 'draw'}"""
+    import re
+    d = bytes(p.le.obj_bytes(1))
+    rel = lambda c: c + 5 + struct.unpack_from('<i', d, c + 1)[0]
+    calls = {}
+    for c in range(len(d) - 5):
+        if d[c] == 0xE8:
+            calls.setdefault(rel(c), []).append(c)
+    hits = []
+    for m in re.finditer(rb'\x66\xC7\x05....\x05\x00\xE8....\x8B\x35....\x66\xC7\x46\x04\x01\x00\x66\xA1', d, re.S):
+        for c in calls.get(m.start(), []):
+            if d[c - 5] == 0xE8 and d[c + 5:c + 7] == b'\xff\x35':
+                hits.append((m.start(), c - 5))
+    assert len(hits) == 1, ('age: ShowUseMatchTeamIfTraining', hits)
+    sum_, svb = hits[0]
+    assert bytes(p.get(1, sum_, 9)) == d[sum_:sum_ + 9], 'age: ShowUseMatchTeamIfTraining already patched'
+    assert p.target(1, sum_ + 3)[0] == 2
+    draw = {rel(c + 5) for c in calls.get(svb, []) if d[c + 5] == 0xE9}
+    assert len(draw) == 1, ('age: DrawMenu after SetVariableButtons', draw)
+    return {'sum': sum_, 'training': p.target(1, sum_ + 28), 'svb': svb, 'draw': draw.pop()}
+
+
+def age_sites(p):
+    """the age on screen F1 (backlog-43 row 22): {'nf': cseg_54116's `call ExtractSurname` (namefit's market site: nf_mk,
+    obj4 - namefit links before swe), 'cmp': the club builder's `cmp A4, 0` (83 3D A4 00, then jz short) after it}"""
+    import re
+    import struct
+    import namefit
+    s = namefit.sites(p)
+    nf, a4 = s['mk'], s['regs']['A4']
+    assert p.call_target(1, nf)[0] == 4, ('age: the market name call is not namefit\'s', p.call_target(1, nf))
+    d1 = bytes(p.get(1, nf, 0x100))
+    m = [x.start() for x in re.finditer(re.escape(b'\x83\x3d' + struct.pack('<I', a4) + b'\x00\x74'), d1)]
+    assert len(m) == 1 and m[0] < 0x80, ('age: the club builder\'s cmp A4, 0', m)
+    assert p.target(1, nf + m[0] + 2) == (2, a4), ('age: cmp A4 fixup', p.target(1, nf + m[0] + 2))
+    r, d = s['regs'], bytes(p.le.obj_bytes(1))  # F2 / F3: the price calls `mov A1, offset fundsBuffer; mov eax, A6;
+    P = lambda a: re.escape(struct.pack('<I', a))   #  mov A0, eax; call cseg_247C8; pop A0` but cseg_54116's (F1)
+    px = [m.end() - 11 for m in re.finditer(b'\xc7\x05' + P(r['A1']) + b'....\xa1' + P(r['A6']) + b'\xa3' + P(r['A0'])
+                                           + b'\xe8....\x8f\x05' + P(r['A0']), d, re.S) if not nf < m.start() < nf + 0x600]
+    assert len(px) == 3 and len({p.call_target(1, c) for c in px}) == 1, ('age: the 3 price calls', [hex(c) for c in px])
+    return {'nf': nf, 'cmp': nf + m[0], 'px': px, **age_btn_sites(p)}
 
 
 def fixups_over(p, objn, off, n):

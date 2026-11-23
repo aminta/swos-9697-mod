@@ -181,17 +181,55 @@ def test_update():
 
 
 def test_loc():
-    """loc pack / unpack round trip and its limits; the retired-record section's layout"""
-    for f, o, s in ((0, 0, 0), (117, 2047, 29), (128 + 5, 300, 17)):
-        if pidmap.unpack_loc(pidmap.pack_loc(f, o, s)) != (f, o, s):
+    """loc pack / unpack round trip and its limits (43-age, MC 23/11: ordinal <= 255 - bits 13-15 stay 0, bit 15 is
+    PIDMAP's BORN_MISSING flag); the retired-record section's layout"""
+    for f, o, s in ((0, 0, 0), (117, 255, 29), (128 + 61, 161, 17)):
+        if pidmap.unpack_loc(pidmap.pack_loc(f, o, s)) != (f, o, s) or pidmap.pack_loc(f, o, s) & 0xE000:
             return False, f'{(f, o, s)}'
-    for bad in ((0, 2048, 0), (0, 0, 30), (256, 0, 0)):
+    for bad in ((0, 256, 0), (0, 2047, 0), (0, 0, 30), (256, 0, 0)):
         try:
             pidmap.pack_loc(*bad)
             return False, f'{bad} accepted'
         except AssertionError:
             pass
-    return pidmap.file_code(253 - 152, pool=True) == 128, 'round trip, ordinal < 2048, slot < 30'
+    return pidmap.file_code(253 - 152, pool=True) == 128, 'round trip, ordinal <= 255, slot < 30'
+
+
+def test_loc_noborn():
+    """BORN_MISSING in PIDMAP (43-age, MC 23/11): a row with no birth year gets loc bit 15 in PIDMAP.W<world> only (the
+    registry's loc stays bare); read_pidmap / pidmap_loc take it off ('noborn' = those pids); a real 1999 player has
+    no flag. Red twin: a raw reader of a flagged loc fails (unpack_loc refuses bits 13-15). Guard: no other raw PIDMAP
+    loc reader in tools/ (Python + C): the C reads (mkth3.c) are followed by mkt_loc_take."""
+    import re
+    import subprocess
+    rows = [{'pid': 0, 'kind': 't', 'key': '1', 'club': 'A', 'loc': pidmap.pack_loc(3, 7, 2), 'born': '', 'name': 'X',
+             'v_first': 1, 'v_ret': None, 'rec': ''},
+            {'pid': 1, 'kind': 't', 'key': '2', 'club': 'A', 'loc': pidmap.pack_loc(3, 7, 3), 'born': '1999',
+             'name': 'Y', 'v_first': 1, 'v_ret': None, 'rec': ''}]
+    reg = {'world': 5, 'lineage': 1, 'ver': 1, 'rows': rows}
+    pm = pidmap.pidmap_bytes(reg)
+    m = pidmap.read_pidmap(pm)
+    raw0 = int.from_bytes(pm[pidmap.HEADER:pidmap.HEADER + 3], 'little')
+    if raw0 != rows[0]['loc'] | pidmap.LOC_NOBORN or m['loc'] != [r['loc'] for r in rows] or m['noborn'] != {0}:
+        return False, f'flag: raw {raw0:06x}, read {m["loc"]}, noborn {m["noborn"]}'
+    if [pidmap.pidmap_loc(pm, p) for p in (0, 1, 2)] != [rows[0]['loc'], rows[1]['loc'], pidmap.NONE]:
+        return False, 'pidmap_loc'
+    try:
+        pidmap.unpack_loc(raw0)
+        return False, 'red twin: a raw flagged loc was unpacked'
+    except AssertionError:
+        pass
+    tools = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    g = subprocess.run(['git', '-C', tools, 'grep', '-n', '-E', r'(32|HEADER) \+ 3 \*', '--', '*.py', '*.c', '*.h'],
+                       capture_output=True, text=True).stdout.splitlines()
+    ok = {'cpumarket/pidmap.py', 'mktload.c'}           # (pidmap_loc / read_pidmap; mktload.c: the size check)
+    bad = [x for x in g if x.split(':')[0] not in ok and x.split(':')[0] != 'mkth3.c']
+    c = open(os.path.join(tools, 'mkth3.c')).read()
+    nread, ntake = len(re.findall(r'\(MktCut\)\{ 32 \+ 3 \*', c)), len(re.findall(r'mkt_loc_take\(', c)) - 1
+    if bad or nread != 2 or ntake != nread:
+        return False, f'raw PIDMAP loc readers: {bad}; mkth3.c reads {nread}, mkt_loc_take calls {ntake}'
+    return True, (f'bit 15 on the no-born row only, taken off at the read; red: raw unpack refused; guard: {len(g)} '
+                  f'raw-offset lines all in pidmap.py / mkth3.c ({nread} reads, {ntake} mkt_loc_take) / mktload.c')
 
 
 def test_registry_roundtrip():

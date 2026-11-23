@@ -350,7 +350,7 @@ def test_mktbin_records():
             code, o = struct.unpack_from('<BxH', smw5, cm + 4 * c)
             assert where == code << 16 | o, (c, hex(where))
             for j, pid in enumerate(pids):
-                loc = int.from_bytes(pm[32 + 3 * pid:35 + 3 * pid], 'little') if pid < npid else 0xFFFFFF
+                loc = pidmap.pidmap_loc(pm, pid)
                 want = ref(loc) if loc != 0xFFFFFF else None
                 assert bool(got >> j & 1) == (want is not None), (c, j, pid, hex(loc))
                 if want is not None:
@@ -1028,7 +1028,7 @@ def _careerteam(files, c):
     smw, pm = files['SMW5.DAT'], files['PIDMAP.W5']
     code, o = struct.unpack_from('<BxH', smw, mksmw5.HEADER + mksmw5.FILE_ENTRY * mksmw5.SLOTS + 4 * c)
     npid = struct.unpack_from('<I', pm, 16)[0]
-    inv = {int.from_bytes(pm[32 + 3 * p:35 + 3 * p], 'little'): p for p in range(npid)}
+    inv = {pidmap.pidmap_loc(pm, p): p for p in range(npid)}
     ct, want = bytearray(1292), [0xFFFFFF] * 32
     ct[0], ct[1] = 101 + (code & 127), o
     with tempfile.TemporaryDirectory() as t:
@@ -1578,6 +1578,7 @@ def test_mktbin_h3_team():
     import rules_i as I
     files = _w5_all()
     smw5, pm, names = files['SMW5.DAT'], files['PIDMAP.W5'], files['NAMES.W5']
+    nob = pidmap.read_pidmap(pm)['noborn']      # (BORN_MISSING: loc bit 15, no age - 43-age)
     _, _, tmpl = _tmpl()
     h = _host()
     r, x = h.start(files, seed=1, profile=1)
@@ -1608,12 +1609,12 @@ def test_mktbin_h3_team():
         def loc(p):
             if p >= npid or w.players[p].gen:
                 return None
-            v = int.from_bytes(pm[32 + 3 * p:35 + 3 * p], 'little')
-            return None if v == 0xFFFFFF else (v >> 16, v >> 5 & 0x7FF, v & 31)
+            v = pidmap.pidmap_loc(pm, p)
+            return None if v == 0xFFFFFF else pidmap.unpack_loc(v)
 
         rec = lambda t: R(t[0] << 16 | t[1] << 5 | t[2])
         P = lambda p: (w.players[p].q, w.players[p].role, w.players[p].gen, w.players[p].nat)
-        buf, srb = h.put_str(bytes(684)), h.put_str(bytes(16))
+        buf, srb, abuf = h.put_str(bytes(684)), h.put_str(bytes(16)), h.put_str(bytes(38))
         cache, st = {}, Counter()
         RI = {r: k for k, r in enumerate('GDMA')}
         newf = h.u32(abi + 8 + 2 * NSZ + 4 * 6)               # (SmAbi.note_new)
@@ -1666,7 +1667,9 @@ def test_mktbin_h3_team():
                     fl = h.call(h.lsyms['mkt_h3_team'], buf, srb) & 0xFFFFFFFF
                     assert fl < 1 << 31, (c, mode, B.MKT_ERR.get(fl - (1 << 32), fl))
                     got = h.rd(buf, 684)
-                    want, flags = T.team(bytes(cur), sr, list(w.clubs[c].players), P, loc, rec, names, 1, tmpl, st)
+                    want, flags = T.team(bytes(cur), sr, list(w.clubs[c].players), P, loc, rec, names, 1, tmpl, st,
+                                         age=(w.year(w.season), lambda p: w.players[p].born,
+                                              lambda p: getattr(w.players[p], 'game', False) or p in nob))
                     if got != want:
                         d = next(i for i in range(684) if got[i] != want[i])
                         raise AssertionError((rnd, c, mode, 'first diff', d, (d - 76) // 38, (d - 76) % 38,
@@ -1677,14 +1680,25 @@ def test_mktbin_h3_team():
                     assert len({r[2] for r in rs}) == 16, (rnd, c, 'shirt numbers', [r[2] for r in rs])
                     gn = {r[3:25] for r in rs if r[3]}
                     assert len(gn) == sum(1 for r in rs if r[3]), (rnd, c, 'names twice')
+                    for s in range(16):                # (the age on screen: mkth3.c mkt_age = h3team.age_shown, MC rule
+                        if not rs[s][3]:               #  6; the first round's H3-file records through the C)
+                            continue
+                        a = T.age_shown(rs[s], w.year(w.season))
+                        st['aged' if a is not None else 'noage'] += 1
+                        if rnd == 0 and mode == 'file':
+                            h.uc.mem_write(abuf, rs[s])
+                            ca = h.call(h.lsyms['mkt_age'], abuf) & 0xFFFFFFFF
+                            assert ca == (0xFFFFFFFF if a is None else a), (c, s, ca, a)
                     st[mode] += 1
                     st['changed'] += got != bytes(cur)
                 cache[c] = got
             st['rounds'] += 1
     assert not st['dup'], st
+    assert st['age_withheld'], ('twin: no BORN_MISSING / game-origin player shown without an age', st)
     return True, (f'{st["file"]} H3-file + {st["sweep"]} sweep rewrites over {st["rounds"]} rounds (start + 4 windows) '
                   f'= h3team byte for byte ({st["changed"]} changed); {st["injected"]} strong generated players '
-                  f'injected; generated shown {st["gen"]}, name fallback {st["fallback"]}, duplicates 0')
+                  f'injected; generated shown {st["gen"]}, name fallback {st["fallback"]}, duplicates 0; age stamped '
+                  f'{st["aged"]}, none {st["noage"]} ({st["age_withheld"]} BORN_MISSING / game-origin, C = Python)')
 
 
 def test_mktbin_h3_fallback():
@@ -1701,6 +1715,7 @@ def test_mktbin_h3_fallback():
     import rules_i as I
     files = _w5_all()
     names, pm = files['NAMES.W5'], files['PIDMAP.W5']
+    nob = pidmap.read_pidmap(pm)['noborn']      # (BORN_MISSING: loc bit 15, no age - 43-age)
     _, _, tmpl = _tmpl()
     w = O.World(1, 'calm', WORLD)
     smw5 = files['SMW5.DAT']
@@ -1739,8 +1754,8 @@ def test_mktbin_h3_fallback():
         def loc(p):
             if p >= npid or w.players[p].gen:
                 return None
-            v = int.from_bytes(pm[32 + 3 * p:35 + 3 * p], 'little')
-            return None if v == 0xFFFFFF else (v >> 16, v >> 5 & 0x7FF, v & 31)
+            v = pidmap.pidmap_loc(pm, p)
+            return None if v == 0xFFFFFF else pidmap.unpack_loc(v)
 
         P = lambda p: (w.players[p].q, w.players[p].role, w.players[p].gen, w.players[p].nat)
         out = []
@@ -1766,7 +1781,9 @@ def test_mktbin_h3_fallback():
             got = h.rd(buf, 684)
             st = Counter()
             want, _ = T.team(cur, sr, list(w.clubs[c].players), P, loc,
-                             lambda t: R(t[0] << 16 | t[1] << 5 | t[2]), names, 1, tmpl, st)
+                             lambda t: R(t[0] << 16 | t[1] << 5 | t[2]), names, 1, tmpl, st,
+                             age=(w.year(w.season), lambda p: w.players[p].born,
+                                              lambda p: getattr(w.players[p], 'game', False) or p in nob))
             assert got == want, (c, next(i for i in range(684) if got[i] != want[i]))
             cands = N.gen_names(names, 1, pid, w.clubs[c].nat)[0]
             shown = [got[76 + 38 * s + 3:76 + 38 * s + 25].split(b'\0')[0].decode('latin1') for s in range(16)]
@@ -1988,7 +2005,10 @@ def test_mktbin_h3_sweep():
     bad = [k for k in range(n) if a[k] != want[k]]
     assert not bad, ('(A) the fresh sweep != mkt_h3_team', bad[:5])
     assert a[-3] == ship0[-3] and a[-2] == ship0[-2], '(A) the human / non-world record touched'
-    assert cA['swskip'] == n - 2 and cA['swdone'] == 0 and a == ship0, ('(A) a new career: not all identity', cA)
+    unst = lambda t: bytes(b & 7 if i >= 76 and (i - 76) % 38 == 25 else b for i, b in enumerate(t))  # (the age stamp)
+    assert cA['swskip'] == n - 2 and cA['swdone'] == 0 and [unst(t) for t in a] == [unst(t) for t in ship0], \
+        ('(A) a new career: not all identity (but the age stamps, byte 25 bits 3-7)', cA)
+    assert sum(t[76 + 38 * s + 25] >> 3 != 0 for t in a[:-3] for s in range(16)) > 0, '(A) identity clubs: no age stamp'
     abi = h.u32(x)
     note = h.u32(abi + 8 + 2 * NSZ + 4 * 5)             # (SmAbi.note_move)
     W, ps = x + 4, 16                                   # (MktCtx.w; sizeof SmPlayer)
@@ -2288,7 +2308,7 @@ class _Trade:
         self.ref = pidmap.record_reader(self.td.name, 5)
         pm = self.files['PIDMAP.W5']
         self.npid = struct.unpack_from('<I', pm, 16)[0]
-        self.loc = lambda p: int.from_bytes(pm[32 + 3 * p:35 + 3 * p], 'little') if p < self.npid else self.NONE
+        self.loc = lambda p: pidmap.pidmap_loc(pm, p)
         self.O = mkthook.ctx_off(*self.FIELDS)
         self.nc = nc = struct.unpack_from('<I', smw5, 16)[0]
         cmo = 32 + 20 * (2 + 4 * 118)
@@ -2765,7 +2785,8 @@ def _seller16(T):
     return k, c, xs, w[T.key(t[76 + 38 * xs:114 + 38 * xs])]
 
 
-GAME_F = lambda r: (r[0], bytes(r[3:27]), bytes(r[28:33]))   # (nat, name + position / face, skills + value)
+GAME_F = lambda r: (r[0], bytes(r[3:25]), r[25] & 7, r[26], bytes(r[28:33]))   # (nat, name, looks, position / face,
+#                                                                                 skills + value; not the age stamp)
 
 
 def _game_vec(T):
@@ -2788,7 +2809,8 @@ def _game_vec(T):
     def look(tag):
         at = [(i, s, T.get(i)[76 + 38 * s:114 + 38 * s]) for i in range(len(T.recs)) for s in range(16)
               if T.get(i)[76 + 38 * s + 3] and T.key(T.get(i)[76 + 38 * s:114 + 38 * s]) == T.key(g)]
-        if T.pls()[pg][4] != c or len(at) != 1 or at[0][0] != k or GAME_F(at[0][2]) != GAME_F(g):
+        if T.pls()[pg][4] != c or len(at) != 1 or at[0][0] != k or GAME_F(at[0][2]) != GAME_F(g) \
+                or at[0][2][25] >> 3:           # (43-age, MC 23/11: invented data has no age stamp)
             bad.append(f'(b) after {tag}: club {T.pls()[pg][4]} shown {[(i, s, bytes(r[3:25]).rstrip(bytes(1))) for i, s, r in at]}'
                        f', the seller\'s slot {bytes(T.get(k)[76 + 38 * xs + 3:76 + 38 * xs + 25]).rstrip(bytes(1))}')
     if h.call(S['mkt_h3_sweep'], 0) < 0:
@@ -3580,10 +3602,10 @@ def test_mktbin_xjob():
 
 
 def _w66(ct, blk, n):
-    """xtra_wage's rule on careerTeam ct: {slot: paid as an extra (66%)} - its 23-B name (+3) among the first n entries of
+    """xtra_wage's rule on careerTeam ct: {slot: paid as an extra (66%)} - its 22-B name (+3; byte 25 = looks + the 4.3 age) among the first n entries of
     the block blk (38-B records, compared one by one as xtra_wage's loop over xcount)"""
-    names = [bytes(blk[38 * i + 3:38 * i + 26]) for i in range(n)]
-    return {s: bytes(ct[76 + 38 * s + 3:76 + 38 * s + 26]) in names for s in range(32) if ct[76 + 38 * s + 3]}
+    names = [bytes(blk[38 * i + 3:38 * i + 25]) for i in range(n)]
+    return {s: bytes(ct[76 + 38 * s + 3:76 + 38 * s + 25]) in names for s in range(32) if ct[76 + 38 * s + 3]}
 
 
 def _xwage_vec(T, red_hx=False):
@@ -3662,10 +3684,10 @@ def _xwage_vec(T, red_hx=False):
     nct[:684] = T.get(kd)
     tw = T.tw(d)
     nct[0], nct[1] = tw & 0xFF, tw >> 8
-    in16 = {bytes(nct[76 + 38 * s + 3:76 + 38 * s + 26]) for s in range(16) if nct[76 + 38 * s + 3]}
-    yname = bytes(T.rec_of(yp)[3:26]) if T.rec_of(yp) else None
+    in16 = {bytes(nct[76 + 38 * s + 3:76 + 38 * s + 25]) for s in range(16) if nct[76 + 38 * s + 3]}
+    yname = bytes(T.rec_of(yp)[3:25]) if T.rec_of(yp) else None
     rb, rn = raw(d)
-    fb = [rb[38 * i:38 * i + 38] for i in range(rn) if bytes(rb[38 * i + 3:38 * i + 26]) not in in16]
+    fb = [rb[38 * i:38 * i + 38] for i in range(rn) if bytes(rb[38 * i + 3:38 * i + 25]) not in in16]
     ba, ca = h.put_str(b''.join(fb) + bytes(38 * (14 - len(fb)))), h.put_str(bytes(nct))
     n2 = h.call(S['mkt_h3_xjob'], ba, ca, len(fb))
     for s in range(min(n2, 14)):
@@ -3682,7 +3704,7 @@ def _xwage_vec(T, red_hx=False):
         return f, bad + [e]
     blk, m, dw = res
     if _w66(nct, blk, m) != jd:
-        ys16 = next((s for s in range(16) if bytes(nct[76 + 38 * s + 3:76 + 38 * s + 26]) == yname), None)
+        ys16 = next((s for s in range(16) if bytes(nct[76 + 38 * s + 3:76 + 38 * s + 25]) == yname), None)
         bad.append(f'job at d {d}, save + load: the 66% slots differ from the job\'s at '
                    f'{[s for s in jd if _w66(nct, blk, m)[s] != jd[s]]} (Y {yp} in slot {ys16}: 66% '
                    f'{_w66(nct, blk, m).get(ys16)})')

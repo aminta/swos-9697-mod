@@ -15,7 +15,10 @@ Per data version, rows in the canonical order: (1) (kind, key, club) of a live r
 record (read from the previous version's DATA dir at its last loc), so PIDMAP's retired section can be written from
 the registry alone.
 
-loc = where a shipped player's 38-B record is: file u8 | ordinal u11 | slot u5 (24 bits):
+loc = where a shipped player's 38-B record is: file u8 | ordinal u8 | 0 u3 | slot u5 (24 bits); in PIDMAP.W<world> bit
+15 (LOC_NOBORN, 43-age MC 23/11) = the player has no birth year (players.csv born empty: rules BORN_MISSING) - the
+exe shows him no age. Readers take it off at the read (read_pidmap: 'noborn'; mkth3.c mkt_loc_take); unpack_loc
+refuses a flagged loc. The registry's loc never carries it:
   file 0..117 = team file 101..218 (TMW<world>.nnn in a multi-world build, mkseason.ns_stem; else TEAM.nnn);
   128 + (f - 101) = the off-file pool RS<world><f>.DAT of league / states file f;
   ordinal = the club's row among its file's clubs (clubs.csv order; mkseason Pack.where);
@@ -26,7 +29,7 @@ loc = where a shipped player's 38-B record is: file u8 | ordinal u11 | slot u5 (
 PIDMAP.W<world> (little endian):
   header 32 B: 'PIDM', u8 fmt 1, u8 world, u16 0, u32 lineage, u16 ver, u16 0, u32 npid (max pid + 1), u32 nret,
                u32 FNV-1a of the body, u32 0
-  loc[npid]:   u24 each, pid-indexed; 0xFFFFFF = no record in this data (retired)
+  loc[npid]:   u24 each, pid-indexed; 0xFFFFFF = no record in this data (retired); | LOC_NOBORN: no birth year
   retired:     nret x (u24 pid + its last 38-B record), pid order
 
 python3 tools/cpumarket/pidmap.py WORLD_DIR REGISTRY.tsv PIDMAP_OUT [--world 5] [--prev-data DIR] [--lineage HEX]
@@ -43,6 +46,7 @@ import sys
 
 FMT = 1
 NONE = 0xFFFFFF
+LOC_NOBORN = 1 << 15            # (in PIDMAP only: bits 13-15 of a loc are 0, ordinal <= 255)
 PLAYER = 38
 TEAM = 684
 HEADER = 32
@@ -57,12 +61,18 @@ def fnv1a(b):
 
 
 def pack_loc(f, ordinal, slot):
-    assert 0 <= f < 256 and 0 <= ordinal < 2048 and 0 <= slot < 30, (f, ordinal, slot)
+    assert 0 <= f < 256 and 0 <= ordinal <= 255 and 0 <= slot < 30, (f, ordinal, slot)   # (ordinal <= 255: bit 15 free)
     return f << 16 | ordinal << 5 | slot
 
 
 def unpack_loc(loc):
-    return loc >> 16, loc >> 5 & 0x7FF, loc & 31
+    assert not loc & 0xE000, f'pidmap: loc {loc:06x} with bits 13-15 set - a raw PIDMAP loc (read it with read_pidmap)'
+    return loc >> 16, loc >> 5 & 0xFF, loc & 31
+
+
+def born_missing(born):
+    """players.csv / registry born: no birth year (the oracle's rules.BORN_MISSING)"""
+    return not str(born).strip().isdigit()
 
 
 def file_code(n, pool=False):
@@ -212,7 +222,8 @@ def pidmap_bytes(reg):
     npid = len(rows)
     body = bytearray()
     for r in rows:
-        body += struct.pack('<I', NONE if r['v_ret'] is not None else r['loc'])[:3]
+        body += struct.pack('<I', NONE if r['v_ret'] is not None
+                            else r['loc'] | (LOC_NOBORN if born_missing(r['born']) else 0))[:3]
     ret = [r for r in rows if r['v_ret'] is not None]
     for r in ret:
         rec = bytes.fromhex(r['rec'])
@@ -224,17 +235,27 @@ def pidmap_bytes(reg):
     return head + bytes(body)
 
 
+def pidmap_loc(pm, pid):
+    """one pid's loc from PIDMAP.W<world> bytes, BORN_MISSING taken off (NONE past npid or retired) - the one way to
+    read a loc from the raw file (test_mktsite_age's guard greps for any other)"""
+    npid = struct.unpack_from('<I', pm, 16)[0]
+    v = int.from_bytes(pm[HEADER + 3 * pid:HEADER + 3 * pid + 3], 'little') if pid < npid else NONE
+    return v if v == NONE else v & ~LOC_NOBORN
+
+
 def read_pidmap(b):
     assert b[:4] == b'PIDM'
     fmt, world, _, lineage, ver, _, npid, nret, h, _ = struct.unpack_from('<BBHIHHIIII', b, 4)
     body = b[HEADER:]
     assert fmt == FMT and fnv1a(body) == h and len(body) == 3 * npid + 41 * nret
-    loc = [int.from_bytes(body[3 * i:3 * i + 3], 'little') for i in range(npid)]
+    raw = [int.from_bytes(body[3 * i:3 * i + 3], 'little') for i in range(npid)]
+    noborn = {i for i, x in enumerate(raw) if x != NONE and x & LOC_NOBORN}
+    loc = [x if x == NONE else x & ~LOC_NOBORN for x in raw]           # (the flag taken off at the read)
     ret = {}
     for k in range(nret):
         o = 3 * npid + 41 * k
         ret[int.from_bytes(body[o:o + 3], 'little')] = body[o + 3:o + 41]
-    return {'world': world, 'lineage': lineage, 'ver': ver, 'loc': loc, 'retired': ret}
+    return {'world': world, 'lineage': lineage, 'ver': ver, 'loc': loc, 'noborn': noborn, 'retired': ret}
 
 
 # ---------------------------------------------------------------------------------------------------- records

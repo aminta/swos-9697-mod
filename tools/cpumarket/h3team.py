@@ -23,7 +23,10 @@ The rule (MC 15/11 approvals):
    player's, or the leaver's for his replacement); a slot cur held empty: a goalkeeper 1 if free, else (and any
    outfielder) the lowest free from 12 up, 2..11 only when 12..99 are all used (slot order);
 5. the team header (+0..+75: name, kits, tactics, order) is never touched (the frame keeps every shipped player in his
-   slot, so the order array still fits).
+   slot, so the order array still fits);
+6. the age on screen (backlog-43 row 22, Davide 23/11 option B): age = (year, born(pid)[, game(pid)]) -> every held
+   slot's byte 25 bits 3-7 = born mod 31 + 1 when his age in year is 15..44, his name shorter than 22 characters and he
+   is not game-origin nor BORN_MISSING (game(pid): the caller's test, PIDMAP loc bit 15), else 0; bits 0-2 (blond.py's looks) kept (age_stamp).
 """
 import os
 import sys
@@ -37,8 +40,27 @@ HEAD, PL = 76, 38
 RI = {r: k for k, r in enumerate('GDMA')}
 
 
-def team(cur, sr, squad, P, loc, rec, names, seed, tmpl, stats=None):
-    """stats (a Counter, optional): 'gen' generated placed, 'fallback' names past the GSKIP surname steps, 'dup' none
+AGEB, AGE_LO, AGE_N = 25, 15, 31       # (mkth3.c MKT_AGEB / MKT_AGE_LO / MKT_AGE_N)
+
+
+def age_stamp(r, born, year, game=False):
+    """mkth3.c mkt_age_stamp: record r's byte 25 bits 3-7 from his birth year; none for an age outside 15..44, a
+    22-character name (r[24] != 0) or a game-origin player (game: SM_F_GAME)"""
+    if r[AGEB - 1]:                        # (byte 24 set: a 22-character name, byte 25 its NUL - never touched)
+        return
+    a = year - born
+    ok = not game and AGE_LO <= a <= AGE_LO + AGE_N - 2
+    r[AGEB] = (r[AGEB] & 7) | ((born % AGE_N + 1) << 3 if ok else 0)
+
+
+def age_shown(r, year):
+    """mkth3.c mkt_age: a record's age in year, None: no stamp"""
+    v = r[AGEB] >> 3
+    return AGE_LO + (year - AGE_LO - (v - 1)) % AGE_N if v and not r[AGEB - 1] else None
+
+
+def team(cur, sr, squad, P, loc, rec, names, seed, tmpl, stats=None, age=None):
+    """age: (year, born(pid)) - rule 6; stats (a Counter, optional): 'gen' generated placed, 'fallback' names past the GSKIP surname steps, 'dup' none
     free (a full-name duplicate)"""
     assert len(cur) == HEAD + 16 * PL
     out = bytearray(cur)
@@ -87,6 +109,12 @@ def team(cur, sr, squad, P, loc, rec, names, seed, tmpl, stats=None):
             k = next(k for k in order if k not in used)
             new[s][2] = k
             used.add(k)
+    for s in range(16):                    # 6. the age on screen
+        if new[s] is not None and age:
+            no = len(age) > 2 and age[2](slots[s])
+            age_stamp(new[s], age[1](slots[s]), age[0], no)
+            if stats is not None and no and not new[s][24]:
+                stats['age_withheld'] += 1          # (game-origin / BORN_MISSING shown with no age)
     for s in range(16):
         out[HEAD + PL * s:HEAD + PL * (s + 1)] = new[s] if new[s] is not None else bytes(PL)
     return bytes(out), flags

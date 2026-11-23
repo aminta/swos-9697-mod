@@ -108,6 +108,8 @@ typedef struct {
                                            block is rewritten from SmWorld (mkt_h3_xjob); xjob = those rewrites done,
                                            xdup = its players dropped as already in careerTeam 0..15 (expected 0); xwage =
                                            xtra_wage's blocks rebuilt from the extras' bit (mkt_h3_xwage) */
+    uint32_t bmiss;                     /* (43-age, MC 23/11) the club just read: bit j = its player j's PIDMAP loc had
+                                           BORN_MISSING (loc bit 15, mkt_loc_take: cleared at the read) - no age shown */
 } MktCtx;
 #define MKT_GEMPTY 0x100u
 #define MKT_DBUY 1u

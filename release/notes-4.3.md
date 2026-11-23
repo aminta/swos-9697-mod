@@ -88,7 +88,7 @@ SWOS++ uses its own menus, so the CPU MARKET row is not shown there. The market 
 #### A second new row: AGEING
 The same screen has a second new row, **AGEING**, with **NO** (the default) and **YES**. It is chosen when you start
 the career and cannot be changed later, and it counts for every club, yours too. With NO nobody gets older, retires
-or comes up from a youth team: every player keeps his age and his level. In the other languages the row reads
+or comes up from a youth team: every player keeps his age, his level and his value. In the other languages the row reads
 INVECCHIAMENTO (SI / NO), VIEILLISSEMENT (OUI / NON) and ALTERN (JA / NEIN).
 
 #### Players who age
@@ -148,6 +148,17 @@ Players the market creates (youngsters and the players a club signs to fill its 
 name and a surname of real players of their country, and a face to match. Within one club no two players ever have
 the same full name; now and then such a name can be the same as a famous player's at another club.
 
+#### Players' ages on screen
+In the transfer lists, in other clubs' squads and on the offer screens, a player's age now follows his club, for
+example (JUVENTUS) 31. On the squad screen before a match, a **VALUE** button at the end of the coach's row switches
+the right-hand column from the players' value to their age (the button then reads **AGE**); the squad and tactics
+lists follow the same choice, which goes back to value when you start the game again. In the other languages the
+button reads VALORE / ETA', VALEUR / AGE and WERT / ALTER. With AGEING on NO every player shows the age he had at the
+start of the career, season after season, and his value does not change with the years either. Ages are shown in
+World 2026-27 careers with the CPU market on, never for players whose birth year is not known or that the
+game itself makes up. The age is kept in a spare
+byte of each player's record, so saves do not grow.
+
 ### Good to know
 - A career save now writes a second file next to the .CAR with the same name and the extension .MKT: it holds the
   CPU market. Keep the two files together when you copy a save.
@@ -206,7 +217,7 @@ SWOS++ usa menu suoi, quindi lì la riga MERCATO CPU non c'è. Il mercato funzio
 #### Una seconda riga nuova: INVECCHIAMENTO
 La stessa schermata ha una seconda riga nuova, **INVECCHIAMENTO**, con **NO** (quella di partenza) e **SI**. Si
 sceglie quando inizi la carriera e non si cambia più, e vale per tutte le squadre, anche la tua. Con NO nessuno
-invecchia, si ritira o arriva dal settore giovanile: ogni giocatore resta con la sua età e il suo livello. Nelle
+invecchia, si ritira o arriva dal settore giovanile: ogni giocatore resta con la sua età, il suo livello e il suo valore. Nelle
 altre lingue la riga si chiama AGEING (YES / NO), VIEILLISSEMENT (OUI / NON) e ALTERN (JA / NEIN).
 
 #### I giocatori che invecchiano
@@ -269,6 +280,17 @@ I giocatori creati dal mercato (i ragazzi e quelli che una squadra prende per co
 fatto di un nome e un cognome di giocatori veri del loro paese, e un aspetto adatto. Nella stessa squadra non ci sono
 mai due giocatori con lo stesso nome completo; ogni tanto un nome così può coincidere con quello di un giocatore
 famoso di un'altra squadra.
+
+#### L'età dei giocatori sullo schermo
+Negli elenchi del mercato, nelle rose delle altre squadre e nelle schermate delle offerte, l'età di un giocatore ora
+segue la sua squadra, per esempio (JUVENTUS) 31. Nella schermata della rosa prima di una partita, un pulsante
+**VALORE** in fondo alla riga dell'allenatore cambia la colonna di destra dal valore dei giocatori alla loro età (il
+pulsante allora dice **ETA'**); gli elenchi della rosa e della tattica seguono la stessa scelta, che torna al valore
+quando riavvii il gioco. Nelle altre lingue il pulsante si chiama VALUE / AGE, VALEUR / AGE e WERT / ALTER. Con
+INVECCHIAMENTO su NO ogni giocatore mostra l'età che aveva all'inizio della carriera, stagione dopo stagione, e
+nemmeno il suo valore cambia con gli anni. Le età si vedono nelle carriere del Mondo 2026-27 con il mercato CPU
+acceso, mai per i giocatori di cui non si conosce l'anno di nascita o inventati dal gioco stesso. L'età sta in un byte libero della scheda di ogni giocatore,
+quindi i salvataggi non crescono.
 
 ### Da sapere
 - Il salvataggio di una carriera ora scrive accanto al .CAR un secondo file con lo stesso nome e l'estensione .MKT:

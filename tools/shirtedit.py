@@ -911,7 +911,7 @@ def patch(p, cave, obj=1, lang='it'):
                 se_rec=lab['se_rec'], se_ent=lab['se_ent'], dir_at=dc[0], se_skip=lab['se_skip'],
                 se_unsh=(4, blab['se_unsh']), se_ad=(4, blab['se_ad']),
                 **{k: sym[k] for k in ('CT', 'A0', 'D1', 'MCD', 'CURMENU', 'MCC', 'FIRE', 'SHORTFIRE', 'LEFT', 'RIGHT',
-                                              'LASTKEY')}, MCC_SITE=mc)   # (4.3 stars.py)
+                                              'LASTKEY')}, MCC_SITE=mc, MC_SITE=mc)   # (4.3 stars.py reads MCC_SITE; golesc.py reads MC_SITE)
     print(f'exe: editable shirt numbers (MenuProc obj1+{mc:#x}, DrawPlayerEntries number obj1+{hl:#x}, '
           f'code obj{obj}+{cave:#x}..{cave + len(code):#x}, strip obj4+{sa:#x}..{sa + len(scode):#x}, {sleft} B left in SESTRIP)')
     return (cave + len(code) + 3) & ~3

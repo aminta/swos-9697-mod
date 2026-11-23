@@ -4844,21 +4844,30 @@ def zone_colours():
     langs = os.environ.get('ZONES_LANGS')              # 'en=DIR,fr=DIR,de=DIR': full 2026-27 builds whose ITALIAN.EXE is
     for item in (langs.split(',') if langs else []):    # that language's exe: Italy's and Germany's tables, the keys
         lang, d = item.split('=', 1)                    # being the exe language's titles
-        menu = {'en': ['CAREER', 'CHOOSE TEAM', 'CLASSIC CAREERS', 'WORLD 2026-27', 'EUROPE'],
-                'fr': ['CARRIERE', 'CHOISIR UNE EQUIPE', "CARR. D'ANTAN", 'MONDE 2026-27', 'EUROPE'],
-                'de': ['KARRIERE', '#10', 'KLASS. KARRIERE', 'WELT 2026-27', 'EUROPA']}[lang]
+        menu = {'en': ['CAREER', 'CHOOSE TEAM', 'EUROPE'],            # (4.2: the default world is 2026-27 in every mode - CHOOSE TEAM
+                'fr': ['CARRIERE', 'CHOISIR UNE EQUIPE', 'EUROPE'],   #  opens its list at once: no CLASSIC CAREERS / WORLD step; probed
+                'de': ['KARRIERE', '#10', 'EUROPA']}[lang]            #  on REL42rc4n en / fr / de)
         view = {'en': 'VIEW COMPETITIONS', 'fr': 'AFFICHER COMPET.', 'de': 'WETTBWRBE ANZEIGN'}[lang]
         sys.path.insert(0, os.path.join(ROOT, 'tools'))
         import zones
         L = zones.LABELS[lang]
         cases = ((({'en': 'ITALY', 'fr': 'ITALIE', 'de': 'ITALIEN'}[lang], 'SERIE A', 'INTER'),
-                  ['lb'] * 4 + ['gr', 'db'] + ['pl'] * 11 + ['gy'] * 3, [L['cl'], L['el'], L['conf'], L['down']]),
+                  ['lb'] * 4 + ['gr', 'db'] + ['pl'] * 10 + ['or'] * 2 + ['gy'] * 2,   # (4.2 data: Serie A's relegation play-out
+                  [L['cl'], L['el'], L['conf'], L['po'], L['out'], L['down']]),        #  17th v 18th, the ita pack's 'playout' tie)
                  (({'en': 'GERMANY', 'fr': 'ALLEMAGNE', 'de': 'DEUTSCHLAND'}[lang], 'BUNDESLIGA', 'BAYERN|BAYERN MUNICH'),
                   ['lb'] * 4 + ['gr', 'db'] + ['pl'] * 9 + ['or'] + ['gy'] * 2,
                   [L['cl'], L['el'], L['conf'], L['out'], L['down']]))
         for path, want_l, leg_l in cases:
             with Session(f'zone_colours_{lang}_' + path[1].split()[-1].lower(), d, {}, 'dump:2', 1500) as s:
                 s.wait()
+                for _ in range(6):                      # (a harness run's SETUP.DAT starts on the 1996-97 world: the world button
+                    wb = next((x for x in s.screen().texts() if re.match(r'(WORLD|WELT|MONDE|EUROP[EA] 1984)', x)), None)
+                    if wb and '2026' in wb:             # cycles 1996-97 > EUROPE 1984-85 > ... > 2026-27; fire until it reads 2026-27)
+                        break
+                    if wb is None or press(s, s.screen(), wb, 3) is None:
+                        return False, f'{lang}: no world button ({s.screen().texts()[:12]})'
+                else:
+                    return False, f'{lang}: the world button never read 2026-27 ({s.screen().texts()[:12]})'
                 for t in menu + list(path):
                     if t.startswith('#'):
                         walk(s, int(t[1:]), 3)
@@ -13799,6 +13808,112 @@ def squad_gol_left():
 
 
 @scenario
+@probe.red_twin(env={'SWOSTEST_BUILD': os.path.join(MAIN, 'c', 'REL412c', 'SWOS')}, id='t1', expect='ESC on the goals page',
+                 why='the 4.1.2 release exe (REL412c): the goals page has no ESCI and ESC does not leave it')
+def squad_gol_esc():
+    """4.3 row 65 (golesc.py): on the SQUADRA > GOL page the bottom buttons are not drawn; the page must show ESCI and ESC must
+    leave it for the team page with PRATICA / GOL / ESCI lit. KEYS only. SQGOL_CAR, SWOSTEST_BUILD (any language with
+    SWOSTEST_UI, the harness maps the labels), SWOS++ with the usual SWOSTEST switches."""
+    car = os.environ.get('SQGOL_CAR') or os.path.join(MAIN, 'internal', 'reports', 'luigi-4.0.1', 'PROVA.CAR')
+    if not os.path.exists(car):
+        return True, f'SKIP: {car} missing'
+    b = ui_dir(os.environ.get('SWOSTEST_BUILD') or builds()['it'])
+    errs, info = [], []
+
+    PR, GL = {'it': ('PRATICA', 'GOL'), 'en': ('TRAINING', 'GOALS'), 'fr': ('ENT.MENT', 'BUTS'), 'de': ('TRAINING', 'TORE')}[UI]
+    want = sorted([PR, GL, 'ESCI'])
+
+    def lit(s):
+        sc = s.screen()
+        return sorted(e[1] for e in sc.entries if e[1] in (PR, GL, 'ESCI') and not e[2] and sc.geom[e[0]][1] > 150)
+    with Session('squad_gol_esc', b, {'W84A.CAR': car}, 'dump:2', 300, 1) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        s.send('down down down down down fire dump:2')
+        s.send('fire dump:3')
+        for _ in range(4):
+            if s.screen().find('SQUADRA', exact=True) is not None:
+                break
+            s.send('fire dump:1.5')
+        if press(s, s.screen(), 'SQUADRA', wait=3) is None:
+            return False, 'SQUADRA not reached'
+        check(lit(s) == want, f'team page buttons {lit(s)}', errs)
+        if press(s, s.screen(), GL, wait=3) is None:
+            return False, 'the goals button not found'
+        goals = lit(s)
+        s.shot('gol')
+        check('ESCI' in goals, f'ESC on the goals page: ESCI not shown (buttons {goals})', errs)
+        s.send('esc dump:1.5')
+        s.shot('after_esc')
+        after = lit(s)
+        check(after == want, f'ESC on the goals page: the team page is not back (buttons {after})', errs)
+        if after == want and press(s, s.screen(), GL, wait=3) is not None:
+            s.send('esc dump:1.5')
+            check(lit(s) == want, f'second GOL > ESC: buttons {lit(s)}', errs)
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+@spp_restore
+def squad_gol_esc_spp():
+    """squad_gol_esc under SWOS++ 1.9.2.2 (SWOSTEST_UI=en; SWOSTEST_BUILD = a dir whose ITALIAN.EXE is the English exe): the
+    SWOS++ timer feed, one tap at a time (WALK_SPP). Smoke: ESCI on the GOALS page, ESC back to the team page."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import swospp
+    if UI != 'en':
+        return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+    car = os.environ.get('SQGOL_CAR') or os.path.join(MAIN, 'internal', 'reports', 'luigi-4.0.1', 'PROVA.CAR')
+    b = ui_dir(os.environ.get('SWOSTEST_BUILD') or builds()['it'])
+    if not os.path.exists(car):
+        return True, f'SKIP: {car} missing'
+    pp = os.path.join(MAIN, 'internal', 'swospp-test')
+    out = xdir('squad_gol_esc_spp' + os.environ.get('SWOSTEST_TAG', ''))
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.copytree(b, out)
+    swospp.install(os.path.join(b, 'ITALIAN.EXE'), os.path.join(out, 'ITALIAN.EXE'))
+    errs, info = [], []
+    PR, GL = 'TRAINING', 'GOALS'
+    want = sorted([PR, GL, 'ESCI'])
+
+    def lit(s):
+        sc = s.screen()
+        return sorted(e[1] for e in sc.entries if e[1] in (PR, GL, 'ESCI') and not e[2] and sc.geom[e[0]][1] > 150)
+    with Session('squad_gol_esc_spp', out, {'LOADER.BIN': os.path.join(pp, 'loader.bin'), 'SWOSPP.BIN': os.path.join(pp, 'swospp.bin'),
+                                            'W84A.CAR': car, 'SETUP.DAT': setup_file('squad_gol_esc_spp', 0)}, 'dump:3', 900, timer=True) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        on, why = swospp_on(s.result, os.path.join(out, 'ITALIAN.EXE'))
+        check(on, f'SWOS++ not running: {why}', errs)
+        global SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP
+        SLOW_FIRE, hold0 = 3, HOLD
+        HOLD, SPP_FIRE_HOLD, WALK_SPP = SPP_CONTI_HOLD, SPP_TAP, True
+        try:
+            path = ['CARRIERA', 'SCEGLI SQUADRA', 'EUROPA']
+            for k, t in enumerate(path):
+                walk(s, t, 3, nxt=path[k + 1:])
+            for _ in range(4):                              # any club: fire on the first of each list
+                if 'CONTINUA' in s.screen().texts() or 'PROSS. PARTITA' in s.screen().texts():
+                    break
+                s.send('fire:0.3 dump:3')
+        finally:
+            SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP = 0, hold0, 0, False
+        for _ in range(10):
+            if 'PROSS. PARTITA' in s.screen().texts():
+                break
+            spp_go(s, 'CONTINUA', 3) or spp_go(s, 'ESCI', 3) or s.send('fire dump:2')
+        if spp_go(s, 'SQUADRA', 3) is None:
+            return False, 'SQUADRA not reached: ' + str([x for x in s.screen().texts() if x][:8])
+        check(lit(s) == want, f'team page buttons {lit(s)}', errs)
+        if spp_go(s, GL if False else 'GOL', 3) is None and spp_go(s, GL, 3) is None:
+            return False, 'the goals button not found'
+        check('ESCI' in lit(s), f'ESC on the goals page: ESCI not shown (buttons {lit(s)})', errs)
+        s.send('esc:0.3 dump:1.5')
+        s.shot('after_esc')
+        check(lit(s) == want, f'ESC on the goals page: the team page is not back (buttons {lit(s)})', errs)
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
 def scorers_int_world():
     """scorers_int on a World 2026-27 career's own season (SCORERS_TEAM, default NAPOLI: Serie A + the Champions
     League): season 1 played (world8485, results only) and saved at its end (W8485_SAVE_END), then loaded and the
@@ -18469,8 +18584,9 @@ def engine_omm_spp():
                     f'{"(inv)" if e[11][1] else ""}, grey {grey}')
         walk(s, 'COMP. PREDEFINITA', 2)
         sc = s.screen()
-        check(sc.find('EUROPA', exact=True) is not None and not av_rows_ok(sc, 'preset', [], 'spp'),
-              f'COMP. PREDEFINITA {sc.texts()[:6]}', errs)
+        base96 = sc.find('EUROPA', exact=True) is not None or (       # (4.2: the 1996-97 game's preset list opens inside Europe: the title
+            sc.find('EUROPEAN CHAMPIONSHIPS', exact=True) is not None and 'EUROPE' in (sc.texts() or [''])[0])   # names it, entry 1 = its first cup)
+        check(base96 and not av_rows_ok(sc, 'preset', [], 'spp'), f'COMP. PREDEFINITA {sc.texts()[:6]}', errs)
         info.append(f'preset {sc.texts()[1:4]}')
         check(wm_to_main(s), 'COMP. PREDEFINITA: main menu not reached', errs)
         sc = walk(s, 4, 3)                              # (last: leaving SWOS++'s own menu is swospp_menu's step 3)
@@ -29801,6 +29917,33 @@ def ctc_same(s, title):
                                                                             #  single match's result screen, 4.1 S2b)
 
 
+def ctc_play_to_round(s, max_days=10):
+    """4.2 data: a season-2 save (the season's first day) has no continental round drawn yet - every confederation's button opens the
+    summary page. Play the game's own match days (advance) until CONMEBOL's button opens a round (its rounds menu or a round in
+    progress), so that the cursor's rounds menus exist to be read. Returns the match days played."""
+    for k in range(max_days + 1):
+        if WALK_SPP:                                    # (SWOS++: the first taps after a load are not taken - let it settle)
+            s.send('dump:2')
+        ctc_to_conti(s)
+        how = ctc_open(s, 1, f'adv{k}')
+        for _ in range(5):                               # (back to the career menu)
+            if 'TRASFERIMENTI' in s.screen().texts():
+                break
+            press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+        if how != 'page':
+            return k
+        cnt = [0]
+
+        def stop(scr):
+            if 'TRASFERIMENTI' in scr.texts():
+                cnt[0] += 1
+                return cnt[0] > 1
+            return False
+        ok, msg = advance(s, stop, 200)
+        assert ok, f'ctc_play_to_round: {msg}'
+    raise AssertionError(f'ctc_play_to_round: no CONMEBOL round after {max_days} match days')
+
+
 def ctc_to_conti(s):
     """The career menu (after a load / a new career's first screens) -> VISUAL. COMPETIZ. -> COPPE CONTINENTALI."""
     for _ in range(6):
@@ -29883,6 +30026,7 @@ def world_ctcursor():
                 press(s, s.screen(), 'CONTINUA', 3) or s.send('fire dump:2')
         else:
             s.send(LOAD1 + ' dump:3')
+        info.append(f'{ctc_play_to_round(s)} match days played to the first drawn round')
         ctc_to_conti(s)
         d2 = []
         g2 = ctc_confs(s, 's2', errs, d2)

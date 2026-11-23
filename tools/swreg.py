@@ -261,7 +261,7 @@ COS4_AT = 0x2EC00                       # 4.3 (Shaved 43-cos2): the zones module
 COS4_END = 0x2F200                      # (zones.py's code, out of obj1's full cosmetics page, obj1 237 pages, CONVENTIONS 22; every build)
 COS4_FLOOR = 256                        # >= COS4_FLOOR B left (patch.py)
 GKSK_AT = 0x2F200                       # 4.3 keeper skills, the engine side (gkengine.py, Difficolta, backlog-43 row 61): the first
-GKSK_END = 0x2F800                      # 0x600 of the 4.3 RELEASE SPARE (~760 B code + 304 B entries/rows + floor 256); GKSK=1 builds only. MC to confirm
+GKSK_END = 0x2F800                      # 0x600 of the 4.3 RELEASE SPARE (~760 B code + 304 B entries/rows + floor 256); GKSK=1 builds only (MC 23/11 OK; spare left 0x2F800..0x2FC00)
 assert COS4_END <= GKSK_AT < GKSK_END <= 0x2FC00, 'swreg: GKSK inside the 4.3 release spare'
 SWST_AT = 0x2FC00                       # 5.0 E0 STATE port (swestate.c + its adapter, E1's registry reader swnt.c; MC 19/11; A1 22/11:
 SWST_END = 0x31000                      # keeps 0x1400 and its page-aligned end, after the 4.3 spare; was 0x2EC00..0x30000)

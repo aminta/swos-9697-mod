@@ -25,8 +25,9 @@ Sites (obj1; each asserted on the bytes as patched so far, fixups inside dropped
       reach their entry by intra-obj1 rel32 (no record). The path's own fixups (9) are dropped.
   R2  UpdatePlayers point-blank `mov esi, A4` / `mov al, [esi + goalieSkill]` (9 B): call -> gk_pb
   R3  the claim compare `cmp ballDefensiveZ, 27` is setpieces' site (sp_band: 27, or SP_BAND under CALCI PIAZZATI NUOVI):
-      sp_band calls gk_cla (GKE + 16, `%if GKSK_ON`), which adds CLAIM[heading] - 27 for a rated live keeper (MC to confirm
-      the delta form: unrated = today's top exactly in both set-piece modes, monotone)
+      sp_band calls gk_cla (GKE + 16, `%if GKSK_ON`), which adds CLAIM[heading] - 27 for a rated live keeper (MC 23/11 OK on
+      the delta form, provided an UNRATED keeper never takes it: gk_structural mode 'stale' = KEEPERS on == off for him with
+      the band full of other keepers' entries; unrated = today's top exactly in both set-piece modes, monotone)
 Data: 4 keeper entries {hdr, idx[gs7, sp, fi, bc, tk, hd], built-for goalieSkill} + 4 synthesized 60-byte rows, the claim
 table. obj2 through setpieces' SPB dword (no fixup of the band's own), GP_GKSK PC-relative (gameplay's band, obj4).
 

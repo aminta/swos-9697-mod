@@ -14,6 +14,9 @@ Modes:
   OFF          GP_GKSK 0 (SWOS++ / training flags random too): every site equal (registers, flags, ESP / EIP, calls out,
                every byte written outside NEW's GKSK band).
   ON unrated   GP_GKSK 1, SP_OK 1, no training game, the keeper's nibbles all zero, GK_T empty: every site equal.
+  ON stale     (MC 23/11: an unrated keeper never takes the claim delta path) as ON unrated, but NEW's band full: the other
+               keepers' rated entries + random rows, one dropped entry (hdr 0) whose row is his shotChanceTable half the
+               time: every site equal (KEEPERS on == off for him).
   ON rated     (control + model) GP_GKSK 1, SP_OK 1, a rated keeper: R1 / R2 / BAND must differ in some trials, W never
                outside the band; and NEW = the model: W's entry idx = min(7, nibble + b) (b = rnd bit + 1 + coach), R1's
                table pointer = the entry's row with every word = kGoalieSkill[sel]Table's, R2's al = the one-on-one idx,
@@ -144,7 +147,17 @@ def main():
         for k in range(gk.NENT):
             e = B4 + gl['GK_T'] + 16 * k
             n1.uc.mem_write(e, bytes(16))
-        if mode != 'unrated' and r2.random() < (0.5 if mode == 'off' else 1.0):
+        if mode == 'stale':                                 # (MC 23/11 twin: an UNRATED keeper never takes the delta path,
+            k0 = r2.randrange(gk.NENT)                      #  KEEPERS on == off, with the band full of other keepers' rated
+            for k in range(gk.NENT):                        #  entries + rows and one dropped entry whose row may be his table)
+                e = B4 + gl['GK_T'] + 16 * k
+                h = 0 if k == k0 else facts['hdr'] + 0x40 * (k + 1)
+                n1.uc.mem_write(e, struct.pack('<I', h) + bytes(r2.randrange(0, 8) for _ in range(7)) + bytes(5))
+                n1.uc.mem_write(B4 + gl['GK_R'] + gk.ROW * k, bytes(r2.getrandbits(8) for _ in range(gk.ROW)))
+            if name in ('R1', 'R2', 'BAND') and r2.random() < 0.5:
+                for m in ms:
+                    m.w32(facts['team'] + gk.TSC, B4 + gl['GK_R'] + gk.ROW * k0)
+        elif mode != 'unrated' and r2.random() < (0.5 if mode == 'off' else 1.0):
             k = r2.randrange(gk.NENT)
             ent = B4 + gl['GK_T'] + 16 * k
             idx = [r2.randrange(0, 8) for _ in range(6)]
@@ -208,7 +221,7 @@ def main():
                     model.append(f'BAND bdz {bdz} lim {lim} jg {jg}')
         return diffs, model
 
-    modes = ('off', 'unrated', 'rated')
+    modes = ('off', 'unrated', 'stale', 'rated')
     table = {}
     for site in sites:
         for mode in modes:
@@ -225,17 +238,19 @@ def main():
         print(site[0], [table[(site[0], m)] for m in modes], flush=True)
     ok_off = all(table[(st[0], 'off')][0] == 0 for st in sites)
     ok_un = all(table[(st[0], 'unrated')][0] == 0 for st in sites)
+    ok_st = all(table[(st[0], 'stale')][0] == 0 for st in sites)
     ok_ctl = all((table[(st[0], 'rated')][0] > 0) == (st[0] != 'W') for st in sites)
     ok_mod = all(table[(st[0], 'rated')][2] == 0 for st in sites)
     L += ['## Differential execution: differing trials / trials (model mismatches)', '',
-          '| site | obj1 | OFF | ON unrated | ON rated (control) | model |', '|---|---|---|---|---|---|']
+          '| site | obj1 | OFF | ON unrated | ON unrated, band full | ON rated (control) | model |', '|---|---|---|---|---|---|---|']
     for st in sites:
         c = [table[(st[0], m)] for m in modes]
         cell = lambda x: f'{x[0]}/{a.trials}' + (f' `{"; ".join(x[1])}`' if x[0] and x[1] else '')
-        L.append(f'| {st[0]} | {st[1]:#x} | {cell(c[0])} | {cell(c[1])} | {c[2][0]}/{a.trials} | {c[2][2]}'
-                 + (f' `{c[2][3]}`' if c[2][2] else '') + ' |')
-    v = ok_off and ok_un and ok_ctl and ok_mod
+        L.append(f'| {st[0]} | {st[1]:#x} | {cell(c[0])} | {cell(c[1])} | {cell(c[2])} | {c[3][0]}/{a.trials} | {c[3][2]}'
+                 + (f' `{c[3][3]}`' if c[3][2] else '') + ' |')
+    v = ok_off and ok_un and ok_st and ok_ctl and ok_mod
     L += ['', f'- OFF: {"equal everywhere" if ok_off else "FAIL"}; ON unrated: {"equal everywhere" if ok_un else "FAIL"}; '
+          f'ON unrated with the band full (no delta path): {"equal everywhere" if ok_st else "FAIL"}; '
           f'control: {"R1 / R2 / BAND differ, W only in its band" if ok_ctl else "UNEXPECTED"}; model: {"exact" if ok_mod else "FAIL"}.',
           '', f'Verdict: **{"PASS" if v else "FAIL"}**', '']
     d = os.path.expanduser('~/swos-mod/internal/swostest/outcome-gate')

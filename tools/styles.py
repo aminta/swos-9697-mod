@@ -4,8 +4,9 @@ styles-43-phase1.md; MC 23/11 band STYLE swreg.STYLE_AT..STYLE_END).
 Two opposite styles forced for every CPU opponent by a test switch, no data, no menu row (phase 2 = per club, after
 Davide's MiSTer playtest):
   STYLE_FORCE=1  LANCIO LUNGO   MIX off (G1 / H1 / P1: the original constants), H2 random hoof under medium pressure
-                                AI_rand <= 23 (original <= 8)
-  STYLE_FORCE=2  PRESSING ALTO  K8 hold-back x8/16, K5 slide radius x19/16, W1 0 (CHASE), K6 AI_resumePlayTimer 12 (15)
+                                AI_rand <= 140 (original <= 8), K6 AI_resumePlayTimer 18 (15)
+  STYLE_FORCE=2  PRESSING ALTO  K8 hold-back x1/16, K5 slide radius x28/16, W1 0 (CHASE), K6 AI_resumePlayTimer 12 (15)
+  (values: tuning rounds 1-2, 24/11, internal/handoff/styles-43-phase1.md)
 STYLE=1 without STYLE_FORCE = NEUTRO (the 4.2 NUOVO opponent): the identity twin.
 
 Who: a style is live at a kick-off only with DF_DACT != 0 (DRIBBLING NUOVO / PERSONALIZZATO: CLASSICO, SWOS++ and training
@@ -34,8 +35,8 @@ NAMES = ('NEUTRO', 'LANCIO LUNGO', 'PRESSING ALTO')
 # one 8-byte row per style: holdm, slidem (x/16 on BLK_O's hold / slide), w1 (0FFh = the block's), h2 (AI_rand gate,
 # original 8), k6 (AI_resumePlayTimer, original 15), mixoff (1 = bu_opp off), 0, 0
 TAB = ((16, 16, 0xFF, 8, 15, 0),
-       (16, 16, 0xFF, 23, 15, 1),
-       (8, 19, 0, 8, 12, 0))
+       (16, 16, 0xFF, 140, 18, 1),      # (tuning rounds 1-2, 24/11: H2 140 + K6 18 -> CPU kick share 0.476 -> 0.579, passes -32 %)
+       (1, 28, 0, 8, 12, 0))            # (hold x1/16, slide x28/16: CPU slides +77 %, passes +9 %, kick share 0.432)
 H2_ORIG, K6_ORIG = 8, 15
 assert TAB[0][3] == H2_ORIG and TAB[0][4] == K6_ORIG and TAB[0][:2] == (16, 16) and TAB[0][5] == 0, 'NEUTRO = the original'
 BLK_HOLD, BLK_SLIDE, BLK_WAIT = 12, 16, 20     # difficulty.FIELDS offsets (k 0, lockw 2, lockl 4, turn 6, box 8, hold 12, slide 16, wait 20)

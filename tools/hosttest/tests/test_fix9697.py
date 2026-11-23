@@ -27,7 +27,7 @@ def test_fix9697():
     files = sorted({r['file'] for r in rs})
     for f in files:
         shutil.copy(os.path.join(ORIG, f), d)
-    assert F.apply(d) == len(rs)
+    assert F.apply(d, skip=()) == (len(rs), len(rs), 0)
     changed = 0
     for f in files:
         a, b = open(os.path.join(ORIG, f), 'rb').read(), open(os.path.join(d, f), 'rb').read()
@@ -47,3 +47,44 @@ def test_fix9697():
     miss = [f for f in files if f not in shipped]
     assert not miss, ('team files fixed but not in the patcher', miss)
     return True, f'{len(rs)} rows in {len(files)} files ({changed} changed), only player bytes, value = skill sum, all patcher entries'
+
+
+def test_fix9697_builds():
+    """the release / test-build rule (Regia 23/11: World test builds stopped on 'rows not found'): a row is required only
+    for a 1996-97 file the build's DATA holds and no pack wrote.
+    - release-like DATA (a copy of orig/DATA, as buildrel's): every row required and applied;
+    - a harness build's DATA (only the files it writes; here TEAM.013 alone): the other files' rows skipped, TEAM.013's
+      applied, no stop;
+    - a file a pack wrote (skip): its rows skipped even when present with other clubs;
+    - a re-run on the same DATA: already-new players are not 'found' (the old value is gone) -> stops only where required.
+    Red twin: the 43-int b9ac1a7 rule (every row required) on the harness DATA stops with the ORGRYTE row."""
+    rs, _ = F.check()
+    if not rs:
+        return True, 'SKIP: packs/fixes-9697.tsv has no rows yet'
+    files = sorted({r['file'] for r in rs})
+    rel = tempfile.mkdtemp()
+    for f in files:
+        shutil.copy(os.path.join(ORIG, f), rel)
+    assert F.apply(rel, skip=()) == (len(rs), len(rs), 0)
+    har = tempfile.mkdtemp()
+    shutil.copy(os.path.join(ORIG, 'TEAM.013'), har)
+    n13 = sum(r['file'] == 'TEAM.013' for r in rs)
+    got = F.apply(har, skip=())
+    assert got == (n13, n13, len(rs) - n13), got
+    assert open(os.path.join(har, 'TEAM.013'), 'rb').read() == open(os.path.join(rel, 'TEAM.013'), 'rb').read()
+    pk = tempfile.mkdtemp()
+    shutil.copy(os.path.join(ORIG, 'TEAM.013'), pk)
+    shutil.copy(os.path.join(ORIG, 'TEAM.020'), os.path.join(pk, 'TEAM.036'))     # a pack's TEAM.036: other clubs
+    got = F.apply(pk, skip={36})
+    assert got[0] == n13, got
+    try:                                                  # red twin: every row required (the old rule)
+        F.apply(har, skip=())                             # (re-run: TEAM.013 already fixed -> LAVAL not found -> stop)
+        rerun = 'no stop'
+    except AssertionError as e:
+        rerun = 'stop' if 'LAVAL' in str(e) else str(e)[:60]
+    old = [r for r in rs if not os.path.exists(os.path.join(har, r['file']))]
+    twin = 'ORGRYTE' in {r['team'] for r in old}
+    assert rerun == 'stop' and twin, (rerun, twin)
+    return True, (f'release-like: {len(rs)}/{len(rs)} applied; harness DATA (TEAM.013 only): {n13} applied, '
+                  f'{len(rs) - n13} skipped; pack-written TEAM.036 skipped; re-run stops on the required file; '
+                  'red twin: the old rule would require ORGRYTE (absent file)')

@@ -111,10 +111,24 @@ def fix_file(data, todo, ns, header=True):
     return bytes(d), hit
 
 
-def apply(dst_dir, path=TSV):
+def pack_files():
+    """the TEAM.nnn numbers a pack writes in this build (mkseason.team_files: packs outside worlds and the worlds named
+    'team'): those files are not the 1996-97 ones"""
+    import mkseason
+    return set(mkseason.team_files())
+
+
+def apply(dst_dir, path=TSV, skip=None):
+    """the rows' changes in every TEAM.nnn of dst_dir. A row is REQUIRED (not found -> the build stops) only when its
+    file is in dst_dir and is the 1996-97 file: present (a test build's DATA holds only the files it writes: the others
+    are read from the original install, which the row does not concern) and not written by a pack (skip, default
+    pack_files(): a world's or a season pack's TEAM.nnn). Rows of other files are still applied wherever the club, the
+    player and the old value match (a pack's copy of the 1996-97 record), never required.
+    Returns (required rows, rows applied, rows skipped)."""
     rs = rows(path)
     if not rs:
-        return 0
+        return 0, 0, 0
+    skip = pack_files() if skip is None else set(skip)
     ns = natshort()
     todo = list(enumerate(rs))
     seen = set()
@@ -126,9 +140,10 @@ def apply(dst_dir, path=TSV):
         if hit:
             open(q, 'wb').write(data)
             seen |= set(hit)
-    miss = [rs[k] for k in range(len(rs)) if k not in seen]
+    need = [k for k, r in todo if os.path.exists(os.path.join(dst_dir, r['file'])) and int(r['file'][-3:]) not in skip]
+    miss = [rs[k] for k in need if k not in seen]
     assert not miss, ('fix9697: rows not found in the build (player / old value)', miss[:3])
-    return len(rs)
+    return len(need), len(seen), len(rs) - len(need)
 
 
 def check(src_dir=os.path.join(ROOT, 'orig', 'DATA'), path=TSV):

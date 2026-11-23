@@ -1459,9 +1459,9 @@ def write_new_teams(src_dir, dst_dir):
                 open(q, 'wb').write(data)
                 print(f'{f}: white hair {", ".join(hit)}')
     import fix9697                                    # 4.3: single 1996-97 players corrected (packs/fixes-9697.tsv, each
-    k = fix9697.apply(dst_dir)                        # row with its second source; after every team file is written)
-    if k:
-        print(f'1996-97 player fixes: {k} rows')
+    k = fix9697.apply(dst_dir)                        # row with its second source; after every team file is written;
+    if k[0] or k[1]:                                  # required = the rows of the 1996-97 files this DATA holds)
+        print(f'1996-97 player fixes: {k[0]} rows required, {k[1]} applied, {k[2]} of files this build does not write / a pack wrote')
     for w in mkseason.worlds():                       # 4.0.6: today's national team names (SERBIA ...): copies of
         for n, data in mkseason.nat_today_files(w, dst_dir).items():   # the build's final TEAM.08x, last
             name = '%s.%03d' % (mkseason.ns_stem(w).upper(), n)

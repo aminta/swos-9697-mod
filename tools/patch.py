@@ -429,7 +429,7 @@ def patch_exe(src, dst, remap, lang='it'):
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.GKSK_END // 0x1000))
     import spmeter
     if spmeter.on():                                   # 4.2 set pieces M3: the corner meter, test builds only (SP_METER)
-        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, swreg.SP_METER_END // 0x1000)   # (swreg data, MC 17/11)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.SP_METER_END // 0x1000))   # (swreg data, MC 17/11; ceiling: STYLE 23/11)
     import stars                                       # 4.3 custom-team STARS editor (MC 19/11): obj4 STARS band, STARS=1 only
     if stars.on():
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.STARS_END // 0x1000))

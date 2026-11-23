@@ -24,7 +24,7 @@ MAP_ROWS = [('DRIB1V1', ''), ('DIFF', ''), ('KITS', ''), ('SWEFILE', ''), ('S7SW
             ('PRACTICE', ''), ('FPORT2', ' (test)'), ('S3C', ''), ('MKTHOOK', ' (4.3)'), ('MKTLOAD', ' (4.3)'),
             ('MKTAGE', ' (4.3)'), ('DRP8D', ' (4.3)'), ('S6', ' (4.3)'), ('SP_METER', ' (test)'), ('DIFF_TC', ' (test)'),
             ('STARS', ' (4.3)'),                                                                # (43-stars: 4.3, below COS4)
-            ('GKSK', ' (4.3)'), ('KC50', ' (4.3)'), ('DBED', ' (4.3)'),                           # (MC 23/11: A1K)
+            ('GKSK', ' (4.3)'), ('KC50', ' (4.3)'), ('DBED', ' (4.3)'), ('STYLE', ' (4.3)'),       # (MC 23/11: A1K, A1S)
             ('COS4', ' (4.3)'), ('SWST', ' (4.3)'), ('NTPORT', ' (4.3)'), ('E2', ' (4.3)'),    # (A1 22/11: COS4 4.3, the
             ('DRP8D_TC', ' (test)'), ('PRESS2_TC', ' (test)')]                                  #  5.0 bands unlinked too)
 # (COS4 as '(4.3)' here: TEMP until MKT links (MC 22/11) - the empty obj4 pages 0x27..0x2D while MKT is unlinked are

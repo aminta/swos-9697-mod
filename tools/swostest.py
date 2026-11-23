@@ -40727,6 +40727,183 @@ def gameplay_menu():
     return not errs, '; '.join(errs + notes)
 
 
+
+GK_LIVE_NIB = (0x03, 0x56, 0x24, 0x71)          # record bytes 28..31 (low nibble of 28 = passing; 29 = shooting / heading,
+                                                #  30 = tackling / ball control, 31 = speed / finishing): all 7 non-zero
+
+
+def gk_live_run(b, mode, tag, extra=None, timer=False, home='HAMBURG', away='SCHALKE', spp=False):
+    """One friendly home v away on build b: at the pre-match screen the keeper at file position 0 of the screen's team
+    (playMatchTeam1Ptr, se_team) gets the rated nibbles GK_LIVE_NIB and GP_GKSK = mode (1 = KEEPERS BY SKILLS, 0 = BY
+    PRICE); PLAY MATCH, then 5 samples (5 s apart) of both TeamGeneralInfo.shotChanceTable (+0x18) and the band's
+    entries / rows. spp: SWOS++'s key flow (as match_names14). Returns dict(samples=[...], errs=[...])."""
+    import gkengine
+    syms = json.load(open(next(os.path.join(b, x) for x in ('ITALIAN.syms.json', 'ENGLISH.syms.json')
+                                if os.path.isfile(os.path.join(b, x)))))
+    g = syms.get('gkengine', {})
+    if 'GK_T' not in g:
+        return dict(errs=['no gkengine symbols (not a GKSK=1 HOSTTEST_SYMS build)'], samples=[])
+    gkt, gkr = g['GK_T'][1], g['GK_R'][1]
+    import swreg
+    import gameplay
+    gp = swreg.GAMEPLAY_AT + gameplay.GP_GKSK_OFF
+    _, osym = gkengine.find(lepatch_orig())
+    kgt = osym['KGT_O'][1]
+    top, bot = team_data()
+    errs, out = [], dict(samples=[])
+    global SPP_STEP, HOLD
+    kspp = (SPP_STEP, HOLD, os.environ.get('SWOSTEST_SPP_NOLATCH'))
+    if spp:                                     # (as match_names14: SWOS++'s timer feed, one held tap at a time)
+        SPP_STEP, HOLD = True, SPP_HOLD
+        os.environ['SWOSTEST_SPP_NOLATCH'] = '1'
+    try:
+        return gk_live_session(b, mode, tag, extra, timer, home, away, spp, errs, out, gkt, gkr, gp, kgt, top, bot)
+    finally:
+        SPP_STEP, HOLD = kspp[:2]
+        if kspp[2] is None:
+            os.environ.pop('SWOSTEST_SPP_NOLATCH', None)
+        else:
+            os.environ['SWOSTEST_SPP_NOLATCH'] = kspp[2]
+
+
+def gk_live_session(b, mode, tag, extra, timer, home, away, spp, errs, out, gkt, gkr, gp, kgt, top, bot):
+    import gkengine
+    tap = ':0.3' if spp else ''
+    with Session(tag, b, extra or {}, 'dump:3', 600, match=True, timer=timer) as s:
+        s.wait()
+        if spp:
+            w9697(s)
+            on, why = swospp_on(s.result, os.path.join(b, 'ITALIAN.EXE'))
+            if not on:
+                return dict(errs=[f'SWOS++ not running: {why}'], samples=[])
+            out['spp'] = True
+            walk_seq(s, ('AMICHEVOLE', 'OK', 'SCEGLI SQUADRE', 'SQUADRE CLUB', 'EUROPA', 'GERMANIA', '1. LIGA', home), 2)
+            s.send('fire dump:2')
+            walk(s, away, 2)
+            for _ in range(24):
+                scr = s.screen()
+                if scr.selected == 55:
+                    s.send('fire dump:4')
+                    break
+                s.send(('right' if scr.selected in (56, 57) else 'down') + tap + ' dump:0.5')
+        else:
+            friendly_prematch(s, home, away)
+        r = s.result
+        t = se_team(s)[0]
+        rec = bytearray(r.read(t + 76, 38))
+        if rec[26] & 0xE0:
+            return dict(errs=[f'{home} file position 0 is not a keeper (byte 26 {rec[26]:#x})'], samples=[])
+        out['name'] = rec[3:26].split(b'\0')[0].decode('latin-1')
+        nib = bytes([(rec[28] & 0xF0) | GK_LIVE_NIB[0]]) + bytes(GK_LIVE_NIB[1:])
+        s.poke(t + 76 + 28, nib)
+        s.poke(r.base4 + gp, bytes([mode]))
+        out['ptrs'] = list(struct.unpack('<8I', r.obj2(kgt, 32)))
+        for _ in range(44 if spp else 22):
+            if spp and s.screen().selected == 9:
+                break
+            s.send('down' + tap + ' dump:0.5')
+            if not spp and s.screen().selected == 9:
+                break
+        if spp:
+            spp_go(s, 9, 2, hold=SPP_PM_HOLD)
+            rr = s.send('fire:3 ' * 12 + 'dump:2')
+        else:
+            rr = s.send('fire dump:2')
+        for k in range(60):                      # to the kick-off: both tables set, then 4 more samples, 5 s apart
+            if rr.outcome != 'dump':
+                errs.append(f'match: {rr}')
+                break
+            tsc = [struct.unpack('<I', rr.obj2(x + gkengine.TSC, 4))[0] for x in (top, bot)]
+            ent = rr.read(rr.base4 + gkt, 16 * gkengine.NENT)
+            row = rr.read(rr.base4 + gkr, gkengine.ROW * gkengine.NENT)
+            if all(tsc):
+                hd = [struct.unpack_from('<I', ent, 16 * i)[0] for i in range(gkengine.NENT)]
+                gs = [rr.read(h + gkengine.HDR_GS, 1)[0] if h else None for h in hd]
+                out['samples'].append(dict(tsc=tsc, ent=ent, row=row, gs=gs,
+                                           tabs={p: rr.read(p, gkengine.ROW) for p in out['ptrs']}))
+                if len(out['samples']) >= 5:
+                    break
+                rr = s.send('dump:5')
+            else:
+                rr = s.send((('fire:3 ' if spp else 'fire ') if k < 12 else '') + 'dump:2')
+        s.shot(f'{tag}_match')
+        out['base4'] = r.base4
+    out['errs'] = errs
+    out['gkt'], out['gkr'] = gkt, gkr
+    return out
+
+
+def gk_live_check(o, mode, errs, notes, tag):
+    """ON (mode 1): a team's table = an entry's row (GK_R + 60 i), the entry = the poked nibbles + one bonus b (1..3,
+    each value min 7), its row = word by word the game's own tables picked by gkengine.SEL, built for the header's
+    goalieSkill. OFF (mode 0): both tables are the game's own (kGoalieSkillTables' pointers), never a band row."""
+    import gkengine
+    if o['errs'] or not o['samples']:
+        errs += [f'{tag}: {e}' for e in o['errs']] or [f'{tag}: no sample with both tables set']
+        return
+    rows = [o['base4'] + o['gkr'] + gkengine.ROW * i for i in range(gkengine.NENT)]
+    want = (GK_LIVE_NIB[3] >> 4, GK_LIVE_NIB[3] & 15, GK_LIVE_NIB[2] & 15, GK_LIVE_NIB[2] >> 4, GK_LIVE_NIB[1] & 15)
+    hits = 0
+    for n, sm in enumerate(o['samples']):
+        ours = [i for i in range(gkengine.NENT) if sm['tsc'][0] == rows[i] or sm['tsc'][1] == rows[i]]
+        if mode == 0:
+            check(not ours and all(x in o['ptrs'] for x in sm['tsc']), f'{tag} sample {n}: OFF tables '
+                  f'{[hex(x) for x in sm["tsc"]]} (want the game\'s own {[hex(x) for x in o["ptrs"]]})', errs)
+            es = [sm['ent'][16 * i:16 * i + 16] for i in range(gkengine.NENT)]
+            check(any(struct.unpack_from('<I', e)[0] and e[10] == 0xFF for e in es), f'{tag} sample {n}: no unbuilt '
+                  f'entry (gk_w did not see the rated keeper, or a row was built while off: {[e.hex() for e in es]})', errs)
+            continue
+        if not ours:
+            errs.append(f'{tag} sample {n}: ON but no team table is a band row ({[hex(x) for x in sm["tsc"]]})')
+            continue
+        i = ours[0]
+        e = sm['ent'][16 * i:16 * i + 16]
+        idx = tuple(e[5:10])
+        bs = [b_ for b_ in (1, 2, 3) if idx == tuple(min(7, (v & 7) + b_) for v in want)]
+        check(bs, f'{tag} sample {n}: entry {e.hex()} != nibbles {want} + one bonus', errs)
+        gs = sm['gs'][i]
+        check(e[10] == gs and e[4] == min(7, gs), f'{tag} sample {n}: built for {e[10]} / gs7 {e[4]}, header '
+              f'goalieSkill {gs}', errs)
+        got = sm['row'][gkengine.ROW * i:gkengine.ROW * (i + 1)]
+        tab = lambda j: sm['tabs'][o['ptrs'][e[4 + j]]]
+        exp = b''.join(tab(gkengine.SEL[w])[2 * w:2 * w + 2] for w in range(gkengine.ROW // 2))
+        check(got == exp, f'{tag} sample {n}: row != the model (got {got.hex()}, want {exp.hex()})', errs)
+        check(got != tab(0), f'{tag} sample {n}: the row equals goalieSkill\'s own table (no skill effect)', errs)
+        hits += 1
+    notes.append(f'{tag}: {len(o["samples"])} samples' + (f', {hits} on our row (keeper {o["name"]})' if mode else ', game tables'))
+
+
+@scenario
+def gk_live():
+    """4.3 keeper skills (backlog-43 row 61) in a real match: friendly HAMBURG v SCHALKE on a GKSK=1 build
+    (GKSK_BUILD, else a harness build; SWOSTEST_UI picks the language), the team screen's keeper (file position 0)
+    made rated at the pre-match screen (GK_LIVE_NIB). KEEPERS BY SKILLS (GP_GKSK 1): his team's shotChanceTable = his band row, built
+    from his skills + the match bonus exactly as gk_w / gk_row (gk_live_check); BY PRICE (GP_GKSK 0, the red twin):
+    the game's own tables, his entry stored but never built (gk_w ran, the lookup off). SWOSPP_BUILD (a flag; SWOSTEST_UI
+    =en, GKSK_BUILD's ITALIAN.EXE = the English GKSK exe): the same friendly under SWOS++ 1.9.2.2 with GP_GKSK 1 = the
+    game's tables (SP_OK clear: as before)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    b = ui_dir(os.environ.get('GKSK_BUILD')) or build('gksk', env={'GKSK': '1', 'STARS': '1'})
+    errs, notes = [], []
+    if os.environ.get('SWOSPP_BUILD'):
+        if UI != 'en':
+            return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+        import swospp
+        pp = os.path.join(MAIN, 'internal', 'swospp-test')
+        d = xdir('gk_live_spp')
+        shutil.rmtree(d, ignore_errors=True)
+        shutil.copytree(b, d)
+        swospp.install(os.path.join(b, 'ITALIAN.EXE'), os.path.join(d, 'ITALIAN.EXE'))
+        extra = {'LOADER.BIN': os.path.join(pp, 'loader.bin'), 'SWOSPP.BIN': os.path.join(pp, 'swospp.bin')}
+        o = gk_live_run(d, 1, 'gk_live_spp', extra, timer=True, spp=True)
+        gk_live_check(o, 0, errs, notes, 'SWOS++ BY SKILLS')
+        return not errs, '; '.join(errs + notes)
+    for mode, tag in ((1, 'BY SKILLS'), (0, 'BY PRICE')):
+        o = gk_live_run(b, mode, f'gk_live_{mode}')
+        gk_live_check(o, mode, errs, notes, tag)
+    return not errs, '; '.join(errs + notes)
+
+
 @scenario
 def gameplay_mask():
     """4.2 GAMEPLAY mask at the kick-off (Panchina, MC 15/11 gate): friendly HAMBURG - SCHALKE with DIFFICULTY HARD (DF_W 2),

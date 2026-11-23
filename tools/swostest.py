@@ -49223,6 +49223,83 @@ def frchoose_engine():
 
 
 @scenario
+def frchoose_own_b():
+    """4.3 friendlies, the career club's own B team (Davide 23/11, decision "A": it stays selectable by hand - the 4.2
+    notes; the 4.2.1 refusal 212629c was dropped): a new JUVENTUS career on the World 2026-27 (FRND + FRCH test build),
+    two cases.
+      manual: the page's row-1 club browser, EUROPA > ITALIA > SERIE C > SERIE C GIRONE A - JUVENTUS NG listed in a band
+        colour like every other club (never grey FC_C_NO); firing it puts it in row 1 (FrcSel.club[0] set, no message);
+        CONTINUE -> FR_ST's four words hold JUVENTUS NG once, the three automatic ones are not Italian clubs;
+      auto: CONTINUE with no pick -> FR_ST's four automatic opponents never JUVENTUS NG (frpick.h: an automatic pick is of
+        ANOTHER country than self's, so never a B team of self's country).
+    Screenshots: list, after."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import frchoose
+    errs, notes = [], []
+    b = frc_world_build()
+    if b is None:
+        return True, 'SKIP: private World 2026-27 data missing'
+    fs, sy = frc_sites(b), fr_syms(b)
+    require(sy and 'FR_ST' in sy, f'frchoose_own_b: no frnd test symbols in {b}')
+    d = frchoose.cdefs()
+    E, GO, NO = d['FC_E_ROW'], d['FC_E_GO'], d['FC_C_NO']
+    ita = set()                                         # (the Italian clubs seen in the browser: the auto picks' country check)
+    for case in ('manual', 'auto'):
+        with Session(f'frchoose_own_b_{case}_{UI}', b, {}, 'dump:2', 600) as s:
+            s.frpage_keep = True
+            if s.wait().outcome != 'dump':
+                return False, f'{case}: no first pause ({s.result})'
+            rd = lambda a, n: bytes(s.result.read(s.result.lin(a), n))
+            set_world(s, 0)
+            new_career(s, 'ITALIA', 'SERIE A', 'JUVENTUS', note=False)
+            scr = s.screen()
+            require(scr.n == d['FC_NE'] and scr.raw_texts[0] == frchoose.TITLE[UI], f'{case}: page not shown after the new career: {scr}')
+            if case == 'manual':
+                frc_goto(s, E + 1)
+                s.send('fire dump:3')
+                for t in ('EUROPA', 'ITALIA', 'SERIE C', 'SERIE C GIRONE A'):
+                    walk(s, t, 3)
+                scr = s.screen()
+                lst = [(i, scr.raw_texts[i], scr.colors[i]) for i in range(d['FC_LIST0'], min(d['FC_LIST1'], scr.n))
+                       if not scr.entries[i][2] and scr.raw_texts[i]]
+                ita |= {t for _, t, _ in lst}
+                s.shot('list')
+                notes.append('list: ' + ' '.join(f'{t}:{c:X}' for _, t, c in lst))
+                ng = next(((i, c) for i, t, c in lst if t == 'JUVENTUS NG'), None)
+                if not check(ng, f'list: no JUVENTUS NG in SERIE C GIRONE A ({[t for _, t, _ in lst]})', errs):
+                    return False, '; '.join(errs + notes)
+                check(all(c != NO for _, _, c in lst), f'list: grey clubs {[t for _, t, c in lst if c == NO]} (JUVENTUS NG selectable)', errs)
+                walk(s, ng[0], 3)
+                for _ in range(3):
+                    if s.screen().raw_texts[:1] == [frchoose.TITLE[UI]]:
+                        break
+                    notes.append(f'after the pick: {s.screen()}')
+                    s.send('fire dump:3')
+                scr, v = s.screen(), frc_read(s, fs)
+                require(scr.raw_texts[:1] == [frchoose.TITLE[UI]], f'not back on the page after the pick: {scr}')
+                row1 = frc_rows(scr, E)[0]
+                check(row1[1] == 'JUVENTUS NG' and v['club'][0] != 0xFFFF and v['msg'] == 0,
+                      f'manual pick not accepted: row 1 {row1}, club {v["club"]}, msg {v["msg"]}', errs)
+                notes.append(f'row 1 {row1[:2]}, msg {v["msg"]}')
+                s.shot('after')
+            frc_goto(s, GO)
+            s.send('fire dump:3')
+            st = rd(sy['FR_ST'], 12)
+            words = struct.unpack_from('<4H', st, 2)
+            names = [team_name(b, w) or hex(w) for w in words]
+            check(st[1] & 8, f'{case} continue: FR_OPEN clear (FR_ST {st.hex()}, trace {rd(sy["FR_TRACE"], 1)[0]:02x})', errs)
+            if case == 'manual':
+                check(names.count('JUVENTUS NG') == 1, f'manual continue: opponents {names} (JUVENTUS NG once)', errs)
+                auto = [n for n in names if n != 'JUVENTUS NG']
+            else:
+                auto = names
+                check('JUVENTUS NG' not in names, f'auto continue: opponents {names} (never the own B team)', errs)
+            check(not (set(auto) & ita), f'{case}: automatic opponents of self\'s country {sorted(set(auto) & ita)}', errs)
+            notes.append(f'{case} FR_ST opponents {names}')
+    return not errs, '; '.join(errs + notes)
+
+
+@scenario
 def frpage_smoke():
     """4.2 friendlies (c): fr_page_pass, the one harness step that leaves the friendlies' season-start page in every
     career scenario (Session.send's hook, MC 16/11). On a FRC_PROBE=1 build (the Chooser's test caller shows the page at

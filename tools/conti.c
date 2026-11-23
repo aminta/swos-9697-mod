@@ -705,7 +705,7 @@ static int holders_cup(int c, int r) {   /* (and a round no access place enters:
     for (int i = 0; i < nacc; i++) if (acc[4 * i + 1] == c && (acc[4 * i + 2] & 0x1F) == r) return 0;
     return 1;
 }
-static void force_in(int c, int r) {
+static void force_in(int c, int r, int cross) {
     /* MC 11/11 root fix D (test builds: CONTI_FORCE / CONTI_FORCE2 name cup c's round r): the career club takes the
        place of an entrant of its own ASSOCIATION in that round - the weakest by ranking points; the association
        counts stay exactly the data's, so the draws test the game, not the force. A holders' cup (no association
@@ -718,6 +718,19 @@ static void force_in(int c, int r) {
     for (int rr = 0; rr <= r && rr < nrd[c]; rr++)
         for (int i = 0; i < EN[c][rr]; i++) if (E[c][rr][i] == m) return;
     int n = EN[c][r], j = -1, am = assoc(m);
+    if (cross) {                        /* (test builds only, CONTI_FORCE <cup>:<round>+ - backlog-43 acl_add: a per-region
+                                           group round, the weakest entrant of the OTHER region replaced: the club count
+                                           stays the data's, its own half one over size / 2 - draw_groups' trim / fill
+                                           cannot rebalance, ct_place's region-blind fallback runs, CT_SDRAW_ERR rc 5.
+                                           Not a per-region round, or no such entrant: SETUP-ERROR as below) */
+        if (RND(c, r)[16] & 2 && areg)
+            for (int i = 0; i < n; i++)
+                if (ZONE(E[c][r][i]) != ZONE(m) && (j < 0 || pts(E[c][r][i]) < pts(E[c][r][j]))) j = i;
+        if (j >= 0) { E[c][r][j] = (u16)m; EV[c][r][j] = 0; return; }
+        CT_OUT.pad[0] = 1;
+        enter(c, r, m, 0, 0);
+        return;
+    }
     for (int i = 0; i < n; i++)
         if (assoc(E[c][r][i]) == am && (j < 0 || pts(E[c][r][i]) < pts(E[c][r][j]))) j = i;
     if (j < 0 && n && holders_cup(c, r)) {
@@ -736,8 +749,8 @@ static void force_in(int c, int r) {
 }
 static int ct_round(int c, int r) {
     const u8 *R = RND(c, r);
-    if (c == fcup && r == (frnd & 15)) force_in(c, r);
-    if (c == gid[ncup + 1] && r == (gid[ncup + 2] & 15)) force_in(c, r);
+    if (c == fcup && r == (frnd & 15)) force_in(c, r, frnd & 0x40);
+    if (c == gid[ncup + 1] && r == (gid[ncup + 2] & 15)) force_in(c, r, 0);
     int n = EN[c][r];
     if (!n) return 0;
     int fm = 0;

@@ -1461,6 +1461,7 @@ class Session:
         self.x3 = (_gp_sym(exe_dir, 'X3.GP_SCDONE'), _gp_sym(exe_dir, 'sc_done')) if os.path.isdir(exe_dir) else (None, None)
         self.x3all = _gp_sym(exe_dir, 'X3ALL_CT') if os.path.isdir(exe_dir) else None   # (4.2 x3all: the glue's bound dwords)
         self.ctout = ctout_at(exe_dir)
+        self.ctcross = conti_cross(exe_dir)              # (backlog-43 acl_add: a CONTI_FORCE '+' build)
         # (MC 17/11, rule 0: the chairman's no-sacking word in EVERY session by default - a career scenario never ends
         #  on the game's own sacking by chance (euro_draws pinned: Juventus sacked at the 1999 end, the career-over
         #  screen looped). Opt-out: nosack=False, or SWOSTEST_NOSACK=0 for a run. The mod's own sacking (gplay
@@ -2459,6 +2460,15 @@ _CTSD_SYMS = {}
 FORCE_ERRS, _CTOUT_AT = [], {}                   # (MC 11/11 root fix D: conti.c force_in's error byte, SETUP-ERROR)
 
 
+def conti_cross(exe_dir):
+    """a CONTI_FORCE '<cup>:<round>+' test build (backlog-43 acl_add, conti.c force_in cross: the other region's
+    place in a per-region group round) - the build's .conti_force says so; else False"""
+    try:
+        return open(os.path.join(exe_dir, '.conti_force')).read().split(' ')[0].strip().endswith('+')
+    except OSError:
+        return False
+
+
 def ctout_at(exe_dir):
     """obj2 offset of conti.c's CT_OUT (cv_trace) for a CONTI_FORCE / CONTI_FORCE2 test build, else None"""
     if exe_dir not in _CTOUT_AT:
@@ -2584,7 +2594,7 @@ def field_check(s):
     import ctfield
     notes = []
     forced = getattr(s, 'ctout', None) is not None       # (ctout_at: a CONTI_FORCE / CONTI_FORCE2 build's marker)
-    bad = ctfield.check(ib, o, lay, st, forced=forced, notes=notes)
+    bad = ctfield.check(ib, o, lay, st, forced=forced, notes=notes, cross=getattr(s, 'ctcross', False))
     FIELD_STATS['checks'] += 1
     FIELD_STATS['notes'] += [x for x in notes if x not in FIELD_STATS['notes']]
     s.log.append(f'field: {len(bad)} violation(s), season {struct.unpack_from("<H", st, 2)[0]}' +
@@ -26559,14 +26569,21 @@ def world_conti_drop_acl():
 
 @scenario
 def world_conti_drop_acl_add():
-    """the negative case of world_conti_drop_acl (MC 11/11): plain acle:pre - the forced club an EXTRA entrant (9 in
-    the play-offs, the East half one over): draw_groups' region-aware trim / fill keeps the ACL Two halves, or the
-    round goes region-blind with CT_SDRAW_ERR rc 5 ('halves') - never a hole or a trap: season 2 ends. ERR asserted
-    by the harness: this scenario expects it 0 or rc 5 only (ctsd_check's 'halves' allowance below)"""
+    """the negative case of world_conti_drop_acl (MC 11/11; backlog-43, the stale premise fixed): a test build with
+    CONTI_FORCE=acl2:groups+ - conti.c force_in's cross mode puts KASHIWA REYSOL (East) in the ACL Two groups in the
+    place of the OTHER region's weakest entrant, so the club count stays the data's and the East half is one over
+    size / 2 on any data: draw_groups' trim / fill cannot rebalance, ct_place goes region-blind with CT_SDRAW_ERR rc 5
+    ('halves') - never a hole or a trap: an ACL Two match played, season 2 ends. ERR asserted by the harness: rc 5
+    MUST be recorded (ctsd_check's 'halves' allowance below), any other ERR FAILs. (Plain acle:pre stopped reaching
+    rc 5 at a860124: root fix D replaces an entrant of the club's own association, never adds.)
+    Red twin: ACLADD_RED=1 builds plain acl2:groups (no '+', the own-association replacement): no rc 5, the scenario
+    must FAIL 'negative case: no CT_SDRAW_ERR rc 5 recorded'"""
+    red = os.environ.get('ACLADD_RED') == '1'
     os.environ['CTSD_ALLOW'] = 'halves'
     h0 = CTSD_STATS.get('halves', 0)
     try:
-        ok, msg = conti_drop('acla', 'acle:pre', 'ASIA,GIAPPONE,J1 LEAGUE,KASHIWA REYSOL', 'TWO')
+        ok, msg = conti_drop('aclr' if red else 'acla', 'acl2:groups' if red else 'acl2:groups+',
+                             'ASIA,GIAPPONE,J1 LEAGUE,KASHIWA REYSOL', 'TWO')
     finally:
         os.environ.pop('CTSD_ALLOW', None)
     if CTSD_STATS.get('halves', 0) == h0:               # (MC 11/11: allowed but absent = the negative case tests

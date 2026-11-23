@@ -303,12 +303,17 @@ def _loan_world():
 
 
 def _loan_make(w, win, cc):
-    """one loan to the first club of country cc that gets one (any lender's player outside its XI)"""
+    """one loan to the first club of country cc that gets one (any lender's player outside its keep set); the loanee
+    made 25 - these twins test the record's arming, not the ageing: under L5 the first lendable player is often a
+    fringe veteran (33 on the sample) who retires at the mid-window end and drops the loan"""
     for c in w.clubs:
         if c.country == cc and w.wgroup(c, win):
             c.cash = 10 ** 9
             for role in ('M', 'D', 'A'):
                 if w.loan_try(win, c, role, 0, I.Q_MAX16):
+                    p = w.players[w.loans[-1].pid]
+                    p.born += w.age(p) - 25
+                    assert w.age(p) == 25
                     return w.loans[-1]
     raise AssertionError('no loan made')
 
@@ -506,6 +511,63 @@ def test_loans_l3_l4():
         os.environ.pop('CPUM_LOANS', None)
     assert seen and any(y for _, y, _ in seen) and any(not y for _, y, _ in seen), Counter(seen)
     assert max(lent.values()) == I.LOAN_LEND_WIN, 'L4 never reached: the cap untested'
+
+
+
+def _l5_run(red):
+    """test_loans_l5's run: every loan of a 4-season sample run (k on) -> (why, the player in the lender's L5 keep set
+    (XI + best LOAN_KEEP_BEST by q, measured before the move), the lender's count of his role before the loan);
+    red: L5 off (LOAN_KEEP_BEST 0, LOAN_ROLE_KEEP 0 - the k6 rules)"""
+    import tempfile
+    import mksample
+    d = tempfile.mkdtemp()
+    mksample.main(d)
+    seen = []
+    ln0, kb, rk = O.World.loan_new, I.LOAN_KEEP_BEST, I.LOAN_ROLE_KEEP   # (kb: the keep set measured as L5's, red too)
+
+    def ln(self, win, p, s, c, kind, cond, arg, price, young, ws, fee, why):
+        best = sorted(((self.players[x].q, x) for x in s.players), reverse=True)[:kb]
+        keep = set(self.xi_ids(s)) | {x for _, x in best}
+        seen.append((why, p.id in keep, s.rc[p.role]))
+        ln0(self, win, p, s, c, kind, cond, arg, price, young, ws, fee, why)
+    O.World.loan_new = ln
+    if red:
+        I.LOAN_KEEP_BEST, I.LOAN_ROLE_KEEP = 0, 0
+    try:
+        os.environ['CPUM_LOANS'] = '1'
+        w, _, _ = O.run_weeks(seasons=4, seed=1, profile='realistic', world=d, career='aaa')
+        w.check()
+        r9 = []                                     # (MC 23/11 red twin: a rank-9 player outside the XI is in the
+        for c in w.clubs:                           #  keep set that loan_try / loan_dev skip -> refused under L5)
+            xi = set(w.xi_ids(c))
+            rk9 = sorted(((w.players[x].q, x) for x in c.players), reverse=True)
+            if len(rk9) >= 20 and rk9[8][1] not in xi and rk9[8][1] not in w.onloan:
+                r9.append((c.idx, rk9[8][1], rk9[8][1] in w.loan_keep(c)))
+    finally:
+        O.World.loan_new = ln0
+        I.LOAN_KEEP_BEST, I.LOAN_ROLE_KEEP = kb, rk
+        os.environ.pop('CPUM_LOANS', None)
+    return seen, r9
+
+
+def test_loans_l5():
+    """MC 23/11 L5 (after the k6 giants decomposition): a club lends only players outside its XI and its best
+    LOAN_KEEP_BEST by q, and keeps >= LOAN_ROLE_KEEP of the role after the loan - plain and development loans. Red twin:
+    the k6 rules (L5 off) on the same run lend players of the keep set"""
+    seen, r9 = _l5_run(False)
+    assert r9 and all(k for *_, k in r9), ('L5: a rank-9 player not in the keep set (lendable)', [x for x in r9 if not x[2]][:3])
+    assert seen and any(w == 'dev' for w, _, _ in seen) and any(w != 'dev' for w, _, _ in seen), seen[:5]
+    assert not any(k for _, k, _ in seen), ('L5: a best-16 / XI player lent', [x for x in seen if x[1]][:5])
+    assert all(n - 1 >= I.LOAN_ROLE_KEEP for _, _, n in seen), ('L5: < 2 left in the role', min(n for *_, n in seen))
+    # (the role half is implied today: a lender already keeps its ROLE_MIN (G 2, D 5, M 5, A 2) after any loan, so
+    #  LOAN_ROLE_KEEP 2 never binds - kept as a floor if ROLE_MIN ever drops; this pins that)
+    assert min(I.ROLE_MIN.values()) >= I.LOAN_ROLE_KEEP, 'ROLE_MIN below the L5 role floor: give the floor a red twin'
+    red, r9r = _l5_run(True)
+    assert any(k for _, k, _ in red), 'red twin: the k6 rules never lent a best-16 player - L5 untested'
+    assert r9r and not any(k for *_, k in r9r), 'red twin: the k6 rules keep a rank-9 non-XI player'
+    print(f'L5: {len(seen)} loans ({sum(1 for w, _, _ in seen if w == "dev")} dev), none from the keep set; red (k6 '
+          f'rules): {sum(1 for _, k, _ in red if k)} of {len(red)} from it; rank-9 non-XI players kept {len(r9)} / '
+          f'lendable under k6 {len(r9r)}; the role floor implied by ROLE_MIN')
 
 
 def test_row13_weeks_sample():

@@ -112,6 +112,11 @@ LOAN_DEV_YOUNG = 2
 # club that finished in that league's top half last season; a player <= LOAN_AGE_FREE always STRAIGHT (no obligation
 # or right: he comes back); a lender sends out at most LOAN_LEND_WIN players a window instance
 LOAN_LEND_WIN = 3
+# L5 (MC 23/11, after the k6 giants-gate decomposition: 108 of 119 NO-realistic tails LENDING-driven): a club lends only
+# players outside its best LOAN_KEEP_BEST by skill (q, then the higher id, as xi_ids) and outside its XI, and keeps
+# >= LOAN_ROLE_KEEP of the player's role after the loan - real clubs lend fringe players, not rotation; dev loans too
+LOAN_KEEP_BEST = 16
+LOAN_ROLE_KEEP = 2
 # the table (the engine's SM_LOAN_MAX, MC 22/11: the next power of two >= 1.25 x the measured peak); full = no new
 # loan that turn (logged once a window), never a crash. None: no limit (the measures)
 LOAN_MAX = None

@@ -329,6 +329,12 @@ class World:
             out += [pid for _, pid in sorted(by[r], reverse=True)[:I.XI[r]]]
         return out
 
+    def loan_keep(self, c):
+        """L5 (MC 23/11): the players club c never lends - its XI and its best LOAN_KEEP_BEST by q (ties: the higher id,
+        as xi_ids)"""
+        best = sorted(((self.players[pid].q, pid) for pid in c.players), reverse=True)[:I.LOAN_KEEP_BEST]
+        return set(self.xi_ids(c)) | {pid for _, pid in best}
+
     def strength(self, c):                          # (the driver's season and the metrics only: a float)
         x = self.xi(c)
         return sum(x) / len(x) / I.Q16
@@ -1020,11 +1026,11 @@ class World:
             if p.club < 0 or p.club == c.idx or p.moved_w != -1 or self.is_h(p.club) or p.id in self.onloan:
                 continue
             s = self.clubs[p.club]
-            if len(s.players) <= I.SQUAD_MIN or s.rc[role] <= I.ROLE_MIN[role] or \
+            if len(s.players) <= I.SQUAD_MIN or s.rc[role] <= max(I.ROLE_MIN[role], I.LOAN_ROLE_KEEP) or \
                     (role != 'G' and len(s.players) - s.rc['G'] <= I.SQUAD_MIN - I.ROLE_MIN['G']):
                 continue
             if s.idx not in xis:
-                xis[s.idx] = set(self.xi_ids(s))
+                xis[s.idx] = self.loan_keep(s)      # (L5: its XI + its best LOAN_KEEP_BEST)
             if p.id in xis[s.idx]:
                 continue
             if not self.loan_ok(win, s, c, xs):
@@ -1093,13 +1099,14 @@ class World:
         lk = self.level_keys[c.level]
         if lk[0] not in self.countries:
             return 0
-        xi = set(self.xi_ids(c))
+        xi = self.loan_keep(c)                      # (L5: outside the XI and the best LOAN_KEEP_BEST)
         ys = [self.players[pid] for pid in c.players if pid not in xi and pid not in self.onloan and
               self.players[pid].moved_w == -1 and self.age(self.players[pid]) <= I.LOAN_AGE_FREE]
         if len(ys) <= I.LOAN_DEV_YOUNG:
             return 0
         p = max(ys, key=lambda p: (p.q, -p.id))
-        if len(c.players) <= I.SQUAD_MIN or c.rc[p.role] <= I.ROLE_MIN[p.role] or win.lent[c.idx] >= I.LOAN_LEND_WIN:
+        if len(c.players) <= I.SQUAD_MIN or c.rc[p.role] <= max(I.ROLE_MIN[p.role], I.LOAN_ROLE_KEEP) or \
+                win.lent[c.idx] >= I.LOAN_LEND_WIN:
             return 0
         xs = {}
         bs = [b for b in self.clubs if b.country == c.country and not self.is_h(b.idx) and self.wgroup(b, win) and

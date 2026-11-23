@@ -14788,6 +14788,8 @@ def xtra_bid(s):
     return s.screen().texts()
 
 
+@probe.red_twin(env={'BPLACE_FR_TWIN': '1'}, why="fixture: the friendlies' K_FR ties kept in GP_ST's list (the pre-4.2 "
+                "reading: the last slot-4 tie is the play-off)", expect=r'not a better-placed tie winner \(\[\]\)')
 @scenario
 def world_bplace_line():
     """4.0.5 (Davide): a level tie won by the better placed says so on its result line (bplace.py) - IT 'D.T.S. - PASSA
@@ -14870,7 +14872,9 @@ def world_bplace_line():
                         ours.setdefault(k, []).append((scr, m.group(1), t))
         sts = [bytes.fromhex(ln.split()[2]) for ln in lines if ln.startswith(f'HEX {st_at:x} ')]
         sts = [b for b in sts if b[:2] == b'GK']
-        ko = gp_ko(sts[-1][GP_STKO:]) if sts else None
+        if not os.environ.get('BPLACE_FR_TWIN'):      # (rc6 gate 23/11: the 4.2 friendlies are slot-4 ties too, kind K_FR 13 -
+            sts = [b for b in sts if gp_ko(b[GP_STKO:])['kind'] != 13]   # the next season's first one is built after the
+        ko = gp_ko(sts[-1][GP_STKO:]) if sts else None                  # play-off: GP_ST's last tie a friendly, no winner)
         hit = ours.get(want, [])
         check(hit, f'{tag}: no {want} line ({ {k: [x[2] for x in v[:2]] for k, v in ours.items()} })', errs)
         if ko:                                         # (every club our lines name: a tie's winner, the better placed)

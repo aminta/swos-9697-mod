@@ -1819,8 +1819,14 @@ void mkt_age_btn_c(void)
     uint8_t *e = (uint8_t *)(uintptr_t)MKT_REGS[8], *c = e - 0x38;
     if (!mkt_ctx || MKT_TRAINING)
         return;
+#ifdef MKT_AGE_GUARD_RED                                /* test_mktsite_age's red twin only: b6a28db's template guard */
     if (*(void (**)(void))(e + 42) != mkt_age_tog && (ME16(e, 20) || ME16(e, 22) != 165 || ME16(e, 24) != 105))
         return;
+#else
+    if (*(void (**)(void))(e + 42) != mkt_age_tog &&    /* entry 5 = USE MATCH TEAM as drawn: the menu origin is */
+            (ME16(e, 24) != 105 || ME16(e, 26) != 10 || ME16(e, 20) != ME16(c - 0x38, 20)))   /* applied (x = entry 3's) */
+        return;
+#endif
     if (ME16(c, 24) == 142)
         ME16(c, 24) = (uint16_t)(142u - MKT_BTN_W - 2u);
     ME16(e, 20) = (uint16_t)(ME16(c, 20) + 142u - MKT_BTN_W);

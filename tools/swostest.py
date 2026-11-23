@@ -27155,6 +27155,17 @@ def slot4_label_errs(lines, want):
     rows, errs, prev = slot4_rows(lines), [], 0
     uw, ul = next(((w, lb) for w, lb in want.items() if lb == sc_short('uefa')), (None, None))
     bad = []
+    # (4.2 friendlies, rc5 gate 23/11) the friendlies hold slot 4 before the supercup (frnd.c: FR_OPEN holds it until
+    # friendly 4, then the native contest is reinstalled): a week whose row ever read the friendlies' label is a
+    # friendly turn - its rows are the friendlies' own (AMICHEVOLE while open; after the close the header is the
+    # supercup's and fr_row relabels each drawn row, proven by world_friendlies' FR_ROWC check). Only want's weeks
+    # are checked here; the friendly turns: 4 at most, 2 apart, all before every supercup week of want.
+    import frtext
+    frl = {lb for lb in frtext.LABEL.values()} | {frtext.LABEL_NATIVE_DE}
+    fw = [] if os.environ.get('SC_FR_TWIN') else sorted({w for _, w, _, lb, _ in rows if lb in frl and w not in want})
+    if fw and (len(fw) > 4 or any(b - a != 2 for a, b in zip(fw, fw[1:])) or (want and fw[-1] >= min(want))):
+        errs.append(f'friendly turns {fw} (want at most 4, 2 apart, before the supercup weeks {sorted(want)})')
+    rows = [r for r in rows if r[1] not in fw]
     for st in sorted({r[0] for r in rows}):
         rs = [r for r in rows if r[0] == st]
         sr = max(r[4] for r in rs)
@@ -27225,6 +27236,8 @@ def world_sc_villa_s1():
     return sc_s1('EUROPA,INGHILTERRA,PREMIER LEAGUE,ASTON VILLA', [('uefa', 58, 'PARIS-SG')], absent=('eng',))
 
 
+@probe.red_twin(env={'SC_FR_TWIN': '1'}, why='fixture: the friendly turns not recognised (the pre-4.2 expectation: '
+                'every slot-4 row a supercup)', expect=r'slot-4 rows with a wrong label')
 @scenario
 def world_sc_ger_s1():
     """4.2 supercups-s1: a BAYERN career, season 1 - the German supercup FINALE v DORTMUND (the real 2026 edition,

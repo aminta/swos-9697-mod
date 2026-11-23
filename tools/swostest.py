@@ -3557,7 +3557,7 @@ def next_season_save(s, name):
     rec_shot(s)
     if os.environ.get('W8485_FILLWATCH'):
         fill_check(s, 'before CONTINUA CARRIERA')
-    if press(s, s.screen(), 'CARICA VECCHIA COMPETIZIONE', wait=3) is None:
+    if press(s, s.screen(), 'CONTINUA CARRIERA', wait=3) is None:
         return f'no CONTINUA CARRIERA on {s.screen()}'
     for _ in range(20):                                # chairman's note, job offers ...: CONTINUA / fire
         if s.result.outcome != 'dump':
@@ -5344,7 +5344,7 @@ def world8485_nat():
         if scr.entries[i][3]:
             s.poke(s.result.base2 + s.info['menu'] + 0x16 + i * 0x38 + 6, b'\0\0')
             s.send('dump:0.5')
-        press(s, s.screen(), 'CARICA VECCHIA COMPETIZIONE', wait=3)
+        press(s, s.screen(), 'CONTINUA CARRIERA', wait=3)
         for _ in range(10):                       # chairman's opinion, then the season end runs
             scr = s.screen()
             if 'VISUALIZZA MONDO' in scr.texts() or any(squad_title(t) for t in scr.texts()):
@@ -47254,7 +47254,7 @@ def ffp_season():
                     press(s, s.screen(), 'CONTINUA') or s.send('fire dump:2')
                 wend = struct.unpack('<I', bytes(s.result.obj2(fin['D6B9E'][1], 4)))[0] * \
                     struct.unpack('<H', bytes(s.result.obj2(fin['D6CA2'][1], 2)))[0]   # (the season-end W: option C)
-                if press(s, s.screen(), 'CARICA VECCHIA COMPETIZIONE', wait=3) is None:
+                if press(s, s.screen(), 'CONTINUA CARRIERA', wait=3) is None:
                     errs.append(f'{tag}: no CONTINUA CARRIERA on {s.screen()}')
                     continue
                 memo, wage = None, None
@@ -47430,7 +47430,7 @@ def ffp_star():
             bank1 = word(s.result, nb_at)
             wend = struct.unpack('<I', bytes(s.result.obj2(fin['D6B9E'][1], 4)))[0] * \
                 struct.unpack('<H', bytes(s.result.obj2(fin['D6CA2'][1], 2)))[0]       # (the season-end W: option C)
-            press(s, s.screen(), 'CARICA VECCHIA COMPETIZIONE', wait=3)
+            press(s, s.screen(), 'CONTINUA CARRIERA', wait=3)
             memo = False
             for _ in range(12):
                 scr = s.screen()

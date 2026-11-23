@@ -468,7 +468,7 @@ def test_loans_cash_first():
     finally:
         I.LOAN_CASH_K16 = k0
         os.environ.pop('CPUM_LOANS', None)
-    assert k0 == 80
+    assert k0 == 96
     n = {t: sum(1 for m in mv if m[1] == 'loan') for t, mv in res.items()}
     assert n['k'] > n['off'], n
     assert res['k'] == res['k2'], 'lever b not deterministic'

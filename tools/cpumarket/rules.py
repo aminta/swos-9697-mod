@@ -117,5 +117,6 @@ LOAN_LEND_WIN = 3
 LOAN_MAX = None
 # loan before buy (MC 23/11, lever b): a 'need' whose best buy costs more than cash / LOAN_CASH_K asks for a loan first
 # (the buy only if no loan came) - cash-poor clubs borrow; one k for AGEING YES and NO, from the A1 sweep. None = off
-LOAN_CASH_K = 5               # (A1 sweep 23/11, 403c20 realistic s1 20 seasons: k 4 / 5 / 6 -> YES 28.9-31.9 / 34.5-37.3 / 40.7-41.7%,
-                              #  NO 32.1-32.2 / 33.8 / 35.1-35.7%: 5 the one k with both modes in 30-40%)
+LOAN_CASH_K = 6               # (A1 sweep 23/11 after MC's L3 (L1' + L2 + L4), 403c20 realistic s1 20 seasons, YES ita/col |
+                              #  NO ita/col: k 5 29.6/30.9 | 32.6/32.9, k 6 34.9/36.0 | 34.0/34.6, k 8 43.4/42.5 | 36.2/37.2:
+                              #  6 the one k with all 4 modes in 30-40%; peak 6,726 live loans)

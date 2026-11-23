@@ -143,6 +143,14 @@ extern uint16_t DBO_N;                  /* valid entries (0 = none / refused: th
 extern uint32_t DBO_MISS;               /* guard misses since the start (the harness reads it) */
 extern uint8_t DBO_RAW;                 /* != 0: the editor's pristine read (db_raw) - no overlay */
 extern uint8_t DBO_KCPROBE;             /* != 0: KC50's step 1 reads team files (kc_probe) - no overlay */
+extern uint8_t DBO_SRC;                 /* what DBO_BUF holds: 0 nothing (or stale: the editor's SAVE clears it), 1 DBEDIT.EDT,
+                                           2 the career's copy (the .DBE sidecar, section 11: none yet = no overlay) */
+extern int32_t DBO_RC;                  /* the last load: 0 OK, 1..11 dbo_read's refusal, < 0 the DOS error (-2: no file) */
+extern uint16_t GAMETYPE;               /* the game's gameType: 4 = a career */
+int swe_recover(const char *name);      /* swefile.c (the engine's file layer, one copy) */
+int swe_fopen_r(const char *name);
+int swe_fread(int h, void *buf, unsigned int n);
+int swe_fclose(int h);
 extern uint8_t TEAMBUF[];               /* teamFileBuffer */
 extern uint8_t TEAMNAME[];              /* "data/team.nnn" (careerworld w_ns_stem rewrites +5..+8: tmwN) */
 #ifdef DBO_WTPHYS
@@ -166,10 +174,43 @@ static uint32_t dbo_world(void)
     return w == 0 ? 0 : w == 5 ? 1 : 0xFF;
 }
 
+/* section 14 step 3: DBEDIT.EDT -> DBO_BUF (swe_recover first: a cut editor SAVE); refused / missing -> DBO_N 0 + DBO_RC.
+   One byte past the file's room = too long (E_FLEN, as dbedit.read on the whole file). */
+static void dbo_load_main(void)
+{
+    int h, n, more;
+    uint8_t extra;
+    DBO_SRC = 1;
+    DBO_N = 0;
+    swe_recover("DBEDIT.EDT");
+    h = swe_fopen_r("DBEDIT.EDT");
+    if (h < 0) {
+        DBO_RC = h;
+        return;
+    }
+    n = swe_fread(h, DBO_BUF, DBO_BUF_SZ);
+    more = n >= 0 && swe_fread(h, &extra, 1) == 1;
+    swe_fclose(h);
+    DBO_RC = n < 0 ? n : more ? DBO_E_FLEN : dbo_read(DBO_BUF, (uint32_t)n);
+    if (!DBO_RC)
+        DBO_N = (uint16_t)u16le(DBO_BUF + 6);
+}
+
 void db_ovl(void)
 {
-    uint32_t w, cnt, r;
-    if (!DBO_N || DBO_RAW || DBO_KCPROBE)
+    uint32_t w, cnt, r, src;
+    if (DBO_RAW || DBO_KCPROBE)
+        return;
+    src = GAMETYPE == 4 ? 2 : 1;            /* a career reads its own copy only (section 11); else the main-menu file */
+    if (src != DBO_SRC) {
+        if (src == 1)
+            dbo_load_main();
+        else {
+            DBO_SRC = 2;                    /* (step 3b: the .DBE sidecar; until then no overlay in careers) */
+            DBO_N = 0;
+        }
+    }
+    if (!DBO_N)
         return;
     w = dbo_world();
     if (w == 0xFF)

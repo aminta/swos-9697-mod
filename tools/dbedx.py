@@ -4,6 +4,8 @@ Step 2 of section 14: db_ovl, the load link. tools/dbovl.c (the one copy of the 
 linked into obj4's DBED band (swreg.DBED_AT..DBED_END); its state (DBO_BUF, DBO_N, DBO_MISS, DBO_RAW, DBO_KCPROBE) is
 swe.c's .bss (-DDBO_BUF_SZ, swe.py). LoadTeamFile's TEAM.nnn `call SetLoadedTeamsGlobalNumbers` (ripool._load_site) gets
 db_ovl_hook, installed LAST: it calls the previous target (ripool's ri_load or the game's routine), then db_ovl.
+Step 3 (the loader): db_ovl reads DBEDIT.EDT through swefile.c at the first team read outside a career (DBO_SRC 0 -> 1;
+the editor's SAVE sets DBO_SRC 0 again); a career (gameType 4) gets its own copy only (step 3b: the .DBE sidecar).
 DBEDIT=1 only (test builds) until the editor ships; a build without it has no byte of this.
 """
 import os
@@ -38,9 +40,14 @@ def patch(p, swe_labels):
     k = d2.find(b'data/team.nnn\0')
     assert k > 0 and d2.find(b'data/team.nnn\0', k + 1) < 0, 'dbedx: data/team.nnn'
     ext = {'DBO_PREV': p.call_target(1, call), 'TEAMBUF': teambuf, 'TEAMNAME': (2, k)}
-    for n in ('DBO_BUF', 'DBO_N', 'DBO_MISS', 'DBO_RAW', 'DBO_KCPROBE'):
+    for n in ('DBO_BUF', 'DBO_N', 'DBO_MISS', 'DBO_RAW', 'DBO_KCPROBE', 'DBO_SRC', 'DBO_RC'):
         ext[n] = swe_labels[n]
-    flags = ['-Oz', '-fno-zero-initialized-in-bss', '-DDBO_EXE']
+    import split
+    import swefile
+    ext['GAMETYPE'] = split.sites(p)['GAMETYPE']
+    for n in ('swe_recover', 'swe_fopen_r', 'swe_fread', 'swe_fclose'):          # (step 3: the loader, the file layer's one copy)
+        ext[n] = swefile.LABELS[n]
+    flags = ['-Oz', '-fno-zero-initialized-in-bss', '-DDBO_EXE', f'-DDBO_BUF_SZ={BUF_SZ}']
     if 'WTPHYS' in careerworld.LABELS and mkseason.worlds():
         ext['WTPHYS'] = (1, careerworld.LABELS['WTPHYS'])
         flags += ['-DDBO_WTPHYS', f'-DDBO_BASEW={mkseason.ns_base()}']

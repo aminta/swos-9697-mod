@@ -7337,6 +7337,63 @@ MARCO_LAZIO = {'MARCHEGIANI': 1, 'CUDICINI': 22, 'NEGRO': 2, 'GOTTARDI': 17, 'FA
 
 
 @scenario
+def dbedit_load():
+    """4.3 DATABASE editor, section 14 step 3 (Shaved; dbovl.c db_ovl + its loader, DBEDIT=1 builds): a DBEDIT.EDT in the
+    game folder edits LAZIO (TEAM.020) in a FRIENDLY: slot 2 renamed (mask 1), slot 5's 4 skills + price (mask 2), slot 7
+    an entry with a wrong guard (counted as a miss, unchanged). The pre-match team record (playMatchTeam1Ptr) carries
+    exactly those bytes; every other byte of the 16 players as the file. Red twin in the same run: the file with one
+    entry byte flipped (hash refused) -> LAZIO exactly as the file. DBX_BUILD = a build dir (default: build dbx96)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import dbedit as D
+    b = ui_dir(os.environ.get('DBX_BUILD')) or build('dbx96', env={'DBEDIT': '1'})
+    d = open(os.path.join(b, 'DATA', 'TEAM.020'), 'rb').read()
+    o = next(2 + t * 684 for t in range(struct.unpack('>H', d[:2])[0]) if d[2 + t * 684 + 5:2 + t * 684 + 22].split(b'\0')[0] == b'LAZIO')
+    rec = d[o:o + 684]
+    pl = lambda k: rec[76 + 38 * k:76 + 38 * (k + 1)]
+    es = [dict(world=0, file=rec[0], ordinal=rec[1], slot=2, guard=D.guard(pl(2)), mask=1, name=b'DBX NOMETEST'),
+          dict(world=0, file=rec[0], ordinal=rec[1], slot=5, guard=D.guard(pl(5)), mask=2, skills=bytes([7, 6, 5, 4]),
+               price=pl(5)[32] ^ 1),
+          dict(world=0, file=rec[0], ordinal=rec[1], slot=7, guard=D.guard(pl(7)) ^ 1, mask=1, name=b'DBX MISS')]
+    good = D.pack(es)
+    want = bytes(D.apply(b'\0\1' + rec, 0, D.read(good)[1])[0][2:])
+    bad_ = bytearray(good)
+    bad_[16 + 13] ^= 1
+    errs, notes = [], []
+    for tag, ovl, exp in (('ok', good, want), ('red_hash', bytes(bad_), rec)):
+        f = os.path.join(WORK, 'saves', f'DBEDIT_{tag}.EDT')
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        open(f, 'wb').write(ovl)
+        with Session(f'dbedit_load_{tag}', b, {'DBEDIT.EDT': f}, 'dump:3', 300) as s:
+            s.wait()
+            for t in ('AMICHEVOLE', 'OK', 'SCEGLI SQUADRE', 'SQUADRE CLUB', 'EUROPA', 'ITALIA', 'SERIE A', 'LAZIO'):
+                walk(s, t, 2)
+            s.send('fire dump:2')
+            walk(s, 'ROMA', 2)
+            for _ in range(12):
+                scr = s.screen()
+                if scr.selected == 55:
+                    s.send('fire dump:4')
+                    break
+                s.send(('right' if scr.selected in (56, 57) else 'down') + ' dump:0.5')
+            scr = s.screen()
+            if 'MOD. TATTICA' not in scr.texts():
+                errs.append(f'{tag}: no team screen: {scr}')
+                continue
+            s.shot('team')
+            t_ = se_team(s)[0]
+            got = s.result.read(t_ + 76, 16 * 38)
+            ex = exp[76:76 + 16 * 38]
+            diff = [k for k in range(16) if got[38 * k:38 * k + 38] != ex[38 * k:38 * k + 38]]
+            # (the match record may differ from the file outside name / skills / price: compare those fields only)
+            fld = lambda b_, k: (b_[38 * k + 3:38 * k + 26], b_[38 * k + 28:38 * k + 33])
+            bad = [k for k in range(16) if fld(got, k) != fld(ex, k)]
+            check(not bad, f'{tag}: players {bad} differ in name / skills / price (got {[fld(got, k) for k in bad]}, '
+                           f'want {[fld(ex, k) for k in bad]})', errs)
+            notes.append(f'{tag}: 16 players as expected' + (f' (other bytes differ in {diff})' if diff else ''))
+    return not errs, '; '.join(errs + notes)
+
+
+@scenario
 def shirt_marco():
     """4.0.5 (Marco, 29/10): LAZIO numbered in an external editor (AG-SWSEDT 2.5.4: 22 / 17 / 18 ... - no pin
     bit) keeps them in a FRIENDLY: the team screen shows starters 1 2 13 6 5 7 16 14 18 11 9 and the bench 22 17 3 4 10

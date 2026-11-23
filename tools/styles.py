@@ -209,8 +209,20 @@ def find(p):
     return dict(H2=h2[0], K6=k6)
 
 
+def table(force):
+    """TAB, with STYLE_TAB (a TEST switch for the tuning rounds: the forced style's 6 values 'holdm,slidem,w1,h2,k6,mixoff')"""
+    t = [list(r) for r in TAB]
+    v = os.environ.get('STYLE_TAB')
+    if v:
+        import modver
+        assert force and modver.is_test(), 'STYLE_TAB: a tuning switch of STYLE_FORCE test builds only'
+        t[force] = [int(x, 0) for x in v.split(',')]
+        assert len(t[force]) == 6 and all(0 <= x <= 255 for x in t[force]), ('STYLE_TAB: 6 bytes', v)
+    return t
+
+
 def asm_src(force):
-    return (f'%define FORCE {force}\n%define TABW {", ".join(str(v) for r in TAB for v in r + (0, 0))}\n'
+    return (f'%define FORCE {force}\n%define TABW {", ".join(str(v) for r in table(force) for v in r + [0, 0])}\n'
             f'%define H2_ORIG {H2_ORIG}\n%define K6_ORIG {K6_ORIG}\n%define BLK_HOLD {BLK_HOLD}\n'
             f'%define BLK_SLIDE {BLK_SLIDE}\n%define BLK_WAIT {BLK_WAIT}\n' + ASM)
 

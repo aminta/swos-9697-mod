@@ -3328,6 +3328,8 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
                                 f"-DGP_FRND={int(__import__('frnd').on())}",   # (4.2 friendlies: frnd.py, the port's hooks)
                                 f"-DGP_FRDRAW_TWIN={int(bool(os.environ.get('FRDRAW_TWIN')))}",   # (rc6: world_friendlies_draw's red twin,
                                                                                    #  test builds only - release 0)
+                                f"-DGP_FRNM_TWIN={int(bool(os.environ.get('FRNM_TWIN')))}",   # (4.2.1: world_friendlies_loadnames' red twin,
+                                                                                                #  a loaded friendly's saved names kept)
                                 f"-DGP_GSON={int(GS_ON[0])}",
                                 f"-DCF_SEED={__import__('cupsf').SEED}",
                                 f"-DGP_S7={gp_s7()}",
@@ -3565,10 +3567,12 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
     sct = supercup.table(lang, (lambda x: _sadd(area, x) - sacups.STR_BASE) if area else (lambda x: 0)) \
         if mkseason.worlds() else None
     symbols['SC_ON'] = (0, int(bool(sct)))
+    frnb = None
     if __import__('frnd').on() and area:                      # 4.2 friendlies: the slot-4 contest's names (ko_one's 8
         import frtext                                         # bytes: long, short - STR_BASE-relative, as GP_SCT's +20)
         fl = frtext.LABEL[lang].encode('latin-1')
         LABELS['FR_NAMEB'] = struct.pack('<II', *(_sadd(area, fl) - sacups.STR_BASE for _ in range(2)))
+        frnb = LABELS['FR_NAMEB']                            # (4.2.1: gp_fixload_c's K_FR names after a load, GP_FRNM)
     scrow_sites = []
     if sct:                                                   # (4.2 supercups-s1: CareerGameListCommon's two cup-row
         d1 = p.le.obj_bytes(1)                                #  `mov word [esi + 4], 0` after `add D3, 16; add D4, 8;
@@ -3773,6 +3777,8 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
     for i, (o, off) in enumerate(rps):
         _cobj.add_ptr(p, syms['GP_RPS'][1] + 4 * i, o, off, objn=syms['GP_RPS'][0])
     p.put(*syms['GP_RPSN'], struct.pack('<I', len(rps)))
+    if frnb:                                            # 4.2.1 (groups-redraw-2): a loaded friendly's names from this
+        p.put(*syms['GP_FRNM'], frnb)                   # exe (gp_fixload_c, K_FR); none: GP_FRNM[0] = 0, left alone
     print(f'exe: gp_repoint_c candidates GP_RPS: {len(rps)} structs ({len(sacups.SLOT23)} slot chain, worlds {cwt})')
     LABELS.update(lab, GP_USRP=syms['GP_USRP'], GP_TOPW=top_w, GP_TOPR=top_r, CD_ST=syms['CD_ST'], SC_ST=syms['SC_ST'], SC_TRACE=syms['SC_TRACE'], CF_ST=syms['CF_ST'], CB_ST=syms['CB_ST'], CN_ST=syms['CN_ST'], SEC_BQ=syms['SEC_BQ'], GP_GS=syms['GP_GS'], GP_KOLAY=kolay, GP_IN=syms['GP_IN'], GP_OUT=syms['GP_OUT'], GP_ST=syms['GP_ST'], GP_LOG=syms['GP_LOG'], layout=lay, pg_season=syms['pg_season'], pg_place=syms['pg_place'], rs_season=syms['rs_season'], gp_stage=syms['gp_stage'], gp_overall=syms['gp_overall'], F1_ST=syms['F1_ST'], f1_capture=syms['f1_capture'], f1_valid=syms['f1_valid'], f1_auto=syms['f1_auto'], f1_build=syms['f1_build'], ap_mask=syms['ap_mask'], ap_next=syms['ap_next'], ap_label=syms['ap_label'], ap_build=syms['ap_build'], CAREERTEAM=(2, ct), SEASONPLAYING=(2, s['season']), gp_stitle_c=syms['gp_stitle_c'], gp_hplan_c=syms['gp_hplan_c'], gp_hlabel_c=syms['gp_hlabel_c'], GP_HP=syms['GP_HP'], GP_HGP=syms['GP_HGP'], GP_HG=syms['GP_HG'], GP_HV=syms['GP_HV'], GP_HF=syms['GP_HF'], GP_HL=syms['GP_HL'], GP_HON=syms['GP_HON'], GP_OV_ORD=syms['GP_OV_ORD'], GP_OV_ROWS=syms['GP_OV_ROWS'], GP_OV_N=syms['GP_OV_N'], GP_OV_ANNUAL=syms['GP_OV_ANNUAL'], GP_SS=syms['GP_SSB'], GP_SHB=syms['GP_SHB'], CFB=(2, ps['cfb']), PR_STATE=syms['PR_STATE'],
                   RS_STATE=syms['RS_STATE'], ri_season=syms['ri_season'], ri_apply=syms['ri_apply'],

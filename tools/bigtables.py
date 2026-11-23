@@ -43,6 +43,58 @@ def nt_files(nats=None):
     return out
 
 
+EXT_BASE = 2620                 # 4.3 (MC 21/11, option C): the extension range for NEW clubs, above the NT globals 2409..2619; saved in the
+EXT_N_CAP = 256                 # trailer's BX / UX items (not in the 80-record area). Explicit bases per pack + tools/extledger.json (never renumbered).
+
+
+def ext_files(packs=None):
+    """[(physical file, base, count, pack id)] of the club packs' files numbered from EXT_BASE up (4.3 extension clubs), in file order
+    (packs: the Packs, default the build's own - the host tests pass fixtures)."""
+    import mkseason
+    out = []
+    for pk in (mkseason.packs() if packs is None else packs):
+        for key, (f, base) in sorted(pk.files.items(), key=lambda kv: kv[1][0]):
+            if base >= EXT_BASE:
+                out.append((f, base, pk.count.get(key, 0), pk.meta.get('id')))
+    return out
+
+
+EXT_FILE_RANGE = (101, 253)     # the team files an extension pack may take: 0..100 are the original game's TEAM.0nn, 254 is the team cache's name, 255 reserved
+
+
+def check_ext_files(packs=None, nats=None):
+    """MC 21/11 (audit C / G, before any ext pack data merges): countriesTable / competitionsTable / teamsCountryNumbers have one row per FILE
+    number (256 rows, the file number is the index), so the capacity of a world is its FREE file numbers. Every extension file must be
+    in EXT_FILE_RANGE, unique among the ext files, and not the file of any other pack or national pack of the build. Returns [errors]."""
+    import mkseason
+    pks = mkseason.packs() if packs is None else packs
+    nts = mkseason.nationals() if nats is None else nats
+    ex = ext_files(pks)
+    errs = []
+    seen = {}
+    other = {f: pk.meta.get('id') for pk in pks for key, (f, b) in pk.files.items() if b < EXT_BASE}
+    for pk in nts:
+        for key, (f, b) in pk.files.items():
+            other.setdefault(f, 'national pack')
+    for f, base, cnt, pid in ex:
+        if not EXT_FILE_RANGE[0] <= f <= EXT_FILE_RANGE[1]:
+            errs.append(f'ext pack {pid}: file {f} outside {EXT_FILE_RANGE} (0..100 original game, 254 team cache, 255 reserved, countriesTable has 256 rows)')
+        if f in other:
+            errs.append(f'ext pack {pid}: file {f} is also {other[f]}\'s')
+        if f in seen:
+            errs.append(f'ext packs {seen[f]} and {pid} share file {f}')
+        seen[f] = pid
+        if cnt > 255:
+            errs.append(f'ext pack {pid}: {cnt} clubs in file {f} (ordinals <= 255)')
+    return errs
+
+
+def ext_n(packs=None):
+    """The extension range's used size: highest ext global + 1 - EXT_BASE (0 without extension clubs)."""
+    ex = ext_files(packs)
+    return max([b + c for _, b, c, _ in ex] + [EXT_BASE]) - EXT_BASE
+
+
 def tail_sizes(nats=None):
     """The in-memory tables claimed in the obj2 tail (obj2tail): [] unless the 211-NT data is in the build (then both tables, the
     LIMIT_ALL + 4 bytes each; a 4.x build keeps them in the area's pages, byte-identical)."""
@@ -54,8 +106,48 @@ def limit_all(nats=None):
     """The in-memory tables' size: LIMIT_CLUBS, or just past the highest NT global when the 5.0 NT data is in the build."""
     nt = nt_files(nats)
     top = max([b + c for _, b, c in nt] + [LIMIT_CLUBS])
+    ex = ext_files()
+    if ex:                                      # (4.3: the extension clubs sit above the NT range)
+        top = max(top, EXT_BASE + ext_n())
     assert top <= LIMIT_ALL_MAX, f'LIMIT_ALL {top} > {LIMIT_ALL_MAX}: the per-global C arrays (gplay.c pg_pend, ctgame.c CG_TAB) are too small'
     return top
+
+
+def loop_bound():
+    """The 4 table loops' and NSUM's one bound (cseg_9487A traps unless leaguesTableCopy sums to 0 over the loop's bytes, the balance
+    byte absorbs it over NSUM bytes: the two MUST be the same number). LIMIT_CLUBS, or limit_all() when extension clubs exist
+    (4.3 option C: their deltas live in NEWT[EXT_BASE..]); builds without them keep today's bytes."""
+    return limit_all() if ext_files() else LIMIT_CLUBS
+
+
+def ext_room():
+    """The 'EN' bytes the extension items add to the save: BX (4 + n) + UX (4 + 12 n); 0 without ext packs."""
+    n = ext_n() if ext_files() else 0
+    return 8 + 13 * n if n else 0
+
+
+def bx_item(new_t):
+    """4.3 option C: the extension clubs' table bytes NEWT[EXT_BASE..+ext_n) are the engine item 'BX' ('EN', trailer.py): written from / read
+    into NEWT by trailer.items_in right after w_loadcopy (so before anything reads the table: MC I-B10), never into the 80-record area.
+    grow: a later pack at a higher ledger base lengthens it; a shorter (older) save loads its bytes and zeroes the rest."""
+    if not ext_files():
+        return False
+    errs = check_ext_files()
+    import extledger                            # the build's assignment == tools/extledger.json (a missing row, a changed base, an overlap...)
+    errs += extledger.check([(pid, base, cnt) for _, base, cnt, pid in ext_files()])
+    assert not errs, errs
+    import engine
+    engine.save_item('BX', ext_n(), clear=True, grow=True, world_only=True)
+    engine.ITEM_AT['BX'] = (2, new_t + EXT_BASE)
+    return True
+
+
+def area_extent(top):
+    """The 80-record area bytes bt_save writes for the table numbers 2000..top-1: (first, one past the last) offsets in tmdFileBuffer.
+    It must stay under careerworld's BIGC mark: numbers past LIMIT_CLUBS would overwrite it, dplay's save and the log."""
+    import careerworld
+    first = ext_off()
+    return first, first + (top - 2000), careerworld.BIGC_AT
 
 
 def ext_off():
@@ -163,6 +255,7 @@ def retarget(p, area, tail0=None):
     import engine                               # world 0 (not a big world): numbers 2000+ in the .CAR engine block;
     engine.save_item('BT_EXT', LIMIT - 2000, clear=False)   # a big world keeps them in its 80-record area too, and
     engine.ITEM_AT['BT_EXT'] = (2, new_t + 2000)            # bt_load already set them (no 'EN': left as loaded)
+    bx_item(new_t)
     SITES.update(old=table, new=(2, new_t), newcopy=(2, new_c), loops=loops)   # (the loops' 1999 -> LIMIT - 1 in
                                                 # hooks(): careerworld / worldpool / benchnum find the tables by them)
     print(f'exe: global numbers up to {LIMIT_CLUBS - 1} (tables {nall}): someLeaguesTable obj2+{table[1]:#x} -> +{new_t:#x}, '
@@ -258,7 +351,7 @@ def hooks(p, at):
     p.add_ptr(1, lab['BT_SAVE_NEXT'], 1, nxt)
     for lp in SITES['loops']:
         assert bytes(p.get(1, lp, 2)) == b'\xcf\x07'
-        p.put(1, lp, struct.pack('<H', LIMIT - 1))
+        p.put(1, lp, struct.pack('<H', loop_bound() - 1))
     p.put(1, save_call + 1, struct.pack('<i', lab['bt_save'] - (save_call + 5)))
     p.put(1, lc + k + 1, struct.pack('<i', lab['bt_load'] - (lc + k + 5)))
     print(f'exe: global numbers: save obj1+{save_call:#x} -> bt_save -> obj1+{nxt:#x}; w_loadcopy obj1+{lc + k:#x} '

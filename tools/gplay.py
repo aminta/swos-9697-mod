@@ -3336,6 +3336,7 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
                                 f"-DGP_X3={int(x3_on())}",       # (4.2 X3: gplay3.c in obj3, builds with worlds)
                                 *s7_flags(),
                                 f"-DSM_LANG={['it', 'en', 'fr', 'de'].index(lang)}"]   # (gp_strmap_c's STRMAP41 section)
+                               + ([f'-DRI_EXT_LO={_bt.EXT_BASE}', f'-DRI_EXT_N={_bt.ext_n()}'] if _bt.ext_files() else [])   # (4.3 option C: ri_season's ext loop)
                                + (['-DHDR_TEST'] if os.environ.get('HDR_TEST') else [])   # (test builds: GROUP n headers)
                                + (['-DGP_CD2=1'] if __import__('cupd').cd2() else [])))   # (S7-G: CD_DT two runs)
     top_r, top_w = _top9(p)                          # (cseg_927A2's top-9 list: gp_champ)
@@ -3459,7 +3460,7 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
                     'F846': (2, ps['f846']), 'SAVESEL': (1, ps['savesel']), 'RESTSEL': (1, ps['restsel']),
                     'C3ABB2': (1, ps['c3abb2']), 'NC_T': (1, lib97.LABELS['NC_T']), 'SDX_N': (0, 9),
                     'SEASONPLAYING': (2, s['season']),
-                    'BAL': (0, pgroups.BALANCE), 'GAMETYPE': split.sites(p)['GAMETYPE'], 'NSUM': (0, bigtables.LIMIT_CLUBS if bigtables.ON[0] else 2000)})
+                    'BAL': (0, pgroups.BALANCE), 'GAMETYPE': split.sites(p)['GAMETYPE'], 'NSUM': (0, bigtables.loop_bound() if bigtables.ON[0] else 2000)})
     sk = _sack_sites(p)
     adv, adv_calls = _adv_sites(p)
     symbols['C8EA82'] = (1, adv)

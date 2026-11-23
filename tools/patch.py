@@ -228,6 +228,7 @@ CAREER_END = [None]                # the career cave's end after its code (4.0.1
 def patch_exe(src, dst, remap, lang='it'):
     __import__('gphooks').reset()                # (4.2: the gplay hook registry, per exe)
     __import__('tempmark').reset()               # (MC 17/11: the TEMP markers of this exe)
+    careerworld.set_ext_room(bigtables.ext_room())    # (4.3 option C: SEL_ROOM grows by BX + UX; 0 = today's builds)
     CAREER_END[0] = None
     LT_SPACE.clear()
     LR_ROOM.clear()
@@ -1093,6 +1094,12 @@ def patch_exe(src, dst, remap, lang='it'):
     tail = (careerworld.BSS_SIZE if bigw else 0) + shirtnum.BSS_SIZE + blond.BSS_SIZE + menunum.BSS_SIZE + fmtpage.BSS_SIZE \
         + teamstab.BSS_SIZE + blond.BSS2_SIZE + (lgreal_bss() if LG_ROOM else 0)   # obj2 tail (4.0.3: the second
                                                 # pair of variant sets; 4.0.5 lgreal's LGB last)
+    if bigw:                                     # 4.3: the big cache's STAGE sits above the END of the whole tail
+        assert tail <= careerworld.B_STAGE, (f'obj2 tail consumers end at {tail:#x} > careerworld.B_STAGE {careerworld.B_STAGE:#x}: '
+                                             'raise B_STAGE (a file I/O buffer, nothing saved points into it)')
+        print(f'exe: obj2 tail: consumers end {tail:#x}, {careerworld.B_STAGE - tail:#x} B before the stage '
+              f'(stage {careerworld.STAGE_SIZE:#x} B at BSS+{careerworld.B_STAGE:#x})')
+        tail = careerworld.B_STAGE + careerworld.STAGE_SIZE
     p.set_vsize(2, tail0 + nt_pre + tail, bss=tail + nt_pre)
     p.set_base_after(3)                          # (obj3's header base above obj2's final end)
     swe.LANG[0] = lang
@@ -1349,12 +1356,13 @@ def write_new_teams(src_dir, dst_dir):
     for g in (careerworld.WORLD_BYTE, careerworld.WORLD_BYTE + 1):   # career packs: world byte + balance
         taken[g] = 'world'
     hist = historic.build_teams(src_dir)
-    ntf = {f for f, _, _ in bigtables.nt_files()}      # (5.0: the NT files' globals are 2409.. - up to LIMIT_ALL; every club file's below LIMIT_CLUBS)
+    ntf = {f for f, _, _ in bigtables.nt_files()}
+    extf = {f for f, _, _, _ in bigtables.ext_files()}   # (4.3: the extension clubs' files: globals EXT_BASE.. - up to LIMIT_ALL)      # (5.0: the NT files' globals are 2409.. - up to LIMIT_ALL; every club file's below LIMIT_CLUBS)
     for n, data in list(files.items()) + list(hist.items()):
         k = struct.unpack('>H', data[:2])[0]
         base = tcn.get(n) or hist_base(n)
         for g in range(base, base + k):
-            assert g < (bigtables.limit_all() if n in ntf else bigtables.LIMIT_CLUBS if mkseason.worlds() and bigtables.needed() else 2000) and \
+            assert g < (bigtables.limit_all() if n in ntf or n in extf else bigtables.LIMIT_CLUBS if mkseason.worlds() and bigtables.needed() else 2000) and \
                 (mkseason.shares_base(n) or mkseason.career_file(n) or g not in taken), (n, g, taken.get(g))
             assert not (mkseason.career_file(n) and sacups.SAVED_GLOBAL <= g <= sacups.MARK3_GLOBAL + 2), \
                 (n, g, f'world clubs must skip the reserved global numbers {sacups.SAVED_GLOBAL}..{sacups.MARK3_GLOBAL + 2} '

@@ -4377,6 +4377,10 @@ void rs_season(const u8 *t, const s8 *slt, s8 *copy, int world) {
    club back (its spare's identity moves to the slot that goes down, or the spare passes to the entry that goes down).
    No spare free: that league club stays (declared approximation). File header: db world, file, pools; dw base;
    dw map offset (words in RI_STATE.maps), dw slots (the file's records); db spares; spares x db ordinal. */
+#ifndef RI_EXT_N
+#define RI_EXT_N 0
+#define RI_EXT_LO 0
+#endif
 enum { RIS = 256, RF = 8, RP = 20, RQT = 192, RO = 16, RMT = 640 };
 _Static_assert(RF == CD_RF, "cd_season's view of the pools' files");
 struct ri_state { u8 init[RF]; u8 qn[RP]; u16 q[RQT]; u16 ovr[RP][RO]; u16 maps[RMT]; };   /* (maps: per file its
@@ -4565,6 +4569,9 @@ void ri_season(const u8 *t, const s8 *slt, s8 *copy, int world, u8 *sr) {
     u32 h = 0x9E3779B9u;                        /* (the draw: the season's own table as seed) */
     int moved = 0;
     for (int g = 0; g < 2000; g++) { h = h * 31 + (u8)slt[g]; if (copy[g] != slt[g]) moved = 1; }
+#if RI_EXT_N                                    /* 4.3 option C (MC 21/11 I1): the extension clubs [EXT_BASE, +N) move and seed too (the classic hash above is unchanged) */
+    for (int g = RI_EXT_LO; g < RI_EXT_LO + RI_EXT_N; g++) { h = h * 31 + (u8)slt[g]; if (copy[g] != slt[g]) moved = 1; }
+#endif
     ri_rng = h;
     if (!moved) return;                         /* (InitializeNewSeason at a career's start: no season end yet) */
     int nf = *t++, qo = 0, pi = 0;

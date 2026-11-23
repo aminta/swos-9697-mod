@@ -521,6 +521,9 @@ def patch(p, cave, items, tails=False):
     assert en_block < 0x10000 and nmax >= 80, (block, en_block0, nmax)  # (the main block alone: N <= 98; EN in the
                                                   # normal cache matters for world-0 careers; a world's: its big cache)
     import careerworld                            # a big world's cache (its own SELBASEV / ROOMV): the save budget
+    ext_en = sum(4 + sz for n_, _, sz, _, _ in en if n_ in ('BX', 'UX'))
+    assert ext_en <= careerworld.EXT_ROOM[0] if ext_en else not careerworld.EXT_ROOM[0], (   # (SEL_ROOM = cache + main + EN + BX/UX, MC 21/11)
+        f"BX / UX need {ext_en} B of 'EN', careerworld.EXT_ROOM {careerworld.EXT_ROOM[0]}")
     tc_cap = None                                 # TC_CAP = the most records with the whole trailer in SEL_ROOM (tcache's
     if careerworld.BSS[0] is not None:            # rule: memory cap SEL_CAP, save budget TC_CAP; 159, 155 with 'FP')
         tc_cap = min(careerworld.SEL_CAP, (careerworld.SEL_ROOM - block - en_block) // TEAM_SIZE)

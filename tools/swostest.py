@@ -2774,7 +2774,9 @@ CAL_SEASON_OVER, CAL_SEASON_FIN = 0x18DF2, 0x18DF0   # (obj2 careerFinished / se
 
 
 def cal_check(s, step, scr=None):
-    try:
+    if UI != 'it':                                      # (rc6 23/11: CAL_AT / CAL_CUR_AT / CAL_SEASON_* are the Italian exe's
+        return                                          # obj2 offsets - another language's obj2 differs: an FR lane read 2
+    try:                                                # 'entries' of garbage and FAILed C1/C4; EN/DE skipped by luck)
         r = s.result
         u16 = lambda off: struct.unpack('<H', bytes(r.obj2(off, 2)))[0]
         cnt, cur = u16(CAL_AT - 4), u16(CAL_CUR_AT)
@@ -8292,6 +8294,8 @@ def world_uq_nextmatch():
     return not errs, '; '.join(errs) or f'next-match titles {seen}; ties {ties}'
 
 
+@probe.red_twin(env={'UQREC_TWIN': '1'}, why="fixture: a record with no European name (+22h = 0) left out of the "
+                "array (the pre-rc5 reading: every season record named)", expect=r'names None \(chain \[\]\)')
 @scenario
 def world_uq_record():
     """4.2 (Enzo 15/11): the management record's European line follows the contest the club really plays. As world_uq_nextmatch (AJAX,
@@ -8323,6 +8327,9 @@ def world_uq_record():
                 dbg.append(hex(r))
                 if 0 < r < 0x100000 and m[cs + r:cs + r + 4].isascii():
                     nm.append(f'{k - 2 - s.result.base2:x}:' + m[cs + r:cs + r + 40].split(b'\0')[0].decode('latin1'))
+                elif r == 0 and not os.environ.get('UQREC_TWIN'):   # (rc5 gate 23/11: a season with no European cup - the
+                    nm.append(f'{k - 2 - s.result.base2:x}:')      # 2026-27 data's season 1 for AJAX - is a record of the
+                                                                    # array too, name 0: the chain's neighbour, never 'cur')
             recs.append((t, nm[-1] if nm else None, nm + [dbg]))
 
     ok, msg, ties = q27_run(hook)
@@ -23105,6 +23112,9 @@ def lrank_po(force, team, legs, uefaf=False):
     errs = []
     check(ok, msg, errs)
     sts = [b for b in hexes.get(f'{st_at:x}', []) if b[:2] == b'GK']
+    if not os.environ.get('LRANK_FR_TWIN'):           # (rc5 gate 23/11: the 4.2 friendlies are slot-4 ties too - cid FEh,
+        sts = [b for b in sts if gp_ko(b[GP_STKO:])['kind'] != 13]   # kind K_FR 13 - and the next season's first one is
+                                                    # built after the play-off: GP_ST's last tie is a friendly, not it)
     if probe:
         me = [struct.unpack('<H', b)[0] for b in hexes.get(f'{ct:x}', [])]
         me = me[-1] if me else None
@@ -23278,6 +23288,8 @@ def world_lrank_uefaff():
     return lrank_po(1, 'EUROPA,ITALIA,SERIE A,INTER', 1, uefaf='force')
 
 
+@probe.red_twin(env={'LRANK_FR_TWIN': '1'}, why="fixture: the friendlies' K_FR ties kept in GP_ST's list (the pre-4.2 "
+                "reading: the last slot-4 tie is the play-off)", expect=r'contest 0xfe n 2 codes \[0, 1\]')
 @scenario
 def world_lrank_releg():
     """4.2 S1.3: the Serie A 17th / 18th play-off (two legs, penalties): COMO forced 17th, level with the 18th; the

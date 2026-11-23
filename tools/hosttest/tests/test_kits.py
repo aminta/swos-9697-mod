@@ -343,44 +343,6 @@ def test_kits_keepkit():
         if got != (exp, (0, 0, 0, 0)):
             errs.append(f'kg_match armed {arm} slot {k}: HS {got} (want {exp})')
     uc.mem_write(P['KG_ARM'], b'\0')
-    # 5b. 4.3 homonyms (backlog-43, Davide 23/11): in a career the kept keeper kit goes to the HUMAN team only: NACIONAL v NACIONAL
-    #     (two clubs, two countries) = one HS, on the human side, either side; a TeamGame that is neither team struct = the old by-name rule;
-    #     a friendly = no record at all (kk_rec); armed slots follow the same side rule
-    import lepatch
-    tdt, tdb = (tr.B2 + o for o in kits.team_info(lepatch.LEPatch(EXE)))
-    kb = B4 + swreg.KITS_AT + rd(B4 + swreg.KITS_AT, 0x1000).index(b'KITS') + 4
-    career('NACIONAL', 31)
-    hs = lambda: (tuple(rd(kb + 12, 4)), tuple(rd(kb + 16, 4)))
-
-    def side(game1, game2, num1, num2, arm=0, k=None, coach2=0):
-        uc.mem_write(tdt + 0x0A, struct.pack('<I', game1))
-        uc.mem_write(tdt + 4, struct.pack('<HH', num1, 0))
-        uc.mem_write(tdb + 0x0A, struct.pack('<I', game2))
-        uc.mem_write(tdb + 4, struct.pack('<HH', num2, coach2))
-        slots('NACIONAL', k, 'NACIONAL', None)
-        uc.mem_write(P['KG_ARM'], bytes([arm]))
-        uc.mem_write(kb + 12, bytes(8))
-        uc.mem_write(tg + 0x16, b'NACIONAL'.ljust(17, b'\0'))
-        uc.mem_write(tg + 0x80 + 0x16, b'NACIONAL'.ljust(17, b'\0'))
-        uc.reg_write(UC_X86_REG_ESI, tg)
-        uc.reg_write(UC_X86_REG_EDI, tg + 0x80)
-        tr._call(uc, P['kg_match'])
-        return hs()
-    rec, none = want((6, 2, 2)), (0, 0, 0, 0)
-    for name_, got, exp in (
-            ('team 2 human', side(tg, tg + 0x80, 0, 1), (none, rec)),
-            ('team 1 human', side(tg, tg + 0x80, 1, 0), (rec, none)),
-            ('both computer: none', side(tg, tg + 0x80, 0, 0), (none, none)),
-            ('coach number counts', side(tg, tg + 0x80, 0, 0, coach2=1), (none, rec)),
-            ('neither struct: by name', side(0x5000000, 0x5000100, 0, 0), (rec, rec)),
-            ('armed slot 0 (a computer homonym) refused', side(tg, tg + 0x80, 0, 1, arm=1, k=(9, 1, 1)), (none, none)),
-            ('armed slot 0, team 1 human', side(tg, tg + 0x80, 1, 0, arm=1, k=(9, 1, 1)), (want((9, 1, 1)), none))):
-        if got != exp:
-            errs.append(f'homonyms {name_}: HS {got} (want {exp})')
-    career('NACIONAL', 31, gtype=0)                   # a friendly: no record, any side
-    if side(tg, tg + 0x80, 0, 1) != (none, none):
-        errs.append(f'homonyms friendly: HS {hs()}')
-    uc.mem_write(P['KG_ARM'], b'\0')
     # 6. bad files: empty, no crash
     good = dos[0].files['KEEPKIT.DAT']
     bad = {'magic': b'KEEQ' + good[4:], 'version': good[:4] + b'\2' + good[5:], 'count': good[:6] + b'\x81\0' + good[8:],

@@ -45993,6 +45993,25 @@ def kits_sprite(s, sgp, n):
     return [[(b[y * 8 + x // 2] >> (0 if x & 1 else 4)) & 15 for x in range(16)] for y in range(nl)]
 
 
+def kits_reserve(s):
+    """(Panchina 23/11, rc5 kits_keepkit) the two teams' reserve-goalkeeper face bytes (signed: < 0 = none, the game's keeper loops for sprites
+    1005..1062 / 1121..1178 are skipped and those sprites are never drawn): the `mov al, [X]; mov [D0], al; or al, al; js` before loops 1063 / 1179"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import kits
+    import lepatch
+    p = lepatch.LEPatch(os.path.join(ROOT, 'orig', UI_ORIG))
+    f = kits.find(p)
+    d1, d0 = p.le.obj_bytes(1), struct.pack('<I', f['D0'][1])
+    out = []
+    for lim in (1063, 1179):
+        at = f['LOOPS'][lim]
+        m = re.search(rb'\xa0(....)\xa2' + re.escape(d0) + rb'\x0a\xc0\x78', d1[at - 0x50:at], re.S)
+        assert m, ('kits_reserve: the face byte before loop', lim)
+        v = s.result.read(s.result.base2 + p.target(1, at - 0x50 + m.start() + 1)[1], 1)[0]
+        out.append(v - 256 if v > 127 else v)
+    return out
+
+
 def kits_check(tag, s, kb, sgp, want_w27, errs, notes, hand=(None, None)):
     """one match's kits against kits.match (the reference) and the sprites in memory: the referee's shirt pixels
     (1273..1283) = his colour, the keepers' (947 / 1063, main frame 0) = their kits' shirt, the other 8s = shadow"""
@@ -46027,8 +46046,11 @@ def kits_check(tag, s, kb, sgp, want_w27, errs, notes, hand=(None, None)):
               f"(want {kk[0]}), shadow 8s {rest8}", errs)
     # 4.2 gloves (David Foster; World 2026-27 only): every keeper frame's hand pixels (kitmasks.HC / HP = kitmask.build's 'hands') are WHITE (palette 2: the sprite's entry 7, which the keeper's table maps to white) in a w27 match, untouched skin (5 / 6) in any other; both sets of 116 sprites (947.. / 1063..)
     nh = nf = 0
-    for base in (947, 1063):
+    faces = kits_reserve(s)                             # (4.2 rc5: the game converts a team's RESERVE keeper set (frames 58..115) only if it has one:
+    for base, rf in ((947, faces[0]), (1063, faces[1])):    #  ConvertColorsAndTextSprites' loops 1063 / 1179 skip it when his face byte is negative)
         for i in range(116):
+            if i >= 58 and rf < 0:
+                continue
             j = i % 58                                  # (the two sets of 58 poses: the data is the first 58)
             off = sum(h & 7 for h in kitmasks.HC[:j])
             n, y0 = kitmasks.HC[j] & 7, kitmasks.HC[j] >> 3
@@ -46045,7 +46067,8 @@ def kits_check(tag, s, kb, sgp, want_w27, errs, notes, hand=(None, None)):
                 nf += 1
                 if nf <= 3:
                     errs.append(f"{tag}: glove pixels of keeper sprite {base + i} (frame {i}) are {sorted(px)} (want {'{2} = white' if want_w27 else 'skin 4 / 5 / 6'})")
-    check(nh >= 2 * 250, f"{tag}: glove pixels checked {nh} (want >= 500)", errs)
+    sets = 2 + sum(1 for rf in faces if rf >= 0)         # (main keepers always, a reserve set only with its reserve keeper; 184 pixels a set)
+    check(nh >= 120 * sets, f"{tag}: glove pixels checked {nh} (want >= {120 * sets})", errs)
     notes.append(f"{tag}: glove pixels {nh}, frames off {nf}")
     if getattr(s, 'kits_diag', None):
         notes.append(s.kits_diag)

@@ -195,7 +195,7 @@ xtra_wage:                              ; replaces `mov esi, [A0] / cmp byte [es
     mov esi, [REGS + 32]
     add esi, 4Fh                        ; the player's name
     mov edi, ebx
-    mov ecx, 23
+    mov ecx, 22                         ; the 22-B name (byte 25: looks + 4.3 age stamp, 43-age)
     repe cmpsb
     je .extra
     add ebx, PLAYER_

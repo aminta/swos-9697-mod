@@ -137,3 +137,38 @@ def test_kc_g1():
         return False, '; '.join(bad)
     return True, ('round trip (data + KC), hand-set kept, 4.2 World save -> data colours, 1996-97 byte-identical, '
                   'W1 untouched, corrupt KC x2 -> event, plain-path save without step 1; 2 red twins')
+
+
+REAL = ['davide_int.CAR', 's1mid_inter.CAR', 'guests_mid_squads.CAR', 'runs-motore-x3c20/c20_after_s02.CAR',
+        'runs-supc-final2/supc_old_noitem.CAR', 'saves/JUVE2F.CAR']
+
+
+def test_kc_g1_real_saves():
+    """4.2-era harness saves (World 2026-27 W1 + a 1996-97 one): records() parses them (careerTeam + NUMSEL cache, the
+    80-record area only without W1), every colour byte <= 10, find_item finds 'TR' where saved, and neutral + restore
+    (no data code > 10) leave each save byte-identical."""
+    root = os.path.join(os.path.expanduser('~'), 'swos-mod', 'internal', 'swostest')
+    got = [f for f in REAL if os.path.exists(os.path.join(root, f))]
+    if not got:
+        return True, 'SKIP: no harness saves on this machine'
+    bad = []
+    for f in got:
+        b = bytearray(open(os.path.join(root, f), 'rb').read())
+        n = struct.unpack_from('<H', b, g.NUMSEL_AT)[0]
+        w1 = struct.unpack_from('<H', b, g.TMD_AT)[0] == g.WMARK
+        rs = g.records(b)
+        if len(rs) != 1 + n + (0 if w1 else g.TMD_N):
+            bad.append(f'{f}: {len(rs)} records for numsel {n}')
+        if max(b[o + i] for o in rs for i in g.COLOUR) > 10:
+            bad.append(f'{f}: a colour code > 10')
+        c = bytes(b)
+        g.neutral(b, list(range(64)))
+        g.restore(b, list(range(64)), lambda x, y: None, None, 64)
+        if bytes(b) != c:
+            bad.append(f'{f}: changed')
+    tr = [f for f in got if g.find_item(bytearray(open(os.path.join(root, f), 'rb').read()), 'TR')]
+    if any('c20' in f or 'supc' in f for f in got) and not tr:
+        bad.append("'TR' not found in the saves that carry it")
+    if bad:
+        return False, '; '.join(bad)
+    return True, f'{len(got)} saves parsed, all codes <= 10, byte-identical; TR found in {len(tr)}'

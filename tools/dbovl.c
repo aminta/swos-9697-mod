@@ -90,37 +90,46 @@ static void dbo_name(uint8_t *pl, const uint8_t *name)
         pl[25] = 0;
 }
 
-/* the overlay (already DBO_OK) on one team file's bytes of `world` (0 = 1996-97, 1 = World 2026-27): each record whose
-   (file, ordinal) has entries; guard == the slot's current player -> name (mask bit 0), skills + price (bit 1); else
-   skipped and counted. -> the misses. */
+/* one 684-B record: every entry of (world, file +0, ordinal +1); guard == the slot's current player -> name (mask bit 0),
+   skills + price (bit 1); else skipped and counted. Entries are sorted: the scan stops past the record's key. */
+uint32_t dbo_apply_rec(uint8_t *rec, uint32_t world, const uint8_t *ovl)
+{
+    uint32_t n = u16le(ovl + 6), k, miss = 0, want = world << 16 | (uint32_t)rec[0] << 8 | rec[1];
+    for (k = 0; k < n; k++) {
+        const uint8_t *e = ovl + DBO_HDR + k * DBO_ENT;
+        uint32_t key = (uint32_t)e[0] << 16 | (uint32_t)e[1] << 8 | e[2];
+        uint8_t *pl;
+        if (key < want)
+            continue;
+        if (key > want)
+            break;
+        pl = rec + DBO_PL0 + e[3] * DBO_PL;
+        if (dbo_guard(pl) != u32le(e + 8)) {
+            miss++;
+            continue;
+        }
+        if (e[12] & 1)
+            dbo_name(pl, e + 13);
+        if (e[12] & 2) {
+            pl[28] = e[36];
+            pl[29] = e[37];
+            pl[30] = e[38];
+            pl[31] = e[39];
+            pl[32] = e[40];
+        }
+    }
+    return miss;
+}
+
+/* the overlay (already DBO_OK) on one team file's bytes of `world` (0 = 1996-97, 1 = World 2026-27): every record.
+   -> the misses. */
 uint32_t dbo_apply(uint8_t *team, uint32_t len, uint32_t world, const uint8_t *ovl)
 {
-    uint32_t n = u16le(ovl + 6), cnt, r, k, miss = 0;
+    uint32_t cnt, r, miss = 0;
     if (len < 2)
         return 0;
     cnt = (uint32_t)team[0] << 8 | team[1];
-    for (r = 0; r < cnt && 2 + (r + 1) * DBO_TEAM <= len; r++) {
-        uint8_t *rec = team + 2 + r * DBO_TEAM;
-        for (k = 0; k < n; k++) {
-            const uint8_t *e = ovl + DBO_HDR + k * DBO_ENT;
-            uint8_t *pl;
-            if (e[0] != world || e[1] != rec[0] || e[2] != rec[1])
-                continue;
-            pl = rec + DBO_PL0 + e[3] * DBO_PL;
-            if (dbo_guard(pl) != u32le(e + 8)) {
-                miss++;
-                continue;
-            }
-            if (e[12] & 1)
-                dbo_name(pl, e + 13);
-            if (e[12] & 2) {
-                pl[28] = e[36];
-                pl[29] = e[37];
-                pl[30] = e[38];
-                pl[31] = e[39];
-                pl[32] = e[40];
-            }
-        }
-    }
+    for (r = 0; r < cnt && 2 + (r + 1) * DBO_TEAM <= len; r++)
+        miss += dbo_apply_rec(team + 2 + r * DBO_TEAM, world, ovl);
     return miss;
 }

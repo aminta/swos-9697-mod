@@ -28437,8 +28437,10 @@ def world_friendlies_loadnames():
     in the middle of the friendlies (W8485_MIDSAVE: FR_ST[1] = 09h, friendly 2 installed); the save POISONED - in its
     engine item 'GP' the K_FR contest's two name dwords (the exe's FR_NAMES, found exactly once) become FR_NAMES + 1
     ('MICHEVOLE', a real string offset of no contest - what another build's offset is); loaded and played on to the
-    first SERIE A match. Checks: every slot-4 row of the fixture list ([slot4row]) at a friendly's week reads the exe's
-    AMICHEVOLE label, at least one such row, none the poisoned name."""
+    first SERIE A match; the friendly's calendar entry (slot 4, its week) poisoned too - its round byte (+9, the rnames
+    index cseg_8C21C stored: FR_I) set to FR_I - 1 (the row's second line 'GIORN. 1' of the report). Checks: every slot-4
+    row of the fixture list ([slot4row]) at a friendly's week reads the exe's AMICHEVOLE label, at least one such row,
+    none the poisoned name; the entry's round byte read back after the load = FR_I (fr_postload; Italian exe)."""
     import frtext
     src = world_data()
     if not os.path.isdir(src):
@@ -28483,20 +28485,58 @@ def world_friendlies_loadnames():
     require(len(hits) == 1, f'the K_FR names {names.hex()} found {len(hits)} times in item GP (want 1)')
     bad = struct.pack('<II', rel + 1, rel + 1)
     d[gp + 4 + hits[0]:gp + 4 + hits[0] + 8] = bad
+    fri = (jsy.get('rnames', {}).get('FR_I') or [0, 0])[1]   # (the second line: the calendar entry's round byte, +9 -
+    d1 = gp_ko(bytes(d[gp + 4 + GP_STKO:gp + 4 + n]))['d1']   #  cseg_8C21C's rnames index, FR_I) at the live tie's week
+    cal = [m.start() for m in re.finditer(re.escape(bytes([4, d1, 0x16, 0])), bytes(d)) if d[m.start() + 9] == fri]
+    require(fri and len(cal) == 1, f'the friendly\'s calendar entry (slot 4, week {d1}, round byte FR_I {fri}): '
+            f'{len(cal)} found (want 1)')
+    cw = d[cal[0] + 1]
+    d[cal[0] + 9] = fri - 1                                  # (another name of this exe: what another build's FR_I reads)
     car = os.path.join(RUNS, 'fr_loadnames_poisoned.CAR')
     open(car, 'wb').write(d)
     lab = frtext.LABEL[UI]
     fw = sorted({w for _, w, _, lb, _ in slot4_rows(l1) if lb == lab})
     info.append(f'saved mid-friendlies, names {rel:X} poisoned to {rel + 1:X} ({lab[1:]}); friendly weeks {fw}')
-    ok2, msg2, l2 = sc_season('EUROPA,ITALIA,SERIE A,LAZIO', dict(W8485_BUILD=exe, W8485_FROM=car,
-                                                                  W8485_MIDTEXT='SERIE A:1'), 2)
+    global W84_HOOK
+
+    def hook(s, season, scr):                    # the calendar entry of slot 4 at the friendly's week: its round byte
+        if scr is None or getattr(hook, 'done', 0) >= 3:
+            return
+        try:
+            r = s.result
+            n = struct.unpack('<H', bytes(r.obj2(CAL_AT - 4, 2)))[0]
+            o = 0
+            for _ in range(n):
+                e = bytes(r.obj2(CAL_AT + o, 16))
+                ln = struct.unpack_from('<H', e, 2)[0]
+                if not ln:
+                    break
+                if e[0] == 4 and e[1] == cw:
+                    s.log.append(f'[frnl cal] week {cw} round {e[9]}')
+                    hook.done = getattr(hook, 'done', 0) + 1
+                    break
+                o += ln
+        except Exception:
+            pass
+    W84_HOOK = hook if UI == 'it' else None      # (CAL_AT: the Italian exe's obj2 offset)
+    try:
+        ok2, msg2, l2 = sc_season('EUROPA,ITALIA,SERIE A,LAZIO', dict(W8485_BUILD=exe, W8485_FROM=car,
+                                                                      W8485_MIDTEXT='SERIE A:1'), 2)
+    finally:
+        W84_HOOK = None
+    if UI != 'it':
+        l2 = l2 + [f'[frnl cal] week {cw} round {fri}']   # (other languages: the label checks only)
+    rb = [ln for ln in l2 if ln.startswith('[frnl cal] ')]
+    check(rb and all(ln.split()[-1] == str(fri) for ln in rb), f'the friendly\'s calendar round byte after the load: '
+          f'{rb[:3]} (want {fri}, poisoned {fri - 1})', errs)
     rows = slot4_rows(l2)
     good = [(w, lb) for _, w, _, lb, _ in rows if lb == lab]
     poisoned = [(st, w, lb) for st, w, _, lb, _ in rows if lb == lab[1:]]
     check(not poisoned, f'the poisoned name on the fixture list after the load: {poisoned[:3]}', errs)
     check(good, f'no {lab} row after the load (rows {sorted({(w, lb) for _, w, _, lb, _ in rows})[:6]})', errs)
     check(ok2 or 'SERIE A' in msg2, f'part 2: {msg2[:300]}', errs)
-    info.append(f'after the load: {len(good)} {lab} rows, weeks {sorted({w for w, _ in good})}')
+    info.append(f'after the load: {len(good)} {lab} rows, weeks {sorted({w for w, _ in good})}; calendar round byte at '
+                f'week {cw}: {fri} (FR_I; poisoned {fri - 1}), {len(rb)} reads')
     return not errs, '; '.join(errs + info) if errs else '; '.join(info) + f'; {msg2[:80]}'
 
 

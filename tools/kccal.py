@@ -62,17 +62,19 @@ def kits(data):
             o = 2 + t * 684
             if o + 684 > len(d):
                 break
-            k = d[o + 26:o + 31]
-            rows.append((d[o + 5:o + 22].split(b'\0')[0].decode('latin-1'), k[2], k[3]))
+            k = d[o + 26:o + 31]                # type, shirt, stripes (2nd colour), shorts, socks (kitsim.Team)
+            rows.append((d[o + 5:o + 22].split(b'\0')[0].decode('latin-1'), k[1], k[3]))
         out[f] = rows
     return out
 
 
-def weights(files):
-    """How often each unordered pair of shirt colours (codes 0..10) meets: every pair of clubs in one file."""
+def weights(files, part=1):
+    """How often each unordered pair of colours (codes 0..10) meets: every pair of clubs in one file.
+    part 1 = first-kit shirts, part 2 = first-kit shorts."""
     w = collections.Counter()
     for rows in files.values():
-        for (_, a, _), (_, b, _) in itertools.combinations(rows, 2):
+        for ra, rb in itertools.combinations(rows, 2):
+            a, b = ra[part], rb[part]
             if a <= 10 and b <= 10 and a != b:
                 w[tuple(sorted((a, b)))] += 1
     return w
@@ -95,6 +97,24 @@ def calibrate(rows, w):
     return t2, agree, wag, sum(w[p] for p in pairs), bad, d
 
 
+def section(title, rows, other, w, t2, agree, wag, wtot, bad, d):
+    lines = [f'## {title}', '',
+             f'- **T^2 = {t2} (T ~ {t2 ** 0.5:.0f})**: {agree}/55 pairs agree, weighted {wag}/{wtot} '
+             f'({100 * wag / max(wtot, 1):.2f} %)', '']
+    if bad:
+        lines += ['Disagreements: these pairs keep the table.', '',
+                  '| pair | redmean | table | distance rule | meetings |', '|---|---|---|---|---|']
+        for (x, y), dd, c, ww in sorted(bad, key=lambda r: (-r[3], r[0])):
+            lines.append(f'| {NAMES[x]} / {NAMES[y]} | {dd ** 0.5:.0f} | {"clash" if c else "ok"} | '
+                         f'{"clash" if dd < t2 else "ok"} | {ww} |')
+        lines.append('')
+    lines += ['| pair | redmean | table | meetings |', '|---|---|---|---|']
+    for (x, y), dd in sorted(d.items(), key=lambda r: (r[1], r[0])):
+        lines.append(f'| {NAMES[x]} / {NAMES[y]} | {dd ** 0.5:.0f} | {"clash" if conflict(rows, x, y) else "ok"} | '
+                     f'{w[(x, y)]} |')
+    return lines + ['']
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('data')
@@ -102,29 +122,28 @@ def main():
     a = ap.parse_args()
     basic, shorts = tables()
     files = kits(a.data)
-    w = weights(files)
-    t2, agree, wag, wtot, bad, d = calibrate(basic, w)
-    tb2, tagree, twag, _, tbad, _ = calibrate(shorts, w)
-    lines = [f'# KC50 K1: clash threshold T by redmean distance (kccal.py, data {a.data})', '',
-             f'- files {len(files)}, clubs {sum(len(r) for r in files.values())}, meeting pairs counted {wtot} '
-             f'(first-kit shirts, codes 0..10, different colours)',
-             f'- **basic table: T^2 = {t2} (T ~ {t2 ** 0.5:.0f})**: {agree}/55 pairs agree, weighted {wag}/{wtot} '
-             f'({100 * wag / max(wtot, 1):.2f} %)',
-             f'- shorts table: T^2 = {tb2} (T ~ {tb2 ** 0.5:.0f}): {tagree}/55, weighted {twag}/{wtot}', '',
-             '## Disagreements (basic): these pairs keep the table', '',
-             '| pair | redmean | table | distance rule | meetings |', '|---|---|---|---|---|']
-    for (x, y), dd, c, ww in sorted(bad, key=lambda r: -r[3]):
-        lines.append(f'| {NAMES[x]} / {NAMES[y]} | {dd ** 0.5:.0f} | {"clash" if c else "ok"} | '
-                     f'{"clash" if dd < t2 else "ok"} | {ww} |')
-    lines += ['', '## All 55 pairs (basic)', '', '| pair | redmean | table | meetings |', '|---|---|---|---|']
-    for (x, y), dd in sorted(d.items(), key=lambda r: r[1]):
-        lines.append(f'| {NAMES[x]} / {NAMES[y]} | {dd ** 0.5:.0f} | {"clash" if conflict(basic, x, y) else "ok"} | '
-                     f'{w[(x, y)]} |')
+    ws, wh = weights(files, 1), weights(files, 2)
+    rs, rh = calibrate(basic, ws), calibrate(shorts, wh)
+    x = calibrate(shorts, ws)                       # the shorts table under the shirts' weights: cross-check only
+    lines = [f'# KC50 K1: clash thresholds by redmean distance (kccal.py, data {a.data})', '',
+             f'- files {len(files)}, clubs {sum(len(r) for r in files.values())}; weights = first-kit colour pairs '
+             f'meeting in one league file (codes 0..10, different colours): shirts {rs[3]}, shorts {rh[3]}',
+             f'- **T^2 shirts = {rs[0]}** (basic table, shirt weights): {rs[1]}/55, {100 * rs[2] / max(rs[3], 1):.2f} %',
+             f'- **T^2 shorts = {rh[0]}** (shorts table, shorts weights): {rh[1]}/55, {100 * rh[2] / max(rh[3], 1):.2f} %',
+             f'- socks: the game has no socks rule (the similarity factor reads shirt, stripes and shorts only; '
+             f'kitsim.factor D1..D3 / D5..D7), so socks use T^2 shorts.',
+             f'- cross-check: the shorts table under the shirt weights gives T^2 = {x[0]}, {x[1]}/55.', '',
+             'Why two thresholds (MC 23/11): the game\'s own shorts table is more tolerant than its basic table. '
+             'One T (the basic one) agrees with the shorts table on far fewer pairs, so new-colour shorts would clash '
+             'much more often than the game\'s own shorts do. Each part keeps its own calibrated T^2 (4 B more in the exe). '
+             'The table keeps priority for codes <= 11; the distance rule decides only pairs with a new colour.', '']
+    lines += section('Shirts: basic table', basic, None, ws, *rs)
+    lines += section('Shorts (and socks): shorts table', shorts, None, wh, *rh)
     out = '\n'.join(lines) + '\n'
     if a.out:
         open(a.out, 'w').write(out)
-    print('\n'.join(lines[:8]))
-    return t2
+    print('\n'.join(lines[:7]))
+    return rs[0], rh[0]
 
 
 if __name__ == '__main__':

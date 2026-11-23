@@ -47687,6 +47687,10 @@ def diff_ab():
                             pst = r.read(r.base4 + swreg.STYLE_AT, 24)   #  H2 extra draws, K6 writes, bu_opp off)
                             check(pst[:4] == b'STYL', f'{tag}: no STYL block at STYLE_AT', errs)
                             res['styl'] = [pst[4]] + list(struct.unpack_from('<4I', pst, 8))
+                            if kb >= 0:                 # (BLK_O after the kick-off: hold / slide / wait as the style set them)
+                                bo = r.read(lo + kb + 64, 32)
+                                res['blk_o'] = [struct.unpack_from('<I', bo, 12)[0], struct.unpack_from('<I', bo, 16)[0],
+                                                struct.unpack_from('<H', bo, 20)[0]]
                             res['style'] = int(os.environ.get('STYLE_FORCE') or 0)
                     else:
                         res = dict(pairing=pr, level=lv, drib=dr, seed=seed.hex(), error=str(r))

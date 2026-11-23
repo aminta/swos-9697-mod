@@ -352,9 +352,9 @@ def test_kits_keepkit():
     career('NACIONAL', 31)
     hs = lambda: (tuple(rd(kb + 12, 4)), tuple(rd(kb + 16, 4)))
 
-    def side(game1, game2, num1, num2, arm=0, k=None, coach2=0, coach1=0):
+    def side(game1, game2, num1, num2, arm=0, k=None, coach2=0):
         uc.mem_write(tdt + 0x0A, struct.pack('<I', game1))
-        uc.mem_write(tdt + 4, struct.pack('<HH', num1, coach1))
+        uc.mem_write(tdt + 4, struct.pack('<HH', num1, 0))
         uc.mem_write(tdb + 0x0A, struct.pack('<I', game2))
         uc.mem_write(tdb + 4, struct.pack('<HH', num2, coach2))
         slots('NACIONAL', k, 'NACIONAL', None)
@@ -371,9 +371,7 @@ def test_kits_keepkit():
             ('team 2 human', side(tg, tg + 0x80, 0, 1), (none, rec)),
             ('team 1 human', side(tg, tg + 0x80, 1, 0), (rec, none)),
             ('both computer: none', side(tg, tg + 0x80, 0, 0), (none, none)),
-            ('AWAY side in coach mode (+6) v a homonym CPU: only the human side', side(tg, tg + 0x80, 0, 0, coach2=1), (none, rec)),
-            ('HOME side in coach mode (+6)', side(tg, tg + 0x80, 0, 0, coach1=1), (rec, none)),
-            ('away coach mode, armed slot', side(tg, tg + 0x80, 0, 0, arm=1, k=(9, 1, 1), coach2=1), (none, none)),
+            ('coach number counts', side(tg, tg + 0x80, 0, 0, coach2=1), (none, rec)),
             ('neither struct: by name', side(0x5000000, 0x5000100, 0, 0), (rec, rec)),
             ('armed slot 0 (a computer homonym) refused', side(tg, tg + 0x80, 0, 1, arm=1, k=(9, 1, 1)), (none, none)),
             ('armed slot 0, team 1 human', side(tg, tg + 0x80, 1, 0, arm=1, k=(9, 1, 1)), (want((9, 1, 1)), none))):

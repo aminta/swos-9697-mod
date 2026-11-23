@@ -4473,6 +4473,14 @@ def zb_info(b):
                                  for e in m.group(3).split()], int(m.group(2), 16)
 
 
+def bq_val(v, i):
+    """SEC_BQ's value of B team i (0 none, 1 may go up, 2 may not) from its 24 bytes: the 4.3 (b) 2-bit format when [23] is
+    0xB2, else the 4.2 one (a byte per team 0..22)"""
+    if v[23] == 0xB2:
+        return v[1 + i // 4] >> (2 * (i % 4)) & 3
+    return v[1 + i] if i <= 22 and v[23] <= 2 and v[1 + i] <= 2 else 0
+
+
 @scenario
 def zones_bq_season():
     """4.0.6 gplay's season end writes SEC_BQ (may each B team go up next season; item 'BQ' in the .CAR): a World
@@ -4491,7 +4499,7 @@ def zones_bq_season():
     src = os.environ.get('W2627REL_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-403c6')
     pk = mkseason.Pack(os.path.join(src, 'esp'))
     esp = {pk.where[k][0] | pk.where[k][1] << 8 for k, c in pk.clubs.items() if c.get('second_of')}
-    ie = [1 + i for w, i, f in zb if w in esp]
+    ie = [i for w, i, f in zb if w in esp]
     keep = {x: os.environ.get(x) for x in ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K',
                                             'W8485_NOSACK', 'W8485_HEX', 'W8485_ONE')}
     os.environ.update(W8485_BUILD=b, W8485_WORLD='MONDO 2026-27', W8485_TEAM='EUROPA,SPAGNA,SEGUNDA DIVISION,ALMERIA',
@@ -4518,15 +4526,77 @@ def zones_bq_season():
                 seas.append((len(seq), cur))
             if len(q) == 3 and q[0] == 'HEX' and q[1] == f'{off:x}':
                 seq.append(bytes.fromhex(q[2]))
-    vals = [[v[i] for i in ie] for v in seq]
+    vals = [[bq_val(v, i) for i in ie] for v in seq]       # (4.3 b: 2 bits per team, [23] = 0xB2; else the 4.2 byte per team)
     first = next((j for j, v in enumerate(vals) if all(v)), None)
     check(ie and first is not None, f'ESP B bytes {vals} (SEC index {ie})', errs)
+    check(bool(seq) and all(v[23] == 0xB2 for v in seq[first or 0:]), f'the 2-bit format mark [23] = 0xB2 missing: {[v[23] for v in seq]}', errs)
     if first is not None:
         check(all(all(v) for v in vals[first:]), f'ESP B byte back to 0 after the first season end: {vals}', errs)
         st = [(j, c) for j, c in seas]                 # (the season byte: written at the season end = the season
         wr = [seq[j][0] for j in range(first, len(seq))]   # that ended, the next one is +1)
         check(all(w + 1 in [c for _, c in seas] for w in wr), f'season stamps {wr}, seasons {st}', errs)
     return not errs, '; '.join(errs + [f'ESP B {vals} of {[x.hex() for x in seq]}; season byte {seas}'])
+
+
+@scenario
+def zones_bq_oldsave():
+    """BQ (b) twin (4.3, Regia 22/11): an OLD 4.2 save on the new build. Season 1 on the 4.2 exe (OLDBQ_BUILD, default
+    c/REL42rc4n) = a World 2026-27 career at ALMERIA saved after its first season end (SEC_BQ in the 4.2 format: a byte per
+    team, no mark); that W84A.CAR loaded on the new build (ZBSKIP_BUILD / SWOSTEST_BUILD), season 2 played to its end, saved
+    and reloaded: the 2-bit mark [23] = 0xB2 is written and REAL SOCIEDAD B's flag (rebuilt) is 1 or 2, as the 4.2 save's."""
+    b = ui_dir(os.environ.get('ZBSKIP_BUILD') or os.environ.get('SWOSTEST_BUILD') or builds()['it'])
+    old = ui_dir(os.environ.get('OLDBQ_BUILD') or os.path.join(MAIN, 'c', 'REL42rc4n', 'SWOS'))
+    zn, zo = zb_info(b), zb_info(old)
+    if not zn or not zo:
+        return True, f'SKIP: no SEC_BQ line in the build.log of {b if not zn else old}'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkseason
+    src = os.environ.get('W2627REL_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-403c6')
+    pk = mkseason.Pack(os.path.join(src, 'esp'))
+    esp = {pk.where[k][0] | pk.where[k][1] << 8 for k, c in pk.clubs.items() if c.get('second_of')}
+    keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_HEX', 'W8485_ONE', 'W8485_FROM')
+    keep = {x: os.environ.get(x) for x in keys}
+    base = dict(W8485_WORLD='MONDO 2026-27', W8485_TEAM='EUROPA,SPAGNA,SEGUNDA DIVISION,ALMERIA', W8485_WNUM='5', W8485_K='108+',
+                W8485_NOSACK='1')
+
+    def hexlogs(k, off, sp):
+        seq = []
+        lg = os.path.join(RUNS, w84_tag() + f'_{k}', 'session.log')
+        for ln in (open(lg, errors='replace') if os.path.exists(lg) else []):
+            q = ln.split()
+            if len(q) == 3 and q[0] == 'HEX' and q[1] == f'{off:x}':
+                seq.append(bytes.fromhex(q[2]))
+        return seq
+    errs, info = [], []
+    try:
+        os.environ.update(base, W8485_BUILD=old, W8485_ONE='1', W8485_HEX=f'{zo[0]:x}:24,{zo[2]:x}:1')
+        os.environ.pop('W8485_FROM', None)
+        ok1, msg1 = world8485()
+        if not ok1:
+            return False, f'season 1 on the 4.2 exe: {msg1[:200]}'
+        car = os.path.join(RUNS, w84_tag() + '_1', 'SWOS', 'W84A.CAR')
+        if not os.path.exists(car):
+            return False, f'season 1: no {car}'
+        seq1 = hexlogs(1, zo[0], zo[2])
+        os.environ.update(W8485_BUILD=b, W8485_FROM=car, W8485_HEX=f'{zn[0]:x}:24,{zn[2]:x}:1')
+        os.environ.pop('W8485_ONE', None)
+        ok2, msg2 = world8485()
+    finally:
+        for x, v in keep.items():
+            if v is None:
+                os.environ.pop(x, None)
+            else:
+                os.environ[x] = v
+    check(ok2, f'season 2 on the new build: {msg2[:200]}', errs)
+    seq2 = hexlogs(2, zn[0], zn[2])
+    ie_o = [i for w, i, f in zo[1] if w in esp]
+    ie_n = [i for w, i, f in zn[1] if w in esp]
+    v1 = [[bq_val(v, i) for i in ie_o] for v in seq1]
+    v2 = [[bq_val(v, i) for i in ie_n] for v in seq2]
+    check(bool(seq1) and all(v[23] != 0xB2 for v in seq1) and any(all(x) for x in v1), f'the 4.2 exe made the old format: {[v.hex() for v in seq1]}', errs)
+    check(bool(seq2) and seq2[-1][23] == 0xB2, f'new build: mark [23] = 0xB2 missing at the end: {[v[23] for v in seq2]}', errs)
+    check(bool(v2) and all(v2[-1]) and v1 and v2[-1] == v1[-1], f'ESP B flags after the new build\'s season end {v2[-1:] } != the 4.2 save\'s {v1[-1:]}', errs)
+    return not errs, '; '.join(errs + [f'4.2 save {v1[-1:]} ({[v.hex() for v in seq1[-1:]]}) -> new {v2[-1:]} ({[v.hex() for v in seq2[-1:]]})'])
 
 
 ZBSKIP_GOLD = {   # (MC 20/11: literal rows per world data, one letter a row: l PROM light blue, g P.OFF green, p plain)

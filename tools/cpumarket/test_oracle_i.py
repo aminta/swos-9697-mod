@@ -437,6 +437,43 @@ def test_loans_table_full_and_price4():
     w.check()
 
 
+def test_loan_price_fits():
+    """MC 23/11 (M2): the 12-B record's price4 (u16 of value / 4) holds every buy price of every world - the value is
+    a function of (q16, age) alone, so the bound over the whole (q16 <= Q_MAX16, any age) domain covers every shipped
+    world and every career season: measured max 24,207 (q16 784 at age <= 23) x LOAN_BUY, <= 262,140; the 2026-27
+    world 403c20 at its start: max 20,629 (q16 768, age 23)"""
+    vmax = max(I.value(q, a) for q in range(I.Q_MAX16 + 1) for a in range(10, 60))
+    assert vmax == 24207, vmax
+    assert vmax * I.LOAN_BUY256 >> 8 <= 65535 * 4
+    assert abs(I.loan_price4(vmax * I.LOAN_BUY256 >> 8) - (vmax * I.LOAN_BUY256 >> 8)) <= 2
+
+
+def test_loans_cash_first():
+    """MC 23/11 lever b: a 'need' whose best buy costs more than cash / LOAN_CASH_K asks for a loan first. Sample
+    world, 4 seasons: with k the loans grow over k off, the run is deterministic (twice = the same moves), the
+    caps / records checks hold"""
+    import tempfile
+    import mksample
+    d = tempfile.mkdtemp()
+    mksample.main(d)
+    k0 = I.LOAN_CASH_K16
+    res = {}
+    try:
+        os.environ['CPUM_LOANS'] = '1'
+        for tag, k in (('off', None), ('k', k0), ('k2', k0)):
+            I.LOAN_CASH_K16 = k
+            w, _, _ = O.run_weeks(seasons=4, seed=1, profile='realistic', world=d, career='aaa')
+            w.check()
+            res[tag] = w.moves
+    finally:
+        I.LOAN_CASH_K16 = k0
+        os.environ.pop('CPUM_LOANS', None)
+    assert k0 == 80
+    n = {t: sum(1 for m in mv if m[1] == 'loan') for t, mv in res.items()}
+    assert n['k'] > n['off'], n
+    assert res['k'] == res['k2'], 'lever b not deterministic'
+
+
 def test_row13_weeks_sample():
     """row 13 (MC 22/11): oracle_i.run_weeks on the synthetic sample (mksample: aaa default windows, ccc's summer =
     aaa's, bbb's longer, three winters apart; the pool's clubs in the default group): 5 groups a season (3 + 2 open at

@@ -111,3 +111,7 @@ LOAN_DEV_YOUNG = 2
 # the table (the engine's SM_LOAN_MAX, MC 22/11: the next power of two >= 1.25 x the measured peak); full = no new
 # loan that turn (logged once a window), never a crash. None: no limit (the measures)
 LOAN_MAX = None
+# loan before buy (MC 23/11, lever b): a 'need' whose best buy costs more than cash / LOAN_CASH_K asks for a loan first
+# (the buy only if no loan came) - cash-poor clubs borrow; one k for AGEING YES and NO, from the A1 sweep. None = off
+LOAN_CASH_K = 5               # (A1 sweep 23/11, 403c20 realistic s1 20 seasons: k 4 / 5 / 6 -> YES 28.9-31.9 / 34.5-37.3 / 40.7-41.7%,
+                              #  NO 32.1-32.2 / 33.8 / 35.1-35.7%: 5 the one k with both modes in 30-40%)

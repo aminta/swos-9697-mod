@@ -773,6 +773,11 @@ class World:
                     if why == 'need':
                         failed.append((role, lo))
                     continue
+                if self.loans_on and why == 'need' and I.LOAN_CASH_K16 and c.cash * 16 < price * I.LOAN_CASH_K16:
+                    n = self.loan_try(win, c, role, lo, hi)   # (4.3 lever b: cash-poor -> a loan first, the
+                    if n:                                     #  buy only if none came; draws after find's)
+                        win.nmoves += n
+                        continue
                 self.transfer(p, c, price, kind, why, wno, self.listed)
                 win.nmoves += 1
             if self.loans_on:                       # 4.3 loans: a role need no buy filled -> a loan, after the buys

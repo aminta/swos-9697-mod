@@ -28336,6 +28336,74 @@ def frtext_label():
     return frtext.LABEL[UI]
 
 
+@probe.red_twin(env={'FRDRAW_TWIN': '1'}, why="fixture: gplay.c's K_FR guard in gp_draw_c compiled out "
+                "(GP_FRDRAW_TWIN): a drawn friendly decided by the better placed again", expect=r'goes-through line')
+@scenario
+def world_friendlies_draw():
+    """4.2 rc6 (Davide 23/11): a DRAWN preseason friendly shows no 'goes through' line. A friendly is a gplay tie (K_FR,
+    one match, LV_BETTER: a draw stands); a level score went through gp_draw_c's better-placed rule, result flag 2 +
+    the second club, so bplace's single-match line ('PASSA %a (MIGL. PIAZZ.)', EN '%a THROUGH (BETTER PLACED)', FR /
+    DE their own: bplace.TEXTS) named a winner of a friendly. The fix (Motore, 42-frdraw): gp_draw_c returns result
+    flag 10h for a K_FR tie, as 1448483 does for a level-NONE port fixture.
+    A TORINO career (no supercup, so slot 4 holds the four friendlies only), MONDO 2026-27 season 1, on a FRND=1
+    FRND_TEST=1 HOSTTEST_SYMS=1 BPLACE_FORCE=1 test build (FRDRAW_BUILD: a given one): every decisive match settles
+    level (bplace.force), so all four friendlies are drawn - no retry. Stopped after the first SERIE A match. Checks:
+    FR_ST at the stop: 4 played, W/D/L 0/4/0; 4 friendly result screens; no screen line of the run, up to the first
+    SERIE A match (the result screens, the career menu's last result), matches a bplace text of the exe's language
+    (wide or narrow, with or without extra time). Any SWOSTEST_UI (the text path is per language)."""
+    import bplace
+    src = world_data()
+    if not os.path.isdir(src):
+        return True, f'SKIP: private data {src} missing'
+    twin = bool(os.environ.get('FRDRAW_TWIN'))
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'FRND': '1',
+           'HOSTTEST_SYMS': '1', 'FRND_TEST': '1', 'BPLACE_FORCE': '1'}
+    if twin:
+        env['FRDRAW_TWIN'] = '1'
+    exe = (not twin and os.environ.get('FRDRAW_BUILD')) or build(
+        'world_friendlies_draw' + ('_twin' if twin else '') + ('' if UI == 'it' else '_' + UI), env=env, lang=UI)
+    sy = fr_syms(exe)
+    if sy is None:
+        return False, f'no frnd test symbols (FR_TRACE) in {exe}: a FRND=1 FRND_TEST=1 HOSTTEST_SYMS=1 build is needed'
+    st_at = sy['FR_ST']
+    hexarg = (f'{st_at[1]:x}' if st_at[0] == 2 else f'o{st_at[0]}/{st_at[1]:x}') + ':12'
+    ok, msg, lines = sc_season('EUROPA,ITALIA,SERIE A,TORINO', dict(W8485_BUILD=exe, W8485_HEX=hexarg,
+                                                                    W8485_MIDTEXT='SERIE A:1'))
+    errs, info = [], []
+    check(ok, f'season 1: {msg}', errs)
+    sts = [bytes.fromhex(ln.split()[2]) for ln in lines if ln.startswith(f'HEX {hexarg.split(":")[0]} ')]
+    st = sts[-1] if sts else b''
+    if len(st) == 12:
+        fl = st[10] | st[11] << 8
+        w_, d_, l_ = fl >> 4 & 7, fl >> 7 & 7, fl >> 10 & 7
+        check(st[1] & 7 == 4 and (w_, d_, l_) == (0, 4, 0), f'FR_ST {st.hex()}: played {st[1] & 7}, W/D/L '
+              f'{w_}/{d_}/{l_} (want 4, 0/4/0: BPLACE_FORCE draws every friendly)', errs)
+        info.append(f'FR_ST {st.hex()} played {st[1] & 7} W/D/L {w_}/{d_}/{l_}')
+    else:
+        errs.append(f'no FR_ST logged ({len(sts)} HEX lines)')
+    labs = {__import__('frtext').LABEL[UI], 'AMICHEVOLE'}
+    title = lambda ln: ln.split('|')[0]
+    stop = next((i for i, ln in enumerate(lines) if ln.startswith('[') and 'SERIE A' in title(ln)
+                 and '- RISULTATO -' in ln), len(lines))
+    res = [ln for ln in lines[:stop] if ln.startswith('[') and any(lb in title(ln) for lb in labs)
+           and '>- RISULTATO -' in ln]
+    check(len(res) == 4, f'{len(res)} friendly result screens before the first SERIE A match (want 4)', errs)
+    rx = lambda t: re.compile('^' + re.escape(t).replace('%a', '(.+?)') + '$')
+    pats = [rx(t) for pair in bplace.TEXTS[UI] for t in pair]
+    hits = []
+    for ln in lines[:stop]:
+        if not ln.startswith('['):
+            continue
+        for t in (x.replace('(inv)', '').strip() for x in ln.split(']', 1)[1].split('|')):
+            if any(p.match(t) for p in pats):
+                hits.append((ln.split(']', 1)[0] + ']', t))
+    check(not hits, f'a drawn friendly shows the goes-through line: {hits[:4]}', errs)
+    if not hits:
+        info.append(f'{len(res)} friendly result screens, no {UI} goes-through line ({len(pats)} texts) up to line {stop}')
+    return not errs, '; '.join(errs + info) if errs else '; '.join(info) + f'; {msg[:80]}'
+
+
 @scenario
 def world_friendlies_dormant():
     """4.2 friendlies, merge gate (MC 17/11): a world with NO FRSS slice never gets a friendly, even from a live FR_ST.

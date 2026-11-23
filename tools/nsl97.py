@@ -254,7 +254,8 @@ def build(src_dir, report=False):
     if report:
         for x in log:
             print(*x)
-    return bytes(d)
+    import gkskill
+    return gkskill.unrate_file(bytes(d))           # (4.3 KEEPERS 1c: keepers copied by name keep no values)
 
 
 if __name__ == '__main__':

@@ -1476,8 +1476,8 @@ def ring_patch(p, at, obj=1):
     return at + len(code)
 
 
-def patch(p, at, area, lang, pack_dirs, bss, bss_len, world=None):
-    """Code at obj1:at, small data in obj2 area; the tables in DATA\\ZONxx[world].DAT (write()), read into the shared
+def patch(p, at, area, lang, pack_dirs, bss, bss_len, world=None, obj=1):
+    """Code at obj:at (4.3: obj4's COS4 band), small data in obj2 area; the tables in DATA\\ZONxx[world].DAT (write()), read into the shared
     buffer obj2:bss (bss_len bytes, fmtpage's) when the table changes; world = careerworld's sites in a world build."""
     import lp36
     s = lp36._sites(p)
@@ -1570,13 +1570,19 @@ def patch(p, at, area, lang, pack_dirs, bss, bss_len, world=None):
         src += RING_ASM
         sym.update(_ring_sym(p))
     at = (at + 15) & ~15
-    code = _put_obj(p, src, at, sym, 1)                  # (rel32s into obj3: the ring / bskip in the longtable room)
+    code = _put_obj(p, src, at, sym, obj)                # (rel32s into obj3: the ring / bskip in the longtable room)
     lab = nasmcave.labels(src, at, sym)
     p.retarget(1, menu_ref, 2, menu_new)
     p.put(1, menu_ref, struct.pack('<I', menu_new))
     if not lp:
         p.remove(1, site + 2)
-    p.put(1, site, b'\xE8' + struct.pack('<i', lab['zn_col'] - (site + 5)) + b'\x90')
-    print(f'exe: zone colours: {len(rows)} league tables (DATA\\ZON{lang.upper()}*.DAT), code obj1+{at:#x} ({len(code)} B), '
+    if obj == 1:
+        p.put(1, site, b'\xE8' + struct.pack('<i', lab['zn_col'] - (site + 5)) + b'\x90')
+    else:                                                 # (4.3 COS4: obj1 -> obj4, a self-relative fixup)
+        p.put(1, site, b'\xE8' + bytes(4) + b'\x90')
+        p.add_rel(1, site + 1, obj, lab['zn_col'])
+        if obj == 4:                                      # (COS4 linked after the unlinked MKT reservations: obj4check's
+            __import__('tempmark').temp_marker('MKT')     #  TEMP-MKT allowance, MC 22/11 - a release / RC build refuses it)
+    print(f'exe: zone colours: {len(rows)} league tables (DATA\\ZON{lang.upper()}*.DAT), code obj{obj}+{at:#x} ({len(code)} B), '
           f'{"after lp36 lp_col" if lp else "alone"}')
     return at + len(code)

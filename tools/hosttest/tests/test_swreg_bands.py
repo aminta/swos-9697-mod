@@ -1,0 +1,117 @@
+"""The obj4 band map (MC 22/11): every band in swreg is disjoint from every other band and ends at or below BSS_AT, so
+no band's code or data can land in swe.c's .bss or in a neighbour; and the obj4 tail is MC's A1 ruling (22/11).
+
+A band is a NAME_AT / NAME_END pair of ints in swreg. Some bands are deliberate sub-bands of one owner's room, and
+these are the only overlaps allowed (NESTED, each one checked as a full containment):
+  - SLOW 0xC000..0xD000 holds the 42-drp bands DRIB1V1 / NAMEFIT / TRIAL / BOX (used only with patch.SLOW off);
+  - DIFF (page 15) holds the build-up BU at its top;
+  - DIFF2 holds SPX (setpieces' overflow, the DIFF2 | SPX split).
+A new overlap that is not in NESTED, a band with END <= AT, or a band past BSS_AT FAILs.
+  - red twins: an extra band overlapping FPORT, a band crossing BSS_AT, an empty band, a sub-band poking out of its
+    owner - each one reported by bands_check;
+  - A1 (MC ruling 22/11, internal/handoff/motore-fixport-plan.md "FINAL obj4 tail"): 4.3 PRESS2 + STARS, COS4
+    0x2EC00..0x2F200 (Shaved 43-cos2), the 4.3 release spare 0x2F200..0x2FC00, 5.0 SWST 0x2FC00..0x31000, NTPORT
+    0x31000..0x32000, E2 0x32000..0x38000, TEST_REGION 0x38000, SP_METER (8 KB) / DIFF_TC (+0x200) / DRP8D_TC /
+    PRESS2_TC / CDKN above it. Modelled over this tree's swreg; a tree that already carries the A1 block (NTPORT_AT in
+    swreg; a COS4-only placeholder does not count) must hold exactly those values. Bands a tree does not have yet
+    (PRESS2 / STARS of 43-globals, DRP8D_TC / PRESS2_TC of 43-difficolta) are modelled at their A1 addresses. Reds: a
+    test band left in the 5.0 range hits E2, and A1 with the old 16 KB SP_METER runs CDKN past BSS_AT. A1G (MC 22/11): E2 +0x1000 for swgrp, TEST_REGION 0x39000, the test bands +0x1000, CDKN
+    ending at BSS_AT - rides the NTPORT link; a tree may carry A1 or A1G exactly. (A0 - SWST shrunk to 0xE00 - ruled out: E0 2846 B + E1 556 B > 3328 B.)"""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, '..', '..'))
+import swreg
+
+NESTED = {'DRIB1V1': 'SLOW', 'NAMEFIT': 'SLOW', 'TRIAL': 'SLOW', 'BOX': 'SLOW', 'BU': 'DIFF', 'SPX': 'DIFF2'}
+# (sub-band -> its owner, MC 22/11: a new sub-band must be declared here, or its overlap FAILs)
+
+A1 = dict(PRESS2=(0x2D000, 0x2D800), STARS=(0x2D800, 0x2EC00), COS4=(0x2EC00, 0x2F200), SWST=(0x2FC00, 0x31000),
+          NTPORT=(0x31000, 0x32000), E2=(0x32000, 0x38000), SP_METER=(0x38000, 0x3A000), DIFF_TC=(0x3A000, 0x3B000),
+          DRP8D_TC=(0x3B200, 0x3C000), PRESS2_TC=(0x3C000, 0x3C800), CDKN=(0x3D000, 0x3F000))
+A1_TEST_REGION = 0x38000
+# A1G (MC 22/11): E2 +0x1000 for Difficolta's swgrp (generic group stage) on top of A1 - rides the NTPORT link commit.
+# TEST_REGION 0x39000, the test bands +0x1000; CDKN ends AT BSS_AT (allowed, zero headroom)
+A1G = dict(A1, E2=(0x32000, 0x39000), SP_METER=(0x39000, 0x3B000), DIFF_TC=(0x3B000, 0x3C000), DRP8D_TC=(0x3C200, 0x3D000),
+           PRESS2_TC=(0x3D000, 0x3D800), CDKN=(0x3E000, 0x40000))
+A1G_TEST_REGION = 0x39000
+A1_SPARE = (0x2F200, 0x2FC00)           # the 4.3 release spare: the next 4.3 band takes it before anything shifts
+
+
+def bands(g):
+    return sorted((g[k], g[k[:-3] + '_END'], k[:-3]) for k in g
+                  if k.endswith('_AT') and isinstance(g[k], int) and isinstance(g.get(k[:-3] + '_END'), int))
+
+
+def bands_check(g, nested=NESTED):
+    bss, bs, bad = g['BSS_AT'], bands(g), []
+    for a, e, n in bs:
+        if e <= a:
+            bad.append(f'{n}: empty or reversed {a:#x}..{e:#x}')
+        if e > bss:
+            bad.append(f'{n}: ends {e:#x} past BSS_AT {bss:#x}')
+    for i, (a, e, n) in enumerate(bs):
+        for b, f, m in bs[i + 1:]:
+            if b >= e:                              # sorted by AT: b >= a, so b >= e = disjoint
+                continue
+            inner, outer = ((m, n) if a <= b and f <= e else (n, m) if b <= a and e <= f else (None, None))
+            if inner is None or nested.get(inner) != outer:
+                bad.append(f'{n} {a:#x}..{e:#x} overlaps {m} {b:#x}..{f:#x}')
+    return bad
+
+
+def a1_model(g, plan=None, tr=A1_TEST_REGION):
+    m = dict(g, TEST_REGION=tr)
+    for k, (a, e) in (plan or A1).items():
+        m[k + '_AT'], m[k + '_END'] = a, e
+    return m
+
+
+def test_swreg_bands():
+    g = dict(vars(swreg))
+    bs = bands(g)
+    assert len(bs) >= 40, len(bs)
+    names = {n for _, _, n in bs}
+    assert set(NESTED) | set(NESTED.values()) <= names, set(NESTED) - names   # a stale NESTED entry is a FAIL too
+    assert bands_check(g) == [], bands_check(g)
+
+    red = dict(g, ZZ_AT=g['FPORT_AT'] + 0x100, ZZ_END=g['FPORT_END'] + 0x100)
+    assert any('overlaps' in b and 'ZZ' in b for b in bands_check(red)), bands_check(red)
+    red = dict(g, ZZ_AT=g['BSS_AT'] - 0x100, ZZ_END=g['BSS_AT'] + 0x100)
+    assert any('past BSS_AT' in b for b in bands_check(red)), bands_check(red)
+    red = dict(g, ZZ_AT=0x3E000, ZZ_END=0x3E000)
+    assert any('empty' in b for b in bands_check(red)), bands_check(red)
+    red = dict(g, BU_END=g['DIFF_END'] + 0x10)                     # a sub-band poking out of its owner
+    assert any('BU' in b and 'overlaps' in b for b in bands_check(red)), bands_check(red)
+
+    a1g = a1_model(g, A1G, A1G_TEST_REGION)                      # the swgrp growth, at the NTPORT link
+    assert bands_check(a1g) == [] and a1g['DIFF_TC_END'] + 0x200 <= a1g['DRP8D_TC_AT'], bands_check(a1g)
+    assert a1g['SP_METER_AT'] == a1g['TEST_REGION'] == a1g['E2_END'] and a1g['CDKN_END'] == a1g['BSS_AT']
+    a1 = a1_model(g)
+    assert bands_check(a1) == [], bands_check(a1)
+    assert a1['DIFF_TC_END'] + 0x200 <= a1['DRP8D_TC_AT'], 'TCX overflow'
+    assert a1['COS4_END'] == A1_SPARE[0] and a1['SWST_AT'] == A1_SPARE[1] and a1['SWST_END'] - a1['SWST_AT'] == 0x1400
+    assert a1['SP_METER_AT'] == a1['TEST_REGION'] == a1['E2_END'] and a1['CDKN_END'] <= a1['BSS_AT']
+    rel = [n for a, e, n in bands(a1) if n not in A1 and e > A1['PRESS2'][0] and not A1_SPARE[0] <= a < e <= A1_SPARE[1]]
+    assert rel == [], rel                                       # nothing else in the tail (a 4.3 band inside the spare
+                                                                #  takes it, as A1 says: GKSK 0x2F200.., keeper skills)
+    red = dict(a1, SP_METER_END=0x3C000, DIFF_TC_AT=0x3C000, DIFF_TC_END=0x3D000, DRP8D_TC_AT=0x3D200,
+               DRP8D_TC_END=0x3E000, PRESS2_TC_AT=0x3E000, PRESS2_TC_END=0x3E800, CDKN_AT=0x3E800, CDKN_END=0x40800)
+    assert any('CDKN' in b and 'past BSS_AT' in b for b in bands_check(red)), bands_check(red)   # SP_METER 16 KB: no fit
+    red = dict(a1, DRP8D_TC_AT=0x36200, DRP8D_TC_END=0x37000)    # a test band left in the 5.0 range
+    assert any('E2' in b and 'DRP8D_TC' in b for b in bands_check(red)), bands_check(red)
+
+    carried = 'NTPORT_AT' in g                                  # a tree with the A1 block: exactly A1's values
+    if carried:
+        have = {k: (g[k + '_AT'], g[k + '_END']) for k in A1 if k + '_AT' in g}
+        P, tr = (A1G, A1G_TEST_REGION) if have.get('E2') == A1G['E2'] else (A1, A1_TEST_REGION)
+        assert have == {k: P[k] for k in have}, {k: (hex(v[0]), hex(v[1])) for k, v in have.items() if v != P[k]}
+        assert g['TEST_REGION'] == tr and {'COS4', 'SWST', 'NTPORT', 'E2'} <= set(have), sorted(have)
+    return True, (f'{len(bs)} bands disjoint (6 sub-bands) under BSS_AT {g["BSS_AT"]:#x}; 6 red twins; A1 + A1G (swgrp) models OK'
+                  + (f'; this tree carries {"A1G" if g.get("E2_END") == A1G["E2"][1] else "A1"} exactly' if carried
+                     else '; this tree is pre-A1'))
+
+
+if __name__ == '__main__':
+    print(test_swreg_bands())

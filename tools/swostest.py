@@ -6411,6 +6411,427 @@ def edteam_right():
     return not errs, '; '.join(errs + notes)
 
 
+
+@scenario
+def stars_editor():
+    """4.3 custom-team STARS editor (stars.py, backlog-43, Gianfranco / Davide 19/11) on STARS_BUILD (else a harness
+    build with STARS=1). EDIT CUSTOM TEAMS -> 90 MINUTES XI: every row's name entry draws entry 58 = the game's star
+    sprite (0x71 + level of the price; after the draw entry 58 is invisible again). Row 3 (outfield): RIGHT on the
+    name (after a pause) keeps the cursor there and lights the box (green on the bar, x 134..161); UP, UP, DOWN = one
+    half-star level each: the record's bytes 28..32 = stars.step() (the Python reference: price = the level's floor,
+    skills rescaled to that sum, key bits kept); ESC = the record as before the box; UP + ENTER keeps one step; the
+    next RIGHT moves off the name (to the kits). Row 0 (keeper): UP = the price's next floor, skills unchanged.
+    Panel B: FIRE on the lit box draws the panel over the first kit (skill 0 green); DOWN / UP = the skill, RIGHT / LEFT
+    = its value (stars.edit: 0..7, key kept, price = the sum), ESC = the record as the panel found it (back on the box),
+    FIRE + RIGHT + ENTER keeps; the keeper's panel opens on his price line: RIGHT / LEFT = his price.
+    (4.3 keeper skills) The keeper's panel: DOWN = his skills (gkskill names, each fitting the row), a skill edit seeds
+    an unrated keeper ((price + 3) / 7 in all 7) then +1, price kept, ESC back; Mode A on the rated keeper = every
+    value +1, price kept; the other keeper (row 1) stays unrated (MC 22/11: one rated + one unrated).
+    After the edits every name field = as the editor opened (MiSTer 19/11), FIRE + ENTER on name 3 changes no byte of
+    its record. OK + SAVE: CUSTOMS.EDT holds the edited team. (2) stars_friendly: a friendly with it (SQUADRE MODIFICATE) shows the
+    edited stars on the pre-match team screen (the game's own star column, all 16 rows, + its red twin).
+    Red twin: STARS_BUILD = a STARS-off build (42-int) FAILs (no box)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import gkskill
+    import stars
+    b = ui_dir(os.environ.get('STARS_BUILD')) or build('stars', env={'STARS': '1'})
+    extra, timer = {}, False
+    if os.environ.get('SWOSPP_BUILD'):                # (SWOS++ 1.9.2.2, English only: SWOSPP_BUILD's ITALIAN.EXE = the
+        if UI != 'en':                                #  STARS English exe; as edit_custom_teams)
+            return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+        import swospp
+        pp = os.path.join(MAIN, 'internal', 'swospp-test')
+        b = xdir('stars_editor')
+        shutil.rmtree(b, ignore_errors=True)
+        shutil.copytree(os.environ['SWOSPP_BUILD'], b)
+        swospp.install(os.path.join(os.environ['SWOSPP_BUILD'], 'ITALIAN.EXE'), os.path.join(b, 'ITALIAN.EXE'))
+        extra = {'LOADER.BIN': os.path.join(pp, 'loader.bin'), 'SWOSPP.BIN': os.path.join(pp, 'swospp.bin')}
+        timer = True
+    team, k = '90 MINUTES XI', 3
+    errs, notes = [], []
+
+    def rec(s, i):
+        return bytearray(et_team(s)[1][i])
+
+    def same(a, b_, what):
+        check(a[28:33] == b_[28:33], f'{what}: bytes 28..32 {list(a[28:33])} != {list(b_[28:33])}', errs)
+
+    with Session('stars_editor', b, extra, 'dump:3', 400, timer=timer) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        if timer:
+            on, why = swospp_on(s.result, os.path.join(b, 'ITALIAN.EXE'))
+            check(on, f'SWOS++ not running: {why}', errs)
+            notes.append('SWOS++ on' if on else why)
+        if not et_open(s, team, errs):
+            return False, '; '.join(errs)
+        s.send('dump:2')
+        s.shot('editor')
+        names0 = bytes(et_team(s)[0])
+        r = s.result
+        e58 = r.read(r.base2 + s.info['menu'] + 0x16 + 58 * 0x38, 0x38)
+        last = rec(s, 15)                             # (SWOS++ redraws single rows: the last drawn one is any row's)
+        ok58 = {stars.STAR0 + stars.level(rec(s, i)[32]) for i in range(16)} if timer else {stars.STAR0 + stars.level(last[32])}
+        waits = 0                                     # (SWOS++: its timer redraws the rows after the editor opens - 3 of 4 runs on
+        while timer and e58[4] != 1 and waits < 4:    #  42-int 900681f read entry 58 one frame early, the screen right; 20/11)
+            s.send('dump:1')
+            waits += 1
+            r = s.result
+            e58 = r.read(r.base2 + s.info['menu'] + 0x16 + 58 * 0x38, 0x38)
+        if waits:
+            notes.append(f'entry 58 lit after {waits} more dump(s)' if e58[4] == 1 else f'entry 58 still unlit after {waits} more dumps')
+        check(struct.unpack_from('<H', e58, 0x26)[0] in ok58 and e58[4] == 1,
+              f'entry 58 after the draw: sprite {struct.unpack_from("<H", e58, 0x26)[0]:#x} invisible {e58[4]} (row 15 price '
+              f'{last[32]} -> {stars.STAR0 + stars.level(last[32]):#x}; ok {sorted(ok58)})', errs)
+        name = 39 + k
+        se_goto(s, name)
+        s.send('dump:3')
+        s.send('dump:3')
+        r0 = rec(s, k)
+        s.send('right dump:2')
+        check(s.screen().selected == name, f'RIGHT on the name: selected {s.screen().selected} (name {name})', errs)
+        s.shot('lit')
+        from PIL import Image
+        im = Image.open(os.path.join(s.run, 'shots', 'lit.png')).convert('RGB')
+        y0 = 22 + 10 * k
+        G = lambda c: c[2] == 0 and c[1] > 0x90 and c[1] > c[0] + 0x30   # (HL 0x0E: (109, 182, 0) here)
+        green = sum(G(im.getpixel((x, y))) for x in range(128, 168) for y in range(y0, y0 + 8))
+        check(green >= 40, f'the lit box: {green} green pixels at x 128..167 y {y0}', errs)
+        want = r0
+        trail = [r0[32]]
+        for key, d in (('up', 1), ('up', 1), ('down', -1)):
+            s.send(key + ' dump:2')
+            want = stars.step(want, d)
+            got = rec(s, k)
+            same(got, want, f'{key.upper()} (price {trail[-1]})')
+            vals = [stars.nib_get(got, j) & 7 for j in range(7)]
+            check(sum(vals) == got[32], f'{key.upper()}: skills {vals} sum {sum(vals)} != price {got[32]}', errs)
+            trail.append(got[32])
+        s.shot('stepped')
+        s.send('esc dump:2')
+        same(rec(s, k), r0, 'ESC')
+        check(s.screen().selected == name, f'ESC: selected {s.screen().selected}', errs)
+        s.send('down dump:1')                         # (off the name and back: the box opens again)
+        s.send('up dump:1')
+        s.send('dump:3')
+        s.send('dump:3')
+        check(s.screen().selected == name, f'back on the name: selected {s.screen().selected}', errs)
+        s.send('right dump:2')
+        s.send('up dump:2')
+        s.send('enter dump:2')
+        kept = stars.step(r0, 1)
+        same(rec(s, k), kept, 'UP + ENTER')
+        s.send('dump:2')
+        s.send('right dump:2')
+        check(s.screen().selected != name, f'RIGHT after the box: still on the name {name}', errs)
+        notes.append(f'row {k} price {" -> ".join(map(str, trail))}, ESC {r0[32]}, kept {kept[32]}, '
+                     f'then RIGHT -> {s.screen().selected}')
+        # the keeper (row 0): the price only
+        g0 = rec(s, 0)
+        check(g0[26] >> 5 == 0, f'row 0 is not a keeper ({g0[26] >> 5})', errs)
+        se_goto(s, 39)
+        s.send('dump:3')
+        s.send('dump:3')
+        s.send('right dump:2')
+        s.send('up dump:2')
+        s.send('enter dump:2')
+        g1 = rec(s, 0)
+        same(g1, stars.step(g0, 1), 'keeper UP')
+        check(gkskill.rated(g0) or g1[28:32] == g0[28:32], f'unrated keeper skills changed {list(g0[28:32])} -> '
+              f'{list(g1[28:32])}', errs)
+        notes.append(f'keeper {g0[32]} -> {g1[32]}')
+        # panel B (FIRE on the lit box): the 7 skills one by one, price = their sum (stars.edit), ESC = back to the box
+        se_goto(s, name)
+        s.send('dump:3')
+        s.send('dump:3')
+        p0 = rec(s, k)
+        s.send('right dump:2')
+        s.send('fire dump:3')
+        s.shot('panel')
+        im = Image.open(os.path.join(s.run, 'shots', 'panel.png')).convert('RGB')
+        py = stars.PY + 13                            # (HL 0x0E on a wide bar: a yellow-to-green ramp, (194..226, 226..242, 0))
+        YG = lambda c: c[2] == 0 and c[1] > 0xb0 and c[0] < c[1]
+        lit = [sum(YG(im.getpixel((x, y))) for x in range(stars.PX + 50, stars.PX + stars.PW - 24)
+                   for y in range(py + stars.RH * r_, py + stars.RH * r_ + 7)) for r_ in (0, 1)]
+        check(lit[0] >= 200 and lit[1] == 0, f'panel B: lit pixels skill 0 / 1 = {lit} (x {stars.PX + 50}.., y {py})', errs)
+        want = p0
+        for key, j, d in (('down', 1, 0), ('down', 2, 0), ('right', 2, 1), ('right', 2, 1), ('left', 2, -1), ('up', 1, 0),
+                          ('left', 1, -1)):
+            s.send(key + ' dump:2')
+            if d:
+                want = stars.edit(want, j, d)
+            got = rec(s, k)
+            same(got, want, f'panel {key.upper()} (skill {j})')
+            check(sum(stars.nib_get(got, i) & 7 for i in range(7)) == got[32], f'panel {key.upper()}: price != sum', errs)
+        edited = want[32]
+        s.send('esc dump:2')
+        same(rec(s, k), p0, 'panel ESC')
+        check(s.screen().selected == name, f'panel ESC: selected {s.screen().selected}', errs)
+        s.send('fire dump:3')
+        s.send('right dump:2')
+        s.send('enter dump:2')
+        kept = stars.edit(p0, 0, 1)
+        same(rec(s, k), kept, 'panel RIGHT + ENTER')
+        s.send('dump:2')
+        notes.append(f'panel price {p0[32]} -> {edited}, ESC {p0[32]}, kept {kept[32]}')
+        se_goto(s, 39)                                # the keeper's panel: LEFT / RIGHT = the price
+        s.send('dump:3')
+        s.send('dump:3')
+        g2 = rec(s, 0)
+        s.send('right dump:2')
+        s.send('fire dump:3')
+        s.send('right dump:2')
+        s.send('right dump:2')
+        s.send('left dump:2')
+        s.send('enter dump:2')
+        same(rec(s, 0), stars.edit(g2, -1, 1), 'keeper panel +2 -1 (his price line)')
+        # (4.3 keeper skills, row 61) the keeper's panel: DOWN = his skill 0 (own names), RIGHT = seeded (unrated:
+        # (price + 3) / 7 in all 7) then +1, price kept; ESC = as the panel found him; again + ENTER keeps; then Mode A
+        # on the rated keeper = every value +1, price kept; row 1 (the other keeper) stays unrated
+        g3 = rec(s, 0)
+        check(not gkskill.rated(g3), f'row 0 keeper already rated {list(g3[28:33])}', errs)
+        s.send('down dump:1')                     # (off the used name and back, as for row 3: the box opens again)
+        s.send('up dump:1')
+        check(s.screen().selected == 39, f'keeper: back on name 39: selected {s.screen().selected}', errs)
+        s.send('dump:3')
+        s.send('dump:3')
+        s.send('right dump:2')
+        s.send('fire dump:3')
+        s.send('down dump:2')
+        s.send('right dump:2')
+        s.shot('gkpanel')
+        want = stars.edit(g3, 0, 1)
+        same(rec(s, 0), want, 'keeper panel DOWN + RIGHT (seed + skill 0)')
+        check(rec(s, 0)[32] == g3[32], f'keeper price changed by a skill edit: {g3[32]} -> {rec(s, 0)[32]}', errs)
+        s.send('down dump:2')
+        s.send('right dump:2')
+        want = stars.edit(want, 1, 1)
+        same(rec(s, 0), want, 'keeper panel skill 1 +1')
+        s.send('up dump:2')
+        s.send('up dump:2')                       # (back on his price line)
+        s.send('left dump:2')
+        want = stars.edit(want, -1, -1)
+        same(rec(s, 0), want, 'keeper panel UP UP LEFT (price line)')
+        s.send('esc dump:2')
+        same(rec(s, 0), g3, 'keeper panel ESC')
+        s.send('fire dump:3')
+        s.send('down dump:2')
+        s.send('right dump:2')
+        s.send('enter dump:2')
+        g4 = rec(s, 0)
+        same(g4, stars.edit(g3, 0, 1), 'keeper panel DOWN RIGHT ENTER')
+        s.send('dump:2')
+        s.send('down dump:1')
+        s.send('up dump:1')
+        s.send('dump:3')
+        s.send('dump:3')
+        s.send('right dump:2')
+        s.send('up dump:2')
+        s.send('enter dump:2')
+        g5 = rec(s, 0)
+        same(g5, stars.step(g4, 1), 'rated keeper UP (Mode A)')
+        check(g5[32] == g4[32] and gkskill.rated(g5), f'rated keeper UP: price {g4[32]} -> {g5[32]}', errs)
+        check(not gkskill.rated(rec(s, 1)) and rec(s, 1)[26] >> 5 == 0, f'row 1 keeper rated {list(rec(s, 1)[28:33])}',
+              errs)
+        notes.append(f'keeper skills: seeded {gkskill.seed_value(g3[32])} -> {[stars.nib_get(g4, j) & 7 for j in range(7)]}'
+                     f', Mode A -> {[stars.nib_get(g5, j) & 7 for j in range(7)]}, price {g5[32]}; row 1 unrated')
+        gkw = nf_width(s.result)
+        room = stars.PW - 4 - 20 - 2                  # (name from PX + 2, the value at PX + PW - 20)
+        wide = [(x, gkw(x)) for x in gkskill.NAMES[UI] if gkw(x) > room]
+        check(not wide, f'keeper names past the row ({room} px): {wide}', errs)
+        se_goto(s, name)
+        s.send('dump:3')
+        s.send('dump:3')
+        s.send('right dump:2')
+        s.send('enter dump:2')
+        s.shot('after')
+        final = et_team(s)[0]
+        nm = lambda t: [bytes(t[76 + 38 * i + 3:76 + 38 * i + 26]) for i in range(16)]
+        bad = [i for i, (a, c) in enumerate(zip(nm(names0), nm(final))) if a != c]
+        check(not bad, f'names changed by the stars edits: rows {bad} {[nm(final)[i] for i in bad][:2]}', errs)
+        se_goto(s, 39 + k)                            # (MiSTer 19/11) FIRE on a name (the game's rename), ENTER: the
+        s.send('dump:3')                              #  whole 23-byte name field unchanged, the record too
+        s.send('fire dump:2')
+        s.send('enter dump:2')
+        got = rec(s, k)
+        check(bytes(got) == bytes(final[76 + 38 * k:76 + 38 * k + 38]), f'FIRE + ENTER on name {k}: record '
+              f'{bytes(got[3:33])!r} != {bytes(final[76 + 38 * k + 3:76 + 38 * k + 33])!r}', errs)
+        et_off_face(s)                                # (off the name: its box lit by a RIGHT gets a second one)
+        press(s, s.screen(), 21, 3)                   # OK
+        for _ in range(8):                            # the save prompt (as edit_custom_teams)
+            scr = s.screen()
+            t = scr.texts()
+            sv = next((x for x in t if x.startswith(('SALVA', 'SAVE', 'SAUV', 'ENREG', 'SPEICH'))), None)
+            if sv and len(t) < 8:
+                press(s, scr, sv, 3)
+                break
+            if scr.find('ESCI') is not None:
+                press(s, scr, 'ESCI', 2)
+            else:
+                s.send('esc dump:2')
+        else:
+            errs.append(f'no save prompt ({s.screen()})')
+        game = s.result.game
+    path = os.path.join(game, 'CUSTOMS.EDT')
+    d = open(path, 'rb').read() if os.path.exists(path) else b''
+    slot = next((2 + i * 684 for i in range((len(d) - 2) // 684) if d[2 + i * 684 + 5:2 + i * 684 + 22].split(b'\0')[0]
+                 == team.encode()), None)
+    check(slot is not None and d[slot:slot + 684] == final,
+          f'CUSTOMS.EDT {team} != the edited team ({len(d)} B, slot {slot})', errs)
+    if slot is None:
+        return False, '; '.join(errs + notes)
+    keep = os.path.join(WORK, 'saves', f'STARS_CUSTOMS_{UI}.EDT')
+    shutil.copy(path, keep)
+    od = open(os.path.join(b, 'CUSTOMS.EDT'), 'rb').read()      # (the build's own list: the team before the edits)
+    orig = next(od[2 + i * 684:2 + (i + 1) * 684] for i in range((len(od) - 2) // 684)
+                if od[2 + i * 684 + 5:2 + i * 684 + 22].split(b'\0')[0] == team.encode())
+    ok_, msg = stars_friendly(b, keep, team, final, orig, k, extra, timer)
+    if not ok_:
+        errs.append(msg)
+    else:
+        notes.append(msg)
+    return not errs, '; '.join(errs + notes)
+
+
+def stars_sigs(im, ys, x0, w):
+    """The star strip of every team-screen row: its non-background pixels (the screen's background there is pure blue,
+    r = g = 0) as a set of (dx, dy, colour)."""
+    return [frozenset((x - x0, dy, im.getpixel((x, y + dy))) for x in range(x0, x0 + w) for dy in range(8)
+                      if im.getpixel((x, y + dy))[:2] != (0, 0)) for y in ys]
+
+
+def stars_rows_check(sigs, levels):
+    """[errors]: rows with the same expected level draw the same strip, rows with different levels different ones."""
+    errs, by = [], {}
+    for k, (sg, lv) in enumerate(zip(sigs, levels)):
+        by.setdefault(lv, []).append((k, sg))
+    first = {}
+    for lv, rows in sorted(by.items()):
+        bad = [k for k, sg in rows if sg != rows[0][1]]
+        if bad:
+            errs.append(f'level {lv}: rows {bad} draw another strip than row {rows[0][0]}')
+        first[lv] = rows[0]
+    lvs = sorted(first)
+    for i, a in enumerate(lvs):
+        for c in lvs[i + 1:]:
+            if first[a][1] == first[c][1]:
+                errs.append(f'levels {a} / {c}: rows {first[a][0]} / {first[c][0]} draw the same strip')
+    return errs
+
+
+def gp_rows(s, t):
+    """The team screen's row -> the team record's player (0..15) of the team at `t` (not the career club), as the game's
+    GetPlayerInfoBreakPosition: rows 0..10 = the places of the team's tactic (TeamFile +18h tactics -> g_tacticsTable ->
+    Tactics +171h ballOutOfPlayTactics -> positionsTable, 1-based), 11.. as they are; then GetPlayerAtIndex's
+    TeamFile.playerNumbers (+60). Tables: the two `mov A0, offset` in GetPlayerInfoBreakPosition (shirtedit GPIBP) of
+    the exe language's original (obj2 offsets: the same in the built exe)."""
+    if not hasattr(gp_rows, 'v'):
+        sys.path.insert(0, os.path.join(ROOT, 'tools'))
+        import lepatch
+        p = lepatch.LEPatch(os.path.join(ROOT, 'orig', UI_ORIG))
+        o, off = se_vars()['GPIBP']
+        d = p.le.obj_bytes(o)[off:off + 0xb0]
+        ms = [m.start() for m in re.finditer(re.escape(b'\xc7\x05' + d[16:20]), d)]
+        assert len(ms) >= 2 and d[26:29] == b'\x8a\x46\x18' and d[ms[0] + 0x25:ms[0] + 0x2b] == b'\x8a\x86\x71\x01\x00\x00', \
+            ('GetPlayerInfoBreakPosition', ms)
+        gp_rows.v = [p.target(o, off + m + 6) for m in ms[:2]]
+    r = s.result
+    (_, gtt), (_, pst) = gp_rows.v
+    u32 = lambda a: struct.unpack('<I', r.read(a, 4))[0]
+    i8 = lambda a: struct.unpack('<b', r.read(a, 1))[0]
+    tp = u32(r.base2 + gtt + 4 * i8(t + 0x18))
+    pos = r.read(u32(r.base2 + pst + 4 * i8(tp + 0x171)), 11)
+    num = r.read(t + 60, 16)
+    return [num[pos[j] - 1 if j < 11 else j] & 15 for j in range(16)]
+
+
+def stars_friendly(b, edt, team, final, orig, k, extra=None, timer=False):
+    """stars_editor (2): a friendly with SQUADRE MODIFICATE (the saved CUSTOMS.EDT), `team` human v A C ARTISAN ->
+    the pre-match team screen shows every player's stars from his edited price (the game's own cseg_3E04F: entry
+    'value' = STAR0 + stars.level(price)). The team screen's live record = the edited one (bytes 28..32 of all 16);
+    the stars template entry after the draw = the last row's level; the 16 rows' star strips (shot) group exactly by
+    stars.level of the edited prices (row j = the record's player gp_rows(): the tactic's places, then playerNumbers); the edited row `k`'s level differs from
+    the unedited team's, and the same strips checked against the unedited prices FAIL (the check's red twin)."""
+    import stars
+    errs, notes = [], []
+    with Session('stars_editor2', b, {**(extra or {}), 'CUSTOMS.EDT': edt}, 'dump:3', 400, timer=timer) as s:
+        s.wait()
+        set_world(s, 0)
+        for t in ('AMICHEVOLE', 'OK'):
+            walk(s, t, 2)
+        scr, lab = s.screen(), et_label('edited')
+        if not any(lab in t and not inv for _, t, inv, _ in scr.entries):   # (SWOS++: a fire carried over may already
+            ch = scr.find('SCEGLI SQUADRE')                                  #  have opened the team choice)
+            if ch is None:
+                ch = scr.find({'fr': 'CHOISIR LES EQUIPES', 'de': 'MANNSCHAFTEN W'}.get(UI, 'SCEGLI SQUADRE'))
+            if ch is None and UI == 'de' and scr.find('ESCI', exact=True):
+                ch = scr.find('ESCI', exact=True) - 1
+            if ch is None:
+                return False, f'friendly: no team choice entry ({scr})'
+            walk(s, ch, 2)
+        scr = s.screen()
+        ie = next((i for i, t, inv, _ in scr.entries if lab in t and not inv), None)
+        if ie is None and UI == 'de' and scr.find('ESCI', exact=True):
+            ie = scr.find('ESCI', exact=True) - 1
+        if ie is None or press(s, scr, ie, 3) is None:
+            return False, f'friendly: {lab} not in the team choice ({s.screen()})'
+        scr = s.screen()
+        leg = [i for i in range(1, 8) if not scr.entries[i][1]][:3]
+        human = scr.colors[leg[1]] if len(leg) == 3 else None
+        walk(s, team, 2)
+        for _ in range(4):
+            scr = s.screen()
+            i = scr.find(team, exact=True)
+            if i is None or scr.colors[i] == human:
+                break
+            s.send('fire dump:2')
+        walk(s, 'A C ARTISAN', 2)
+        scr = s.screen()
+        if scr.find(FRIENDLY_PLAY) is None:
+            return False, f'friendly: no play button after the team choice ({scr})'
+        walk(s, FRIENDLY_PLAY, 4)
+        rows = se_rows(s)[:16]
+        if len(rows) < 16:
+            return False, f'friendly: no team screen ({s.screen()})'
+        s.send('dump:2')
+        s.shot('teamscreen')
+        r, scr = s.result, s.screen()
+        t = se_team(s)[0]
+        live = r.read(t, 684)
+        check(live[5:22].split(b'\0')[0] == team.encode(), f'friendly: team screen team {live[5:22]}', errs)
+        bad = [i for i in range(16) if live[76 + 38 * i + 28:76 + 38 * i + 33] != final[76 + 38 * i + 28:76 + 38 * i + 33]]
+        check(not bad, f'friendly: live players {bad} != the edited skills / price', errs)
+        order = gp_rows(s, t)
+        if sorted(order) != list(range(16)):
+            return False, f'friendly: rows -> players {order} (team {t:#x}) is not the 16'
+        price = lambda rec, i: rec[76 + 38 * i + 32]
+        m = r.base2 + s.info['menu'] + 0x16
+        tpl = None
+        for i in range(scr.n):                       # (the rows' stars template: a sprite entry, 32 wide, a star value)
+            e = r.read(m + i * 0x38, 0x38)
+            v = struct.unpack_from('<H', e, 0x26)[0]
+            if struct.unpack_from('<H', e, 0x22)[0] == 3 and scr.geom[i][2] == 32 and stars.STAR0 <= v < stars.STAR0 + 10:
+                tpl = (i, v)
+                break
+        want = stars.STAR0 + stars.level(price(live, order[15]))
+        check(tpl is not None and tpl[1] == want, f'friendly: stars template {tpl} != {want:#x} (last row, price '
+              f'{price(live, order[15])})', errs)
+        if tpl is None:
+            return False, '; '.join(errs)
+        from PIL import Image
+        im = Image.open(os.path.join(s.run, 'shots', 'teamscreen.png')).convert('RGB')
+        x0, w = scr.geom[tpl[0]][0], scr.geom[tpl[0]][2]
+        sigs = stars_sigs(im, [scr.geom[i][1] for i in rows], x0, w)
+        lv = [stars.level(price(live, order[j])) for j in range(16)]
+        errs += [f'friendly: {e}' for e in stars_rows_check(sigs, lv)]
+        lo = [stars.level(price(orig, order[j])) for j in range(16)]
+        check(stars.level(price(final, k)) != stars.level(price(orig, k)),
+              f'friendly: row {k} level unchanged by the edits ({price(orig, k)} -> {price(final, k)})', errs)
+        check(stars_rows_check(sigs, lo) != [], 'friendly: the strips also match the UNEDITED prices (red twin)', errs)
+        notes.append(f'friendly: 16 rows = levels {lv} (player {k}: {price(orig, k)} -> {price(final, k)}), '
+                     f'template {tpl[1]:#x}')
+    return not errs, '; '.join(errs + notes)
+
 IMP_PATH = ('EUROPA', 'ITALIA', 'SERIE A', 'INTER')   # (screen() reads the list's buttons in Italian in every UI)
 
 
@@ -6611,9 +7032,20 @@ def et_reopen(s, face):
 
 def et_off_face(s):
     """Off a face button without touching its number (4.0.6: the first RIGHT on a face lights it, the second ends the
-    edit): before a path that may start with RIGHT (press / se_goto to OK)."""
+    edit): before a path that may start with RIGHT (press / se_goto to OK). 4.3 (stars.py): RIGHT on a name lights its
+    STARS box: a RIGHT that stays on the name (the box lit) gets a second one (done, nothing changed: the next RIGHT
+    moves to the kits)."""
     s.send('right dump:1')
     s.send('right dump:1')
+    sel = s.screen().selected
+    if 23 <= sel <= 38:                             # (still on the face: the box's RIGHT moves to the name now)
+        s.send('right dump:1')
+        sel = s.screen().selected
+    if 39 <= sel <= 54:
+        s.send('dump:1')
+        s.send('right dump:1')
+        if s.screen().selected == sel:
+            s.send('right dump:1')
 
 
 @scenario
@@ -40209,7 +40641,11 @@ def gameplay_menu():
     RUOLI (the last row, gameplay.roles(); the page then has 7 rows, 18 entries): it starts at gameplay.RUOLI_DEFAULT (NO:
     GM_R 1, GP_RUOLI 0), its keys move GM_R 0 / 1 and GP_RUOLI 1 / 0 with it, it is left on SI: ORIGINALE gives GP_RUOLI 0 and
     PERSONALIZZATO gives it back, PREDEFINITI = the default again (the same logic in Unicorn: hosttest test_gameplay; the RUOLI
-    part of this scenario was written under the DOSBox hold of 16/11, first run pending)."""
+    part of this scenario was written under the DOSBox hold of 16/11, first run pending).
+    KEEPERS (4.3 keeper skills, GKSK=1 builds: the 8th row, after RUOLI): BY PRICE (GM_K 0, GP_GKSK 0, item byte 4 bit 7 clear)
+    at the start; RIGHT / LEFT / FIRE move GM_K, GP_GKSK and the bit together; its label and both values inside their 140-px
+    boxes (MC 23/11: the 8th row only if it fits in all 4 languages - run with SWOSTEST_UI it / en / fr / de); left on BY SKILLS:
+    ORIGINALE gives GP_GKSK 0 (GM_K and the bit kept), PERSONALIZZATO gives it back; PREDEFINITI = BY PRICE."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import difficulty as dfm
     import gameplay as gm
@@ -40277,8 +40713,10 @@ def gameplay_menu():
         key('left')
         gpr = lambda: (struct.unpack('<H', s.result.read(gmw - gm.GM_W_OFF + gm.GM_R_OFF, 2))[0],
                        s.result.read(gmw - gm.GM_W_OFF + gm.GP_RUOLI_OFF, 1)[0])                # (GM_R, GP_RUOLI)
-        if gm.roles():                                                         # RUOLI, the last row: SI (0) / NO (1)
-            gm_select(s, V0 + NR - 1)
+        gpk = lambda: (struct.unpack('<H', s.result.read(gmw - gm.GM_W_OFF + gm.GM_K_OFF, 2))[0],
+                       s.result.read(gmw - gm.GM_W_OFF + gm.GP_GKSK_OFF, 1)[0], s.result.read(gmu + 2, 1)[0] >> 7)   # (GM_K, GP_GKSK, bit)
+        if gm.roles():                                                         # RUOLI, the last row (KEEPERS after it): SI (0) / NO (1)
+            gm_select(s, gp_val('roles'))
             ru = [gpr()]
             for k in ('left', 'left', 'right', 'right', 'fire', 'fire'):
                 key(k)
@@ -40289,6 +40727,25 @@ def gameplay_menu():
             check(sc.find(gm.ROLES[UI], exact=True) is not None, f'the page has no {gm.ROLES[UI]!r} row', errs)
             key('left')                                                        # (left on SI: the swap trips below must keep it)
             check(gpr() == (0, 1), f'RUOLI SI: (GM_R, GP_RUOLI) {gpr()}', errs)
+        if gm.keepers():                                                       # KEEPERS, the 8th row: BY PRICE (0) / BY SKILLS (1)
+            gm_select(s, gp_val('keepers'))
+            kp = [gpk()]
+            for k in ('right', 'right', 'left', 'fire', 'fire'):
+                key(k)
+                kp.append(gpk())
+            check(kp == [(0, 0, 0), (1, 1, 1), (1, 1, 1), (0, 0, 0), (1, 1, 1), (0, 0, 0)], f'KEEPERS keys (GM_K, GP_GKSK, bit) {kp}', errs)
+            sc = s.screen()
+            li = sc.find(gm.KEEPERS[UI], exact=True)
+            check(li is not None, f'the page has no {gm.KEEPERS[UI]!r} row', errs)
+            if li is not None:
+                vi = gp_val('keepers')
+                wl, wv = sc.geom[li][2], sc.geom[vi][2]
+                for t, w in ((gm.KEEPERS[UI], wl),) + tuple((v, wv) for v in gm.KEEPERS_V[UI]):
+                    check(px(t) <= w - 2 and set(t) <= set(SMALL_W) | {' '}, f'KEEPERS {t!r}: {px(t)} px in a {w}-px box', errs)
+                notes.append(f'KEEPERS row {gm.KEEPERS[UI]!r} {px(gm.KEEPERS[UI])}/{wl - 2} px, values '
+                             + ', '.join(f'{v!r} {px(v)}/{wv - 2}' for v in gm.KEEPERS_V[UI]))
+            key('right')                                                       # (left on BY SKILLS for the swap trips)
+            s.shot('gameplay_keepers')
         # DRIBBLING: RIGHT, RIGHT reaches PERSONALIZZATO: its page opens, ESC = INDIETRO comes back to this page
         gm_select(s, V0 + 1)
         key('right')
@@ -40321,9 +40778,13 @@ def gameplay_menu():
                 s.shot('gameplay_orig')
             if gm.roles():
                 check(gpr() == (0, 0), f'ORIGINALE: (GM_R, GP_RUOLI) {gpr()} (want RUOLI kept SI, GP_RUOLI 0)', errs)
+            if gm.keepers():
+                check(gpk() == (1, 0, 1), f'ORIGINALE: (GM_K, GP_GKSK, bit) {gpk()} (want BY SKILLS kept, GP_GKSK 0)', errs)
             key('left')                                                        # -> PERSONALIZZATO
             if gm.roles():
                 check(gpr() == (0, 1), f'PERSONALIZZATO again: (GM_R, GP_RUOLI) {gpr()}', errs)
+            if gm.keepers():
+                check(gpk() == (1, 1, 1), f'PERSONALIZZATO again: (GM_K, GP_GKSK, bit) {gpk()}', errs)
             key('fire')                                                        # the page
             sc = s.screen()
             trips.append(('pers', gv(), rw()[:2], sc.n))
@@ -40342,11 +40803,190 @@ def gameplay_menu():
         if gm.roles():
             check(gpr() == (gm.RUOLI_DEFAULT, 1 - gm.RUOLI_DEFAULT),
                   f'PREDEFINITI: (GM_R, GP_RUOLI) {gpr()} (want the default {(gm.RUOLI_DEFAULT, 1 - gm.RUOLI_DEFAULT)}; it was SI)', errs)
+        if gm.keepers():
+            check(gpk() == (0, 0, 0), f'PREDEFINITI: (GM_K, GP_GKSK, bit) {gpk()} (want BY PRICE; it was BY SKILLS)', errs)
         s.shot('gameplay_page_reset')
         gm_select(s, 2 * NR + 1)
         key('fire')
         check(s.screen().n == NB + 2, f'INDIETRO: {s.screen().n} entries', errs)
         notes.append(f'{len(trips)} swap trips')
+    return not errs, '; '.join(errs + notes)
+
+
+
+GK_LIVE_NIB = (0x03, 0x56, 0x24, 0x71)          # record bytes 28..31 (low nibble of 28 = passing; 29 = shooting / heading,
+                                                #  30 = tackling / ball control, 31 = speed / finishing): all 7 non-zero
+
+
+def gk_live_run(b, mode, tag, extra=None, timer=False, home='HAMBURG', away='SCHALKE', spp=False):
+    """One friendly home v away on build b: at the pre-match screen the keeper at file position 0 of the screen's team
+    (playMatchTeam1Ptr, se_team) gets the rated nibbles GK_LIVE_NIB and GP_GKSK = mode (1 = KEEPERS BY SKILLS, 0 = BY
+    PRICE); PLAY MATCH, then 5 samples (5 s apart) of both TeamGeneralInfo.shotChanceTable (+0x18) and the band's
+    entries / rows. spp: SWOS++'s key flow (as match_names14). Returns dict(samples=[...], errs=[...])."""
+    import gkengine
+    syms = json.load(open(next(os.path.join(b, x) for x in ('ITALIAN.syms.json', 'ENGLISH.syms.json')
+                                if os.path.isfile(os.path.join(b, x)))))
+    g = syms.get('gkengine', {})
+    if 'GK_T' not in g:
+        return dict(errs=['no gkengine symbols (not a GKSK=1 HOSTTEST_SYMS build)'], samples=[])
+    gkt, gkr = g['GK_T'][1], g['GK_R'][1]
+    import swreg
+    import gameplay
+    gp = swreg.GAMEPLAY_AT + gameplay.GP_GKSK_OFF
+    _, osym = gkengine.find(lepatch_orig())
+    kgt = osym['KGT_O'][1]
+    top, bot = team_data()
+    errs, out = [], dict(samples=[])
+    global SPP_STEP, HOLD
+    kspp = (SPP_STEP, HOLD, os.environ.get('SWOSTEST_SPP_NOLATCH'))
+    if spp:                                     # (as match_names14: SWOS++'s timer feed, one held tap at a time)
+        SPP_STEP, HOLD = True, SPP_HOLD
+        os.environ['SWOSTEST_SPP_NOLATCH'] = '1'
+    try:
+        return gk_live_session(b, mode, tag, extra, timer, home, away, spp, errs, out, gkt, gkr, gp, kgt, top, bot)
+    finally:
+        SPP_STEP, HOLD = kspp[:2]
+        if kspp[2] is None:
+            os.environ.pop('SWOSTEST_SPP_NOLATCH', None)
+        else:
+            os.environ['SWOSTEST_SPP_NOLATCH'] = kspp[2]
+
+
+def gk_live_session(b, mode, tag, extra, timer, home, away, spp, errs, out, gkt, gkr, gp, kgt, top, bot):
+    import gkengine
+    tap = ':0.3' if spp else ''
+    with Session(tag, b, extra or {}, 'dump:3', 600, match=True, timer=timer) as s:
+        s.wait()
+        if spp:
+            w9697(s)
+            on, why = swospp_on(s.result, os.path.join(b, 'ITALIAN.EXE'))
+            if not on:
+                return dict(errs=[f'SWOS++ not running: {why}'], samples=[])
+            out['spp'] = True
+            walk_seq(s, ('AMICHEVOLE', 'OK', 'SCEGLI SQUADRE', 'SQUADRE CLUB', 'EUROPA', 'GERMANIA', '1. LIGA', home), 2)
+            s.send('fire dump:2')
+            walk(s, away, 2)
+            for _ in range(24):
+                scr = s.screen()
+                if scr.selected == 55:
+                    s.send('fire dump:4')
+                    break
+                s.send(('right' if scr.selected in (56, 57) else 'down') + tap + ' dump:0.5')
+        else:
+            friendly_prematch(s, home, away)
+        r = s.result
+        t = se_team(s)[0]
+        rec = bytearray(r.read(t + 76, 38))
+        if rec[26] & 0xE0:
+            return dict(errs=[f'{home} file position 0 is not a keeper (byte 26 {rec[26]:#x})'], samples=[])
+        out['name'] = rec[3:26].split(b'\0')[0].decode('latin-1')
+        nib = bytes([(rec[28] & 0xF0) | GK_LIVE_NIB[0]]) + bytes(GK_LIVE_NIB[1:])
+        s.poke(t + 76 + 28, nib)
+        s.poke(r.base4 + gp, bytes([mode]))
+        out['ptrs'] = list(struct.unpack('<8I', r.obj2(kgt, 32)))
+        for _ in range(44 if spp else 22):
+            if spp and s.screen().selected == 9:
+                break
+            s.send('down' + tap + ' dump:0.5')
+            if not spp and s.screen().selected == 9:
+                break
+        if spp:
+            spp_go(s, 9, 2, hold=SPP_PM_HOLD)
+            rr = s.send('fire:3 ' * 12 + 'dump:2')
+        else:
+            rr = s.send('fire dump:2')
+        for k in range(60):                      # to the kick-off: both tables set, then 4 more samples, 5 s apart
+            if rr.outcome != 'dump':
+                errs.append(f'match: {rr}')
+                break
+            tsc = [struct.unpack('<I', rr.obj2(x + gkengine.TSC, 4))[0] for x in (top, bot)]
+            ent = rr.read(rr.base4 + gkt, 16 * gkengine.NENT)
+            row = rr.read(rr.base4 + gkr, gkengine.ROW * gkengine.NENT)
+            if all(tsc):
+                hd = [struct.unpack_from('<I', ent, 16 * i)[0] for i in range(gkengine.NENT)]
+                gs = [rr.read(h + gkengine.HDR_GS, 1)[0] if h else None for h in hd]
+                out['samples'].append(dict(tsc=tsc, ent=ent, row=row, gs=gs,
+                                           tabs={p: rr.read(p, gkengine.ROW) for p in out['ptrs']}))
+                if len(out['samples']) >= 5:
+                    break
+                rr = s.send('dump:5')
+            else:
+                rr = s.send((('fire:3 ' if spp else 'fire ') if k < 12 else '') + 'dump:2')
+        s.shot(f'{tag}_match')
+        out['base4'] = r.base4
+    out['errs'] = errs
+    out['gkt'], out['gkr'] = gkt, gkr
+    return out
+
+
+def gk_live_check(o, mode, errs, notes, tag):
+    """ON (mode 1): a team's table = an entry's row (GK_R + 60 i), the entry = the poked nibbles + one bonus b (1..3,
+    each value min 7), its row = word by word the game's own tables picked by gkengine.SEL, built for the header's
+    goalieSkill. OFF (mode 0): both tables are the game's own (kGoalieSkillTables' pointers), never a band row."""
+    import gkengine
+    if o['errs'] or not o['samples']:
+        errs += [f'{tag}: {e}' for e in o['errs']] or [f'{tag}: no sample with both tables set']
+        return
+    rows = [o['base4'] + o['gkr'] + gkengine.ROW * i for i in range(gkengine.NENT)]
+    want = (GK_LIVE_NIB[3] >> 4, GK_LIVE_NIB[3] & 15, GK_LIVE_NIB[2] & 15, GK_LIVE_NIB[2] >> 4, GK_LIVE_NIB[1] & 15)
+    hits = 0
+    for n, sm in enumerate(o['samples']):
+        ours = [i for i in range(gkengine.NENT) if sm['tsc'][0] == rows[i] or sm['tsc'][1] == rows[i]]
+        if mode == 0:
+            check(not ours and all(x in o['ptrs'] for x in sm['tsc']), f'{tag} sample {n}: OFF tables '
+                  f'{[hex(x) for x in sm["tsc"]]} (want the game\'s own {[hex(x) for x in o["ptrs"]]})', errs)
+            es = [sm['ent'][16 * i:16 * i + 16] for i in range(gkengine.NENT)]
+            check(any(struct.unpack_from('<I', e)[0] and e[10] == 0xFF for e in es), f'{tag} sample {n}: no unbuilt '
+                  f'entry (gk_w did not see the rated keeper, or a row was built while off: {[e.hex() for e in es]})', errs)
+            continue
+        if not ours:
+            errs.append(f'{tag} sample {n}: ON but no team table is a band row ({[hex(x) for x in sm["tsc"]]})')
+            continue
+        i = ours[0]
+        e = sm['ent'][16 * i:16 * i + 16]
+        idx = tuple(e[5:10])
+        bs = [b_ for b_ in (1, 2, 3) if idx == tuple(min(7, (v & 7) + b_) for v in want)]
+        check(bs, f'{tag} sample {n}: entry {e.hex()} != nibbles {want} + one bonus', errs)
+        gs = sm['gs'][i]
+        check(e[10] == gs and e[4] == min(7, gs), f'{tag} sample {n}: built for {e[10]} / gs7 {e[4]}, header '
+              f'goalieSkill {gs}', errs)
+        got = sm['row'][gkengine.ROW * i:gkengine.ROW * (i + 1)]
+        tab = lambda j: sm['tabs'][o['ptrs'][e[4 + j]]]
+        exp = b''.join(tab(gkengine.SEL[w])[2 * w:2 * w + 2] for w in range(gkengine.ROW // 2))
+        check(got == exp, f'{tag} sample {n}: row != the model (got {got.hex()}, want {exp.hex()})', errs)
+        check(got != tab(0), f'{tag} sample {n}: the row equals goalieSkill\'s own table (no skill effect)', errs)
+        hits += 1
+    notes.append(f'{tag}: {len(o["samples"])} samples' + (f', {hits} on our row (keeper {o["name"]})' if mode else ', game tables'))
+
+
+@scenario
+def gk_live():
+    """4.3 keeper skills (backlog-43 row 61) in a real match: friendly HAMBURG v SCHALKE on a GKSK=1 build
+    (GKSK_BUILD, else a harness build; SWOSTEST_UI picks the language), the team screen's keeper (file position 0)
+    made rated at the pre-match screen (GK_LIVE_NIB). KEEPERS BY SKILLS (GP_GKSK 1): his team's shotChanceTable = his band row, built
+    from his skills + the match bonus exactly as gk_w / gk_row (gk_live_check); BY PRICE (GP_GKSK 0, the red twin):
+    the game's own tables, his entry stored but never built (gk_w ran, the lookup off). SWOSPP_BUILD (a flag; SWOSTEST_UI
+    =en, GKSK_BUILD's ITALIAN.EXE = the English GKSK exe): the same friendly under SWOS++ 1.9.2.2 with GP_GKSK 1 = the
+    game's tables (SP_OK clear: as before)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    b = ui_dir(os.environ.get('GKSK_BUILD')) or build('gksk', env={'GKSK': '1', 'STARS': '1'})
+    errs, notes = [], []
+    if os.environ.get('SWOSPP_BUILD'):
+        if UI != 'en':
+            return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+        import swospp
+        pp = os.path.join(MAIN, 'internal', 'swospp-test')
+        d = xdir('gk_live_spp')
+        shutil.rmtree(d, ignore_errors=True)
+        shutil.copytree(b, d)
+        swospp.install(os.path.join(b, 'ITALIAN.EXE'), os.path.join(d, 'ITALIAN.EXE'))
+        extra = {'LOADER.BIN': os.path.join(pp, 'loader.bin'), 'SWOSPP.BIN': os.path.join(pp, 'swospp.bin')}
+        o = gk_live_run(d, 1, 'gk_live_spp', extra, timer=True, spp=True)
+        gk_live_check(o, 0, errs, notes, 'SWOS++ BY SKILLS')
+        return not errs, '; '.join(errs + notes)
+    for mode, tag in ((1, 'BY SKILLS'), (0, 'BY PRICE')):
+        o = gk_live_run(b, mode, f'gk_live_{mode}')
+        gk_live_check(o, mode, errs, notes, tag)
     return not errs, '; '.join(errs + notes)
 
 

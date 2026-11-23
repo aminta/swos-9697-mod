@@ -22,7 +22,12 @@ import swreg  # noqa: E402
 MAP_ROWS = [('DRIB1V1', ''), ('DIFF', ''), ('KITS', ''), ('SWEFILE', ''), ('S7SWAP', ''), ('OBJ1MV', ''),
             ('SETPIECE', ''), ('FPORT', ' (test)'), ('S7GEO', ''), ('DIFF2', ''), ('SPX', ''), ('CDKN', ' (test)'),
             ('PRACTICE', ''), ('FPORT2', ' (test)'), ('S3C', ''), ('MKTHOOK', ' (4.3)'), ('MKTLOAD', ' (4.3)'),
-            ('MKTAGE', ' (4.3)'), ('DRP8D', ' (4.3)'), ('S6', ' (4.3)'), ('SP_METER', ' (test)'), ('DIFF_TC', ' (test)')]
+            ('MKTAGE', ' (4.3)'), ('DRP8D', ' (4.3)'), ('S6', ' (4.3)'), ('SP_METER', ' (test)'), ('DIFF_TC', ' (test)'),
+            ('STARS', ' (4.3)'),                                                                # (43-stars: 4.3, below COS4)
+            ('COS4', ' (4.3)'), ('SWST', ' (4.3)'), ('NTPORT', ' (4.3)'), ('E2', ' (4.3)'),    # (A1 22/11: COS4 4.3, the
+            ('DRP8D_TC', ' (test)'), ('PRESS2_TC', ' (test)')]                                  #  5.0 bands unlinked too)
+# (COS4 as '(4.3)' here: TEMP until MKT links (MC 22/11) - the empty obj4 pages 0x27..0x2D while MKT is unlinked are
+#  accepted for the 4.3 LINE only; at the 4.3 rc obj4check rule (a) runs strict again)
 MAP = '## obj4 map (synthetic)\n\n| band | range | owner | linked |\n|---|---|---|---|\n' + ''.join(
     f'| {n}{c} | x | x | x |\n' for n, c in MAP_ROWS)
 oc.set_map(text=MAP)
@@ -242,3 +247,40 @@ def test_obj4check_live_item_page():
     f3, i3, _ = oc.check_obj4(o3, BL, ex3)
     assert any(x.startswith(f'(a) zero page obj4+{p3:#x}') for x in f3) and not any('logged extent' in x for x in i3), (f3, i3)
     return True, 'ST page used via its logged extent; without the log line it FAILs (a); a whole-band log range FAILs (a)'
+
+
+def test_obj4check_temp_mkt():
+    """[TEMP-MKT MC 22/11] (MC ruling 22/11): COS4's map row carries the marker -> a 4.3-line exe may have the zero pages
+    obj4+0x26000..0x2D000 (MKT unlinked) and COS4's bytes (tagged (4.3)). It expires by itself: the marker still there
+    with MKT linked (a byte in an MKT band) or on a 4.3 rc build ('MOD 4.3 RCnn') is a FAIL (d). Control: no marker ->
+    the same image FAILs (a) + (c)."""
+    pages = 0x30
+    o = shape(pages)
+    for p in range(pages):
+        if not (0x26000 <= p * 0x1000 <= 0x2D000):
+            o[p * 0x1000] = 0x90                                    # (every page but MKT's range non-zero)
+    a, e = B['COS4']
+    o[a:a + 0x400] = b'\x90' * 0x400                                # (COS4 linked)
+    marked = MAP.replace('| COS4 (4.3) | x |', '| COS4 (4.3) | x [TEMP-MKT MC 22/11] |')
+    assert marked != MAP
+    try:
+        oc.set_map(text=marked)
+        assert oc.map_marked() == ['COS4'], oc.map_marked()
+        tb, tp, tf = oc.temp_mkt(o, BL, 'MOD 4.3')
+        assert tf is None and tb == ('COS4',) and tp == (0x26000, 0x2D000), (tb, tp, tf)
+        f, i, _ = oc.check_obj4(o, BL, temp=(tb, tp))
+        assert not any(x.startswith('(a)') or 'COS4' in x for x in f), f
+        assert sum('TEMP-MKT allowed' in x for x in i) == 9, i       # (8 pages + COS4)
+        m = bytearray(o)
+        m[B['MKTAGE'][0] + 0x10] = 0xC3                             # MKT linked: the marker must go
+        tb2, tp2, tf2 = oc.temp_mkt(m, BL, 'MOD 4.3')
+        assert tf2 and tf2.startswith('(d)') and 'MKT linked (MKTAGE)' in tf2 and not tb2 and tp2 is None, tf2
+        tb3, tp3, tf3 = oc.temp_mkt(o, BL, 'MOD 4.3 RC1')           # a 4.3 rc build: the marker must go
+        assert tf3 and tf3.startswith('(d)') and 'rc build' in tf3, tf3
+        assert oc.temp_mkt(o, BL, 'MOD 4.2 RC4')[2] is None         # (a 4.2 rc is not the 4.3 line's rc)
+    finally:
+        oc.set_map(text=MAP)
+    assert oc.map_marked() == []
+    f, i, _ = oc.check_obj4(o, BL, temp=oc.temp_mkt(o, BL, 'MOD 4.3')[:2])   # control: no marker
+    assert any(x.startswith('(a) zero page obj4+0x27000') for x in f) and any(x.startswith('(c)') and 'COS4' in x for x in f), f
+    return True, 'allowed with the marker (8 zero pages + COS4 bytes); (d) once MKT links or on a 4.3 rc; control FAILs (a)+(c)'

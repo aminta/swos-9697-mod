@@ -89,6 +89,13 @@ def slots(template):
 
 
 def level_player(r, p, step):
+    import gkskill
+    if gkskill.data_unrated() and gkskill.is_keeper(r[p:p + 38]):   # (4.3 KEEPERS, 1c: a keeper's values stay 0 - the
+        q = bytearray(r[p:p + 38])                                   #  step would rate him by accident; price stepped)
+        gkskill.unrate(q)
+        r[p:p + 38] = q
+        r[p + 32] = max(1, r[p + 32] + 2 * step)
+        return
     for i in range(28, 32):
         b = r[p + i]
         nib = []

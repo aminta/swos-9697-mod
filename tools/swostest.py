@@ -14074,16 +14074,23 @@ def goal_slot_cd():
 
 
 @scenario
+@probe.red_twin(env={'GOALSLOT_PO_TWIN': '1'}, why="fixture: the play-off's goals wanted in counter 1 (COP1, +34), not LEGA's 0",
+                expect=r'no class-0 goal into counter 1')
 def goal_slot_po():
-    """4.0.5 (goalslot.py) a play-off's goals in LEGA: MODENA forced 5th of Serie B (DPLAY_FORCE=5 test build of the
-    release data W2627REL_DATA, as world_dplay_b), season 1 up to the PLAY-OFF SERIE B's first result (slot 4)."""
-    src = (os.environ.get('W2627REL_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-403c11')).rstrip('/')
-    if not os.path.isdir(src):
+    """4.0.5 (goalslot.py) a play-off's goals in LEGA: MODENA forced 5th of Serie B (a test build of the release data
+    rc_data()), season 1 up to the PLAY-OFF SERIE B's first result (slot 4). 43-harn (backlog-43 "dplay Serie B
+    scenarios stale", Regia 23/11): forced with GPLAY_FORCE=5 - since 4.2 S3 glue the release data's Serie B play-off is
+    gplay's b_po (DP_NOB), where dplay's DPLAY_FORCE does nothing (data without b_po: DPLAY_FORCE as before)."""
+    src = rc_data().rstrip('/')                     # (43-harn: the rc data, b_po on gplay - the old default
+    if not os.path.isdir(src):                          # world5tm-403c11 has no b_po: there the twin was the base run)
         return True, f'SKIP: private data {src} missing'
     order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
-    exe = os.environ.get('GOALSLOT_PO_BUILD') or build('goal_slot_po', env={
-        'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'DPLAY_FORCE': '5'})
-    return goal_slot_run('goal_slot_po', 'EUROPA,ITALIA,SERIE B,MODENA', 'PLAY-OFF', exe, (0, 0))
+    packs = ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order])
+    gp = s3_b_bits(packs) is not None                   # (b_po on gplay: GPLAY_FORCE)
+    exe = os.environ.get('GOALSLOT_PO_BUILD') or build('goal_slot_po' + ('_g' if gp else ''), env={
+        'SEASON_PACKS': packs, ('GPLAY_FORCE' if gp else 'DPLAY_FORCE'): '5'})
+    want = (0, 1) if os.environ.get('GOALSLOT_PO_TWIN') else (0, 0)   # (red twin: the wrong counter - a play-off of
+    return goal_slot_run('goal_slot_po', 'EUROPA,ITALIA,SERIE B,MODENA', 'PLAY-OFF', exe, want)   # the league: LEGA)
 
 
 @scenario
@@ -20958,8 +20965,18 @@ def serie_c_mid(exe, rank=7):
 
 
 @scenario
-def world_dplay_b(force='5', team='EUROPA,ITALIA,SERIE B,MODENA', cupw='', fill=False, gforce=''):
-    """The career club's Serie B play-off, played (dplay step 2): the world 2026-27 (private data internal/world2526/
+@probe.red_twin(env={'S3B_TWIN': '1'}, why="fixture: the expected index is the other Serie B contest's (b_pout for the play-off, b_po for the play-out)",
+                expect=r'played play-off index')
+def world_dplay_b():
+    """43-harn (re-pointed, backlog-43 "dplay Serie B scenarios stale"): the career club's Serie B play-off on the
+    rc data (rc_data(): rc4's ita puts b_po / b_pout in ko_playoffs - DP_NOB, dplay never runs Serie B, so the
+    old dplay check 'no dplay log in W84A.CAR' could never pass): world_s3_b at MODENA forced 5th (GPLAY_FORCE)"""
+    return world_s3_b('5', src=rc_data())
+
+
+def dplay_case(force='5', team='EUROPA,ITALIA,SERIE B,MODENA', cupw='', fill=False, gforce=''):
+    """(43-harn: no longer a scenario - the Serie C cases' runner; its Serie B use needs data without b_po in
+    ko_playoffs.) The career club's Serie B play-off, played (dplay step 2): the world 2026-27 (private data internal/world2526/
     world5tm, 'playoffs': 'ita'; W2627D_DATA: another snapshot) built with DPLAY_FORCE=5 (at the league end the
     career club takes 5th place); a season at MODENA: the PLAY-OFF SERIE B contest is built in slot 4 after the last
     league day and played to its end (the season log in W84A.CAR: kind 1, the 6 clubs with MODENA 5th in the order 5th
@@ -22351,11 +22368,12 @@ def world_games_mkd():
 
 
 @scenario
+@probe.red_twin(env={'S3B_TWIN': '1'}, why="fixture: the expected index is the other Serie B contest's (b_pout for the play-off, b_po for the play-out)",
+                expect=r'played play-off index')
 def world_dplay_out():
-    """The career club's Serie B play-out, played (dplay step 2): as world_dplay_b with DPLAY_FORCE=17 (MODENA 17th
-    at the league end, the play-out held whatever the points): PLAY-OUT SERIE B 17th v 16th in slot 4, two legs, the
-    loser down"""
-    return world_dplay_b('17')
+    """43-harn (re-pointed, as world_dplay_b): the career club's Serie B play-out on the release data through gplay
+    (b_pout): world_s3_b at MODENA forced 17th (GPLAY_FORCE; world_s3_b_out forces 16th), 17th v 16th, the loser down"""
+    return world_s3_b('17', src=rc_data())
 
 
 @scenario
@@ -22366,7 +22384,7 @@ def world_dplay_c():
     season log: kind 3, the 28 clubs in place order, the winner moved up). rc4 gate (Regia 21/11): GPLAY_FORCE=5 too -
     with the release data the club's natural place put it in gplay's group play-out (TRENTO, suite-42rc1-L2), played
     before dplay, so the play-off was never reached; forced out of it, the K_FR friendly skip in gp_lend showed"""
-    return world_dplay_b('105', 'EUROPA,ITALIA,SERIE C GIRONE A,*', fill=True, gforce='5')
+    return dplay_case('105', 'EUROPA,ITALIA,SERIE C GIRONE A,*', fill=True, gforce='5')
 
 
 
@@ -22377,7 +22395,7 @@ def world_dplay_cupw_low():
     DPLAY_FORCE=111 (RENATE 11th of Serie C group A) and DPLAY_CUPW=20 (group A's 20th the cup winner): RENATE plays
     the PLAY-OFF SERIE C in the cup winner's place (index 24: place 11, group A). Before 4.1 the 20th kept the place
     (RENATE played nothing: no log), and a 20th or a play-out club winning the play-off went up and down at once"""
-    return world_dplay_b('111', 'EUROPA,ITALIA,SERIE C GIRONE A,*', cupw='20', fill=True)
+    return dplay_case('111', 'EUROPA,ITALIA,SERIE C GIRONE A,*', cupw='20', fill=True)
 
 @scenario
 def world_leaguecup():
@@ -22577,31 +22595,74 @@ def gp_ko(b):
     return f
 
 
-@scenario
-def world_s3_b(force='5', team='EUROPA,ITALIA,SERIE B,MODENA'):
-    """4.2 S3 glue step 1: the career club's Serie B play-off (force 3..8) or play-out (16 / 17) played through gplay's
-    ko_playoffs (b_po / b_pout of internal/world2526/world5tm-s3b, the index 24 / 25 of the Italian league's spec), NOT
-    dplay (DP_NOB): the world built with GPLAY_FORCE (the club takes that place of Serie B at the league end); a season at
-    MODENA: the contest is built in slot 4 and played to its end (the session log's GP_ST / GP_LOG: the 6 clubs, the club's
-    place among them / the 2 of the play-out), every tie decided, the winner among the clubs, and the season end moves the
-    winner up (play-off) / the loser down (play-out). No dplay state of Serie B exists (dplay.c's B code is dormant)"""
-    src = (os.environ.get('W2627S3_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-s3b')).rstrip('/')
-    if not os.path.isdir(src):
-        return True, f'SKIP: private data {src} missing'
+RC_DATA = 'world5tm-h3s7rl3-supc-cap'              # (the rc recipe's data: buildrel.sh world5tm-h3s7rl3-supc-cap)
+
+
+def rc_data():
+    """The rc data (world_dplay_b / _out, goal_slot_po, world_conti_guest): W2627REL_DATA (a gate's), else the rc
+    recipe's snapshot RC_DATA - Italy's b_po / b_pout in ko_playoffs (gplay). Not WORLD_DATA_DEFAULT: world5tm-h2 has no Italian ko_playoffs, its Serie B play-off
+    is dplay's, so gplay's check had nothing to read (suite-conv-s3b: 'no single struct with the Serie B play-off bits')"""
+    if os.environ.get('W2627REL_DATA'):
+        return world_data()
+    src = os.path.join(MAIN, 'internal', 'world2526', RC_DATA)
+    try:
+        DATA_USED.setdefault(wd_hash(src), RC_DATA)
+    except OSError:
+        pass
+    return src
+
+
+def s3_b_bits(packs):
+    """The Serie B play-off / play-out's local indexes in their league struct as the build numbers them (gplay.s3_local's
+    walk: S7-shaped data split the Italian ko_playoffs per struct - rc4's world5tm-h3s7rl3-supc: struct 102 b_po 5 / b_pout
+    6; the older single-struct world5tm-s3b: 24 / 25): (world, struct file, {'b_po': index, 'b_pout': index}) - per key,
+    so a check can want the one bit of the contest it played - else None (no single struct holds them)"""
+    old = os.environ.get('SEASON_PACKS')
+    os.environ['SEASON_PACKS'] = packs_font_safe(packs)
+    try:
+        mkseason = mkseason_now()
+        hit = []
+        for pk in mkseason.packs():
+            if not (pk.league or {}).get('ko_playoffs') or pk.world is None:
+                continue
+            by = {}
+            for po in pk.po_resolved():
+                by.setdefault(pk.po_local(po)[0], []).append(po.get('key'))
+            hit += [(pk.world, f, {k: keys.index(k) for k in ('b_po', 'b_pout') if k in keys})
+                    for f, keys in by.items() if 'b_po' in keys or 'b_pout' in keys]
+    finally:
+        if old is None:
+            os.environ.pop('SEASON_PACKS')
+        else:
+            os.environ['SEASON_PACKS'] = old
+    return hit[0] if len(hit) == 1 else None
+
+
+def s3_b_season(force, team, src, save_end=''):
+    """The career club's Serie B play-off (force 3..8) / play-out (16 / 17) season through gplay (world_s3_b's run): the
+    world from src built with GPLAY_FORCE, a season at the club with GP_LOG / GP_ST dumped (W8485_HEX); save_end: also
+    the season-end save of that name (W8485_SAVE_END, one season only). Returns a dict: ok, msg, exe, packs, lg (the
+    last GP_LOG 'GPLG' seen, b'' = none), st (GP_ST seen)"""
     order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
-    env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'GPLAY_FORCE': force}
+    packs = ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order])
+    env = {'SEASON_PACKS': packs, 'GPLAY_FORCE': force}
     exe = os.environ.get('GPLAY_BUILD') or build('world_s3_b_' + force, env=env, lang=UI)
+    r = dict(ok=False, msg='', exe=exe, packs=packs, lg=b'', st=False, stb=b'')
     ptrs = gp_ptrs(exe)
     if not ptrs:
-        return False, 'no GPLOGPTR block in the exe'
+        r.update(msg='no GPLOGPTR block in the exe', noptr=True)
+        return r
     log_at, st_at, log_n, st_n = ptrs
-    keep = {k: os.environ.get(k) for k in ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K',
-                                            'W8485_NOSACK', 'W8485_HEX', 'W2627REL_DATA')}
+    keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_HEX',
+            'W2627REL_DATA', 'W8485_ONE', 'W8485_SAVE_END')
+    keep = {k: os.environ.get(k) for k in keys}
     os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM=team, W8485_WNUM='5', W8485_K='108+',
                       W8485_NOSACK='1', W8485_HEX=f'{log_at:x}:{log_n},{st_at:x}:{st_n}',
                       W2627REL_DATA=src)               # (the contest-name check reads b_po / b_pout's names from the data built)
+    if save_end:
+        os.environ.update(W8485_ONE='1', W8485_SAVE_END=save_end)
     try:
-        ok, msg = world8485()
+        r['ok'], r['msg'] = world8485()
     finally:
         for k, v in keep.items():
             if v is None:
@@ -22613,24 +22674,64 @@ def world_s3_b(force='5', team='EUROPA,ITALIA,SERIE B,MODENA'):
         p = ln.split()
         if len(p) == 3 and p[0] == 'HEX':
             hexes.setdefault(int(p[1], 16), []).append(bytes.fromhex(p[2]))
-    errs = []
-    check(ok, msg, errs)
     sts = [b for b in hexes.get(st_at, []) if b[:2] == b'GK']
-    if not sts:
-        return False, f'{msg}; the play-off never ran (no GP_ST seen)'
+    r['st'], r['stb'] = bool(sts), (sts[-1] if sts else b'')
     logs = [b for b in hexes.get(log_at, []) if b[:4] == b'GPLG']
-    if not logs:
+    r['lg'] = logs[-1] if logs else b''
+    return r
+
+
+def s3_b_winner(ko):
+    """The last tie's winner of a gp_ko (a team word), else None"""
+    return ko['team'][ko['tw'][ko['ntie'] - 1]] if ko['ntie'] and ko['tw'][ko['ntie'] - 1] < ko['n'] else None
+
+
+@scenario
+@probe.red_twin(env={'S3B_TWIN': '1'}, why="fixture: the expected index is the other Serie B contest's (b_pout for the play-off, b_po for the play-out)",
+                expect=r'played play-off index')
+def world_s3_b(force='5', team='EUROPA,ITALIA,SERIE B,MODENA', src=None):
+    """4.2 S3 glue step 1: the career club's Serie B play-off (force 3..8) or play-out (16 / 17) played through gplay's
+    ko_playoffs (b_po / b_pout), NOT dplay (DP_NOB): the world built with GPLAY_FORCE (the club takes that place of Serie
+    B at the league end); a season at MODENA: the contest is built in slot 4 and played to its end (the session log's
+    GP_ST / GP_LOG: the 6 clubs, the club's place among them / the 2 of the play-out), every tie decided, the winner among
+    the clubs, and the season end moves the winner up (play-off) / the loser down (play-out). No dplay state of Serie B
+    exists (dplay.c's B code is dormant). The played index is one of b_po / b_pout's bits as gplay.s3_local numbers them in
+    their league struct (43-harn: S7-shaped data number them per struct - 5 / 6 in rc4's data - not the old literal 24 /
+    25), and the contest's size tells which (6 play-off, 2 play-out). Data: src, else W2627S3_DATA, else world5tm-s3b
+    (world_dplay_b / _out: the rc data, rc_data())"""
+    src = (src or os.environ.get('W2627S3_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-s3b')).rstrip('/')
+    if not os.path.isdir(src):
+        return True, f'SKIP: private data {src} missing'
+    r = s3_b_season(force, team, src)
+    msg = r['msg']
+    if r.get('noptr'):
+        return False, msg
+    errs = []
+    check(r['ok'], msg, errs)
+    if not r['st']:
+        return False, f'{msg}; the play-off never ran (no GP_ST seen)'
+    lg = r['lg']
+    if not lg:
         return False, f'{msg}; no season-end log (GP_LOG)'
-    lg = logs[-1]
+    bits = s3_b_bits(r['packs'])
+    if bits is None:
+        return False, f'{msg}; gplay.s3_local: no single struct with the Serie B play-off bits (data without b_po / b_pout?)'
+    w, sf, idx = bits
+    out = force in ('16', '17')
+    key = 'b_pout' if out else 'b_po'
+    if key not in idx:
+        return False, f'{msg}; the data has no {key} in struct {sf} ({idx})'
+    want = idx[key]
+    if os.environ.get('S3B_TWIN'):                           # (red twin: the other contest's index - b_pout for the
+        want = idx.get('b_po' if out else 'b_pout', want + 1)   # play-off - else one place off)
     ko = gp_ko(lg[8:])
     nmv = lg[682]
     mv = [struct.unpack_from('<HHb', lg, 686 + 8 * i) for i in range(min(nmv, 32))]
-    out = force in ('16', '17')
-    check(ko['pi'] == (25 if out else 24), f"played play-off index {ko['pi']} (b_po 24 / b_pout 25)", errs)
+    check(ko['pi'] == want, f"played play-off index {ko['pi']}, {key} is {want} (world {w} struct {sf}: {idx})", errs)
     check(ko['magic'] == 0x4B47 and ko['n'] == (2 if out else 6) and 1 * GP_GT + int(force) - 1 in ko['code'],
           f"contest n {ko['n']} codes {ko['code']}", errs)
     check(all(x != 255 for x in ko['tw'][:ko['ntie']]), f"ties {ko['ntie']} winners {ko['tw']}", errs)
-    win = ko['team'][ko['tw'][ko['ntie'] - 1]] if ko['ntie'] and ko['tw'][ko['ntie'] - 1] < ko['n'] else None
+    win = s3_b_winner(ko)
     if win is None:
         errs.append('no final winner')
     elif out:
@@ -22638,8 +22739,9 @@ def world_s3_b(force='5', team='EUROPA,ITALIA,SERIE B,MODENA'):
         check(any(t == lose and dl == 1 for _, t, dl in mv), f'play-out loser {lose:#x} not moved down: {mv}', errs)
     else:
         check(any(t == win and dl == -1 for _, t, dl in mv), f'play-off winner {win:#x} not moved up: {mv}', errs)
-    return not errs, '; '.join(errs) or (f"{msg}; contest clubs {[hex(t) for t in ko['team'][:ko['n']]]} codes "
-                                         f"{ko['code'][:ko['n']]}, winner {win:#x}, moves {mv}")
+    return not errs, '; '.join(errs) or (f"{msg}; index {ko['pi']} (struct {sf}), contest clubs "
+                                         f"{[hex(t) for t in ko['team'][:ko['n']]]} codes {ko['code'][:ko['n']]}, "
+                                         f"winner {win:#x}, moves {mv}")
 
 
 def _s3c_exact(case):
@@ -22827,8 +22929,10 @@ def nt_fixture_smoke():
 
 
 @scenario
+@probe.red_twin(env={'S3B_TWIN': '1'}, why="fixture: the expected index is the other Serie B contest's (b_pout for the play-off, b_po for the play-out)",
+                expect=r'played play-off index')
 def world_s3_b_out():
-    """world_s3_b with the career club forced 16th: the Serie B play-out through gplay (b_pout, index 25)"""
+    """world_s3_b with the career club forced 16th: the Serie B play-out through gplay (b_pout: its s3_local bit)"""
     return world_s3_b('16')
 
 
@@ -24371,15 +24475,34 @@ def guest_sample(out, src=64, n=2, conf='caf', assoc='PAR'):
     for fn in os.listdir(real) if os.path.isdir(real) else []:   # GUESTS_DATA replaces the whole folder - without
         if fn.endswith('.guests.json') and fn != f'{conf}.guests.json':   # AFC's, the ACGL's access gave a negative
             shutil.copy(os.path.join(real, fn), os.path.join(out, fn))    # preliminary round: no build)
-    own = os.path.join(real, f'{conf}.guests.json')     # (root fix F, MC 12/11: the test clubs ADDED to the data's own
+    own = os.path.join(real, f'{conf}.guests.json')     # (root fix F, MC 12/11: the test clubs next to the data's own
     base = json.load(open(own)) if os.path.isfile(own) else {'conf': conf, 'rotation': 'test', 'season1': {}, 'clubs': []}
-    # guests - replacing them left the confederation's guest places unfilled, and 4.2 P7's draw_bound (CONVENTIONS 14a)
-    # refused the build: 'arg up to 23 clubs for 8'. The test clubs have no access: CONTI_GUEST alone puts them in.)
-    taken = {c['key'] for c in base['clubs']}
-    base = dict(base, clubs=base['clubs'] + [c for c in clubs if c['key'] not in taken])
+    # guests - replacing the WHOLE list left the confederation's guest places unfilled, and 4.2 P7's draw_bound
+    # (CONVENTIONS 14a) refused the build: 'arg up to 23 clubs for 8'.
+    # 43-harn (backlog-43 row 56, rc4 world_conti_guest): ADDING them made the guest file 2 clubs longer than the data's
+    # (CAF 96, not 94) - 2 more alias global numbers (guests.alloc), and with rc4's data (Serie D 162) world 5 had no run
+    # of 6 left for Serie D's file B: globnum 'file 144 needs 162 ... no free run of the other 6' (the release build fine).
+    # So now each test club REPLACES one of the data's clubs in place - the last n with a plain Confederation Cup place
+    # (access {'cc': 'cup'}: an early preliminary round) - keeping that club's key, association and access, so the
+    # file keeps the data's size and every guest place stays filled (season1 names keys); the test club's name,
+    # coach, kits, line-up and players take the record. CONTI_GUEST still puts them in the Libertadores group.
+    # GUEST_SAMPLE_ADD=1: the old adding sample (the red twin of world_conti_guest).
+    if os.environ.get('GUEST_SAMPLE_ADD') or not base['clubs']:
+        taken = {c['key'] for c in base['clubs']}
+        base = dict(base, clubs=base['clubs'] + [c for c in clubs if c['key'] not in taken])
+        keys = [c['key'] for c in clubs]
+    else:
+        slots = [i for i, c in enumerate(base['clubs']) if c.get('access') == {'cc': 'cup'}][-n:]
+        if len(slots) < n:
+            raise ValueError(f'guest_sample: {conf}.guests.json has {len(slots)} clubs with a plain cup place, {n} needed')
+        rows = list(base['clubs'])
+        for i, c in zip(slots, clubs):
+            old = rows[i]
+            rows[i] = dict(c, key=old['key'], assoc=old['assoc'], access=old['access'])
+        base = dict(base, clubs=rows)
+        keys = [rows[i]['key'] for i in slots]
     json.dump(base, open(os.path.join(out, f'{conf}.guests.json'), 'w'))
-    keys = [c['key'] for c in clubs]                    # (their team words: file | ordinal << 8 - after the data's own)
-    words = [guests_file(conf) | [c['key'] for c in base['clubs']].index(k) << 8 for k in keys]
+    words = [guests_file(conf) | [c['key'] for c in base['clubs']].index(k) << 8 for k in keys]   # (file | ordinal << 8)
     return [c['name'] for c in clubs], words
 
 
@@ -24478,6 +24601,8 @@ def world_recopa_late():
 
 
 @scenario
+@probe.red_twin(env={'GUEST_SAMPLE_ADD': '1'}, why="fixture: the test clubs ADDED to the data's CAF guests (rc4's sample: 96 not 94)",
+                expect=r'no room in the global numbers')
 def world_conti_guest():
     """Guest clubs of the continental cups (guests.py, the integrator's option b): two guests built from a sample
     caf.guests.json (orig TEAM.064's first two clubs) into TEAM.191 on alias global numbers (guests.alloc), in
@@ -24489,8 +24614,8 @@ def world_conti_guest():
     Argentine club in no season-1 CONMEBOL cup - so the path never depends on the data's entrants: on 403c19
     INDEPENDIENTE had none and the mid-save never came. GUEST_FORCE=0, the control: the same club unforced, no guest
     match, 'no mid-season save'.)"""
-    src = world_data()                                  # (root fix F: the line's data; rel40-names no longer builds on 4.2)
-    force = os.environ.get('GUEST_FORCE', '1') != '0'
+    src = rc_data()                                     # (43-harn: the rc data - the adding sample's global-number
+    force = os.environ.get('GUEST_FORCE', '1') != '0'   # overflow is rc4's (Serie D 162); on world5tm-h2 it fits, the twin passed)
     team, ckey = pick_club('arg', 0, need=conti_free_s1('conmebol'), src=src,
                            why='no season-1 CONMEBOL cup: ' + ('its Libertadores place forced by CONTI_GUEST :force'
                                                                if force else 'unforced (GUEST_FORCE=0, the control)'))
@@ -24503,14 +24628,32 @@ def world_conti_guest():
     os.environ['SEASON_PACKS'] = packs_font_safe(packs)                   # (before mkseason's import: ENABLED is read there)
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     mkseason = mkseason_now()
-    sample = os.path.join(WORK, 'guests_sample_squads')
-    names, gw = guest_sample(sample)
+    sample = os.path.join(WORK, 'guests_sample_squads' + ('_add' if os.environ.get('GUEST_SAMPLE_ADD') else ''))   # (the
+    names, gw = guest_sample(sample)                                                                    # twin's own dir)
     ind = next(f | i << 8 for pk in mkseason.packs() if pk.meta.get('id') == 'world-2026-27-arg'
                for k, (f, i) in pk.where.items() if k == ckey)
+    gold = os.environ.get('GUESTS_DATA')                # (43-harn: the build's global-number room with this sample, checked
+    os.environ['GUESTS_DATA'] = sample                  #  here - a clear FAIL instead of the build's CalledProcessError)
+    try:
+        import importlib, guests, globnum
+        importlib.reload(guests)
+        globnum.split(guests.world())
+        room = None
+    except Exception as e:                               # (globnum.GlobError)
+        room = f'{type(e).__name__}: {e}'
+    finally:
+        if gold is None:
+            os.environ.pop('GUESTS_DATA')
+        else:
+            os.environ['GUESTS_DATA'] = gold
+        import guests
+        importlib.reload(guests)
     if old is None:
         os.environ.pop('SEASON_PACKS')
     else:
         os.environ['SEASON_PACKS'] = old
+    if room:
+        return False, f'the guest sample leaves no room in the global numbers: {room}'
     exe = os.environ.get('GUEST_BUILD') or build('world_conti_guest', env={
         'SEASON_PACKS': packs, 'GUESTS_DATA': sample,
         'CONTI_GUEST': f"lib:{','.join('%04x' % w for w in gw)}:{ind:04x}" + (':force' if force else '')})
@@ -24914,45 +25057,46 @@ def world_winners_state():
 
 
 @scenario
+@probe.red_twin(env={'WINNERS_DP_TWIN': '1'}, why="fixture: the page's PLAY-OFF SERIE B line compared with another club of the play-off, not its winner",
+                expect=r'PLAY-OFF SERIE B line')
 def world_winners_dplay():
-    """WINNERS page of Serie B with the career club's play-off (winners.py 'P', dplay's DP_ST): MODENA forced 5th at the
-    league end (DPLAY_FORCE=5, as world_dplay_b), the PLAY-OFF SERIE B played in slot 4; at the season end (saved before
-    CONTINUA, reloaded) the page lists SERIE B (its table's 1st), PLAY-OFF SERIE B = the state's winner (DP_SAVE +2),
-    and no PLAY-OUT line (a play-out MODENA is not in: decided at the season end)"""
-    src = os.environ.get('W2627REL_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-rel40-names-2214')
+    """WINNERS page of Serie B with the career club's play-off: MODENA forced 5th at the league end, the PLAY-OFF SERIE
+    B played in slot 4; at the season end (saved before CONTINUA, reloaded) the page lists SERIE B (its table's 1st),
+    PLAY-OFF SERIE B = the play-off's winner, and no PLAY-OUT line (a play-out MODENA is not in: decided at the season
+    end). 43-harn (re-pointed, backlog-43 "dplay Serie B scenarios stale"): on the rc data (rc_data()) the Serie
+    B play-off is gplay's b_po (DP_NOB: dplay never runs Serie B, no 'DP' state - the old search of dplay's DP_SAVE
+    found nothing and the empty head crashed unpack_from at rc4), so the build forces GPLAY_FORCE=5 (s3_b_season, one
+    season, the season-end save) and the winner is the final tie's of the last GP_ST seen (the save is before CONTINUA:
+    GP_LOG comes after it); the page's line is winners.py 'K' (fmtgame: gplay's play-off line). No GP_ST (or no
+    winner in it) is a clean FAIL, never an exception."""
+    src = rc_data().rstrip('/')                      # (world5tm-h2: no Italian ko_playoffs, n 2 seen)
     if not os.path.isdir(src):
         return True, f'SKIP: private data {src} missing'
-    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
-    exe = build('world_winners_dp5', env={'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]),
-                                         'DPLAY_FORCE': '5'})
-    keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_ONE',
-            'W8485_SAVE_END')
-    keep = {k: os.environ.get(k) for k in keys}
-    os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM='EUROPA,ITALIA,SERIE B,MODENA',
-                      W8485_WNUM='5', W8485_K='108+', W8485_NOSACK='1', W8485_ONE='1', W8485_SAVE_END='WDP')
-    try:
-        ok, msg = world8485()
-    finally:
-        for k, v in keep.items():
-            if v is None:
-                os.environ.pop(k, None)
-            else:
-                os.environ[k] = v
-    if not ok or 'saved ' not in msg:
+    r = s3_b_season('5', 'EUROPA,ITALIA,SERIE B,MODENA', src, save_end='WDP')
+    exe, msg = r['exe'], r['msg']
+    if not r['ok'] or 'saved ' not in msg:
         return False, f'season: {msg}'
+    if not r['stb']:                                         # (the save is before CONTINUA: GP_LOG is written at
+        return False, f'{msg}; no GP_ST seen: no play-off state to compare'   # the season end after it, GP_ST holds
+    ko = gp_ko(r['stb'][GP_STKO:])                           # the played contest - its last tie decided)
+    win = s3_b_winner(ko)
+    if win is None or ko['n'] != 6:
+        return False, f'{msg}; GP_ST: no Serie B play-off winner (n {ko["n"]} ties {ko["ntie"]} winners {ko["tw"]})'
+    want = win
+    if os.environ.get('WINNERS_DP_TWIN'):                    # (red twin: another club of the contest instead)
+        want = next(x for x in ko['team'][:ko['n']] if x != win)
     with Session('world_winners_dplay', exe, {'WDP.CAR': msg.split('saved ', 1)[1]}, 'dump:2', 300) as s:
         s.wait()
         s.send(LOAD1 + ' dump:3')
-        m = s.result.read(s.result.base2, 0x200000)      # (dplay's saved state DP_SAVE: 'DP', res, kind 1, 6 clubs)
-        k = re.search(rb'DP..\x01\x06', m, re.S)
-        head = m[k.start():k.start() + 8] if k else b''
         e, title, lines = winners_page(s)
     got = winner_blocks(lines)
-    res = struct.unpack_from('<H', head, 2)[0]
-    w = team_name(exe, res) if head[:2] == b'DP' and head[4] == 1 and res else None
-    ok = w is not None and got.get('PLAY-OFF SERIE B') == w and 'SERIE B' in got and \
-        not any(k.startswith('PLAY-OUT') for k in got)
-    return ok, f'state {head.hex()} winner {w!r}; page {title!r} {got}'
+    w = team_name(exe, want)
+    po = next((v for k, v in got.items() if k.startswith('PLAY-OFF SERIE B')), None)
+    errs = []
+    check(po is not None and po == w, f'PLAY-OFF SERIE B line {po!r} (want {w!r}, the GP_ST final\'s winner {win:#x})', errs)
+    check('SERIE B' in got, f'no SERIE B line: {got}', errs)
+    check(not any(k.startswith('PLAY-OUT') for k in got), f'a PLAY-OUT line: {got}', errs)
+    return not errs, '; '.join(errs) or f'winner {w!r} ({win:#x}); page {title!r} {got}'
 
 
 @scenario

@@ -292,8 +292,13 @@ class World:
     def relevel(self, c):
         c.level = self.level_keys.index(self.level_key(c))
 
+    def year(self, season):
+        """the ages' year (C age_y): AGEING SI start + season - 1; NO frozen at the start year (4.3: the age never
+        rises with ageing off)"""
+        return START_YEAR + (0 if self.frozen else season - 1)
+
     def age(self, p):
-        return START_YEAR + self.season - 1 - p.born
+        return self.year(self.season) - p.born
 
     def val(self, p):
         return I.value(p.q, self.age(p))
@@ -368,7 +373,7 @@ class World:
     def squad_value(self, c, season=None):
         if season is None:
             return sum(self.val(self.players[pid]) for pid in c.players)
-        y = START_YEAR + season - 1
+        y = self.year(season)
         return sum(I.value(self.players[pid].q, y - self.players[pid].born) for pid in c.players)
 
     def lcountry(self, c):
@@ -506,7 +511,7 @@ class World:
         players to age in draw order (the ones already aged in cs are skipped), clubs = its clubs (contract ends).
         The draws: one stream per purpose (age, cend), consumed in that order."""
         par = cs & 1
-        year = START_YEAR + cs
+        year = self.year(cs + 1)
         retired = 0
         pr = stream(self.seed, cs, 'age', key)
         for p in ages:
@@ -673,7 +678,7 @@ class World:
         else:
             q = med - I.FILLER_BELOW16 + pr.ih(I.FILLER_K)
             age = I.FILLER_AGE0 + pr.below(I.FILLER_AGEN)
-        p = P(id=slot, name=None, nat=c.nat, role=role, born=START_YEAR + season - 1 - age,
+        p = P(id=slot, name=None, nat=c.nat, role=role, born=self.year(season) - age,
               q=max(0, min(I.Q_MAX16, q)), club=c.idx, orig=None, gen=True, filler=not youth, fa_since=0,
               moved_w=-1, aged=(season - 1) & 1)
         self.players.append(p)
@@ -1543,7 +1548,7 @@ class TestHumanB(TestHuman2):
             self.log.append((wno, at, p.id, h, 0, b))
             w.note_move(p, h, 0, wno, b)
             self.callups += 1
-            born = START_YEAR + w.season - 1 - 18
+            born = w.year(w.season) - 18
             n = w.note_new(b, B.nat, born, p.role, p.q // 2)
             self.log.append(('new', wno, at, b, B.nat, born, ROLES.index(p.role), p.q // 2, n.id))
             self.news += 1

@@ -655,6 +655,48 @@ def _moved_violations(red):
     return bad, nb, len(begins)
 
 
+def test_ageing_no_frozen_twin(seasons=10):
+    """4.3 (MC 23/11): with AGEING NO the ages' year is the start year, frozen (C age_y). Twin after `seasons` NO
+    seasons: every player's age is his season-1 age; every player whose q is unchanged has his season-1 value; every
+    club's squad as it stands is worth in season `seasons` what it is worth in season 1; generated players keep the
+    age they were drawn with. Red: the SI year changes the same values."""
+    seen, oinit = {}, O.World.__init__
+
+    def init(self, *a, **kw):
+        oinit(self, *a, **kw)
+        seen['w'] = self
+        seen['p1'] = {p.id: (p.q, self.val(p), self.age(p)) for p in self.players}
+    O.World.__init__ = init
+    try:
+        O.run(seasons=seasons, seed=1, profile='realistic', quiet=True, frozen=True)
+    finally:
+        O.World.__init__ = oinit
+    w, p1 = seen['w'], seen['p1']
+    assert w.frozen and w.season > seasons
+    live = [p for p in w.players if p.club != O.RETIRED]
+    bad = [p.id for p in live if w.age(p) != O.START_YEAR - p.born or p.id in p1 and w.age(p) != p1[p.id][2]]
+    assert not bad, ('an age moved with ageing NO', bad[:5])
+    kept = [p for p in live if p.id in p1 and p.q == p1[p.id][0]]
+    bad = [p.id for p in kept if w.val(p) != p1[p.id][1]]
+    assert kept and not bad, ('an unchanged player changed value', len(kept), bad[:5])
+    bad = [c.idx for c in w.clubs if w.squad_value(c) != w.squad_value(c, 1) or w.squad_value(c, w.season)
+           != w.squad_value(c, 1)]
+    assert not bad, ('a squad is worth more or less than in season 1', bad[:5])
+    gen = [p for p in live if p.gen]
+    lo, hi = O.I.YOUTH_AGE0, O.I.FILLER_AGE0 + O.I.FILLER_AGEN - 1
+    assert all(lo <= w.age(p) <= hi for p in gen), 'generated players keep their drawn ages'
+    c = next(c for c in w.clubs if not w.is_h(c.idx) and len(c.players) < O.I.SQUAD_MAX)
+    made = [w.make_player(c, why='filler'), w.make_player(c, youth=True, why='youth', season=w.season)]
+    assert all(lo <= w.age(m) <= hi for m in made), ('a player made in season', w.season, [w.age(m) for m in made])
+    gen += made
+    w.frozen = False                                # red twin: the SI year moves the same players' values
+    red = [p.id for p in kept if w.val(p) != p1[p.id][1]]
+    assert red, 'red twin: the SI year must change a value'
+    print(f'    {len(live)} players aged as in season 1 after {seasons} NO seasons; {len(kept)} with q unchanged keep '
+          f'their value; {len(w.clubs)} squads worth their season-1 value; {len(gen)} generated players; red (SI '
+          f'year): {len(red)} values change')
+
+
 def test_row13_moved_twin():
     bad, nb, ng = _moved_violations(False)
     assert not bad, ('a player bought again before his club home\'s begin', bad[:5])

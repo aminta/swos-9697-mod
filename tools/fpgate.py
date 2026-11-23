@@ -117,10 +117,16 @@ def check_inits(inits, seen, errs, nseasons):
     bad = [i for i in inits if i[1] != i[2]]
     T.check(not bad, f'inits whose season is not the one current {bad}', errs)
     ran = sorted(x for x in seen if x is not None)
-    have = sorted(i[1] for i in inits if i[0] != 'LOAD')   # (a load is an explicit init of its own, MC 2: extra)
-    want = ran if not inits or inits[0][0] != 'LOAD' else ran[1:]   # (a run from a load: its first season's init is it)
-    T.check(have == want and len(ran) >= nseasons, f'inits {inits}: one NEW / SEASON per season the port ran in {ran} '
-            f'(>= {nseasons}; LOAD inits extra)', errs)
+    # (a load is an explicit init of its own, MC 2. Since P5 (d29d76d) a session that starts from a load - seasons2's second
+    #  season, W84B.CAR - inits its season with LOAD, no SEASON after it: a season's init is its NEW / SEASON, or its
+    #  LOAD when it has none; a LOAD beside a NEW / SEASON is extra. Never two NEW / SEASON in one season.)
+    per = {}
+    for c, y, _ in inits:
+        per.setdefault(y, []).append(c)
+    have = sorted(y for y, cs in per.items() if sum(c != 'LOAD' for c in cs) == 1 or set(cs) == {'LOAD'})
+    two = sorted(y for y, cs in per.items() if sum(c != 'LOAD' for c in cs) > 1)
+    T.check(have == ran and not two and len(ran) >= nseasons, f'inits {inits}: one NEW / SEASON (or a session\'s LOAD) per '
+            f'season the port ran in {ran} (>= {nseasons}; two in {two})', errs)
 
 
 def seasons2(team, extra):
@@ -547,7 +553,8 @@ def ld_variant(exe, how):
     k = d.find(struct.pack('<HH', __import__('engine').item_id('FP'), fpad.SAVE_SIZE))
     if k < 0:
         return False, 'no FP item in the mid save', []
-    b, h = k + 4, k + 4 + fpad.SAVE_HDR             # (the item; its sr_port section)
+    b = k + 4
+    h = port_at(b)                                  # (the item; its sr_port section)
     if how == 'hash':
         d[h + 4] ^= 0xFF
     elif how == 'old':
@@ -578,6 +585,15 @@ def load_log(exe, car, how):
     return ok, msg, log[:codes.index('SEASON')] if 'SEASON' in codes else log
 
 
+def port_at(b):
+    """the FP item's sr_port section (b = the item's data): after the 36-B header and, from FP save v2 (a8ecf2b, the
+    Supercoppa Serie C), the ML block (8 B + ML_N x ML_SIZE) - the v1 layout read ML bytes as the port's (rc5: ld_bad's
+    'hash' flipped an ML byte and the save was accepted; ld_win's fp_item read a row count out of the ML block)"""
+    import fpad
+    assert fpad.SAVE_VERSION == 2, ('fpgate: FP save layout', fpad.SAVE_VERSION)
+    return b + fpad.SAVE_HDR + 8 + fpad.ML_N * fpad.ML_SIZE
+
+
 def fp_item(car):
     """(header nleg, pending match id, {match id: state}) of a .CAR's FP item (ids: low words), or None"""
     import fpad
@@ -586,7 +602,7 @@ def fp_item(car):
     if k < 0:
         return None
     b = k + 4
-    h = b + fpad.SAVE_HDR
+    h = port_at(b)
     n, pend = struct.unpack_from('<H', d, h + 2)[0], struct.unpack_from('<I', d, h + 8)[0]
     st, i8 = {}, h + 20
     for _ in range(n):

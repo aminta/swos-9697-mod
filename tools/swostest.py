@@ -47683,6 +47683,11 @@ def diff_ab():
                             res['budbg'] = list(struct.unpack_from('<8I', bb, 36))
                             res['bu'] = list(struct.unpack_from('<3I', bb, 4))
                             res['rel'] = [list(struct.unpack_from('<4H', bb, 16 + 8 * t)) for t in (0, 1)]
+                        if os.environ.get('STYLE') == '1':    # (4.3 styles: the STYLE band's 'STYL' block - ST_ACT, kicks,
+                            pst = r.read(r.base4 + swreg.STYLE_AT, 24)   #  H2 extra draws, K6 writes, bu_opp off)
+                            check(pst[:4] == b'STYL', f'{tag}: no STYL block at STYLE_AT', errs)
+                            res['styl'] = [pst[4]] + list(struct.unpack_from('<4I', pst, 8))
+                            res['style'] = int(os.environ.get('STYLE_FORCE') or 0)
                     else:
                         res = dict(pairing=pr, level=lv, drib=dr, seed=seed.hex(), error=str(r))
                 rows.append(res)

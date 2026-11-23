@@ -347,9 +347,12 @@ def patch(p, lang, sym, lab_df, at, end):
     LABELS.update(lab)
     SITES.clear()
     SITES.update(sites)
+    SYMS.clear()
+    SYMS.update(s)                                      # (4.3 styles: AIRAND / AIRPT / A6_ for its H2 / K6 stubs)
     print(f'exe: build-up v1 (DRIBBLING NEW): code obj4+{at:#x} ({len(code)} B), 3 obj1 sites')
     return at + len(code)
 
 
 LABELS = {}
 SITES = {}
+SYMS = {}

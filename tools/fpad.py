@@ -125,7 +125,8 @@ def world():
 
 
 def window_table():
-    """(fmap 256 B, rows [(country, div, B, E)], [(country id, problem)]) from the build's career packs of world()"""
+    """(fmap 256 B: team file -> country index, rows [(team file, local division, B, E)] (pack_rows), [(country id,
+    problem)]) from the build's career packs of world()"""
     import fport
     import mkseason
     fmap, rows, bad, ci = bytearray(b'\xff' * 256), [], [], 0
@@ -141,12 +142,23 @@ def window_table():
         for f in lfiles:
             assert fmap[f] == 0xFF, ('fpad: a league file in two packs', f, pk.meta.get('id'))
             fmap[f] = ci
-        for d, ws in sorted(w.items()):
-            for b, e, _user, _cond in ws:      # (cond: on - the static superset)
-                rows.append((ci, int(d), b, e))
+        rows += pack_rows(pk, w)
         ci += 1
     rows = win_edit(rows)
     return bytes(fmap), rows, bad
+
+
+def pack_rows(pk, w):
+    """[(team file, local division, B, E)] of one career pack's windows w (fport.windows: {pack division: [(B, E, user,
+    cond)]}; cond on - the static superset), keyed as h_windows reads them at run time: the career club's TEAM FILE and
+    D6CDC, its division counted inside its own league file (mkseason div_key, S7). 4.2.1 world_fport_sd (Davide 23/11):
+    keyed by (country, pack division) before, a league_b club (Serie D, file 144, D6CDC 0..8) read file 102's divisions'
+    windows (Serie A..C)"""
+    rows = []
+    for d, ws in sorted(w.items(), key=lambda x: int(x[0])):
+        f, ld = pk.div_key(int(d))
+        rows += [(f, ld, b, e) for b, e, _user, _cond in ws]
+    return rows
 
 
 def win_edit(rows):
@@ -236,7 +248,7 @@ def exact(ws, c, d):
 
 
 def pack_windows(rows):
-    """rows [(country, div, B, E)] -> (FP_DIV bytes: (country, div, set offset u16) per division with windows, FP_SET
+    """rows [(team file, local division, B, E)] -> (FP_DIV bytes: (file, local division, set offset u16) per division with windows, FP_SET
     bytes: per distinct window list n, then B, E bytes - E NONE = FFh). Units are calendar weeks (< 255; asserted)."""
     import fport
     sets, divs = {}, {}

@@ -54,7 +54,7 @@ void (*FP_MLLOAD)(void) __attribute__((section(".data")));        /* fp_ml_loade
 /* (FP_ST, struct fp_st, FP_MAGIC / FP_ARM: fpad.h) */
 
 /* the slot-4 windows (fport.py, written by fpad.py): FP_FMAP[team file] = country index (FFh none); FP_DIV rows by
-   country then division, FP_NDIV of them; FP_SET their (shared) window lists. (volatile reads: the bytes are put after the
+   team file then its local division (4.2.1: mkseason div_key, = D6CDC), FP_NDIV of them; FP_SET their (shared) window lists. (volatile reads: the bytes are put after the
    link: plain data, never const - the compiler must not fold the placeholders) */
 #define FP_DATA __attribute__((section(".data")))
 #ifndef FP_NDIV_
@@ -152,7 +152,8 @@ static i32 h_windows(void *ctx, u16 team, u16 (*out)[2], i32 max)
 {
     (void)ctx;
     if (!GP_MGR || team != GP_MGR) return 0;   /* (S6a: GP_MGR 0 = no manager's club) */
-    const u8 c = FP_FMAP[team & 0xFF];
+    const u8 c = (u8)team;              /* (4.2.1 world_fport_sd: rows keyed by the club's TEAM FILE, not its country -
+                                           D6CDC counts the division inside that file: Serie D in league_b 144 is 0..8) */
     const u16 d = FP_CDIV[0];       /* (the career club's division now: the game's D6CDC - gplay's GP_IN.mdiv is set
                                        only by gp_setup at the league's end, stale before: world_fport_sd, Serie D) */
     i32 n = 0;

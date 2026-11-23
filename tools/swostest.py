@@ -43179,6 +43179,16 @@ def trial_vars(exe):
     return (Off3(k + 4), Off3(k - 2)) if k >= 0 else None
 
 
+def trial_forced(exe):
+    """True when exe is a TRIAL_FORCE build (trial.py: CheckPlayersLeavingComing's `cmp word [D0], 25` -> 0FFh, a trial
+    player every week), False for the game's own rate (19h), None when the roll is not found"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    d = bytes(lepatch.LEPatch(os.path.join(exe, 'ITALIAN.EXE')).le.obj_bytes(1))
+    m = re.findall(rb'\x66\x83\x3d.{4}([\x19\xff])\x73.\xe8', d, re.S)   # (one site in obj1: rc5 / TRT3 obj1+0x54F3B)
+    return m[0] == b'\xff' if len(m) == 1 else None
+
+
 @scenario
 def trial_role():
     """4.2.x trial players (trial.py, Francesco P. via Davide 12/11) on TRIAL_BUILD (a TRIAL_FORCE build of the release
@@ -43188,7 +43198,8 @@ def trial_role():
     characters only. Fire entry 9 x4 -> 'PROVA: D' (tr_mode 4); weeks played until 2 trial players joined: both D (byte 26
     >> 5 == 3), flagged 98h..9Bh (+37: 9Bh, counting down a week); T2: their level (tr_last) >= INTER's squad median price
     / 3 - trial.FLOOR_BELOW. Then x4 more -> 'PROVA: A' (8) and QUALITA'+ fired -> NO (tr_mode 24): 2 more join, both A
-    (7). Shots: the menu per value, the squad."""
+    (7). Shots: the menu per value, the squad. A build without the forced roll (a release exe: the game's 25/256 a week) is
+    a SKIP, never run: its season can end before the joiners, and advance() does not play a season end (rc5, 23/11)."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import complist
     import lepatch
@@ -43198,6 +43209,10 @@ def trial_role():
     v = trial_vars(exe)
     if not v:
         return False, 'no TRFL mark in obj4 / obj3 (a build without trial.py)'
+    fz = trial_forced(exe)
+    if not fz:
+        return True, (f'SKIP: {exe} is not a TRIAL_FORCE build (the trial roll {"not found" if fz is None else "is the game\'s 25/256"}'
+                      f'): set TRIAL_BUILD to a TRIAL_FORCE=1 build of the release recipe')
     mode_at, last_at = v
     _, cnp, ct, cmp, sel = xtra.sites(lepatch.LEPatch(os.path.join(exe, 'ITALIAN.EXE')))
     labs, qlabs = trial.texts(UI)
@@ -43325,7 +43340,9 @@ def giovani_t3():
     careerNumPlayers + 1, his record = the shown one (bought mark, status 0) in the squad order, T3_ITEM = the code,
     the rows hidden, S_DONE; reopened: still closed. Saved + loaded again: T3_ITEM kept, closed. Shots: the menu, the
     page, the page after the signing. IT only: an older save (a new INTER career saved by T3_OLD_BUILD, default c/TRT3 =
-    42-trial dd4f719, no 'T3'), T3_ITEM poked 5Ah before the load: 0 after it, the page open, the first rows."""
+    42-trial dd4f719, no 'T3'), T3_ITEM poked 5Ah before the load: 0 after it, the page open,
+    well-formed rows (the code's formula) and the same rows when opened again. Not the new career's rows: the list depends on
+    the squad and the team pool, and the old build's data differ (rc5, 23/11: 106 / 127 pool names)."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import complist
     import t3
@@ -43506,11 +43523,15 @@ def giovani_t3():
                 d and s.poke(d['ITEM'], b'\x5a')       # (poisoned: the load must clear it)
                 s.send(LOAD1 + ' dump:3')
                 leave(s)
-                c = page(s, 'old save')
+                c = page(s, 'old save')                 # (page(): the rows' format and the period code's formula)
                 r = s.result
-                check(c and u8(r, c['d']['ITEM']) == 0 and c['state'] == 0 and c['rows'] == a['rows'],
-                      f'old save: item {c and u8(r, c["d"]["ITEM"])}, state {c and c["state"]}, rows '
-                      f'{c and c["rows"]}', errs)
+                check(c and u8(r, c['d']['ITEM']) == 0 and c['state'] == 0, f'old save: item {c and u8(r, c["d"]["ITEM"])}, '
+                      f'state {c and c["state"]}', errs)
+                close(s)
+                c2 = page(s, 'old save again')
+                check(c and c2 and c2['rows'] == c['rows'] and c2['code'] == c['code'], f'old save, opened again: rows '
+                      f'{c2 and c2["rows"]} (first {c and c["rows"]})', errs)
+                c and info.append('old save: ' + ' | '.join(c['rows']))
     return not errs, '; '.join(errs + info)
 
 

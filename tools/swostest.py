@@ -11785,7 +11785,10 @@ def subcard():
                     info.append(f'{tag}: goalkeeper (place {gk}) cards {pc.hex()} -> {rec()[18:22]}; first choice '
                                 f'(ord, place) {first}, up to the top {seen[1:]}: on him {on_gk}')
                     if kind == 'fix':
-                        check(on_gk == want and (first[1] == gk) == want, f'{tag}: the goalkeeper '
+                        # (4.2 rc5, Panchina 23/11: the first choice is the pitch goalkeeper only when the ENTERING bench place is a keeper
+                        #  too - INTER's place 12 was MAZZANTINI on the 1996-97 data, an outfield player on World 2026-27: compare positions)
+                        ent_gk = s.result.read(pl(10 + idx) + 46, 1) == s.result.read(pl(gk) + 46, 1)
+                        check(on_gk == want and (not ent_gk or (first[1] == gk) == want), f'{tag}: the goalkeeper '
                               f'{"not " if want else ""}offered (first choice {first}, cursor {seen[1:]})', errs)
                     elif case == 'booked':
                         info.append(f'{tag}: BUG REPRODUCED (the booked one never offered)' if not on_gk else

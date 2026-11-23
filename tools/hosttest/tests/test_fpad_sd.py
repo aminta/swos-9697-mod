@@ -69,3 +69,64 @@ def test_fpad_sd():
     return True, (f'{len(w)} divisions: every one\'s windows at (team file, D6CDC) = fport\'s; Serie D girone A (file {lb}, '
                   f'D6CDC 0 = pack division {sd}) gets its own {len(want(sd))} windows; red twin (country, pack division) '
                   f'gives it Serie A\'s {len(want(0))}: caught')
+
+
+def test_fpad_sd_world():
+    """MC 23/11 extra twin, the whole rc world (every career pack, window_table's order): (a) a TWO-file country (the rc
+    data has one: Italy, league 102 + league_b 144) - every division of each file reads its own windows at (that file,
+    D6CDC) and no league_b key falls on a league division; (b) every ONE-file country is identical to the 4.2 keying:
+    the world's FP_SET holds the same window lists (the same bytes per list, the same total; only their order follows the
+    sorted keys), and each of its divisions' lookup at (file, D6CDC) = the old lookup at (country index, pack division) -
+    the same window bytes; only FP_DIV's key byte changes (country -> file)"""
+    if not os.path.isdir(DATA) or not os.path.isfile(EXE):
+        return True, f'SKIP: {DATA} or {EXE} missing'
+    import fpad
+    import fport
+    import mkseason
+    old, new, packs, bad, ci = [], [], [], [], 0
+    for c in sorted(os.listdir(DATA)):
+        if not os.path.isfile(os.path.join(DATA, c, 'pack.json')):
+            continue
+        pk = mkseason.Pack(os.path.join(DATA, c))
+        lf = [pk.files[k][0] for k in ('league', 'league_b') if k in pk.files]
+        if pk.kind != 'career' or not lf:
+            continue
+        w = fport.windows(dict(pk.meta, dir=pk.path))
+        if 'unresolved' in w:
+            continue
+        for d, ws in sorted(w.items()):            # (the 4.2 keying, window_table before 010a3be: (country index, pack division))
+            old += [(ci, int(d), b, e) for b, e, _u, _c in ws]
+        new += fpad.pack_rows(pk, w)
+        packs.append((c, ci, pk, w, lf))
+        ci += 1
+    odiv, oset = fpad.pack_windows(old)
+    ndiv, nset = fpad.pack_windows(new)
+    sets = lambda div, st: sorted({bytes(st[o:o + 1 + 2 * st[o]]) for o in (struct.unpack_from('<H', div, i + 2)[0] for i in range(0, len(div), 4))})
+    if len(oset) != len(nset) or sets(odiv, oset) != sets(ndiv, nset):
+        bad.append(f'FP_SET window lists differ ({len(oset)} vs {len(nset)} B)')
+    two = one = ndivs = 0
+    for c, k, pk, w, lf in packs:
+        for d in w:
+            f, ld = pk.div_key(int(d))
+            got = _lookup(ndiv, nset, f, ld)
+            if len(lf) == 1:
+                ndivs += 1
+                if got != _lookup(odiv, oset, k, int(d)):
+                    bad.append(f'{c} division {d}: new {got} != old')
+            elif got != [(b, e) for b, e in fpad.exact([(b, e) for b, e, _u, _c in w[d]], 0, d)]:
+                bad.append(f'{c} division {d} ({f}, {ld}): {got}')
+        if len(lf) == 1:
+            one += 1
+        else:
+            two += 1
+            for d in w:                            # (no league_b key = a league division's (file, local) pair)
+                f, ld = pk.div_key(int(d))
+                if f == lf[1] and any(pk.div_key(int(x)) == (lf[0], ld) and w[x] != w[d] and
+                                      _lookup(ndiv, nset, lf[1], ld) == _lookup(ndiv, nset, lf[0], ld) for x in w):
+                    bad.append(f'{c}: league_b division {d} reads league division {ld}\'s windows')
+    if not two:
+        bad.append('no two-file country in the data')
+    if bad:
+        return False, '; '.join(bad[:8])
+    return True, (f'{one} one-file countries ({ndivs} divisions): FP_SET the same window lists ({len(nset)} B), every lookup = the 4.2 '
+                  f'keying\'s; {two} two-file ({", ".join(p[0] for p in packs if len(p[4]) > 1)}): every division its own file\'s windows')

@@ -1,0 +1,126 @@
+/* dbovl.c - 4.3 in-game DATABASE editor, exe side: the overlay file DBEDIT.EDT reader and its apply to a team file
+   (Shaved; format = internal/handoff/dbedit-screen-43.md section 5 + MC 23/11 rulings sections 11 / 13; the Python twin is
+   tools/dbedit.py, Difficolta: same checks, same order, same codes - test_dbovl C == Py).
+
+   File (little-endian): header 16 B = 'DBOV', u16 format 1, u16 n, u32 file length, u32 FNV-1a of the entries;
+   entry 44 B = world, file, ordinal, slot, u32 pid, u32 guard, mask, name 22 B, pad 0, skills 4 B, price, pad 3 x 0.
+   Entries sorted by (world, file, ordinal, slot), unique; cap 384.
+   Team file (TEAM.nnn / TMW5.nnn as read into teamFileBuffer): u16 count BIG-endian, then 684-B records; record +0 file,
+   +1 ordinal; players at +76, 16 x 38 B; player +0 nationality, +3..+24 name, +25 look / age, +28..+31 skills, +32 price.
+
+   Band-agnostic: no globals but the result word, no libc; the exe's caller owns the buffers (MC places it: DBED). */
+#include <stdint.h>
+
+#define DBO_HDR 16u
+#define DBO_ENT 44u
+#define DBO_CAP 384u
+#define DBO_FORMAT 1u
+#define DBO_TEAM 684u
+#define DBO_PL0 76u
+#define DBO_PL 38u
+#define DBO_NPL 16u
+
+enum { DBO_OK, DBO_E_SHORT, DBO_E_MAGIC, DBO_E_FORMAT, DBO_E_FLEN, DBO_E_COUNT, DBO_E_HASH, DBO_E_ORDER, DBO_E_WORLD,
+       DBO_E_SLOT, DBO_E_MASK, DBO_E_CAP };       /* = dbedit.py's OK .. E_CAP (dbedit-screen-43.md 13.1) */
+
+static uint32_t u16le(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8; }
+static uint32_t u32le(const uint8_t *p) { return u16le(p) | u16le(p + 2) << 16; }
+
+uint32_t dbo_fnv(const uint8_t *p, uint32_t n, uint32_t h)
+{
+    while (n--)
+        h = (h ^ *p++) * 0x01000193u;
+    return h;
+}
+
+/* FNV-1a over the player's ORIGINAL nationality (+0) and name (+3..+24) */
+uint32_t dbo_guard(const uint8_t *pl)
+{
+    return dbo_fnv(pl + 3, 22, dbo_fnv(pl, 1, 0x811C9DC5u));
+}
+
+/* -> DBO_OK or the first refusal, in dbedit.read's order; never a partial overlay */
+int dbo_read(const uint8_t *d, uint32_t len)
+{
+    uint32_t n, k, prev = 0;
+    if (len < DBO_HDR)
+        return DBO_E_SHORT;
+    if (d[0] != 'D' || d[1] != 'B' || d[2] != 'O' || d[3] != 'V')
+        return DBO_E_MAGIC;
+    if (u16le(d + 4) != DBO_FORMAT)
+        return DBO_E_FORMAT;
+    if (u32le(d + 8) != len)
+        return DBO_E_FLEN;
+    n = u16le(d + 6);
+    if (n > DBO_CAP)
+        return DBO_E_CAP;
+    if (DBO_HDR + n * DBO_ENT != len)
+        return DBO_E_COUNT;
+    if (dbo_fnv(d + DBO_HDR, len - DBO_HDR, 0x811C9DC5u) != u32le(d + 12))
+        return DBO_E_HASH;
+    for (k = 0; k < n; k++) {
+        const uint8_t *e = d + DBO_HDR + k * DBO_ENT;
+        uint32_t key = (uint32_t)e[0] << 24 | (uint32_t)e[1] << 16 | (uint32_t)e[2] << 8 | e[3];
+        if (k && key <= prev)
+            return DBO_E_ORDER;
+        if (e[0] > 1)
+            return DBO_E_WORLD;
+        if (e[3] >= DBO_NPL)
+            return DBO_E_SLOT;
+#ifndef DBO_NOPAD
+        if (!e[12] || e[12] > 3 || e[35] || e[41] || e[42] || e[43])
+#else
+        if (!e[12] || e[12] > 3)          /* (test_dbovl's red twin only) */
+#endif
+            return DBO_E_MASK;
+        prev = key;
+    }
+    return DBO_OK;
+}
+
+/* section 13: the 22 B to +3..+24; +25 = 0 only for a 22-letter name (no NUL in the 22 B) */
+static void dbo_name(uint8_t *pl, const uint8_t *name)
+{
+    uint32_t k, full = 1;
+    for (k = 0; k < 22; k++) {
+        pl[3 + k] = name[k];
+        full &= name[k] != 0;
+    }
+    if (full)
+        pl[25] = 0;
+}
+
+/* the overlay (already DBO_OK) on one team file's bytes of `world` (0 = 1996-97, 1 = World 2026-27): each record whose
+   (file, ordinal) has entries; guard == the slot's current player -> name (mask bit 0), skills + price (bit 1); else
+   skipped and counted. -> the misses. */
+uint32_t dbo_apply(uint8_t *team, uint32_t len, uint32_t world, const uint8_t *ovl)
+{
+    uint32_t n = u16le(ovl + 6), cnt, r, k, miss = 0;
+    if (len < 2)
+        return 0;
+    cnt = (uint32_t)team[0] << 8 | team[1];
+    for (r = 0; r < cnt && 2 + (r + 1) * DBO_TEAM <= len; r++) {
+        uint8_t *rec = team + 2 + r * DBO_TEAM;
+        for (k = 0; k < n; k++) {
+            const uint8_t *e = ovl + DBO_HDR + k * DBO_ENT;
+            uint8_t *pl;
+            if (e[0] != world || e[1] != rec[0] || e[2] != rec[1])
+                continue;
+            pl = rec + DBO_PL0 + e[3] * DBO_PL;
+            if (dbo_guard(pl) != u32le(e + 8)) {
+                miss++;
+                continue;
+            }
+            if (e[12] & 1)
+                dbo_name(pl, e + 13);
+            if (e[12] & 2) {
+                pl[28] = e[36];
+                pl[29] = e[37];
+                pl[30] = e[38];
+                pl[31] = e[39];
+                pl[32] = e[40];
+            }
+        }
+    }
+    return miss;
+}

@@ -28424,6 +28424,82 @@ def world_friendlies_draw():
     return not errs, '; '.join(errs + info) if errs else '; '.join(info) + f'; {msg[:80]}'
 
 
+@probe.red_twin(env={'FRNM_TWIN': '1'}, why="fixture: gplay.c's K_FR names refresh in gp_fixload_c compiled out "
+                "(GP_FRNM_TWIN): a loaded friendly keeps the save's name offsets", expect=r'the poisoned name')
+@scenario
+def world_friendlies_loadnames():
+    """4.2.1 (Regia 23/11, groups-redraw-2: 'AMPEONES / GIORN. 1' on the friendly's row of a career saved by another
+    build): a live preseason friendly (ko[0], K_FR, cid FEh, slot 4) keeps its long / short names in the save as
+    STR_BASE-relative dwords (ko_one's FR_NAMES); another exe's strings moved, so the offset fell one byte into
+    'CAMPEON DE CAMPEONES'. The fix: gp_fixload_c (phase 0, after every career load) rewrites a K_FR contest's names from
+    this exe's GP_FRNM, as it already did for the Coppa D's tie and the supercups.
+    A LAZIO career, MONDO 2026-27, on a FRND=1 FRND_TEST=1 HOSTTEST_SYMS=1 test build (FRNM_BUILD: a given one), saved
+    in the middle of the friendlies (W8485_MIDSAVE: FR_ST[1] = 09h, friendly 2 installed); the save POISONED - in its
+    engine item 'GP' the K_FR contest's two name dwords (the exe's FR_NAMES, found exactly once) become FR_NAMES + 1
+    ('MICHEVOLE', a real string offset of no contest - what another build's offset is); loaded and played on to the
+    first SERIE A match. Checks: every slot-4 row of the fixture list ([slot4row]) at a friendly's week reads the exe's
+    AMICHEVOLE label, at least one such row, none the poisoned name."""
+    import frtext
+    src = world_data()
+    if not os.path.isdir(src):
+        return True, f'SKIP: private data {src} missing'
+    twin = bool(os.environ.get('FRNM_TWIN'))
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'FRND': '1',
+           'HOSTTEST_SYMS': '1', 'FRND_TEST': '1'}
+    if twin:
+        env['FRNM_TWIN'] = '1'
+    exe = (not twin and os.environ.get('FRNM_BUILD')) or build(
+        'world_friendlies_loadnames' + ('_twin' if twin else '') + ('' if UI == 'it' else '_' + UI), env=env, lang=UI)
+    sy = fr_syms(exe)
+    if sy is None:
+        return False, f'no frnd test symbols (FR_TRACE) in {exe}: a FRND=1 FRND_TEST=1 HOSTTEST_SYMS=1 build is needed'
+    jsy = json.load(open(os.path.join(exe, next(x for x in os.listdir(exe) if x.endswith('.syms.json')))))
+    fn = jsy.get('frnd', {}).get('FR_NAMES')
+    if not fn:
+        return False, f'no FR_NAMES symbol in {exe}'
+    import lepatch
+    lexe = next(os.path.join(exe, x) for x in ('ITALIAN.EXE', 'ENGLISH.EXE', 'FRENCH.EXE', 'GERMAN.EXE')
+                if os.path.isfile(os.path.join(exe, x)))
+    names = bytes(lepatch.LEPatch(lexe).get(fn[0], fn[1], 8))
+    rel = struct.unpack_from('<I', names)[0]
+    require(rel and names[4:] == names[:4], f'FR_NAMES {names.hex()}: long = short expected')
+    st_at = sy['FR_ST']
+    hexarg = (f'{st_at[1]:x}' if st_at[0] == 2 else f'o{st_at[0]}/{st_at[1]:x}') + ':12'
+    errs, info = [], []
+    ok, msg, l1 = sc_season('EUROPA,ITALIA,SERIE A,LAZIO', dict(W8485_BUILD=exe, W8485_HEX=hexarg,
+                                                                W8485_MIDSAVE=f'{st_at[1] + 1:x}:9:2'))
+    if not ok or 'saved mid-season' not in msg:
+        return False, f'part 1: no mid-friendlies save: {msg[:300]}'
+    d = bytearray(open(msg.split(': ', 1)[1], 'rb').read())
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import engine
+    gp = d.find(struct.pack('<H', engine.item_id('GP')))
+    while gp >= 0 and struct.unpack_from('<H', d, gp + 2)[0] < 256:
+        gp = d.find(struct.pack('<H', engine.item_id('GP')), gp + 1)
+    require(gp >= 0, 'no engine item GP in the save')
+    n = struct.unpack_from('<H', d, gp + 2)[0]
+    hits = [m.start() for m in re.finditer(re.escape(names), bytes(d[gp + 4:gp + 4 + n]))]
+    require(len(hits) == 1, f'the K_FR names {names.hex()} found {len(hits)} times in item GP (want 1)')
+    bad = struct.pack('<II', rel + 1, rel + 1)
+    d[gp + 4 + hits[0]:gp + 4 + hits[0] + 8] = bad
+    car = os.path.join(RUNS, 'fr_loadnames_poisoned.CAR')
+    open(car, 'wb').write(d)
+    lab = frtext.LABEL[UI]
+    fw = sorted({w for _, w, _, lb, _ in slot4_rows(l1) if lb == lab})
+    info.append(f'saved mid-friendlies, names {rel:X} poisoned to {rel + 1:X} ({lab[1:]}); friendly weeks {fw}')
+    ok2, msg2, l2 = sc_season('EUROPA,ITALIA,SERIE A,LAZIO', dict(W8485_BUILD=exe, W8485_FROM=car,
+                                                                  W8485_MIDTEXT='SERIE A:1'), 2)
+    rows = slot4_rows(l2)
+    good = [(w, lb) for _, w, _, lb, _ in rows if lb == lab]
+    poisoned = [(st, w, lb) for st, w, _, lb, _ in rows if lb == lab[1:]]
+    check(not poisoned, f'the poisoned name on the fixture list after the load: {poisoned[:3]}', errs)
+    check(good, f'no {lab} row after the load (rows {sorted({(w, lb) for _, w, _, lb, _ in rows})[:6]})', errs)
+    check(ok2 or 'SERIE A' in msg2, f'part 2: {msg2[:300]}', errs)
+    info.append(f'after the load: {len(good)} {lab} rows, weeks {sorted({w for w, _ in good})}')
+    return not errs, '; '.join(errs + info) if errs else '; '.join(info) + f'; {msg2[:80]}'
+
+
 @scenario
 def world_friendlies_dormant():
     """4.2 friendlies, merge gate (MC 17/11): a world with NO FRSS slice never gets a friendly, even from a live FR_ST.

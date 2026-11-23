@@ -31,8 +31,9 @@ ORDER = {
     'fpad': 90,         # the fixture port's adapter (fpad.c): the end of every chain it is in
 }
 HOOKS = ('GP_PSTEP', 'GP_PDONE', 'GP_PLEG', 'GP_PSEAS', 'GP_PROW', 'GP_PLEND', 'GP_PEND',
-         'GP_PNEED', 'GP_PRLINE')    # (Supercoppa C 17/11: NEED - the divisions a league-end stage needs simulated, LEG-like;
-                                     #  RLINE - the port's k-th record line, ROW-like)
+         'GP_PNEED', 'GP_PRLINE', 'GP_PNAMES')    # (Supercoppa C 17/11: NEED - the divisions a league-end stage needs simulated, LEG-like;
+                                     #  RLINE - the port's k-th record line, ROW-like; 4.2.1 PNAMES - gp_fixload_c's K_PORT
+                                     #  names after a load, ROW-like, fpad only)
 
 REG = {}                # hook -> [(module, target (obj, off), next (obj, off) or None)]
 LINKED = {}             # hook -> [(site (obj, off), target (obj, off))]: what link() wrote, for check()

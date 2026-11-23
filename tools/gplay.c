@@ -3235,6 +3235,9 @@ void (*GP_PDONE)(void) GP_DATA_SECTION;                         /* gp_rec_c: ko[
 void (*GP_PLEG)(void) GP_DATA_SECTION;                          /* gp_rec: every match of ours (fp_leg: K_PORT ones) */
 void (*GP_PSEAS)(void) GP_DATA_SECTION;                         /* pg_season's end: a new season (fp_season) */
 u8 GP_PMID;                             /* (.bss, obj2: fpad.c's legs played of the K_PORT tie - the gate's mid-tie save) */
+const u8 *(*GP_PNAMES)(void) GP_DATA_SECTION;                   /* gp_fixload_c (4.2.1): the installed K_PORT fixture's names
+                                                                   from this exe (8 bytes; fpad also resets ko[0]'s round
+                                                                   name), 0 = none */
 #if GP_FRND
 u32 (*GP_PROW)(const u8 *) GP_DATA_SECTION;                     /* gp_scrow_c's head (frnd fr_row): a played friendly's
                                                                    slot-4 row keeps the friendly's short name, 0 = not one */
@@ -3678,6 +3681,7 @@ static int str_ok(const u8 *s) {        /* the start of a name string (the names
 #ifndef GP_FRNM_TWIN
 #define GP_FRNM_TWIN 0                  /* (gplay.py: FRNM_TWIN=1 = world_friendlies_loadnames' red twin) */
 #endif
+u32 GP_FXEV;                            /* (4.2.1 harness: bit kind = a contest left with its saved names after a load) */
 u32 GP_FRNM[2] = { 0, 1 };              /* 4.2.1 the friendly's names (gplay.py: FR_NAMEB, long + short STR_BASE-
                                            relative; 0 = no friendlies in this build); .data, never .bss */
 GP_X3S const u8 *sc_entry(void);
@@ -3696,14 +3700,21 @@ void gp_fixload_c(const u32 *nm, u8 *recs, u32 base, u8 *const *slots, u32 phase
                                            PRESIDENZIALI') */
                 const u8 *src = k->kind == K_CUPD && GP_CDT && GP_CDNM ? (const u8 *)GP_CDNM :
                                 k->kind == K_SC ? (usc_live() ? usc_entry() : sc_entry()) :
-                                k->kind == K_FR && GP_FRNM[0] && !GP_FRNM_TWIN ? (const u8 *)GP_FRNM : 0;   /* (4.2.1 groups-redraw-2: a
-                                           friendly's AMICHEVOLE from this exe - a save from another build showed
-                                           'AMPEONES', its old offset inside CAMPEON DE CAMPEONES) */
+                                k->kind == K_FR && GP_FRNM[0] && !GP_FRNM_TWIN ? (const u8 *)GP_FRNM :   /* (4.2.1
+                                           groups-redraw-2: a friendly's AMICHEVOLE from this exe - a save from
+                                           another build showed 'AMPEONES', its old offset inside CAMPEON DE CAMPEONES) */
+#if GP_PORT
+                                k->kind == K_PORT && i == 0 && GP_PNAMES && !GP_FRNM_TWIN ? GP_PNAMES() :   /* (4.2.1 MC: the
+                                           installed fixture's names from fpad, as at its install) */
+#endif
+                                0;
                 if (src && k->kind == K_SC) src += 20;
                 if (src) for (int j = 0; j < 8; j++) names[j] = src[j];
+                else GP_FXEV |= 1u << (k->kind & 31);   /* (no source in this exe: kept as saved, never guessed) */
                 continue;
             }
-            if (!nm) continue;
+            if (!nm) { GP_FXEV |= 1u << (k->kind & 31); continue; }   /* (K_GF too: f->pi = the group's - its names
+                                           are the group's spec names, nm[3 * pi]) */
             *(u32 *)names = nm[3 * k->pi];
             *(u32 *)(names + 4) = nm[3 * k->pi + 1];
         }

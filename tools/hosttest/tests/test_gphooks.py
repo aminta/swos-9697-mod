@@ -39,7 +39,7 @@ MODS = {    # module: {hook: has a next dword}
                   'GP_PNEED': True, 'GP_PLEND': True, 'GP_PEND': True,   # LEND / END work then ALWAYS call their next;
                   'GP_PRLINE': False},                   # RLINE = lane 2's fpv_rline_c, no next dword: last in its chain)
     'supercoppa': {'GP_PLEND': True, 'GP_PEND': True, 'GP_PSTEP': True},
-    'fpad': {'GP_PSTEP': False, 'GP_PDONE': False, 'GP_PLEG': False, 'GP_PSEAS': False},
+    'fpad': {'GP_PSTEP': False, 'GP_PDONE': False, 'GP_PLEG': False, 'GP_PSEAS': False, 'GP_PNAMES': False},
 }
 
 
@@ -87,7 +87,7 @@ def test_gphooks():
                 for act in inh:                 # (each module acting alone: the chain stops there for STEP / ROW)
                     order = []
                     r = _call(p, h, GS[h], {act}, order)
-                    stops = h in ('GP_PSTEP', 'GP_PROW', 'GP_PRLINE')
+                    stops = h in ('GP_PSTEP', 'GP_PROW', 'GP_PRLINE', 'GP_PNAMES')
                     wo = inh[:inh.index(act) + 1] if stops else inh
                     wr = ord(act[0]) if stops else 0
                     if order != wo or r != wr:

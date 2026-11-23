@@ -346,17 +346,35 @@ static const u8 *sct_entry(u8 key)      /* GP_SCT's entry for a country (the car
 const u8 *(*FP_NAMES)(u32 match_id) FP_DATA;   /* fpmlv.py binds it to fpv_calnames (obj3); 0 = no views in this build */
 u32 (*FP_RND)(u32 match_id) FP_DATA;    /* fpmlv.py binds it to fpv_round (obj3): the fixture's round name, an rnames index
                                            (a mini-league's matchday: 'SUPERCOPPA SERIE C GIORNATA 2'); 0 = the game's own */
+static const u8 *fx_names(const sr_port_fixture *f)   /* the fixture's 8 name bytes (long, short: STR_BASE-relative, this
+                                           exe's), 0 = none */
+{
+    const u8 *own = FP_NAMES ? FP_NAMES(f->match_id) : 0;   /* (P6, lane 2: a mini-league fixture's own names - fpmlv.c
+                                           fpv_calnames, 8 bytes as the supercup entry's +20; 0 = not one, or no views) */
+    if (own) return own;
+    const u8 *nm = !GP_MGR ? 0 : sct_entry((u8)GP_MGR);   /* (the others: no names of their own yet - the supercup
+                                           entry's calendar names or none) */
+    if (!nm) nm = sct_entry(C_SCUEFA);
+    return nm ? nm + 20 : 0;
+}
+const u8 *fp_names(void)                /* GP_PNAMES (gp_fixload_c after a load, 4.2.1 MC): the installed fixture's names and
+                                           ko[0]'s round name from this exe - a save from another build kept its offsets
+                                           and rnames index; 0 = no installed fixture (gplay logs the event) */
+{
+    for (i32 i = 0; i < FP_PORT.n; i++)
+        if (FP_PORT.pending && FP_PORT.f[i].match_id == FP_PORT.pending && FP_PORT.state[i] == SR_PORT_INSTALLED) {
+            GP_GST[O_RN] = (u8)(FP_RND ? FP_RND(FP_PORT.f[i].match_id) : 0);
+            return fx_names(&FP_PORT.f[i]);
+        }
+    return 0;
+}
 static u32 install(const sr_port_fixture *f)   /* slot 4's contest for the fixture: 1 built, 0 slot busy */
 {
     if (ko_this() && KB(O_TW) == C_NOC) return 0;   /* (gplay's sc_free: this season's contest still to decide) */
-    const u8 *own = FP_NAMES ? FP_NAMES(f->match_id) : 0;   /* (P6, lane 2: a mini-league fixture's own names - fpmlv.c
-                                           fpv_calnames, 8 bytes as the supercup entry's +20; 0 = not one, or no views) */
-    const u8 *nm = own || !GP_MGR ? 0 : sct_entry((u8)GP_MGR);   /* (the others: no names of their own yet - the supercup
-                                           entry's calendar names or none; ko_one copies 8 bytes: never a null pointer) */
-    if (!own && !nm) nm = sct_entry(C_SCUEFA);
-    static const u8 zero[8];
+    const u8 *nm = fx_names(f);
+    static const u8 zero[8];            /* (ko_one copies 8 bytes: never a null pointer) */
     ((ko_one_fn *)GP_PAPI[0])((struct gp_ko *)KO0, f->home, f->away, f->unit1, f->unit2, f->legs, C_KPORT, f->level,
-                             f->lfile, own ? own : nm ? nm + 20 : zero);
+                             f->lfile, nm ? nm : zero);
     if (f->neutral) KO0[O_RS + 2] = C_NEUTRAL;
     GP_GST[O_RN] = (u8)(FP_RND ? FP_RND(f->match_id) : 0);   /* (gp_rname: ko[0]'s game round 0 - the tie's only one; ko_one
                                            leaves the last contest's there) */

@@ -335,7 +335,7 @@ def patch(p, ssyms, gsyms):
     import swreg
     assert _hdr_define('SR_PORT_SIZE') == PORT_SIZE, ('fpad: SR_PORT_SIZE', _hdr_define('SR_PORT_SIZE'), PORT_SIZE)
     assert gsyms.get('SC_ON'), 'fpad: gp_sc not built (SC_ON 0): sc_step_c, the port\'s step, never runs'
-    for k in ('GP_PAPI', 'GP_PSTEP', 'GP_PDONE', 'GP_PLEG', 'GP_PSEAS', 'GP_WK', 'GP_MGR', 'SEASONPLAYING', 'CAL',
+    for k in ('GP_PAPI', 'GP_PSTEP', 'GP_PDONE', 'GP_PLEG', 'GP_PSEAS', 'GP_PNAMES', 'GP_WK', 'GP_MGR', 'SEASONPLAYING', 'CAL',
               'GP_ST', 'GP_IN', 'GP_SEAS', 'GP_K', 'GP_SCT', 'GP_PMID', 'D1R', 'A1R', 'A2R', 'CAL_CUR', 'GP_CFLAGS'):
         assert k in gsyms, ('fpad: gplay without', k)
     import pgroups
@@ -379,7 +379,7 @@ def patch(p, ssyms, gsyms):
     # (-Oz, MC 15/11 room: fpad.c + fpsave.c only - cobj's -Os for every other unit; the port runs once per calendar
     #  step, size over speed: FPORT ~1.7 KB, FPORT2 ~0.35 KB smaller than at -Os, engine 52301fb)
     flags = ['-Oz'] + [f'-D{k}={v}' for k, v in offs.items()] + [f'-DFP_ST_SZ={ST_SIZE}', f'-DFP_SAVE_SZ={SAVE_SIZE}', f'-DFP_SAVE_HDR={SAVE_HDR}', f'-DFP_ML_SZ={ML_N * ML_SIZE}', f'-DFP_HASH={fp_hash():#x}u', f'-DFP_WORLD={world()}', f'-DFP_NDIV_={max(1, len(fdiv) // 4)}', f'-DFP_NSET_={max(1, len(fset))}']
-    roots = ['fp_step', 'fp_leg', 'fp_et', 'fp_done', 'fp_new', 'fp_load', 'fp_season', 'FP_FMAP', 'FP_DIV', 'FP_SET', 'FP_NDIV', 'FP_NAMES', 'FP_RND',
+    roots = ['fp_step', 'fp_leg', 'fp_et', 'fp_done', 'fp_new', 'fp_load', 'fp_season', 'fp_names', 'FP_FMAP', 'FP_DIV', 'FP_SET', 'FP_NDIV', 'FP_NAMES', 'FP_RND',
              'fp_log', 'fp_wake', 'fp_ml_add', 'FP_MLRES', 'FP_MLBUSY', 'FP_MLLOAD']   # (fpml.c's side: linked below)   # (FP_NAMES: lane 2's fpmlv.patch binds it)
     import collections
     import swefile
@@ -462,7 +462,8 @@ def patch(p, ssyms, gsyms):
         p.put(*syms['FP_TEST'], b''.join(bytes(e) for e in test))
         p.put(*syms['FP_NTEST'], struct.pack('<H', len(test)))
     import gphooks                      # (4.2 MC 17/11: the one hook registry - fpad ends every chain it is in)
-    for hook, f in (('GP_PSTEP', 'fp_step'), ('GP_PDONE', 'fp_done'), ('GP_PLEG', 'fp_leg'), ('GP_PSEAS', 'fp_season')):
+    for hook, f in (('GP_PSTEP', 'fp_step'), ('GP_PDONE', 'fp_done'), ('GP_PLEG', 'fp_leg'), ('GP_PSEAS', 'fp_season'),
+                    ('GP_PNAMES', 'fp_names')):   # (GP_PNAMES 4.2.1: gp_fixload_c's K_PORT names after a load)
         gphooks.register(hook, 'fpad', syms[f])   # (GP_PSEAS: pg_season's end, pg_fix - MC 14/11)
     for o in ets:                                       # (cseg_2AE97's extra time -> fp_et, chained)
         p.branch(1, o, 0xE8, *syms['fp_et'])

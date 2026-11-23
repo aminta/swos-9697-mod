@@ -3792,7 +3792,7 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
                 LABELS[k] = (1, lab[f'gpx_{k}'])       #  The C address: LABELS['csyms'][name])
     LABELS.update({k: syms[k] for k in ('GP_RIPOOL', 'GP_CDSTR', 'GP_S7SNAP', 'GP_GEOCH', 'GP_CDKN') if k in syms})
     if fpad.on() or __import__('frnd').on():                  # (fpad.py / frnd.py link fpad.c / frstep.c to these)
-        LABELS.update({k: syms[k] for k in ('GP_PAPI', 'GP_PSTEP', 'GP_PDONE', 'GP_PLEG', 'GP_PSEAS', 'GP_WK', 'GP_PMID', 'GP_SCT',
+        LABELS.update({k: syms[k] for k in ('GP_PAPI', 'GP_PSTEP', 'GP_PDONE', 'GP_PLEG', 'GP_PSEAS', 'GP_PNAMES', 'GP_WK', 'GP_PMID', 'GP_SCT',
                                             'GP_SEAS', 'GP_K')})
         LABELS.update({k: syms[k] for k in ('GP_PNEED', 'GP_PLEND', 'GP_PEND', 'GP_PRLINE') if k in syms})   # (fpml.c's hooks: only when the port is linked)
         LABELS.update({k: syms[k] for k in ('GP_PROW',) if k in syms})   # (4.2 friendlies: gp_scrow_c's hook)

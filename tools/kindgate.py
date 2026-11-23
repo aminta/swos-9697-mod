@@ -137,9 +137,14 @@ TABLE = {
     'gplay.c:gp_need_pre': row(2, {'7': 'promedio skipped: no entrants', '5 6 8': 'title-like: needed with an entrant from '
                                    'any division (titles first)'},
                                {'1 2 3 4': 'its entrants\' divisions only', '9 10 11 12 13': SPEC, 'T2': T2S}),
-    'gplay.c:gp_fixload_c': row(4, {'9': 'its names from GP_CDNM (this exe)', '10': 'its names from the supercup entry + 20'},
-                                {'1 3 4 5 6 8 T2': 'a spec contest: names from the spec (pi)', '2 7': NOKO,
-                                 '11 12 13': 'pi 0xFF branch, no names source: kept as saved (their own stubs name them)'}),
+    'gplay.c:gp_fixload_c': row(6, {'9': 'its names from GP_CDNM (this exe)', '10': 'its names from the supercup entry + 20',
+                                     '11': 'K_GF: f->pi = its group\'s, so its group\'s spec names (nm[3 * pi], this exe); '
+                                           'no spec (pi 0xFF) / no nm: kept as saved + GP_FXEV event (4.2.1 MC)',
+                                     '12': 'K_PORT in ko[0]: GP_PNAMES (fpad fp_names: the installed fixture\'s names + '
+                                           'its round name, this exe); none / ko[1]: kept as saved + GP_FXEV event (4.2.1)',
+                                     '13': 'K_FR: GP_FRNM (gplay.py FR_NAMEB, the friendly\'s label, this exe) - 4.2.1 '
+                                           'groups-redraw-2 (AMPEONES); no friendlies in the build: kept + event'},
+                                {'1 3 4 5 6 8 T2': 'a spec contest: names from the spec (pi); no nm: kept + event', '2 7': NOKO}),
     'gplay.c:gp_rlines_c': row(7, {'8': 'stage titles: the career club\'s division lines', 'T2': 'the Poule line',
                                    '5': 'title result line (winner name)'},
                                {'1 3 4 6': 'no result line of a title', '2 7': NOKO,

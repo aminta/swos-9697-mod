@@ -513,10 +513,11 @@ def load(confs, files=None, words=None, s1=None, rank_out=False):
     if os.environ.get('CONTI_FORCE'):                   # career club enters that round at every season end
         fk, fr = os.environ['CONTI_FORCE'].split(':')
         rep = fr.endswith('!')                          # (root fix D, MC 11/11: '!' and plain the same - conti.c
-        fr = fr.rstrip('!')                             # force_in: the place of an entrant of its association)
-        fc = next((i for i, (_, c, _) in enumerate(cups) if c['key'] == fk), None)
-        if fc is not None:                              # (season1_native loads one confederation at a time)
-            force = (fc, rkey[fc][fr] | (0x80 if rep else 0))
+        cross = fr.endswith('+')                        # force_in: the place of an entrant of its association;
+        fr = fr.rstrip('!+')                            # '+' (backlog-43 acl_add): a per-region group round, the
+        fc = next((i for i, (_, c, _) in enumerate(cups) if c['key'] == fk), None)   # other region's weakest - its
+        if fc is not None:                              # half one over: CT_SDRAW_ERR rc 5, the negative case)
+            force = (fc, rkey[fc][fr] | (0x80 if rep else 0) | (0x40 if cross else 0))
             print(f'exe: CONTI_FORCE={fk}:{fr} (test build)')
     spec = bytes((len(cups), len(assocs)) + force) + body
     spec += struct.pack('<H', len(access)) + b''.join(bytes(x) for x in access)

@@ -109,11 +109,13 @@ def fill(p, ent, ci, j):
     return max(0, want - sent)
 
 
-def check(ib, o, lay, st, confs=None, forced=False, notes=None):
+def check(ib, o, lay, st, confs=None, forced=False, notes=None, cross=False):
     """ib, o, st: CT_IN, CT_OUT, CT_ST bytes (CT_ST: the season counter, the holders the access used). forced: a
     CONTI_FORCE / CONTI_FORCE2 test build - in a holders' cup (no access place: root fix D replaces the entrant sharing
     the most cups, another association by design) the career club is not counted against its association, a note
-    instead (notes: a list to append to)"""
+    instead (notes: a list to append to). cross: a CONTI_FORCE '<cup>:<round>+' test build (backlog-43 acl_add) - in a
+    per-region group round the career club took the OTHER region's weakest entrant's place, so it is not counted
+    against its association there either (a note instead)"""
     p = plan(confs)
     season = struct.unpack_from('<H', st, 2)[0]
     hold_a = lambda c: st[4 + 12 * c + 2] if c is not None and struct.unpack_from('<H', st, 4 + 12 * c)[0] else None
@@ -168,6 +170,10 @@ def check(ib, o, lay, st, confs=None, forced=False, notes=None):
             if rcap is None:            # fill cap: A_ANY / A_MIN none (NE), A_NO / A_NOVIA ng, A_NO2 2 ng - MC 12/11)
                 bad.append(f'{name}: unknown group rule {R[5]} (the fill cap undefined)')
                 rcap = 0
+            if cross and grp and R[16] & 2 and mgr in clubs:   # (the '+' force: the other region's place, by design)
+                have[an(mgr)] -= 1
+                if notes is not None:
+                    notes.append(f'{name}: the cross-region forced career club ({an(mgr)}), not counted')
             for a, k in have.items():
                 lim = p['direct'].get((ci, j), Counter())[a] + fed[a] + slack + hs[a]
                 if grp and short:       # (conti.c draw_groups' fill, 9b14728: up to the rule's cap - ng, 2 ng)
@@ -233,5 +239,50 @@ def test_field(seasons=6, seeds=(7, 3)):
     print('ctfield: all OK')
 
 
+def test_field_cross(seasons=2, seeds=(1, 2, 3)):
+    """backlog-43 acl_add (CONTI_FORCE '+', conti.c force_in cross): a Japanese career club forced into the ACL Two
+    groups in a West entrant's place - every season's draw records CT_SDRAW_ERR rc 5 ('halves', the region-blind
+    fallback) and the field is clean with cross=True; red twin: plain acl2:groups (no '+') records no rc 5. (The
+    synthetic world's fill slack absorbs Japan's extra club even without the exemption - 'plain field' printed for
+    the record; on real data the exemption keeps the DOSBox scenario's field check about the force, not the game)"""
+    import contextlib
+    import ctypes
+    import io
+    _, assocs, _ = conti.load(['afc'])
+    ja = assocs.index('jpn')
+    mgr = str(1 + sum(18 for a in assocs[:ja] if not a.startswith('g:')))   # (conti.test: 18 clubs per association)
+    L = conti._native()
+    for plus in ('+', ''):
+        for sd in seeds:
+            env = {'CONTI_TEST_MANAGER': mgr, 'CONTI_FORCE': 'acl2:groups' + plus}
+            old = {k: os.environ.get(k) for k in env}
+            os.environ.update(env)
+            bad, red = [], []
+
+            def hook(L, names, step):
+                lay = (ctypes.c_uint32 * 22).in_dll(L, 'CT_LAYOUT')
+                g = lambda k, i: bytes((ctypes.c_ubyte * lay[i]).in_dll(L, k))
+                args = (g('CT_IN', 0), g('CT_OUT', 2), lay, g('CT_ST', 1))
+                bad.extend(x for x in check(*args, confs=('afc',), forced=True, cross=True) if x not in bad)
+                red.extend(x for x in check(*args, confs=('afc',), forced=True) if x not in red)
+            err = 0
+            try:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    conti.test(('afc',), seasons=seasons, seed=sd, L=L, hook=hook)
+            except AssertionError:
+                err = ctypes.c_uint32.in_dll(L, 'CT_SDRAW_ERR').value
+            finally:
+                for k, v in old.items():
+                    os.environ.pop(k) if v is None else os.environ.__setitem__(k, v)
+            print(f'acl2:groups{plus} seed {sd}: CT_SDRAW_ERR {err:#x}, cross field {len(bad)}, plain field {len(red)}')
+            if plus:
+                assert err & 0xFF == 5, f'cross force: no rc 5 halves (seed {sd}, ERR {err:#x})'
+                assert not bad, ('cross force: field violations with the exemption', bad[:3])
+            else:
+                assert err == 0, f'red twin: plain acl2:groups refused a draw (seed {sd}, ERR {err:#x})'
+    print('ctfield cross: all OK')
+
+
 if __name__ == '__main__':
     test_field()
+    test_field_cross()

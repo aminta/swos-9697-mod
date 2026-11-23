@@ -1712,6 +1712,32 @@ def sdraw_patch(p, ct_place):
     print(f'exe: conti group draws (4.2 P7) CT_SDRAW obj1+{cs[1]:#x} -> ct_place obj4+{ct_place[1]:#x}')
 
 
+ROOM_FLOOR = 512                        # (MC 23/11, 43-acladd: conti's obj1 band keeps >= 512 B free in every
+                                        #  language - 1,511 B left on IT after force_in's cross branch, +304 B)
+
+
+def room_check(end, limit, floor=ROOM_FLOOR):
+    """conti's obj1 band (spec + C + glue) ends at `end`; the build FAILs under `floor` B left to `limit`"""
+    assert limit - end >= floor, (f'conti: {limit - end} B left in its obj1 band, under the {floor} B floor (MC 23/11): '
+                                  f'ask MC for room', hex(end), hex(limit))
+    return limit - end
+
+
+def test_room_floor():
+    """the band floor and its red twin (MC 23/11): the measured IT room (1,511 B, 467d4c0) passes; the same band
+    with a fake +1,100 B of code (411 B left) FAILs; exactly the floor passes, one byte under FAILs"""
+    limit = 0xE3000
+    assert room_check(limit - 1511, limit) == 1511
+    for left in (1511 - 1100, ROOM_FLOOR - 1):
+        try:
+            room_check(limit - left, limit)
+        except AssertionError:
+            continue
+        raise AssertionError(f'conti room_check: {left} B left passed (the red twin must FAIL)')
+    assert room_check(limit - ROOM_FLOOR, limit) == ROOM_FLOOR
+    print('PASS: conti band floor 512 B (1,511 B ok; +1,100 B fake and floor - 1 FAIL)')
+
+
 def patch(p, at, limit, bss_at, area):
     """conti.c + its glue at obj1:at (..limit), .bss at obj2:bss_at; returns the code end. World 2026-27 only."""
     import re
@@ -1802,8 +1828,8 @@ def patch(p, at, limit, bss_at, area):
     code, fix = nasmcave.assemble(asm, glue, symbols)
     lab = nasmcave.labels(asm, glue, symbols)
     print(f'exe: conti spec obj1+{spec_at:#x} ({len(spec)} B), code obj1+{glue:#x} ({len(code)} B), '
-          f'{limit - glue - len(code)} B left to obj1+{limit:#x}')
-    assert glue + len(code) <= limit, hex(glue + len(code))
+          f'{limit - glue - len(code)} B left to obj1+{limit:#x} (floor {ROOM_FLOOR} B)')
+    room_check(glue + len(code), limit)
     p.put(1, glue, code)
     for off, tobj, toff in fix:
         cobj.add_ptr(p, glue + off, tobj, toff)
@@ -2442,6 +2468,8 @@ if __name__ == '__main__':
     import sys
     if sys.argv[1:2] == ['--test-sforce']:
         test_sdraw_force()
+    elif sys.argv[1:2] == ['--test-floor']:
+        test_room_floor()
     elif sys.argv[1:2] == ['--test-bound']:
         test_bound()
     elif sys.argv[1:2] == ['--test-goals']:

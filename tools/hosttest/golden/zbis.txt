@@ -1,6 +1,6 @@
 # zb_is (tools/zones.py BSKIP_ASM) run in Unicorn: tools/hosttest/tests/test_zbis_golden.py
-build REL42x5383 = 42-int 5383cdb release build
-exe ITALIAN.EXE md5 617d3c5a43e833fea78de37c6cfad6b2
+build REL43bqC = 42-int 2900c58 + BQ (b) release build (the 48 rows are the same as 4.2 REL42x5383)
+exe ITALIAN.EXE md5 7b06b20028b1a8a86e5018e3d11958ba
 # flags bq current -> dl
 0 0 0 0
 0 0 1 0

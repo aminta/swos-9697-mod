@@ -1,6 +1,7 @@
 """secflags (engine rules 4, sr_b_zone): the built exe's zones.py zb_is, run in Unicorn over every input, against the
 golden tools/hosttest/golden/zbis.txt that the engine's tests/rules/zone_check.c checks sr_b_zone with.
-- The exe: ZBIS_EXE_DIR (default c/REL42x5383/SWOS, the 4.2 release build of 42-int 5383cdb), every language there.
+- The exe: ZBIS_EXE_DIR, else the CURRENT build's fixture (fixroot HTO4, one language): zb_is follows the build (4.3 BQ (b) changed the SEC_BQ layout:
+  the 4.2 release build no longer has the 0xB2 mark this test reads; the 48 rows are unchanged), every language there.
 - zb_is is found by its first bytes (push esi / push ecx / xor edx, edx / mov esi, ZB / movzx ecx, byte [esi] / inc
   esi / jecxz) in any object; ZB, SEC_BQ and SEASONP are read from its own relocated operands, so nothing is
   transcribed: the asm decides.
@@ -20,8 +21,7 @@ sys.path.insert(0, TOOLS)
 sys.path.insert(0, os.path.join(HERE, '..'))
 
 ROOT = os.path.join(TOOLS, '..')
-EXE_DIR = os.environ.get('ZBIS_EXE_DIR') or os.path.join(ROOT, 'c', 'REL42x5383', 'SWOS')
-BUILD_KEY = os.environ.get('ZBIS_BUILD_KEY', 'REL42x5383 = 42-int 5383cdb release build')
+BUILD_KEY = os.environ.get('ZBIS_BUILD_KEY', 'REL43bqC = 42-int 2900c58 + BQ (b) release build (the 48 rows are the same as 4.2 REL42x5383)')
 GOLDEN = os.path.join(HERE, '..', 'golden', 'zbis.txt')
 LANGS = ('ITALIAN', 'ENGLISH', 'FRENCH', 'GERMAN')
 SIG = re.compile(rb'\x56\x51\x31\xd2\xbe(....)\x0f\xb6\x0e\x46\xe3', re.S)
@@ -123,8 +123,10 @@ def text(exe, out):
 
 
 def test_zbis_golden():
-    exes = [os.path.join(EXE_DIR, f'{l}.EXE') for l in LANGS if os.path.exists(os.path.join(EXE_DIR, f'{l}.EXE'))]
-    assert exes, f'no exe in {EXE_DIR}'
+    import fixroot
+    exe_dir = os.environ.get('ZBIS_EXE_DIR') or os.path.dirname(fixroot.fx('HTO4', 'SWOS', 'ITALIAN.EXE'))
+    exes = [os.path.join(exe_dir, f'{l}.EXE') for l in LANGS if os.path.exists(os.path.join(exe_dir, f'{l}.EXE'))]
+    assert exes, f'no exe in {exe_dir}'
     res = {e: run(e) for e in exes}
     first = res[exes[0]][0]
     for e, (o, where) in res.items():

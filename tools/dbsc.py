@@ -6,11 +6,17 @@ Step 1 - the entry: EditCustomTeamMenu's `call EditCustomTeam` -> dbs_menu:
     competition is dropped before the choice, so the main file can be read into DBO_BUF (no career copy lost);
   - DBS_MENU (the game's packed menu format, as usmenu): title, the game's EDIT CUSTOM TEAMS label (Q9) -> the game's
     EditCustomTeam, byte for byte (its own prompt then finds no competition); DATABASE -> the editor (step 2: for now
-    the menu again); RESET DATABASE (shown only when DBEDIT.EDT holds entries) -> the game's DoContinueAbortMenu
+    dbs_db); RESET DATABASE (shown only when DBEDIT.EDT holds entries) -> the game's DoContinueAbortMenu
     (reset / the game's ABORT, default ABORT) -> dbs_reset (empty file written + read back), lastLoadedExtNumber 255;
     ESCI (the game's localized EXIT text, competitionStatsMenu's) -> SetExitMenuFlag -> the main menu.
   Every choice leaves the menu first (dbs_go), then runs: no editor screen nested inside the choice menu.
-Also under the patcher's 'Original main menu' (Q7): the hook is not mainbtn's."""
+Also under the patcher's 'Original main menu' (Q7): the hook is not mainbtn's.
+
+Step 2 - DATABASE (dbs_db): EditCustomTeam's own picker set-up with our header DB_HDR, IMPORT's categories (D2 1, D3 1,
+D4 0: clubs + national teams), the game's EditTeamsCallback; ed_db (dbs_ed) 1 while it runs. Its club list = World
+2026-27's when the main menu's world setting is it (dbs_d0, chained ahead of mainbtn's mb_d0 on ChooseTeamsDialog's
+call; the 1996-97 setting and Europe 1984-85 -> the game's 1996-97 list, MC Q1). Exit: ed_db 0, DBO_SRC 0,
+lastLoadedExtNumber 255 (step 5 adds the SAVE / ABORT prompt; until then nothing is written)."""
 import os
 import re
 import struct
@@ -18,12 +24,32 @@ import struct
 LABELS = {}
 FLOOR = 512                                     # DBSC band: bytes left at link (as STARS / DBED)
 
-TEXTS = {                                       # (DATABASE, RESET DATABASE, the reset button, the prompt's two lines)
-    'it': (b'DATABASE', b'AZZERA DATABASE', b'AZZERA', b'LE MODIFICHE AL DATABASE', b'SARANNO CANCELLATE'),
-    'en': (b'DATABASE', b'RESET DATABASE', b'RESET', b'DATABASE CHANGES', b'WILL BE DELETED'),
-    'fr': (b'BASE DE DONNEES', b'RAZ BASE', b'RAZ', b'LES MODIFS DE LA BASE', b'SERONT EFFACEES'),
-    'de': (b'DATENBANK', b'DATENBANK ZURUECK', b'ZURUECK', b'DATENBANK-AENDERUNGEN', b'WERDEN GELOESCHT'),
+TEXTS = {                                       # (DATABASE, RESET DATABASE, the reset button, the prompt's two lines,
+    'it': (b'DATABASE', b'AZZERA DATABASE', b'AZZERA', b'LE MODIFICHE AL DATABASE', b'SARANNO CANCELLATE',   # the picker's
+           b'DATABASE - SCEGLI SQUADRA'),                                                                     # header)
+    'en': (b'DATABASE', b'RESET DATABASE', b'RESET', b'DATABASE CHANGES', b'WILL BE DELETED', b'DATABASE - SELECT TEAM'),
+    'fr': (b'BASE DE DONNEES', b'RAZ BASE', b'RAZ', b'LES MODIFS DE LA BASE', b'SERONT EFFACEES',
+           b'BASE - CHOISIR EQUIPE'),
+    'de': (b'DATENBANK', b'DATENBANK ZURUECK', b'ZURUECK', b'DATENBANK-AENDERUNGEN', b'WERDEN GELOESCHT',
+           b'DATENBANK - TEAM WAEHLEN'),
 }
+D0_ASM = r"""
+dbs_d0:                                 ; ChooseTeamsDialog's world choice (mainbtn's mb_d0 call site, chained ahead):
+    cmp dword [HDR], DB_HDR             ; the DATABASE picker's club list = World 2026-27's when the main menu's
+    jne MB_D0                           ; setting is it (or one the build lacks), else the game's 1996-97 list
+    mov byte [D0], 0FFh                 ; (Europe 1984-85 -> 1996-97, MC Q1; national teams: the game's list)
+    cmp word [TTYPE], 1
+    jne .r
+    push eax
+    movzx eax, byte [SETTING]
+    cmp eax, MAXW_
+    ja .w
+    test eax, eax
+    jnz .p
+.w: mov byte [D0], WID_
+.p: pop eax
+.r: ret
+"""
 BX, BW, BY, BDY = 52, 200, 60, 25               # the column (continueAbortMenu's 52..252), first y, step
 EX, EY, EW = 204, 185, 96                       # ESCI (fmtpage's page menus)
 
@@ -45,13 +71,15 @@ dbs_menu:                               ; EditCustomTeamMenu's `call EditCustomT
     cmp al, 1
     je .cust
     cmp al, 2
-    je .show                            ; (step 2: the editor)
+    je .db
     cmp al, 3
     je .reset
 .out:
     ret
 .cust:
     jmp EDITCUST
+.db:
+    jmp dbs_db
 .reset:
     mov dword [A0], TITLE
     mov dword [A1], RS_TXT
@@ -71,6 +99,22 @@ dbs_menu:                               ; EditCustomTeamMenu's `call EditCustomT
     mov byte [LASTEXT], 255             ; (as EditCustomTeam's exit: the team cache read again)
     jmp .show
 
+dbs_db:                                 ; step 2 - DATABASE: EditCustomTeam's picker with our header (the world list
+    mov byte [dbs_ed], 1                ; by the main menu's setting: dbs_d0), the game's EditTeamsCallback; every
+    mov word [NUMSEL], 0                ; exit clears ed_db, DBO_SRC 0 (the overlay read again at the next team read),
+    mov word [SAVECT], 0                ; lastLoadedExtNumber 255 (the game's team cache: no edit stays in memory;
+    mov dword [A0], DB_HDR              ; step 5: the SAVE / ABORT prompt before these)
+    mov dword [A1], EDITCB
+    mov word [D2], 1                    ; (clubs + national teams, no custom teams: IMPORT's D2 1 D3 1 D4 0)
+    mov word [D3], 1
+    mov word [D4], 0
+    call CHOOSE_TD
+    mov byte [dbs_ed], 0
+    mov byte [DBO_SRC], 0
+    mov byte [LASTEXT], 255
+    ret
+
+DBS_D0
 dbs_init:                               ; onInit: DBEDIT.EDT read; RESET DATABASE only with entries (links follow)
     pushad
     push es
@@ -111,6 +155,7 @@ dbs_c3: mov byte [dbs_go], 3
     jmp SETEXIT
 
 dbs_go: db 0
+dbs_ed: db 0                            ; ed_db: 1 while the DATABASE editor runs (steps 3-5 read it)
 dbs_hid: db 0
 align 4
 DBS_MENU:                               ; 0 title, 1 EDIT CUSTOM TEAMS, 2 DATABASE, 3 RESET DATABASE, 4 ESCI
@@ -166,7 +211,13 @@ def sites(p):
     assert len(se) == 1, ('dbsc: SetExitMenuFlag', [hex(x) for x in se])
     se = se.pop()
     assert c[se:se + 3] == b'\x66\xc7\x05' and c[se + 7:se + 10] == b'\x01\x00\xc3', ('dbsc: SetExitMenuFlag body', c[se:se + 10].hex())  # (mov word [g_exitMenu], 1 / ret)
-    return call, dict(SETEXIT=(1, se), CALC=(1, cl.pop()), A0=a0, A1=a1, A2=a2, A3=a3, D0=d0, TITLE=title, CCAP=ccap, DOCAM=docam, ABORT_T=abort,
+    b = c[ect:ect + 0x60]                               # the picker's set-up (EditCustomTeam +21..+91)
+    assert (b[21:24], b[30:33], b[39:41], b[49:51], b[59:62], b[68:71], b[77:80], b[86:87]) == \
+        (b'\x66\xc7\x05', b'\x66\xc7\x05', b'\xc7\x05', b'\xc7\x05', b'\x66\xc7\x05', b'\x66\xc7\x05', b'\x66\xc7\x05', b'\xe8') \
+        and fx[ect + 41] == a0 and fx[ect + 51] == a1 and b[84:86] == b'\x01\x00', 'dbsc: EditCustomTeam picker set-up'
+    pick = dict(NUMSEL=fx[ect + 24], SAVECT=fx[ect + 33], EDITCB=fx[ect + 55], D2=fx[ect + 62], D3=fx[ect + 71],
+                D4=fx[ect + 80], CHOOSE_TD=(1, ect + 91 + struct.unpack_from('<i', c, ect + 87)[0]))
+    return call, dict(pick, SETEXIT=(1, se), CALC=(1, cl.pop()), A0=a0, A1=a1, A2=a2, A3=a3, D0=d0, TITLE=title, CCAP=ccap, DOCAM=docam, ABORT_T=abort,
                       LASTEXT=last, EDITCUST=(1, ect))
 
 
@@ -210,8 +261,14 @@ def patch(p, lang):
             '    dw 8, 0', '    dd EXIT_T', '    dw 13', '    dd dbs_c0', '    dw 0']
     pad = lambda s: s.center(33).encode() if isinstance(s, str) else s.decode().center(33).encode()
     data = [f'DB_T: {_str(t[0])}', f'RS_T: {_str(t[1])}', f'RS_BTN: {_str(t[2])}',
-            f'RS_TXT: db 2', f'    {_str(pad(t[3]))}', f'    {_str(pad(t[4]))}']
-    src = nasmcave.sub(ASM, 'DBS_BUTTONS\n', '\n'.join(btn) + '\n')
+            f'DB_HDR: {_str(t[5])}', f'RS_TXT: db 2', f'    {_str(pad(t[3]))}', f'    {_str(pad(t[4]))}']
+    import mainbtn
+    ch = mainbtn.CHOOSE[0]                              # (no world in the build: no mainbtn, the game's picker as it is)
+    src = nasmcave.sub(ASM, 'DBS_D0\n', D0_ASM if ch else '')
+    if ch:
+        sym.update(HDR=ch['HDR'], MB_D0=ch['d0'], TTYPE=ch['TTYPE'], SETTING=mainbtn.SETTING[0], MAXW_=(0, ch['MAXW']),
+                   WID_=(0, ch['WID']))
+    src = nasmcave.sub(src, 'DBS_BUTTONS\n', '\n'.join(btn) + '\n')
     src = nasmcave.sub(src, 'DBS_DATA\n', '\n'.join(data) + '\n')
     site, _, _, show, _ = fmtpage.locate(p)            # (the competition view's STAT: A6, ShowMenu, and its EXIT entry -
     fx1 = {s: (t, o) for so, s, _, t, o, *_r in p.le.fixups() if so == 1}   # the game's own localized EXIT text +
@@ -224,7 +281,7 @@ def patch(p, lang):
     assert mobj == 2 and len(ents) == 5, ('dbsc: competitionStatsMenu', ents)
     fx2 = {o: (t_obj, t_off) for s_obj, o, _, t_obj, t_off, *_r in p.le.fixups() if s_obj == 2 and moff <= o < mend}
     sym.update(A6=a6, SHOW_MENU=(1, show), EXIT_T=fx2[ents[4][0] + 22],
-               DBS_LOAD=syms['dbs_load'][:2], DBS_RESET=syms['dbs_reset'][:2])
+               DBO_SRC=swe.LABELS['DBO_SRC'], DBS_LOAD=syms['dbs_load'][:2], DBS_RESET=syms['dbs_reset'][:2])
     code, fix, rel = nasmcave.assemble_obj(src, gat, sym, 4)
     lab = nasmcave.labels(src, gat, sym)
     end = gat + len(code)
@@ -238,8 +295,15 @@ def patch(p, lang):
     if p.rel_target(1, call + 1):
         p.remove(1, call + 1)
     p.branch(1, call, 0xE8, 4, lab['dbs_menu'])
+    if ch:                                              # (mainbtn's 7-byte call site: call mb_d0 + 2 nops)
+        cs = ch['cs']
+        assert p.get(1, cs, 1) == b'\xe8' and p.call_target(1, cs) == ch['d0'], 'dbsc: mb_d0 call site'
+        if p.rel_target(1, cs + 1):
+            p.remove(1, cs + 1)
+        p.branch(1, cs, 0xE8, 4, lab['dbs_d0'], n=7)
     LABELS.clear()
     LABELS.update(syms, **{k: (4, v) for k, v in lab.items()})
     print(f'exe: DB editor screen (4.3, DBSC=1) step 1: obj4+{at:#x}..{end:#x} (C {c_end - at} B, glue {len(code)} B, '
-          f'{lim - end} B left in DBSC); EditCustomTeamMenu obj1+{call:#x} -> dbs_menu')
+          f'{lim - end} B left in DBSC); EditCustomTeamMenu obj1+{call:#x} -> dbs_menu'
+          + (f'; ChooseTeamsDialog obj1+{ch["cs"]:#x} -> dbs_d0 (then mb_d0)' if ch else '; no world: the game\'s picker'))
     return end

@@ -7470,6 +7470,125 @@ def dbsc_menu():
     return not errs, '; '.join(errs + notes)
 
 
+@scenario
+def dbsc_pick():
+    """4.3 DB editor SCREEN step 2 (dbsc.py dbs_db; DBSC=1 builds): EDIT CUSTOM TEAMS > DATABASE opens the game's team
+    picker with the DATABASE header, club + national categories (no custom teams); SQUADRE CLUB > EUROPA > ITALIA >
+    SERIE A > LAZIO opens the game's editor on LAZIO as the database has it - DBEDIT.EDT's overlay applied (dbedit_fixture:
+    slot 2 named DBX NOMETEST, slot 5's skills + price); OK, the picker's ESCI: the main menu, DBEDIT.EDT unchanged,
+    no CUSTOMS.EDT written. (World list: dbsc_pick_world, a release dir.)"""
+    b = ui_dir(os.environ.get('DBSC_BUILD')) or build('dbsc1', env={'DBEDIT': '1', 'DBSC': '1'})
+    D, rec, good, other = dbedit_fixture(b)
+    f = os.path.join(WORK, 'saves', 'DBSC_good.EDT')
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    open(f, 'wb').write(good)
+    want = D.apply(b'\0\1' + rec, 0, D.read(good)[1])[0][2:]
+    errs, notes = [], []
+    lab = et_label('edit')
+    with Session('dbsc_pick', b, {'DBEDIT.EDT': f}, 'dump:3', 300) as s:
+        s.wait()
+        cust0 = os.path.exists(os.path.join(s.result.game, 'CUSTOMS.EDT'))
+        cm0 = os.path.getmtime(os.path.join(s.result.game, 'CUSTOMS.EDT')) if cust0 else None
+        press(s, s.screen(), lab, 2, exact=False)
+        for _ in range(4):
+            if 'DATABASE' in s.screen().texts():
+                break
+            s.send('dump:1')
+        press(s, s.screen(), 'DATABASE', 3)
+        scr = s.screen()
+        s.shot('categories')
+        t = scr.texts()
+        check(any('DATABASE' in x for x in t), f'(1) no DATABASE header {t}', errs)
+        check(not any(x.startswith('SQUADRE ORIG') or x.startswith('SQUADRE MODIF') for x, inv in
+                      ((e[1] or '', e[2]) for e in scr.entries) if not inv), f'(1) custom teams offered {scr}', errs)
+        for x in ('SQUADRE CLUB', 'EUROPA', 'ITALIA', 'SERIE A', 'LAZIO'):
+            if press(s, s.screen(), x, 3) is None:
+                errs.append(f'(2) {x} not reached ({s.screen()})')
+                break
+        for _ in range(4):
+            if et_editor(s):
+                break
+            s.send('dump:1')
+        if et_editor(s):
+            s.shot('editor')
+            d, pl = et_team(s)
+            fld = lambda r_, k: (r_[76 + 38 * k + 3:76 + 38 * k + 26], r_[76 + 38 * k + 28:76 + 38 * k + 33])
+            bad = [k for k in range(16) if fld(d, k) != fld(want, k)]
+            check(not bad, f'(2) players {bad} not as the database has them: {[fld(d, k) for k in bad]}', errs)
+            notes.append('editor on LAZIO with the overlay')
+            press(s, s.screen(), 21, 3)                  # OK (the game's: back to the picker)
+        else:
+            errs.append(f'(2) the editor not reached ({s.screen()})')
+        for _ in range(8):                               # the picker's ESCI back to the main menu
+            scr = s.screen()
+            if scr.find(lab, exact=False) is not None and 'DATABASE' not in scr.texts() and \
+                    not any('DATABASE' in x for x in scr.texts()):
+                break
+            if scr.find('ESCI') is not None:
+                press(s, scr, 'ESCI', 2)
+            else:
+                s.send('esc dump:2')
+        check(s.screen().find(lab, exact=False) is not None, f'(3) not back on the main menu ({s.screen()})', errs)
+        g = s.result.game
+        check(open(os.path.join(g, 'DBEDIT.EDT'), 'rb').read() == good, '(3) DBEDIT.EDT changed', errs)
+        p_ = os.path.join(g, 'CUSTOMS.EDT')
+        check((os.path.getmtime(p_) if os.path.exists(p_) else None) == cm0, '(3) CUSTOMS.EDT written', errs)
+    return not errs, '; '.join(errs + notes)
+
+
+@scenario
+def dbsc_pick_world():
+    """4.3 DB editor SCREEN step 2, the world (dbsc.py dbs_d0; DBSC_BUILD = a DBSC=1 release dir): the DATABASE picker's
+    club list follows the main menu's world setting - (1) World 2026-27: its list (imp_world: the world's continents
+    order); (2) Europe 1984-85: the game's 1996-97 list (MC Q1); (3) 1996-97: the game's list; (4) national teams under
+    World 2026-27: the game's list (not the world's). Each back to the main menu by ESCI."""
+    b = ui_dir(os.environ.get('DBSC_BUILD'))
+    if not b or not os.path.isdir(b):
+        return True, 'SKIP: DBSC_BUILD not set'
+    errs, notes = [], []
+    lab = et_label('edit')
+
+    def top(s, cat):
+        press(s, s.screen(), lab, 2, exact=False)
+        for _ in range(4):
+            if 'DATABASE' in s.screen().texts():
+                break
+            s.send('dump:1')
+        press(s, s.screen(), 'DATABASE', 3)
+        scr = s.screen()
+        ce = next((i for i, t, inv, _ in scr.entries if t and cat in t and not inv), None)
+        if ce is None:
+            errs.append(f'{cat}: no category ({scr})')
+            return []
+        press(s, scr, ce, 3)
+        t = s.screen().texts()
+        for _ in range(8):
+            scr = s.screen()
+            if lab in scr.texts() and not any('DATABASE' in x for x in scr.texts()):   # (the main menu)
+                break
+            x = next((x for x in ('ESCI', 'ABBANDONA') if scr.find(x) is not None), None)   # (the picker's: ABBANDONA)
+            if x and press(s, scr, x, 2) is None:
+                s.send('down ' * 8 + 'dump:1')           # (press finds no path to the list's ABBANDONA; DOWN from
+                s.send('fire dump:2')                    #  OCEANIA reaches it - the player's way)
+            elif not x:
+                s.send('esc dump:2')
+        return t
+
+    with Session('dbsc_pick_world', b, {}, 'dump:3', 400) as s:
+        s.wait()
+        for w, cat, want, tag in ((0, 'CLUB', True, '(1) 2026-27 clubs'), (2, 'CLUB', False, '(2) 1984-85 clubs'),
+                                  (1, 'CLUB', False, '(3) 1996-97 clubs'), (0, 'NAZ', False, '(4) 2026-27 nationals')):
+            set_world(s, w)
+            t = top(s, cat)
+            if t:
+                got = imp_world(t) if cat == 'CLUB' else ('SUDAMERICA' in t and 'NORDAMERICA' in t and
+                                                          t.index('SUDAMERICA') < t.index('NORDAMERICA'))
+                check(got == want, f'{tag}: world list {got} (want {want}): {t[:10]}', errs)
+                notes.append(f'{tag} ok' if got == want else '')
+        s.shot('end')
+    return not errs, '; '.join(errs + [n for n in notes if n])
+
+
 def dbedit_fixture(b):
     """(dbedit_load / dbedit_career) LAZIO's record in b's TEAM.020 + two overlays on it: good (slot 2 renamed, slot 5's
     skills + price, slot 7 a guard miss) and other (slot 2 renamed differently)."""

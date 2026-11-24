@@ -6,9 +6,9 @@ and test_dbovl_link's shim for the game's variables.
   DBO_N, the result (the team's entries) == Py; dbs_chg set exactly when the bytes changed;
 - the page == the pristine record (RESET TEAM): the team's entries removed, the others kept;
 - the world of the file just read: tmw5 -> world 1 entries; a 1984-85 load (base world 4) -> -8, DBO_BUF untouched;
-- the cap: 384 entries of other teams + 1 edit -> -11 (DBO_E_CAP), DBO_BUF / DBO_N untouched; an edit that replaces one
-  of the team's own entries at 384 -> fits;
-- DBO_N 0 with garbage in DBO_BUF (no / a refused file) -> a fresh format 2 file of the team's entries."""
+- the cap: 2048 entries of other teams + 1 edit -> -11 (DBO_E_CAP), DBO_BUF / DBO_N untouched; an edit that replaces one
+  of the team's own entries at 2048 -> fits;
+- DBO_N 0 with garbage in DBO_BUF (no / a refused file) -> a fresh format 3 file of the team's entries (lineage 0)."""
 import ctypes, os, random, struct, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -29,7 +29,7 @@ def _lib(basew):
     open(os.path.join(d, 'shim.c'), 'w').write('#include <stdint.h>\n#include <stdio.h>\n' + LK.SHIM + FRENAME)
     out = os.path.join(d, 'l.so')
     subprocess.check_call(['cc', '-O2', '-shared', '-fPIC', '-Wall', '-DDBO_EXE', '-DDBO_HOST', '-DDBO_WTPHYS',
-                           '-DDBO_BUF_SZ=16912', f'-DDBO_BASEW={basew}', '-o', out, os.path.join(TOOLS, 'dbovl.c'),
+                           '-DDBO_BUF_SZ=90136', f'-DDBO_BASEW={basew}', '-o', out, os.path.join(TOOLS, 'dbovl.c'),
                            os.path.join(TOOLS, 'dbsc.c'), os.path.join(d, 'shim.c')])
     L = ctypes.CDLL(out)
     L.dbs_okdiff.restype = ctypes.c_int32
@@ -80,7 +80,7 @@ def _entries_other(r, n, avoid):
 
 
 def _run(L, ovl, n, page, raw, name=b'data/team.nnn'):
-    buf = (ctypes.c_uint8 * 16912).in_dll(L, 'DBO_BUF')
+    buf = (ctypes.c_uint8 * 90136).in_dll(L, 'DBO_BUF')
     ctypes.memmove(buf, ovl, len(ovl))
     ctypes.c_uint16.in_dll(L, 'DBO_N').value = n
     ctypes.c_uint8.in_dll(L, 'dbs_chg').value = 0
@@ -126,19 +126,19 @@ def test_dbsc_okdiff():
     raw = _team(r, 7, 7)
     page = bytearray(raw)
     page[76 + 38 * 5 + 30] ^= 1
-    full = D.pack(_entries_other(r, 384, (0, 7, 7)))
-    rc, nn, buf, chg = _run(L, full, 384, page, raw)
-    if (rc, nn, buf[:len(full)], chg) != (-11, 384, full, 0):
+    full = D.pack(_entries_other(r, D.CAP, (0, 7, 7)))
+    rc, nn, buf, chg = _run(L, full, D.CAP, page, raw)
+    if (rc, nn, buf[:len(full)], chg) != (-11, D.CAP, full, 0):
         bad.append(f'cap: rc {rc} n {nn} untouched {buf[:len(full)] == full}')
-    own = D.merge(_entries_other(r, 383, (0, 7, 7)), D.diff(raw, page, 0, 7, 7), 0, 7, 7)
+    own = D.merge(_entries_other(r, D.CAP - 1, (0, 7, 7)), D.diff(raw, page, 0, 7, 7), 0, 7, 7)
     page2 = bytearray(page)
     page2[76 + 38 * 5 + 31] ^= 1
     want = D.pack(D.merge(own, D.diff(raw, page2, 0, 7, 7), 0, 7, 7))
-    rc, nn, buf, chg = _run(L, D.pack(own), 384, page2, raw)
-    if (rc, nn, buf[:len(want)]) != (1, 384, want):
+    rc, nn, buf, chg = _run(L, D.pack(own), D.CAP, page2, raw)
+    if (rc, nn, buf[:len(want)]) != (1, D.CAP, want):
         bad.append(f'cap, own entry replaced: rc {rc} n {nn} bytes ok {buf[:len(want)] == want}')
     # DBO_N 0 over garbage
-    garbage = bytes(r.randrange(256) for _ in range(16 + 44 * 3))
+    garbage = bytes(r.randrange(256) for _ in range(D.HDR + 44 * 3))   # (+16..+23 too: no lineage taken from it)
     want = D.pack(D.diff(raw, page, 0, 7, 7))
     rc, nn, buf, chg = _run(L, garbage, 0, page, raw)
     if (rc, nn, buf[:len(want)], chg) != (1, 1, want, 1):
@@ -146,8 +146,8 @@ def test_dbsc_okdiff():
     if bad:
         return False, '; '.join(bad)
     return True, (f'400 teams: C == dbedit.merge(diff) packed ({ents} entries, {resets} resets removing the team\'s '
-                  f'entries); 1984-85 -> -8 untouched; cap 384 + 1 -> -11 untouched, own entry replaced at 384 fits; '
-                  f'DBO_N 0 over garbage -> a fresh format 2 file')
+                  f'entries); 1984-85 -> -8 untouched; cap 2048 + 1 -> -11 untouched, own entry replaced at 2048 fits; '
+                  f'DBO_N 0 over garbage -> a fresh format 3 file (lineage 0)')
 
 
 def _grp(r):
@@ -253,7 +253,7 @@ def test_dbsc_save():
     DBEDIT.EDT == header + n entries byte for byte, rc 0, dbs_chg 0, DBO_BUF untouched; (2) a refused DBEDIT.EDT at the
     editor start (dbs_bad): its bytes kept as DBEDIT.BAD, the new file written; (3) the write fails (DBEDIT.EDT a
     directory): rc 13, dbs_chg still 1, DBO_BUF / DBO_N kept (the overlay stays in memory); (4) an empty overlay
-    (n 0): a 16-B file."""
+    (n 0): a 24-B format 3 file."""
     L = _lib(5)
     L.dbs_save.restype = ctypes.c_int32
     r = random.Random(4345)
@@ -266,7 +266,7 @@ def test_dbsc_save():
         page = bytearray(raw)
         page[76 + 38 * 4 + 30] ^= 1
         rc, nn, buf, chg = _run(L, b'', 0, page, raw)
-        want = buf[:16 + 44 * nn]
+        want = buf[:D.HDR + 44 * nn]
         ctypes.c_uint8.in_dll(L, 'dbs_chg').value = 1
         rc = L.dbs_save()
         got = open('DBEDIT.EDT', 'rb').read()
@@ -288,8 +288,8 @@ def test_dbsc_save():
                 != (13, 1, True, nn):
             bad.append(f'(3) rc {rc} chg {ctypes.c_uint8.in_dll(L, "dbs_chg").value} kept {after == before}')
         os.rmdir('DBEDIT.EDT')
-        e = bytes([68, 66, 79, 86, 2, 0, 0, 0, 16, 0, 0, 0, 0xC5, 0x9D, 0x1C, 0x81])
-        ctypes.memmove((ctypes.c_uint8 * 16).in_dll(L, 'DBO_BUF'), e, 16)
+        e = D.pack([])
+        ctypes.memmove((ctypes.c_uint8 * len(e)).in_dll(L, 'DBO_BUF'), e, len(e))
         ctypes.c_uint16.in_dll(L, 'DBO_N').value = 0
         rc = L.dbs_save()
         if (rc, open('DBEDIT.EDT', 'rb').read()) != (0, e):
@@ -299,9 +299,220 @@ def test_dbsc_save():
     if bad:
         return False, '; '.join(bad)
     return True, (f'SAVE: DBEDIT.EDT == DBO_BUF ({nn} entries), dbs_chg 0; a refused file kept as DBEDIT.BAD; a failed '
-                  f'write -> 13, the overlay kept in memory, dbs_chg 1; n 0 -> the 16-B file')
+                  f'write -> 13, the overlay kept in memory, dbs_chg 1; n 0 -> the 24-B format 3 file')
 
 
 if __name__ == '__main__':
     print(test_dbsc_okdiff())
     print(test_dbsc_posnext())
+
+
+def _pidmap(locs, nret=0, lineage=0xA5A5A5A5, ver=3, world=5, fmt=1):
+    body = b''.join(struct.pack('<I', l)[:3] for l in locs) + bytes(41 * nret)
+    return (b'PIDM' + bytes((fmt, world)) + bytes(2) + struct.pack('<IHHIII', lineage, ver, 0, len(locs), nret, D.fnv(body))
+            + bytes(4) + body)
+
+
+def test_dbsc_pids():
+    """format 3 (dbsc-format3.md): OK on a World 2026-27 club takes each edited slot's pid from PIDMAP.W5 (loc = file
+    code << 16 | ordinal << 5 | slot; LOC_NOBORN taken off; retired 0xFFFFFF skipped) and the header's lineage / pver
+    from it. Red twins: a 1996-97 club, no PIDMAP, a PIDMAP of another world -> pid 0xFFFFFFFF, lineage 0."""
+    r = random.Random(77)
+    L = _lib(5)
+    L.dbs_pids.restype = ctypes.c_int32
+    f, o = 120, 4
+    want = {}
+    locs = []
+    for pid in range(400):
+        roll = r.random()
+        if roll < 0.15:
+            locs.append(0xFFFFFF)
+        else:
+            ff, oo, ss = (r.randrange(118), r.randrange(40), r.randrange(30))
+            locs.append(ff << 16 | oo << 5 | ss)
+    slots = list(range(16))
+    r.shuffle(slots)
+    for s in slots:                                     # the club's 16 records at random pids (none twice)
+        pid = r.randrange(400)
+        while pid in want.values() or (locs[pid] != 0xFFFFFF and (locs[pid] >> 16, locs[pid] >> 5 & 0xFF) == (f - 101, o)):
+            pid = r.randrange(400)
+        want[s] = pid
+        locs[pid] = (f - 101) << 16 | o << 5 | s | (0x8000 if s % 5 == 0 else 0)
+    for pid in range(400):                              # (no other pid on the club's slots)
+        if pid not in want.values() and locs[pid] != 0xFFFFFF and (locs[pid] >> 16, locs[pid] >> 5 & 0x3FF & 0xFF) == (f - 101, o):
+            locs[pid] = 0xFFFFFF
+    raw = _team(r, f, o)
+    page = bytearray(raw)
+    edited = [1, 5, 10, 15]
+    for k in edited:
+        page[76 + 38 * k + 28] ^= 0x11
+    d = tempfile.mkdtemp(prefix='dbpid')
+    cwd = os.getcwd()
+    bad = []
+    try:
+        os.chdir(d)
+        cases = (('tmw5, PIDMAP', b'data/tmw5.120', _pidmap(locs), True),
+                 ('1996-97 club', b'data/team.120', _pidmap(locs), False),
+                 ('no PIDMAP', b'data/tmw5.120', None, False),
+                 ('PIDMAP of world 4', b'data/tmw5.120', _pidmap(locs, world=4), False))
+        for tag, name, pm, has in cases:
+            if os.path.exists('data\\pidmap.w5'):
+                os.remove('data\\pidmap.w5')
+            if pm:
+                open('data\\pidmap.w5', 'wb').write(pm)
+            rc, nn, buf, chg = _run(L, bytes(24), 0, page, raw, name)
+            if rc != len(edited):
+                bad.append(f'{tag}: rc {rc}')
+                continue
+            got = {buf[24 + 44 * j + 3]: struct.unpack_from('<I', buf, 24 + 44 * j + 4)[0] for j in range(nn)}
+            exp = {k: (want[k] if has else 0xFFFFFFFF) for k in edited}
+            lv = struct.unpack_from('<IH', buf, 16)
+            if got != exp:
+                bad.append(f'{tag}: pids {got} != {exp}')
+            if lv != ((0xA5A5A5A5, 3) if has else (0, 0)):
+                bad.append(f'{tag}: lineage / pver {lv}')
+            if buf[4] != 3 or struct.unpack_from('<I', buf, 8)[0] != 24 + 44 * nn:
+                bad.append(f'{tag}: header fmt {buf[4]} len {struct.unpack_from("<I", buf, 8)[0]}')
+    finally:
+        os.chdir(cwd)
+    if bad:
+        return False, '; '.join(bad)
+    return True, (f'World 2026-27 club: {len(edited)} edited slots -> their PIDMAP pids (NOBORN taken off, '
+                  f'{locs.count(0xFFFFFF)} retired skipped), header lineage / pver = PIDMAP\'s; red twins: 1996-97 club, no '
+                  f'PIDMAP, world-4 PIDMAP -> pid none, lineage 0')
+
+
+def test_dbsc_io():
+    """EXPORT / IMPORT REPLACE / MERGE (dbsc-export.md): C (dbs_export / dbs_import) == a Python model on 300 random
+    pairs (current DBEDIT.EDT x an imported NAME.EDT of format 1 / 2 / 3): REPLACE = the file's entries + lineage; MERGE
+    = per key, the file wins, lineage = the current file's (the file's when the current is empty); DBEDIT.EDT written ==
+    DBO_BUF. Refusals leave DBO_BUF + DBEDIT.EDT byte-identical: each crafted bad file (magic, format 4, pad, length,
+    count, hash, order, mask, one byte too long), the editor's own name (DBEDIT.EDT), a MERGE past 2048 (-11, refused
+    whole); EXPORT: the bytes == DBO_BUF, DBEDIT / CUSTOMS refused (-2), a refused DBEDIT.EDT (dbs_bad) -> -1."""
+    r = random.Random(2411)
+    L = _lib(5)
+    for fn in ('dbs_export', 'dbs_import', 'dbs_load'):
+        getattr(L, fn).restype = ctypes.c_int32
+    sel = (ctypes.c_char * 80).in_dll(L, 'SELNAME')
+    buf = (ctypes.c_uint8 * 90136).in_dll(L, 'DBO_BUF')
+    N = lambda: ctypes.c_uint16.in_dll(L, 'DBO_N').value          # noqa: E731
+
+    def ents(n, pool=None):
+        es, seen = [], set()
+        while len(es) < n:
+            e = dict(world=r.randrange(2), file=r.choice(pool or [r.randrange(256)]), ordinal=r.randrange(6),
+                     slot=r.randrange(16), pid=r.choice([D.NONE_PID, r.randrange(1 << 32)]), guard=r.randrange(1 << 32),
+                     mask=r.choice([1, 2, 3, 4, 7]), name=b'AB', skills=bytes(r.randrange(256) for _ in range(4)),
+                     price=r.randrange(256), pos=0)
+            if e['mask'] & 4:
+                e['pos'] = r.randrange(1, 8)
+            if D.key(e) not in seen:
+                seen.add(D.key(e))
+                es.append(e)
+        return es
+
+    def old(f3, fmt):
+        body = f3[D.HDR:]
+        return b'DBOV' + struct.pack('<HHII', fmt, len(body) // D.ENT, D.HDR12 + len(body), D.fnv(body)) + body
+
+    def setup(cur):
+        open('DBEDIT.EDT', 'wb').write(cur)
+        rc = L.dbs_load()
+        return rc
+
+    d = tempfile.mkdtemp(prefix='dbio')
+    cwd = os.getcwd()
+    bad, stats = [], [0, 0, 0]
+    try:
+        os.chdir(d)
+        for it in range(300):
+            pool = [r.randrange(256) for _ in range(3)]
+            cur_e = ents(r.randrange(0, 30), pool)
+            cur = D.pack(cur_e, lineage=r.choice([0, 0x11]), pver=r.choice([0, 2]))
+            imp_e = [dict(e) for e in ents(r.randrange(0, 30), pool)]
+            fmt = r.choice([1, 2, 3, 3])
+            if fmt == 1:
+                imp_e = [dict(e, mask=e['mask'] & 3 or 1, pos=0) for e in imp_e]
+            imp3 = D.pack(imp_e, lineage=0x22, pver=5)
+            imp = imp3 if fmt == 3 else old(imp3, fmt)
+            open('MYDB.EDT', 'wb').write(imp)
+            merge = it % 2
+            setup(cur)
+            sel.value = b'MYDB.EDT'
+            rc = L.dbs_import(merge)
+            if merge:
+                m = {D.key(e): e for e in cur_e}
+                m.update({D.key(e): e for e in imp_e})
+                lv = D.lineage(cur) if cur_e else ((0x22, 5) if fmt == 3 else (0, 0))
+                want = D.pack(list(m.values()), *lv)
+            else:
+                want = D.pack(imp_e, *((0x22, 5) if fmt == 3 else (0, 0)))
+            disk = open('DBEDIT.EDT', 'rb').read()
+            if rc != 0 or disk != want or bytes(buf[:len(want)]) != want or N() != (len(want) - D.HDR) // D.ENT:
+                bad.append(f'it {it} merge {merge} fmt {fmt}: rc {rc} disk ok {disk == want} buf ok {bytes(buf[:len(want)]) == want}')
+                break
+            stats[merge] += 1
+        # refusals: DBO_BUF + DBEDIT.EDT untouched
+        cur = D.pack(ents(20, [7, 8]))
+        good = D.pack(ents(5, [7, 9]))
+        crafted = {'magic': b'XBOV' + good[4:], 'format 4': good[:4] + b'\4' + good[5:], 'pad': good[:22] + b'\1' + good[23:],
+                   'length': good[:8] + struct.pack('<I', len(good) + 44) + good[12:], 'count': good[:6] + b'\x09' + good[7:],
+                   'hash': good[:-1] + bytes([good[-1] ^ 1]), 'too long': good + b'\0',
+                   'order': _swap(good), 'mask': _mask0(good)}
+        for tag, f in crafted.items():
+            for merge in (0, 1):
+                setup(cur)
+                before = bytes(buf[:len(cur)])
+                open('MYDB.EDT', 'wb').write(f)
+                sel.value = b'MYDB.EDT'
+                rc = L.dbs_import(merge)
+                if rc != -1 or open('DBEDIT.EDT', 'rb').read() != cur or bytes(buf[:len(cur)]) != before or N() != 20:
+                    bad.append(f'{tag} merge {merge}: rc {rc}')
+            stats[2] += 1
+        setup(cur)
+        for nm in (b'DBEDIT.EDT', b'customs.edt', b'C:\\SWOS\\CUSTOMS.EDT'):   # (CUSTOMS.EDT: the game's custom teams)
+            sel.value = nm
+            if L.dbs_import(0) != -2 or L.dbs_export() != -2:
+                bad.append(f'reserved name {nm} not refused')
+        for nm in (b'DBEDITX.EDT', b'CUSTOM.EDT'):
+            sel.value = nm
+            if L.dbs_export() == -2:
+                bad.append(f'{nm} refused as reserved')
+        big = D.pack(ents(2040, list(range(30, 60))))
+        setup(big)
+        open('MYDB.EDT', 'wb').write(D.pack(ents(20, list(range(100, 110)))))
+        sel.value = b'MYDB.EDT'
+        rc = L.dbs_import(1)
+        if rc != -11 or open('DBEDIT.EDT', 'rb').read() != big or N() != 2040:
+            bad.append(f'merge over the cap: rc {rc} n {N()}')
+        setup(cur)
+        sel.value = b'OUT.EDT'
+        rc = L.dbs_export()
+        if rc != 0 or open('OUT.EDT', 'rb').read() != cur:
+            bad.append(f'export: rc {rc}')
+        open('DBEDIT.EDT', 'wb').write(b'JUNKJUNKJUNKJUNKJUNK')
+        L.dbs_load()
+        if L.dbs_export() != -1:
+            bad.append('export of a refused DBEDIT.EDT not refused')
+    finally:
+        os.chdir(cwd)
+    if bad:
+        return False, '; '.join(bad)
+    return True, (f'{stats[0]} REPLACE + {stats[1]} MERGE (formats 1/2/3): DBEDIT.EDT == DBO_BUF == the Python model; '
+                  f'{stats[2]} bad files x REPLACE/MERGE refused, nothing changed; own name -2; MERGE past 2048 -11; '
+                  f'EXPORT == DBO_BUF, refused DBEDIT.EDT -> -1')
+
+
+def _swap(f):
+    b = bytearray(f)
+    H = D.HDR
+    b[H:H + 44], b[H + 44:H + 88] = b[H + 44:H + 88], b[H:H + 44]
+    struct.pack_into('<I', b, 12, D.fnv(bytes(b[H:])))
+    return bytes(b)
+
+
+def _mask0(f):
+    b = bytearray(f)
+    b[D.HDR + 12] = 0
+    struct.pack_into('<I', b, 12, D.fnv(bytes(b[D.HDR:])))
+    return bytes(b)

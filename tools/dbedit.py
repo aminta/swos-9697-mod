@@ -2,19 +2,21 @@
 (Difficoltà; format = internal/handoff/dbedit-screen-43.md section 5 with MC's 23/11 rulings section 11 + section 13).
 Used by the host tests (tools/hosttest/tests/test_dbedit.py), the harness checks and the patcher test.
 
-    pack(entries)                    -> bytes          (sorted + unique entries -> a whole file)
+    pack(entries, lineage=0, pver=0) -> bytes          (sorted + unique entries -> a whole format 3 file)
     read(data)                       -> (rc, entries)  (every refusal -> (code, []): never a partial overlay)
     apply(team, world, entries)      -> (team', miss)  (one team file's bytes; entries of other worlds / files skipped)
     diff(pristine, edited, world, f, o, pids=None) -> entries   (the OK diff of one team, slot by slot)
     guard(player)                    -> u32            (FNV-1a over the ORIGINAL nationality +0 and name +3..+24)
 
-File (little-endian): header 16 B = 'DBOV', u16 format 2 (format 1 read, mask 1..3, written as 2 - MC 24/11; any other: E_FORMAT), u16 n,
-u32 file length, u32 FNV-1a of the entries;
+File (little-endian): header 24 B = 'DBOV', u16 format 3, u16 n, u32 file length, u32 FNV-1a of the entries, u32 lineage,
+u16 pver (PIDMAP.W5's header the pids came from; 0 0 = none), u16 0 (else E_FORMAT) - format 3, Shaved 24/11 with
+Difficoltà's ok, internal/handoff/dbsc-format3.md. Formats 1 and 2 (16-B header: 'DBOV', u16 format, u16 n, u32 file
+length, u32 FNV) are still read exactly as before (1: mask 1..3, MC 24/11); any other format: E_FORMAT. Written as 3;
 entry 44 B = world, file, ordinal, slot, u32 pid (0xFFFFFFFF none), u32 guard, mask (bit 0 name, bit 1 skills + price,
 bit 2 position; 1..7), name 22 B (record +3..+24), pad 0, skills 4 B (+28..+31), price (+32), +41 the position 1..7
 (TD TS D AD AS C A = record +26 bits 5..7) with bit 2, else 0, pad 2 x 0 (Shaved 25/11, DBSC step 4, section 15).
 Position apply: a keeper slot (current +26 >> 5 == 0) never takes one (a miss; the entry's name / skills still apply). Entries sorted by (world, file, ordinal,
-slot), unique. Cap 384 (MC 23/11).
+slot), unique. Cap 2048 (MC 24/11, was 384).
 Name rule (section 13): the 22 B go to record +3..+24; record +25 (blond's look bits 0-2, Mercato's age bits 3-7) is written
 ONLY when the new name has 22 letters (no NUL in the 22 B): then +25 = 0, as the game's own editor does. The OK diff compares
 the name on +3..+24 only. Gaps accepted by MC (dbeditor-design.md): an entry is made only against the PRISTINE record (the
@@ -22,10 +24,11 @@ keeper panel's seed never makes one), and nothing here applies the KEEPERS all-o
 import struct
 
 MAGIC = b'DBOV'
-FORMAT = 2
-HDR = 16
+FORMAT = 3
+HDR = 24                                        # (format 3; formats 1 / 2: HDR12)
+HDR12 = 16
 ENT = 44
-CAP = 384
+CAP = 2048
 NONE_PID = 0xFFFFFFFF
 M_NAME, M_SKILLS, M_POS = 1, 2, 4
 POS = 26                                        # player +26: bits 5..7 the position (0 = keeper)
@@ -69,37 +72,49 @@ def _ent(e):
                        e['guard'], e['mask'], name.ljust(NAME_N, b'\0'), 0, sk, e.get('price', 0), pos, bytes(2))
 
 
-def pack(entries):
-    """entries (dicts: world file ordinal slot pid guard mask name skills price) -> the file. Sorted here; a duplicate
-    key or more than CAP entries is a caller error (the OK diff refuses past the cap: 'DATABASE FULL')."""
+def pack(entries, lineage=0, pver=0):
+    """entries (dicts: world file ordinal slot pid guard mask name skills price) -> the format 3 file (lineage / pver:
+    the PIDMAP.W5 the pids came from, 0 / 0 = none). Sorted here; a duplicate key or more than CAP entries is a caller
+    error (the OK diff refuses past the cap: 'DATABASE FULL')."""
     es = sorted(entries, key=key)
     assert len({key(e) for e in es}) == len(es), 'duplicate entry'
     assert len(es) <= CAP, f'{len(es)} entries > cap {CAP}'
     body = b''.join(_ent(e) for e in es)
-    return MAGIC + struct.pack('<HHII', FORMAT, len(es), HDR + len(body), fnv(body)) + body
+    return MAGIC + struct.pack('<HHIIIHH', FORMAT, len(es), HDR + len(body), fnv(body), lineage, pver, 0) + body
+
+
+def lineage(data):
+    """(lineage, pver) of a file read() accepts: the format 3 header's; formats 1 / 2: (0, 0)"""
+    data = bytes(data)
+    return struct.unpack_from('<IH', data, 16) if struct.unpack_from('<H', data, 4)[0] == FORMAT else (0, 0)
 
 
 def read(data):
     """the reader: (OK, entries) or (code, []) - the same checks, in the same order, as the exe's C reader"""
     data = bytes(data)
-    if len(data) < HDR:
+    if len(data) < HDR12:
         return E_SHORT, []
     if data[:4] != MAGIC:
         return E_MAGIC, []
     fmt, n, flen, h = struct.unpack_from('<HHII', data, 4)
-    if fmt not in (1, FORMAT):                      # (MC 24/11: DBO_FORMAT 2 reads format 1 - no position)
+    if fmt not in (1, 2, FORMAT):                   # (MC 24/11: formats 1 / 2 read as before - 1 has no position)
+        return E_FORMAT, []
+    hdr = HDR if fmt == FORMAT else HDR12
+    if len(data) < hdr:
+        return E_SHORT, []
+    if fmt == FORMAT and data[22:24] != bytes(2):   # (format 3's u16 pad)
         return E_FORMAT, []
     if flen != len(data):
         return E_FLEN, []
     if n > CAP:
         return E_CAP, []
-    if HDR + n * ENT != len(data):
+    if hdr + n * ENT != len(data):
         return E_COUNT, []
-    if fnv(data[HDR:]) != h:
+    if fnv(data[hdr:]) != h:
         return E_HASH, []
     out, prev = [], None
     for i in range(n):
-        w, f, o, s, pid, g, m, name, p0, sk, price, pos, p1 = struct.unpack_from('<4BII B22sB4sBB2s', data, HDR + i * ENT)
+        w, f, o, s, pid, g, m, name, p0, sk, price, pos, p1 = struct.unpack_from('<4BII B22sB4sBB2s', data, hdr + i * ENT)
         k = (w, f, o, s)
         if prev is not None and k <= prev:
             return E_ORDER, []

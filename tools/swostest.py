@@ -7420,7 +7420,7 @@ def dbedit_load():
     good = D.pack(es)
     want = bytes(D.apply(b'\0\1' + rec, 0, D.read(good)[1])[0][2:])
     bad_ = bytearray(good)
-    bad_[16 + 13] ^= 1
+    bad_[D.HDR + 13] ^= 1
     errs, notes = [], []
     for tag, ovl, exp in (('ok', good, want), ('red_hash', bytes(bad_), rec)):
         f = os.path.join(WORK, 'saves', f'DBEDIT_{tag}.EDT')
@@ -7462,7 +7462,7 @@ def dbsc_menu():
     the game's EDIT CUSTOM TEAMS label, DATABASE, RESET DATABASE (shown only when DBEDIT.EDT holds entries), ESCI.
     (1) with dbedit_fixture's good overlay (3 entries): 5 entries shown, RESET among them; ESCI -> the main menu;
     (2) RESET -> the game's prompt -> the game's ABORT: the file unchanged, the menu again with RESET; (3) RESET -> the
-    reset button: DBEDIT.EDT = the 16-B empty overlay (n 0, FNV of nothing), the menu again WITHOUT RESET; (4) the game's
+    reset button: DBEDIT.EDT = the 24-B empty format 3 overlay (n 0, FNV of nothing), the menu again WITHOUT RESET; (4) the game's
     EDIT CUSTOM TEAMS label -> the game's team picker (SELECT TEAM TO EDIT). Red twin: no file -> RESET hidden from the
     start (part of (3)'s check)."""
     b = ui_dir(os.environ.get('DBSC_BUILD'))          # (MC 24/11: DBSC=1 needs STARS=1, a world build: no scenario
@@ -7473,7 +7473,7 @@ def dbsc_menu():
     f = os.path.join(WORK, 'saves', 'DBSC_good.EDT')
     os.makedirs(os.path.dirname(f), exist_ok=True)
     open(f, 'wb').write(good)
-    empty = b'DBOV\2\0\0\0\x10\0\0\0\xc5\x9d\x1c\x81'
+    empty = D.pack([])                                # (format 3: 24-B header, n 0, FNV of nothing, lineage 0)
     errs, notes = [], []
     lab = et_label('edit')
 
@@ -7852,7 +7852,7 @@ def dbsc_edit():
 def dbsc_ok():
     """4.3 DB editor SCREEN step 4 (dbsc.c dbs_okdiff, dbsc.py dbs_ok; DBSC_BUILD = a DBSC=1 STARS=1 HOSTTEST_SYMS release
     dir): LAZIO with dbedit_fixture's good overlay (slot 2 name, slot 5 skills, slot 7 a guard miss); FIRE once on row 4's
-    face (the next role), OK: (1) DBO_BUF in memory = format 2, n 3, length + FNV right, LAZIO's entries = the page's diff
+    face (the next role), OK: (1) DBO_BUF in memory = format 3, n 3, length + FNV right, LAZIO's entries = the page's diff
     against TEAM.020's record (this model: slot 2 mask 1 name, slot 4 the role (bit 2, + bit 1 when rescaled), slot 5 mask 2;
     guard = dbedit.guard of the pristine player, pid FFFFFFFF, unused fields 0); slot 7's dead entry gone; (2) LAZIO again
     from the picker: the page = the edited one; (3) RESET TEAM + OK: DBO_N 0; (4) DBEDIT.EDT on disk unchanged (no SAVE
@@ -7882,7 +7882,7 @@ def dbsc_ok():
     def ovl(s):
         r = s.result
         n = struct.unpack('<H', r.read(r.lin(ad['DBO_N']), 2))[0]
-        return n, r.read(r.lin(ad['DBO_BUF']), 16 + 44 * n)
+        return n, r.read(r.lin(ad['DBO_BUF']), D.HDR + 44 * n)
 
     def model(page):
         out = b''
@@ -7991,10 +7991,11 @@ def dbsc_ok():
         s.shot('after_ok')
         slots = [want[44 * i + 3] for i in range(len(want) // 44)]
         check(slots == [2, 4, 5], f'(1) model slots {slots} (want 2 4 5)', errs)
-        check(buf[:6] == b'DBOV\2\0' and n == len(want) // 44 and struct.unpack_from('<I', buf, 8)[0] == len(buf) and
-              struct.unpack_from('<I', buf, 12)[0] == fnv(buf[16:]), f'(1) header {buf[:16].hex()} n {n}', errs)
-        check(buf[16:] == want, f'(1) entries {buf[16:].hex()} != {want.hex()}', errs)
-        notes.append(f'DBO_N {n}, masks {[buf[16 + 44 * i + 12] for i in range(n)]}')
+        check(buf[:6] == b'DBOV\3\0' and n == len(want) // 44 and struct.unpack_from('<I', buf, 8)[0] == len(buf) and
+              struct.unpack_from('<I', buf, 12)[0] == fnv(buf[D.HDR:]) and buf[16:D.HDR] == bytes(8),   # (1996-97: no pid, lineage 0)
+              f'(1) header {buf[:D.HDR].hex()} n {n}', errs)
+        check(buf[D.HDR:] == want, f'(1) entries {buf[D.HDR:].hex()} != {want.hex()}', errs)
+        notes.append(f'DBO_N {n}, masks {[buf[D.HDR + 44 * i + 12] for i in range(n)]}')
         if open_lazio(s, False):
             check(pls(et_team(s)[0]) == pls(page), '(2) LAZIO again: not the edited page', errs)
             check(ok_fire(s, 20) is True, '(3) RESET TEAM not fired', errs)
@@ -8016,8 +8017,8 @@ def dbsc_ok():
             et_team_pre = [bytes(x) for x in et_team(s)[1]]
             ok_fire(s)
             n5, b5 = ovl(s)
-            notes.append(f'(5) after OK: DBO_N {n5}, entries ' + ' '.join(b5[16 + 44 * i:16 + 44 * i + 4].hex() + '/m' +
-                                                                       str(b5[16 + 44 * i + 12]) + '/p' + str(b5[16 + 44 * i + 41])
+            notes.append(f'(5) after OK: DBO_N {n5}, entries ' + ' '.join(b5[D.HDR + 44 * i:D.HDR + 44 * i + 4].hex() + '/m' +
+                                                                       str(b5[D.HDR + 44 * i + 12]) + '/p' + str(b5[D.HDR + 44 * i + 41])
                                                                        for i in range(n5)))
             check(open(os.path.join(g, 'DBEDIT.EDT'), 'rb').read() == good, '(4) DBEDIT.EDT changed', errs)
             saved = False                                 # (step 5: leaving the picker -> DATABASE MODIFICATO, SALVA)
@@ -8038,7 +8039,7 @@ def dbsc_ok():
                     s.send('esc dump:2')
             check(saved, '(5) no SAVE prompt on leaving the editor', errs)
             disk = open(os.path.join(g, 'DBEDIT.EDT'), 'rb').read()
-            check(disk == b5, f'(5) SAVE: DBEDIT.EDT {disk[:16].hex()} n {len(disk)} != DBO_BUF after OK', errs)
+            check(disk == b5, f'(5) SAVE: DBEDIT.EDT {disk[:24].hex()} n {len(disk)} != DBO_BUF after OK', errs)
             good = disk
             try:
                 gl = cc_sites(b)[4]                       # (3-minute match: g_gameLength 0; the default watched
@@ -8120,7 +8121,7 @@ def dbsc_ok():
         return ok_fire(s)
 
     # (6) step 5: a refused DBEDIT.EDT (garbage) at the start; edit + ABORT: the file untouched, no DBEDIT.BAD; edit +
-    # SALVA: DBEDIT.BAD = the garbage, DBEDIT.EDT = DBO_BUF (format 2, LAZIO's entry)
+    # SALVA: DBEDIT.BAD = the garbage, DBEDIT.EDT = DBO_BUF (format 3, LAZIO's entry)
     junk = b'NOT A DATABASE FILE'
     fj = os.path.join(WORK, 'saves', 'DBSC_junk.EDT')
     open(fj, 'wb').write(junk)
@@ -8141,9 +8142,9 @@ def dbsc_ok():
                 check(ed == b6 and n6 == 1 and bd == junk, f'(6) SAVE: DBEDIT.EDT == DBO_BUF {ed == b6} (n {n6}), '
                       f'DBEDIT.BAD {bd!r}', errs)
                 notes.append(f'(6) ABORT kept the file; SAVE wrote {len(ed)} B, the refused file kept as DBEDIT.BAD')
-    # (7) DATABASE PIENO: 384 entries of other teams; a LAZIO edit + OK -> the box, the page stays, DBO_N 384
+    # (7) DATABASE PIENO: 2048 entries of other teams (the cap, MC 24/11); a LAZIO edit + OK -> the box, the page stays, DBO_N 2048
     full = D.pack(sorted((dict(world=0, file=200 + k // 256 % 50, ordinal=k % 256 // 16, slot=k % 16, guard=k, mask=2,
-                               skills=bytes(4), price=1) for k in range(384)), key=D.key))
+                               skills=bytes(4), price=1) for k in range(D.CAP)), key=D.key))
     ff = os.path.join(WORK, 'saves', 'DBSC_full.EDT')
     open(ff, 'wb').write(full)
     with Session('dbsc_ok_full', b, {'DBEDIT.EDT': ff}, 'dump:3', 600) as s:
@@ -8158,8 +8159,131 @@ def dbsc_ok():
             if box:
                 s.send('fire dump:2')
             n7, _ = ovl(s)
-            check(box and et_editor(s) and n7 == 384, f'(7) DATABASE PIENO: box {box}, page {et_editor(s)}, DBO_N {n7}', errs)
+            check(box and et_editor(s) and n7 == D.CAP, f'(7) DATABASE PIENO: box {box}, page {et_editor(s)}, DBO_N {n7}', errs)
             notes.append(f'(7) full: box {box}, DBO_N {n7}')
+    return not errs, '; '.join(errs + notes)
+
+
+@scenario
+def dbsc_io():
+    """4.3 DB editor EXPORT / IMPORT / MERGE (dbsc.py .exp / .io + the 4 .EDT dialog sites, dbsc.c dbs_export /
+    dbs_import; DBSC_BUILD = a DBSC=1 STARS=1 release dir). DBEDIT.EDT = dbedit_fixture's good overlay, SECOND.EDT (slot 2
+    renamed DBX ALTRO + slot 9 DBX MERGE) and JUNK.EDT (a bad FNV) in the game dir. (1) the menu: EXPORT / IMPORT / MERGE
+    labels, links 3 > 5 > 6 > 7 > ESCI; (2) EXPORT as MYDB: MYDB.EDT == DBEDIT.EDT; (3) EXPORT as DBEDIT: the RESERVED
+    NAME box, DBEDIT.EDT unchanged; (3b) the same for CUSTOMS (the game's CUSTOMS.EDT); (4) RESET: empty; (5) IMPORT: the load dialog lists MYDB / SECOND / JUNK (the DB label: on
+    the shot); MYDB + the prompt's IMPORT: DBEDIT.EDT == good; (6) MERGE SECOND: DBEDIT.EDT == dbedit.pack of good's
+    entries with slot 2 = SECOND's (the file wins) + slot 9; (7) IMPORT JUNK: the INVALID FILE box, DBEDIT.EDT unchanged.
+    Red twin in-check: (6)'s want vs a REPLACE (SECOND alone) differs."""
+    b = ui_dir(os.environ.get('DBSC_BUILD'))
+    if not b or not os.path.isdir(b):
+        return True, 'SKIP: DBSC_BUILD not set'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import dbsc as DS
+    D, rec, good, other = dbedit_fixture(b)
+    good = dbo_fmt2(good)
+    pl = lambda k: rec[76 + 38 * k:76 + 38 * (k + 1)]       # noqa: E731
+    es = D.read(good)[1]
+    e9 = dict(world=0, file=rec[0], ordinal=rec[1], slot=9, guard=D.guard(pl(9)), mask=1, name=b'DBX MERGE')
+    e2 = dict(next(e for e in D.read(other)[1] if e['slot'] == 2))
+    second = D.pack([e2, e9])
+    want = D.pack([e2 if e['slot'] == 2 else e for e in es] + [e9])
+    check(want != second, 'red twin: MERGE want == REPLACE', [])
+    junk = bytearray(good)
+    junk[12] ^= 0xFF
+    t = DS.IO_TEXTS[UI]
+    t = [x.decode() for x in t]
+    fs = {}
+    for n, d in (('DBEDIT.EDT', good), ('SECOND.EDT', second), ('JUNK.EDT', bytes(junk))):
+        fs[n] = os.path.join(WORK, 'saves', 'DBSCIO_' + n)
+        os.makedirs(os.path.dirname(fs[n]), exist_ok=True)
+        open(fs[n], 'wb').write(d)
+    errs, notes = [], []
+    lab = et_label('edit')
+    rst = DS.TEXTS[UI][1].decode()
+    ne = lambda n: name_entry(n)[len('up:2 '):]          # noqa: E731 (the dialog opens on its name field)
+
+    def menu(s):
+        for _ in range(5):
+            scr = s.screen()
+            if t[0] in scr.texts():
+                return scr
+            if scr.find('CONTINUA') is not None:
+                press(s, scr, 'CONTINUA', 2, exact=False)
+            elif scr.find(lab, exact=False) is not None and 'DATABASE' not in scr.texts():
+                press(s, scr, lab, 2, exact=False)
+            else:
+                s.send('dump:1')
+        errs.append(f'no choice menu ({s.screen()})')
+        return None
+
+    def box(s, txt, tag):
+        scr = s.screen()
+        ok = check(txt in scr.texts(), f'{tag}: no "{txt}" box ({scr.texts()})', errs)
+        s.shot(tag)
+        s.send('fire:2 dump:2')
+        return ok
+
+    with Session('dbsc_io', b, fs, 'dump:3', 900) as s:
+        s.wait()
+        game = s.result.game
+        path = os.path.join(game, 'DBEDIT.EDT')
+        rd = lambda n: open(os.path.join(game, n), 'rb').read() if os.path.isfile(os.path.join(game, n)) else None  # noqa
+        scr = menu(s)
+        if scr:
+            s.shot('menu')
+            tx = scr.texts()
+            check(all(x in tx for x in t[:3]) and rst in tx, f'(1) menu {tx}', errs)
+            press(s, scr, t[0], 2)                         # (2) EXPORT as MYDB
+            s.shot('save_dialog')
+            s.send(ne('mydb') + ' dump:3')
+            check(rd('MYDB.EDT') == good, f'(2) MYDB.EDT {(rd("MYDB.EDT") or b"")[:24].hex()}', errs)
+            scr = menu(s)
+        if scr:
+            press(s, scr, t[0], 2)                         # (3) EXPORT as DBEDIT -> RESERVED NAME
+            s.send(ne('dbedit') + ' dump:3')
+            box(s, t[9], 'reserved')
+            check(rd('DBEDIT.EDT') == good, '(3) DBEDIT.EDT changed', errs)
+            scr = menu(s)
+        if scr:                                            # (3b) EXPORT as CUSTOMS (the game's custom teams) -> refused
+            cu = rd('CUSTOMS.EDT')
+            press(s, scr, t[0], 2)
+            s.send(ne('customs') + ' dump:3')
+            box(s, t[9], 'reserved_customs')
+            check(rd('CUSTOMS.EDT') == cu, '(3b) CUSTOMS.EDT changed', errs)
+            scr = menu(s)
+        if scr:
+            press(s, scr, rst, 2)                          # (4) RESET
+            press(s, s.screen(), DS.TEXTS[UI][2].decode(), 3)
+            check(rd('DBEDIT.EDT') == D.pack([]), '(4) RESET: not empty', errs)
+            scr = menu(s)
+        if scr:
+            press(s, scr, t[1], 2)                         # (5) IMPORT MYDB
+            ld = s.screen()
+            s.shot('load_dialog')
+            lt = ld.texts()
+            check(all(n in lt for n in ('MYDB', 'SECOND', 'JUNK')),        # (DB: the game draws entry 46 per row and
+                  # hides it again - on the shot only)
+                  f'(5) load dialog {lt}', errs)
+            if press(s, ld, 'MYDB', 2) is not None:
+                s.shot('prompt_imp')
+                press(s, s.screen(), t[1], 3)
+            check(rd('DBEDIT.EDT') == good, f'(5) IMPORT: {(rd("DBEDIT.EDT") or b"")[:24].hex()}', errs)
+            scr = menu(s)
+        if scr:
+            press(s, scr, t[2], 2)                         # (6) MERGE SECOND
+            if press(s, s.screen(), 'SECOND', 2) is not None:
+                s.shot('prompt_mrg')
+                press(s, s.screen(), t[2], 3)
+            got = rd('DBEDIT.EDT')
+            check(got == want, f'(6) MERGE: {len(got or b"")} B, want {len(want)} B', errs)
+            scr = menu(s)
+        if scr:
+            before = rd('DBEDIT.EDT')
+            press(s, scr, t[1], 2)                         # (7) IMPORT JUNK -> INVALID FILE
+            if press(s, s.screen(), 'JUNK', 2) is not None:
+                press(s, s.screen(), t[1], 3)
+                box(s, t[8], 'invalid')
+            check(rd('DBEDIT.EDT') == before, '(7) JUNK changed DBEDIT.EDT', errs)
     return not errs, '; '.join(errs + notes)
 
 

@@ -2,6 +2,7 @@
    the C half of EDIT CUSTOM TEAMS' choice menu (dbsc.py: the menu, the hooks). State is swe.c's (DBO_*); the file
    layer and the reader are dbovl.c's one copy (dbedx.ROOTS). */
 #include <stdint.h>
+#include "pidmap.h"
 
 extern uint8_t DBO_BUF[];
 extern uint16_t DBO_N;
@@ -13,14 +14,52 @@ uint32_t dbo_world(void);               /* dbovl.c: the world of the file just r
 uint32_t dbo_guard(const uint8_t *pl);  /* dbovl.c: FNV-1a over the original nationality + the 22-B name */
 uint32_t dbo_fnv(const uint8_t *p, uint32_t n, uint32_t h);
 
-#define E_HDR 16u
+#define E_HDR 24u                       /* (DBO_BUF holds the format 3 layout: dbovl.c dbo_norm) */
 #define E_SZ 44u
-#define E_CAP 384u
+#define E_CAP 2048u
 
 uint8_t dbs_chg = 0;                    /* step 5: the overlay in memory differs from DBEDIT.EDT (the SAVE / ABORT prompt) */
 uint8_t dbs_bad = 0;                    /* step 5: DBEDIT.EDT was there but refused when the editor opened (Q6: kept as .BAD) */
 int32_t dbo_save_rb(const char *nm);    /* dbovl.c: DBO_BUF written (atomic) + read back -> 0 / 13 */
 int swe_frename(const char *from, const char *to);
+int swe_fopen_r(const char *name);
+int swe_fread(int h, void *buf, unsigned int n);
+int swe_fclose(int h);
+
+/* format 3 (dbsc-format3.md): the pids of club (team file `file`, `ord`)'s 16 records in PIDMAP.W5 (read only, a window
+   of locs at a time; no market state touched). out[slot] = pid, 0xFFFFFFFF where none; lv = the header's u32 lineage +
+   u16 ver. -> 0, or -1: no / a wrong PIDMAP.W5 (every pid none, lv untouched). */
+int32_t dbs_pids(uint32_t file, uint32_t ord, uint32_t *out, uint8_t *lv)
+{
+    uint8_t w[PIDM_HEADER > 96 ? PIDM_HEADER : 96];
+    uint32_t k, npid, pid = 0, code = file - PIDM_FILE0;
+    int h, n;
+    for (k = 0; k < 16; k++)
+        out[k] = 0xFFFFFFFFu;
+    if (code >= PIDM_NCODE || (h = swe_fopen_r("data\\pidmap.w5")) < 0)
+        return -1;
+    n = swe_fread(h, w, PIDM_HEADER);
+    if (n != PIDM_HEADER || (w[0] | w[1] << 8 | w[2] << 16 | (uint32_t)w[3] << 24) != PIDM_MAGIC
+        || w[PIDM_O_FMT] != PIDM_FMT || w[PIDM_O_WORLD] != 5) {
+        swe_fclose(h);
+        return -1;
+    }
+    npid = w[PIDM_O_NPID] | w[PIDM_O_NPID + 1] << 8 | w[PIDM_O_NPID + 2] << 16 | (uint32_t)w[PIDM_O_NPID + 3] << 24;
+    for (k = 0; k < 6; k++)
+        lv[k] = w[PIDM_O_LINEAGE + k];
+    while (pid < npid && (n = swe_fread(h, w, 96)) > 0) {
+        for (k = 0; k + PIDM_LOC <= (uint32_t)n && pid < npid; k += PIDM_LOC, pid++) {
+            uint32_t l = (w[k] | w[k + 1] << 8 | (uint32_t)w[k + 2] << 16);
+            if (l == PIDM_LOC_NONE)
+                continue;
+            l &= ~PIDM_LOC_NOBORN;
+            if (PIDM_LOC_FILE(l) == code && PIDM_LOC_ORD(l) == ord && PIDM_LOC_SLOT(l) < 16)
+                out[PIDM_LOC_SLOT(l)] = pid;
+        }
+    }
+    swe_fclose(h);
+    return 0;
+}
 
 /* the menu's onInit: the main file in DBO_BUF (the competition prompt ran first, so no career copy is lost);
    -> its entries (RESET DATABASE shown only when > 0) */
@@ -47,16 +86,17 @@ int32_t dbs_save(void)
     return rc;
 }
 
-/* RESET DATABASE, confirmed: DBEDIT.EDT = the empty overlay (16-B header, n 0, the FNV of nothing), written and read
-   back through the reader (section 11 Q6). -> 0 OK, else the read-back's code (the overlay in memory is empty anyway). */
+/* RESET DATABASE, confirmed: DBEDIT.EDT = the empty overlay (24-B format 3 header, n 0, the FNV of nothing, no lineage),
+   written and read back through the reader (section 11 Q6). -> 0 OK, else the read-back's code (the overlay in memory
+   is empty anyway). */
 int32_t dbs_reset(void)
 {
-    static const uint8_t empty[16] = {'D', 'B', 'O', 'V', 2, 0, 0, 0, 16, 0, 0, 0, 0xC5, 0x9D, 0x1C, 0x81};
+    static const uint8_t empty[E_HDR] = {'D', 'B', 'O', 'V', 3, 0, 0, 0, E_HDR, 0, 0, 0, 0xC5, 0x9D, 0x1C, 0x81};
     uint32_t k;
-    for (k = 0; k < 16; k++)
+    for (k = 0; k < E_HDR; k++)
         DBO_BUF[k] = empty[k];
     DBO_N = 0;
-    if (swe_save_atomic("DBEDIT.EDT", DBO_BUF, 16) < 0)
+    if (swe_save_atomic("DBEDIT.EDT", DBO_BUF, E_HDR) < 0)
         return DBO_RC = 13;                 /* (dbovl.c DBO_E_RB) */
     dbo_load_main();
     if (!DBO_RC && DBO_N)
@@ -67,20 +107,25 @@ int32_t dbs_reset(void)
 /* step 4 - OK in DB mode (section 4, 13, 15): the page (editTeamsTeam) against the pristine record (the team file read
    again with the overlay bypassed): the team's entries in DBO_BUF are rebuilt from the diff - per slot, bit 0 the name
    (+3..+24), bit 1 skills + price (+28..+32), bit 2 the position (+26 bits 5..7, outfield <-> outfield only); guard = the
-   pristine player's (nationality + 22-B name); pid 0xFFFFFFFF (no PIDMAP in the exe yet, Q8). A team with no change
-   (RESET TEAM) keeps no entry. -> the team's entries, or -11 (DBO_E_CAP: over 384, DBO_BUF unchanged), -8 (a world the
+   pristine player's (nationality + 22-B name); pid = PIDMAP.W5's for a World 2026-27 record (format 3, dbs_pids; the
+   header's lineage / pver = that PIDMAP's), else 0xFFFFFFFF. A team with no change
+   (RESET TEAM) keeps no entry. -> the team's entries, or -11 (DBO_E_CAP: over 2048, DBO_BUF unchanged), -8 (a world the
    overlay has no byte for). DBO_N / the header (n, length, FNV) follow; dbs_chg = 1 when the bytes changed. */
 int32_t dbs_okdiff(const uint8_t *page, const uint8_t *raw)
 {
     uint32_t w = dbo_world(), n = DBO_N, a, b, m = 0, k, j, nn, len, h;
     uint32_t key = w << 16 | (uint32_t)raw[0] << 8 | raw[1];
-    uint8_t mask[16];
+    uint8_t mask[16], lv[6];
+    uint32_t pids[16], havepid = 0;
     if (w == 0xFF)
         return -8;
-    for (a = 0; a < n; a++) {               /* [a, b) = the team's entries (sorted by world, file, ordinal, slot) */
-        const uint8_t *e = DBO_BUF + E_HDR + a * E_SZ;
-        if (((uint32_t)e[0] << 16 | (uint32_t)e[1] << 8 | e[2]) >= key)
-            break;
+    for (a = 0, b = n; a < b;) {            /* [a, b) = the team's entries (sorted by world, file, ordinal, slot): lower bound */
+        uint32_t mid = (a + b) >> 1;
+        const uint8_t *e = DBO_BUF + E_HDR + mid * E_SZ;
+        if (((uint32_t)e[0] << 16 | (uint32_t)e[1] << 8 | e[2]) < key)
+            a = mid + 1;
+        else
+            b = mid;
     }
     for (b = a; b < n; b++) {
         const uint8_t *e = DBO_BUF + E_HDR + b * E_SZ;
@@ -102,6 +147,11 @@ int32_t dbs_okdiff(const uint8_t *page, const uint8_t *raw)
     nn = n - (b - a) + m;
     if (nn > E_CAP)
         return -11;
+    if (w == 1 && m)
+        havepid = dbs_pids(raw[0], raw[1], pids, lv) == 0;
+    if (!n)                                 /* (no / a refused file: no lineage from DBO_BUF's old bytes) */
+        for (k = 16; k < E_HDR; k++)
+            DBO_BUF[k] = 0;
     len = E_HDR + nn * E_SZ;
     if (b - a != m) {                        /* the tail moves to a + m (bytes, either direction) */
         uint8_t *src = DBO_BUF + E_HDR + b * E_SZ, *dst = DBO_BUF + E_HDR + (a + m) * E_SZ;
@@ -127,7 +177,11 @@ int32_t dbs_okdiff(const uint8_t *page, const uint8_t *raw)
         e[1] = raw[0];
         e[2] = raw[1];
         e[3] = (uint8_t)k;
-        e[4] = e[5] = e[6] = e[7] = 0xFF;
+        i = havepid ? pids[k] : 0xFFFFFFFFu;
+        e[4] = (uint8_t)i;
+        e[5] = (uint8_t)(i >> 8);
+        e[6] = (uint8_t)(i >> 16);
+        e[7] = (uint8_t)(i >> 24);
         e[8] = (uint8_t)g;
         e[9] = (uint8_t)(g >> 8);
         e[10] = (uint8_t)(g >> 16);
@@ -150,17 +204,21 @@ int32_t dbs_okdiff(const uint8_t *page, const uint8_t *raw)
     DBO_BUF[1] = 'B';
     DBO_BUF[2] = 'O';
     DBO_BUF[3] = 'V';
-    DBO_BUF[4] = 2;
+    DBO_BUF[4] = 3;                         /* (format 3; +16..+23 lineage / pver as loaded, or 0: dbo_norm / reset) */
     DBO_BUF[5] = 0;
     DBO_BUF[6] = (uint8_t)nn;
     DBO_BUF[7] = (uint8_t)(nn >> 8);
     DBO_BUF[8] = (uint8_t)len;
     DBO_BUF[9] = (uint8_t)(len >> 8);
-    DBO_BUF[10] = DBO_BUF[11] = 0;
+    DBO_BUF[10] = (uint8_t)(len >> 16);
+    DBO_BUF[11] = 0;
     DBO_BUF[12] = (uint8_t)h;
     DBO_BUF[13] = (uint8_t)(h >> 8);
     DBO_BUF[14] = (uint8_t)(h >> 16);
     DBO_BUF[15] = (uint8_t)(h >> 24);
+    if (havepid)                            /* (the boot rewrite keeps every entry on the current PIDMAP: one lineage a file) */
+        for (k = 0; k < 6; k++)
+            DBO_BUF[16 + k] = lv[k];
     DBO_N = (uint16_t)nn;
     return (int32_t)m;
 }
@@ -193,4 +251,171 @@ uint32_t dbs_posnext(uint8_t *pl, uint32_t row)
     }
     p[26] = (uint8_t)((p[26] & 0x1F) | n << 5);
     return n | out;
+}
+
+/* ---- EXPORT / IMPORT (REPLACE + MERGE), dbsc-export.md: the game's file dialogs put the name in g_selectedFilename ---- */
+extern char SELNAME[];                  /* the game's g_selectedFilename (devname.py's AddExtension wrote NAME.EDT) */
+int dbo_entchk(const uint8_t *e, uint32_t fmt, uint32_t k, uint32_t *prev);
+uint32_t dbo_norm(uint8_t *d, uint32_t len);
+
+static uint32_t dbs_u32(const uint8_t *p)
+{
+    return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static uint32_t dbs_key(const uint8_t *e)
+{
+    return (uint32_t)e[0] << 24 | (uint32_t)e[1] << 16 | (uint32_t)e[2] << 8 | e[3];
+}
+
+/* the chosen name's stem == DBEDIT (the editor's own file) or CUSTOMS (the game's custom teams, CUSTOMS.EDT): never a
+   target nor a source */
+static int dbs_stem(const char *own, uint32_t b)
+{
+    uint32_t k;
+    for (k = 0; own[k]; k++)
+        if ((SELNAME[b + k] & 0xDF) != (own[k] & 0xDF) && !(own[k] == '.' && SELNAME[b + k] == '.'))
+            return 0;
+    return 1;
+}
+
+static int dbs_own(void)
+{
+    uint32_t k, b = 0;
+    for (k = 0; SELNAME[k]; k++)
+        if (SELNAME[k] == '\\' || SELNAME[k] == ':' || SELNAME[k] == '/')
+            b = k + 1;
+    return dbs_stem("DBEDIT.", b) || dbs_stem("CUSTOMS.", b);
+}
+
+/* EXPORT: DBO_BUF (DBEDIT.EDT as read at the menu) to the chosen NAME.EDT, atomic + read back. -> 0, -1 (DBEDIT.EDT
+   was refused: nothing valid to export), -2 (the editor's own name), -3 (the write / read-back failed) */
+int32_t dbs_export(void)
+{
+    if (dbs_bad)
+        return -1;
+    if (dbs_own())
+        return -2;
+    return dbo_save_rb(SELNAME) ? -3 : 0;
+}
+
+/* (pass A) the file's header -> fmt, n (or -1); the body's first byte is next */
+static int32_t dbs_hdr(int h, uint8_t *hd, uint32_t *fmt, uint32_t *n)
+{
+    uint32_t hdr;
+    if (swe_fread(h, hd, 16) != 16 || hd[0] != 'D' || hd[1] != 'B' || hd[2] != 'O' || hd[3] != 'V')
+        return -1;
+    *fmt = hd[4] | (uint32_t)hd[5] << 8;
+    if (*fmt < 1 || *fmt > 3)
+        return -1;
+    hdr = *fmt == 3 ? E_HDR : 16;
+    if (hdr > 16 && (swe_fread(h, hd + 16, hdr - 16) != (int)(hdr - 16) || hd[22] || hd[23]))
+        return -1;
+    *n = hd[6] | (uint32_t)hd[7] << 8;
+    if (*n > E_CAP || dbs_u32(hd + 8) != hdr + *n * E_SZ)
+        return -1;
+    return 0;
+}
+
+/* the entry with e's key among DBO_BUF's first n -> 1 */
+static int dbs_has(const uint8_t *e, uint32_t n)
+{
+    uint32_t a = 0, b = n, key = dbs_key(e);
+    while (a < b) {
+        uint32_t m = (a + b) >> 1, km = dbs_key(DBO_BUF + E_HDR + m * E_SZ);
+        if (km == key)
+            return 1;
+        if (km < key)
+            a = m + 1;
+        else
+            b = m;
+    }
+    return 0;
+}
+
+static void dbs_cpy(uint8_t *d, const uint8_t *s, uint32_t n)
+{
+    while (n--)
+        *d++ = *s++;
+}
+
+/* IMPORT (merge 0: REPLACE) / MERGE (1: the file wins on the same key) of the chosen NAME.EDT into DBO_BUF, then
+   DBEDIT.EDT written (dbs_save). Pass A reads the whole file (header, every entry's checks, FNV, the size) and, for a
+   MERGE, counts the new keys - any refusal leaves DBO_BUF + DBEDIT.EDT as they are. -> 0, -1 not valid, -2 the editor's
+   own file, -11 a MERGE over the cap, 13 DBEDIT.EDT's write failed (the overlay kept in memory). */
+int32_t dbs_import(uint32_t merge)
+{
+    uint8_t hd[24], e[44];
+    uint32_t fmt, n, k, prev = 0, h = 0x811C9DC5u, nn = 0, n1 = DBO_N, t, i, o;
+    int f;
+    if (dbs_own())
+        return -2;
+    if ((f = swe_fopen_r(SELNAME)) < 0)
+        return -1;
+    if (dbs_hdr(f, hd, &fmt, &n) < 0) {
+        swe_fclose(f);
+        return -1;
+    }
+    for (k = 0; k < n; k++) {
+        if (swe_fread(f, e, E_SZ) != E_SZ || dbo_entchk(e, fmt, k, &prev)) {
+            swe_fclose(f);
+            return -1;
+        }
+        h = dbo_fnv(e, E_SZ, h);
+        nn += !(merge && dbs_has(e, n1));
+    }
+    k = swe_fread(f, e, 1) != 0;            /* (one byte past the length: too long) */
+    swe_fclose(f);
+    if (k || h != dbs_u32(hd + 12))
+        return -1;
+    if (merge && n1 + nn > E_CAP)
+        return -11;
+    if ((f = swe_fopen_r(SELNAME)) < 0 || dbs_hdr(f, hd, &fmt, &n) < 0)
+        goto lost;
+    t = E_CAP - n1;                          /* MERGE: the current entries to the buffer's tail, merged forward */
+    if (merge) {
+        for (k = n1 * E_SZ; k--;)
+            DBO_BUF[E_HDR + t * E_SZ + k] = DBO_BUF[E_HDR + k];
+    } else {
+        n1 = 0;
+        for (k = 16; k < E_HDR; k++)         /* (REPLACE: the file's lineage / pver; formats 1 / 2: none) */
+            DBO_BUF[k] = fmt == 3 ? hd[k] : 0;
+    }
+    if (merge && !DBO_N)
+        for (k = 16; k < E_HDR; k++)         /* (MERGE into nothing: the file's lineage; else the current one's) */
+            DBO_BUF[k] = fmt == 3 ? hd[k] : 0;
+    for (k = 0, i = t, o = 0; k < n; k++) {
+        if (swe_fread(f, e, E_SZ) != E_SZ)
+            goto lost;
+        for (; i < t + n1 && dbs_key(DBO_BUF + E_HDR + i * E_SZ) < dbs_key(e); i++, o++)
+            dbs_cpy(DBO_BUF + E_HDR + o * E_SZ, DBO_BUF + E_HDR + i * E_SZ, E_SZ);
+        if (i < t + n1 && dbs_key(DBO_BUF + E_HDR + i * E_SZ) == dbs_key(e))
+            i++;
+        dbs_cpy(DBO_BUF + E_HDR + o++ * E_SZ, e, E_SZ);
+    }
+    for (; i < t + n1; i++, o++)
+        dbs_cpy(DBO_BUF + E_HDR + o * E_SZ, DBO_BUF + E_HDR + i * E_SZ, E_SZ);
+    swe_fclose(f);
+    k = E_HDR + o * E_SZ;
+    h = dbo_fnv(DBO_BUF + E_HDR, k - E_HDR, 0x811C9DC5u);
+    DBO_BUF[0] = 'D';
+    DBO_BUF[1] = 'B';
+    DBO_BUF[2] = 'O';
+    DBO_BUF[3] = 'V';
+    DBO_BUF[4] = 3;
+    DBO_BUF[5] = 0;
+    DBO_BUF[6] = (uint8_t)o;
+    DBO_BUF[7] = (uint8_t)(o >> 8);
+    for (i = 0; i < 4; i++) {
+        DBO_BUF[8 + i] = (uint8_t)(k >> 8 * i);
+        DBO_BUF[12 + i] = (uint8_t)(h >> 8 * i);
+    }
+    DBO_N = (uint16_t)o;
+    dbs_chg = 1;
+    return dbs_save();
+lost:                                       /* (the file changed between the passes: DBO_BUF back from DBEDIT.EDT) */
+    if (f >= 0)
+        swe_fclose(f);
+    dbs_load();
+    return -1;
 }

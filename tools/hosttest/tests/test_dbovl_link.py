@@ -21,7 +21,7 @@ import dbedit as D
 
 SHIM = r'''
 #include <stdint.h>
-uint8_t DBO_BUF[16912]; uint16_t DBO_N; uint32_t DBO_MISS; uint8_t DBO_RAW, DBO_KCPROBE;
+uint8_t DBO_BUF[90136]; uint16_t DBO_N; uint32_t DBO_MISS; uint8_t DBO_RAW, DBO_KCPROBE;
 uint8_t TEAMBUF[2 + 30 * 684]; uint8_t TEAMNAME[16] = "data/team.nnn"; uint8_t WTPHYS;
 uint8_t DBO_SRC; int DBO_RC; uint16_t GAMETYPE; int OPENS, RECOVERS;
 #include <stdio.h>
@@ -41,7 +41,7 @@ def lib(basew, extra=(), shim2=''):
     d = tempfile.mkdtemp(prefix='dbol')
     open(os.path.join(d, 'shim.c'), 'w').write(SHIM + shim2)
     out = os.path.join(d, 'l.so')
-    subprocess.check_call(['cc', '-O2', '-shared', '-fPIC', '-Wall', '-DDBO_EXE', '-DDBO_HOST', '-DDBO_WTPHYS', '-DDBO_BUF_SZ=16912',
+    subprocess.check_call(['cc', '-O2', '-shared', '-fPIC', '-Wall', '-DDBO_EXE', '-DDBO_HOST', '-DDBO_WTPHYS', '-DDBO_BUF_SZ=90136',
                            f'-DDBO_BASEW={basew}', *extra, '-o', out, os.path.join(TOOLS, 'dbovl.c'), os.path.join(d, 'shim.c')])
     return ctypes.CDLL(out)
 

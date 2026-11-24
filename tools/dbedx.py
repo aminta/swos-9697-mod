@@ -12,7 +12,7 @@ import os
 import re
 import struct
 
-BUF_SZ = 16 + 384 * 44                  # DBO_BUF: header + cap 384 entries (MC 23/11)
+BUF_SZ = 24 + 2048 * 44                 # DBO_BUF: format 3 header + cap 2048 entries (MC 24/11, was 16 + 384 x 44; memsize gate)
 DB_ITEM = 6                             # the career's EN item 'DB' (step 3b): u16 n + u32 FNV of the .DBE
 FLOOR = 512                             # DBED band: bytes left at link (MC 23/11)
 LABELS = {}
@@ -72,7 +72,7 @@ def patch(p, swe_labels):
         roots = ROOTS + ('db_after_hook',)
     import dbsc
     if dbsc.on():                                      # (4.3 DBSC: the screen's menu reads the main file too)
-        roots = roots + ('dbo_load_main', 'dbo_world', 'dbo_guard', 'dbo_fnv', 'dbo_save_rb')
+        roots = roots + ('dbo_load_main', 'dbo_world', 'dbo_guard', 'dbo_fnv', 'dbo_save_rb', 'dbo_entchk')
     obj = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dbovl.c'), flags, sections=True)
     syms, end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4, roots=roots)
     assert bss == 0, ('dbovl.c: no .bss of its own (its state is swe.c\'s)', bss)

@@ -44,12 +44,26 @@ import os
 import struct
 import sys
 
-FMT = 1
-NONE = 0xFFFFFF
-LOC_NOBORN = 1 << 15            # (in PIDMAP only: bits 13-15 of a loc are 0, ordinal <= 255)
+
+
+def _fmt_h():
+    """PIDMAP's format constants from the vendored engine header tools/swce_market/sm_pidmap_fmt.h: their one home,
+    shared by every reader (sm_pidmap.c, mkth3.c, the DB editor's; MC 24/11, the PIDMAP v1 cut)"""
+    import re
+    h = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'swce_market', 'sm_pidmap_fmt.h')
+    return {k: int(v, 0) for k, v in re.findall(r'^#define\s+SM_PIDMAP_(\w+)\s+(0x[0-9A-Fa-f]+|\d+)u\b', open(h).read(), re.M)}
+
+
+F = _fmt_h()
+FMT = F['FMT']
+NONE = F['LOC_NONE']
+LOC_NOBORN = F['LOC_NOBORN']    # (in PIDMAP only: bits 13-15 of a loc are 0, ordinal <= 255)
+MAGIC = F['MAGIC'].to_bytes(4, 'little')
+LOC, RET = F['LOC'], F['RET']
 PLAYER = 38
 TEAM = 684
-HEADER = 32
+HEADER = F['HEADER']
+assert (MAGIC, PLAYER, RET, HEADER) == (b'PIDM', F['REC'], LOC + F['REC'], 32), F
 COLS = ('pid', 'kind', 'key', 'club', 'loc', 'born', 'name', 'v_first', 'v_ret', 'rec')
 
 
@@ -223,13 +237,13 @@ def pidmap_bytes(reg):
     body = bytearray()
     for r in rows:
         body += struct.pack('<I', NONE if r['v_ret'] is not None
-                            else r['loc'] | (LOC_NOBORN if born_missing(r['born']) else 0))[:3]
+                            else r['loc'] | (LOC_NOBORN if born_missing(r['born']) else 0))[:LOC]
     ret = [r for r in rows if r['v_ret'] is not None]
     for r in ret:
         rec = bytes.fromhex(r['rec'])
         assert len(rec) == PLAYER
-        body += struct.pack('<I', r['pid'])[:3] + rec
-    head = b'PIDM' + struct.pack('<BBHIHHIIII', FMT, reg['world'], 0, reg['lineage'], reg['ver'], 0, npid, len(ret),
+        body += struct.pack('<I', r['pid'])[:LOC] + rec
+    head = MAGIC + struct.pack('<BBHIHHIIII', FMT, reg['world'], 0, reg['lineage'], reg['ver'], 0, npid, len(ret),
                                  fnv1a(body), 0)
     assert len(head) == HEADER
     return head + bytes(body)
@@ -238,23 +252,23 @@ def pidmap_bytes(reg):
 def pidmap_loc(pm, pid):
     """one pid's loc from PIDMAP.W<world> bytes, BORN_MISSING taken off (NONE past npid or retired) - the one way to
     read a loc from the raw file (test_mktsite_age's guard greps for any other)"""
-    npid = struct.unpack_from('<I', pm, 16)[0]
-    v = int.from_bytes(pm[HEADER + 3 * pid:HEADER + 3 * pid + 3], 'little') if pid < npid else NONE
+    npid = struct.unpack_from('<I', pm, F['O_NPID'])[0]
+    v = int.from_bytes(pm[HEADER + LOC * pid:HEADER + LOC * (pid + 1)], 'little') if pid < npid else NONE
     return v if v == NONE else v & ~LOC_NOBORN
 
 
 def read_pidmap(b):
-    assert b[:4] == b'PIDM'
+    assert b[:4] == MAGIC
     fmt, world, _, lineage, ver, _, npid, nret, h, _ = struct.unpack_from('<BBHIHHIIII', b, 4)
     body = b[HEADER:]
-    assert fmt == FMT and fnv1a(body) == h and len(body) == 3 * npid + 41 * nret
-    raw = [int.from_bytes(body[3 * i:3 * i + 3], 'little') for i in range(npid)]
+    assert fmt == FMT and fnv1a(body) == h and len(body) == LOC * npid + RET * nret
+    raw = [int.from_bytes(body[LOC * i:LOC * (i + 1)], 'little') for i in range(npid)]
     noborn = {i for i, x in enumerate(raw) if x != NONE and x & LOC_NOBORN}
     loc = [x if x == NONE else x & ~LOC_NOBORN for x in raw]           # (the flag taken off at the read)
     ret = {}
     for k in range(nret):
-        o = 3 * npid + 41 * k
-        ret[int.from_bytes(body[o:o + 3], 'little')] = body[o + 3:o + 41]
+        o = LOC * npid + RET * k
+        ret[int.from_bytes(body[o:o + LOC], 'little')] = body[o + LOC:o + RET]
     return {'world': world, 'lineage': lineage, 'ver': ver, 'loc': loc, 'noborn': noborn, 'retired': ret}
 
 

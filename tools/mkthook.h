@@ -4,6 +4,7 @@
 #define MKTHOOK_H
 #include "swefile.h"
 #include "swce_market/swosmarket.h"
+#include "swce_market/sm_pidmap_fmt.h"  /* (PIDMAP.W5's constants: one home with every reader, MC 24/11) */
 
 #define MKT_FMT     1u
 #define MKT_MAGIC   0x544B4D53u                 /* 'SMKT' */

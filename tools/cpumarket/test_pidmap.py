@@ -220,12 +220,14 @@ def test_loc_noborn():
     except AssertionError:
         pass
     tools = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    g = subprocess.run(['git', '-C', tools, 'grep', '-n', '-E', r'(32|HEADER) \+ 3 \*', '--', '*.py', '*.c', '*.h'],
+    g = subprocess.run(['git', '-C', tools, 'grep', '-n', '-E', r'(32|HEADER) \+ (3|LOC|SM_PIDMAP_LOC) \*', '--', '*.py',
+                        '*.c', '*.h'],
                        capture_output=True, text=True).stdout.splitlines()
     ok = {'cpumarket/pidmap.py', 'mktload.c'}           # (pidmap_loc / read_pidmap; mktload.c: the size check)
     bad = [x for x in g if x.split(':')[0] not in ok and x.split(':')[0] != 'mkth3.c']
     c = open(os.path.join(tools, 'mkth3.c')).read()
-    nread, ntake = len(re.findall(r'\(MktCut\)\{ 32 \+ 3 \*', c)), len(re.findall(r'mkt_loc_take\(', c)) - 1
+    nread = len(re.findall(r'\(MktCut\)\{ (?:32 \+ 3|SM_PIDMAP_HEADER \+ SM_PIDMAP_LOC) \*', c))
+    ntake = len(re.findall(r'mkt_loc_take\(', c)) - 1
     if bad or nread != 2 or ntake != nread:
         return False, f'raw PIDMAP loc readers: {bad}; mkth3.c reads {nread}, mkt_loc_take calls {ntake}'
     return True, (f'bit 15 on the no-born row only, taken off at the read; red: raw unpack refused; guard: {len(g)} '
@@ -242,6 +244,82 @@ def test_registry_roundtrip():
         pidmap.write_registry(p, reg)
         back = pidmap.read_registry(p)
         return back == reg, f"{len(reg['rows'])} rows"
+
+
+REG = os.path.join(HERE, '..', '..', 'data', 'pidreg', 'W5.tsv')
+IDENT = ('pid', 'kind', 'key', 'v_first')               # (a pid's identity: never changed after the v1 cut)
+
+
+def append_only(cut, cur):
+    """the PIDMAP v1 cut's rule (MC 24/11, the cut Fri 27/11): after the cut the registry is APPEND-ONLY - no row removed,
+    renumbered or re-keyed (a pid is never reused); with the cut's own ver every row is the cut's byte for byte and none
+    is added; a later ver (pidmap.update: a new data version) may append rows and update a row's mutable columns
+    (club, loc, born, name, v_ret, rec) but never bring a retired pid back. Returns the violations."""
+    if cur is None:
+        return ['the registry is gone']
+    bad = []
+    if (cur['world'], cur['lineage']) != (cut['world'], cut['lineage']):
+        bad.append(f"world / lineage {cur['world']} {cur['lineage']:08x} (the cut's {cut['world']} {cut['lineage']:08x})")
+    if cur['ver'] < cut['ver']:
+        bad.append(f"ver {cur['ver']} below the cut's {cut['ver']}")
+    if len(cur['rows']) < len(cut['rows']):
+        bad.append(f"{len(cut['rows']) - len(cur['rows'])} rows removed")
+    if cur['ver'] == cut['ver'] and len(cur['rows']) != len(cut['rows']):
+        bad.append('rows added without a new ver')
+    for a, b in zip(cut['rows'], cur['rows']):
+        if cur['ver'] == cut['ver'] and a != b:
+            bad.append(f"pid {a['pid']} changed with the cut's ver")
+        elif any(a[k] != b[k] for k in IDENT):
+            bad.append(f"pid {a['pid']}: its identity changed ({', '.join(k for k in IDENT if a[k] != b[k])})")
+        elif a['v_ret'] is not None and b['v_ret'] != a['v_ret']:
+            bad.append(f"pid {a['pid']}: retired in v{a['v_ret']}, now {b['v_ret']}")
+    return bad
+
+
+def test_registry_append_only():
+    """data/pidreg/W5.tsv after the v1 cut (the commit that added it): append_only holds; red twins on a sample registry
+    (a changed key, two pids swapped, a row removed, a row added with the cut's ver, a loc changed with the cut's ver, a
+    retired pid back) are all caught, an update (ver + 1: a loc changed, a row appended, a pid retired) passes"""
+    import copy
+    with tempfile.TemporaryDirectory() as t:
+        w = sample(t)
+        cut, _ = pidmap.update(None, pidmap.world_rows(w), 5, 0xDEADBEEF)
+        cut['rows'][4].update(v_ret=1, rec=fake_record(1).hex())
+        def red(edit):
+            cur = copy.deepcopy(cut)
+            edit(cur)
+            return append_only(cut, cur)
+        reds = {'a changed key': lambda c: c['rows'][1].update(key=c['rows'][1]['key'] + 'x'),
+                'two pids swapped': lambda c: (c['rows'].__setitem__(slice(1, 3), [dict(c['rows'][2], pid=1),
+                                                                                    dict(c['rows'][1], pid=2)])),
+                'a row removed': lambda c: c['rows'].pop(),
+                "a row added with the cut's ver": lambda c: c['rows'].append(dict(c['rows'][0], pid=len(c['rows']))),
+                "a loc changed with the cut's ver": lambda c: c['rows'][0].update(loc=c['rows'][0]['loc'] + 1),
+                'a retired pid back': lambda c: c.update(ver=c['ver'] + 1) or c['rows'][4].update(v_ret=None),
+                'another lineage': lambda c: c.update(lineage=1)}
+        missed = [k for k, e in reds.items() if not red(e)]
+        def upd(c):
+            c['ver'] += 1
+            c['rows'][0].update(loc=c['rows'][0]['loc'] + 1, club='X')
+            c['rows'][2].update(v_ret=c['ver'], rec=fake_record(2).hex())
+            c['rows'].append(dict(c['rows'][0], pid=len(c['rows']), key='new', v_first=c['ver']))
+        good = red(upd)
+        if missed or good:
+            return False, f'red twins missed {missed}; the update refused: {good}'
+    if not os.path.exists(REG):
+        return None, f'SKIP: not cut yet (data/pidreg/W5.tsv; the cut Fri 27/11 12:00) - the {len(reds)} red twins + the update twin ok'
+    root = os.path.join(HERE, '..', '..')
+    h = subprocess.run(['git', '-C', root, 'log', '--diff-filter=A', '--format=%H', '--', 'data/pidreg/W5.tsv'],
+                       capture_output=True, text=True).stdout.split()
+    if not h:
+        return False, 'data/pidreg/W5.tsv is not committed (the cut is the commit that adds it)'
+    with tempfile.TemporaryDirectory() as t:
+        p = os.path.join(t, 'cut.tsv')
+        open(p, 'wb').write(subprocess.run(['git', '-C', root, 'show', f'{h[-1]}:data/pidreg/W5.tsv'],
+                                           capture_output=True, check=True).stdout)
+        cut = pidmap.read_registry(p)
+    bad = append_only(cut, pidmap.read_registry(REG))
+    return not bad, f"cut {h[-1][:8]} ({len(cut['rows'])} pids, ver {cut['ver']}): " + ('; '.join(bad[:5]) or 'append-only')
 
 
 def main():

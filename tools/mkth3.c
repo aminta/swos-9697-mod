@@ -12,7 +12,7 @@ static uint32_t mkt_slot(uint32_t loc)  /* a loc's file slot in SMW5's table (fo
     return 1 + (f & 127) + ((f & 128 ? 2 : 0) + (s >= 16)) * MKT_NCODE;   /* team / XTRA, pool / pool XTRA (XP) */
 }
 
-#define MKT_LOC_NOBORN 0x8000u          /* PIDMAP loc bit 15 (43-age, MC 23/11): the player has no birth year (rules
+#define MKT_LOC_NOBORN SM_PIDMAP_LOC_NOBORN   /* PIDMAP loc bit 15 (43-age, MC 23/11): the player has no birth year (rules
                                            BORN_MISSING); ordinal <= 255 (pidmap.pack_loc asserts) leaves bits 13-15 0 */
 
 static uint32_t mkt_loc_take(uint32_t *loc, uint32_t n)   /* n locs as read from PIDMAP: their BORN_MISSING bits as a
@@ -20,7 +20,7 @@ static uint32_t mkt_loc_take(uint32_t *loc, uint32_t n)   /* n locs as read from
 {
     uint32_t j, m = 0;
     for (j = 0; j < n; j++)
-        if (loc[j] != 0xFFFFFFu && loc[j] & MKT_LOC_NOBORN) {
+        if (loc[j] != SM_PIDMAP_LOC_NONE && loc[j] & MKT_LOC_NOBORN) {
             m |= 1u << j;
             loc[j] &= ~MKT_LOC_NOBORN;
         }
@@ -59,17 +59,17 @@ int mkt_locs(uint32_t c, uint32_t *where, uint32_t *pid)
     if ((e = mkt_head(x, cut, 2)))
         return e;
     *where = (uint32_t)cm[0] << 16 | cm[2] | (uint32_t)cm[3] << 8;
-    cut[0] = (MktCut){ 16, 4, (uint8_t *)&npid };                         /* 2. PIDMAP: the locs */
+    cut[0] = (MktCut){ SM_PIDMAP_O_NPID, 4, (uint8_t *)&npid };           /* 2. PIDMAP: the locs */
     for (j = 0; j < n; j++) {
         pid[j] = x->w.pl[cl->players[j]].pid;
-        x->loc[j] = 0xFFFFFFu;
-        cut[1 + j] = (MktCut){ 32 + 3 * pid[j], 3, (uint8_t *)&x->loc[j] };
+        x->loc[j] = SM_PIDMAP_LOC_NONE;
+        cut[1 + j] = (MktCut){ SM_PIDMAP_HEADER + SM_PIDMAP_LOC * pid[j], SM_PIDMAP_LOC, (uint8_t *)&x->loc[j] };
     }
     if ((e = mkt_file_ok(x->ent[0], x->win, cut, 1 + n)))
         return e;
     for (j = 0; j < n; j++)
         if (pid[j] >= npid)
-            x->loc[j] = 0xFFFFFFu;
+            x->loc[j] = SM_PIDMAP_LOC_NONE;
     x->bmiss = mkt_loc_take(x->loc, n);
     return (int)n;
 }
@@ -232,7 +232,7 @@ int mkt_hpid(const uint8_t *ct)
 /* ---- part 1: the frame rule ------------------------------------------------------------------------------------ */
 
 #define MKT_NOJ     0xFFu
-#define MKT_NOLOC   0xFFFFFFu
+#define MKT_NOLOC   SM_PIDMAP_LOC_NONE
 
 /* the club's n <= 30 players j (SmWorld's arrival order): pid[j], loc[j] (PIDMAP.W5's u24: file code << 16 | ordinal
    << 5 | slot; MKT_NOLOC: none, a generated player), q[j], role[j] (SM_G .. SM_A). here = the club's own file code << 16
@@ -785,12 +785,13 @@ int mkt_sweep(uint8_t *const *rec, uint32_t n, const uint8_t *ct, uint32_t fresh
     nz -= n * 8;
     if (!one && nz >= (tot + 1) * sizeof(MktCut) + 4 * tot) {   /* the locs of all in one PIDMAP pass */
         L = (uint32_t *)(cut + tot + 1);
-        cut[0] = (MktCut){ 16, 4, (uint8_t *)&npid };
+        cut[0] = (MktCut){ SM_PIDMAP_O_NPID, 4, (uint8_t *)&npid };
         for (k = 0; k < n; k++)
             if ((c = E[k]) != MKT_NOIDX)
                 for (cl = &x->w.cl[c], j = 0; j < cl->n; j++) {
                     L[K[k] + j] = MKT_NOLOC;
-                    cut[1 + K[k] + j] = (MktCut){ 32 + 3 * x->w.pl[cl->players[j]].pid, 3, (uint8_t *)&L[K[k] + j] };
+                    cut[1 + K[k] + j] = (MktCut){ SM_PIDMAP_HEADER + SM_PIDMAP_LOC * x->w.pl[cl->players[j]].pid,
+                                                             SM_PIDMAP_LOC, (uint8_t *)&L[K[k] + j] };
                 }
         if ((rc = mkt_file_ok(x->ent[0], x->win, cut, 1 + tot)))
             goto out;

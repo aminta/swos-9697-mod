@@ -23,6 +23,8 @@
    1 not a market career / not a *.CAR; 2 on 2, still off; 3 on 0, off). mkt_load_fnv: the .CAR's FNV-1a. */
 #include "mkthook.h"
 
+#define MKT_W32(o) (w[o] | w[(o) + 1] << 8 | w[(o) + 2] << 16 | (uint32_t)w[(o) + 3] << 24)   /* (w: PIDMAP's head) */
+
 __attribute__((section(".data"))) int mkt_load_rc = 1;
 __attribute__((section(".data"))) uint32_t mkt_load_fnv = 0;
 __attribute__((section(".data"))) char mkt_msg[64] = { 0 };    /* the box's text (mktload.py: the exe's language) */
@@ -75,10 +77,10 @@ int mkt_from_mkt(MktCtx *x)
     if (!pe[0])
         return MKT_E_SRC;
     mkt_name(pn, pe);
-    if (mkt_pass(pn, x->win, 0, 0, 0, 32, &f) < 32 || (w[0] | w[1] << 8 | w[2] << 16 | (uint32_t)w[3] << 24) != 0x4D444950u
-        || w[4] != 1 || w[5] != 5
-        || 32 + 3 * (w[16] | w[17] << 8 | w[18] << 16 | (uint32_t)w[19] << 24)
-           + 41 * (w[20] | w[21] << 8 | w[22] << 16 | (uint32_t)w[23] << 24)
+    if (mkt_pass(pn, x->win, 0, 0, 0, SM_PIDMAP_HEADER, &f) < (int)SM_PIDMAP_HEADER
+        || MKT_W32(0) != SM_PIDMAP_MAGIC
+        || w[4] != SM_PIDMAP_FMT || w[SM_PIDMAP_O_WORLD] != 5
+        || SM_PIDMAP_HEADER + SM_PIDMAP_LOC * MKT_W32(SM_PIDMAP_O_NPID) + SM_PIDMAP_RET * MKT_W32(SM_PIDMAP_O_NRET)
            != (pe[12] | pe[13] << 8 | pe[14] << 16 | (uint32_t)pe[15] << 24))
         return MKT_E_SRC;
     if (swe_recover(mkt_mk) < 0)        /* (the atomic save's contract: a cut save's MK$ removed, a complete MK! made */

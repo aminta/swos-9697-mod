@@ -131,6 +131,9 @@ With AGEING on NO nobody gets older and no youngsters come up, so a big club can
 them. Over a long career the big clubs slowly lose a little of their edge: after 20 seasons the top four of a
 league are about 6% less far ahead of the rest than at the start, and now and then one can drop a division.
 
+Loans between computer clubs (in preparation) change this a little: with loans on, mid-table clubs get stronger,
+because they borrow good players the big clubs do not use; the big clubs' own teams are unchanged.
+
 #### A computer club's squad on screen
 A computer club's squad screen shows its 16 best players by role, always with two goalkeepers, the first one in goal;
 the others stay in the club and can come into the 16 later. A player keeps his place in the list while he stays; a
@@ -247,6 +250,10 @@ Con INVECCHIAMENTO su NO nessuno invecchia e non arrivano giovani, quindi una gr
 mai rinnovarli. In una carriera lunga le grandi perdono piano un po' del loro vantaggio: dopo 20 stagioni le prime
 quattro di un campionato sono circa il 6% meno avanti rispetto alle altre che all'inizio, e ogni tanto una può
 scendere di categoria.
+
+I prestiti tra squadre del computer (in preparazione) cambiano un po' le cose: con i prestiti attivi, le squadre di
+metà classifica diventano più forti, perché prendono in prestito buoni giocatori che le grandi non usano; le squadre
+delle grandi restano come sono.
 
 #### La rosa di una squadra del computer sullo schermo
 La schermata della rosa di una squadra del computer mostra i suoi 16 migliori giocatori per ruolo, sempre con due

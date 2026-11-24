@@ -33,7 +33,7 @@ def sym(syms, name):
     return syms[mod][lab]
 
 
-ENV_PREFIX = ('W8485_', 'HT_', 'SWOSTEST_', 'W2627', 'GPLAY_', 'C20_', 'URU_', 'WSK_', 'WSM_', 'CONTI_', 'CD_', 'S7_', 'S3_',
+ENV_PREFIX = ('CORE', 'W8485_', 'HT_', 'SWOSTEST_', 'W2627', 'GPLAY_', 'C20_', 'URU_', 'WSK_', 'WSM_', 'CONTI_', 'CD_', 'S7_', 'S3_',
               'SEASON_PACKS', 'COBJ_', 'REMOTE_SRC_TEST')
 
 
@@ -86,6 +86,9 @@ def make_hook(T, build, label, out, week_min=0, max_=12, every=1):
                                                          #  gplay.c since 4.2 x3all: gplay.csyms.<function>), obj4 (the
                                                          #  engine and its bands); obj2 is data: no breakpoint there)
     cal, cur = sym(sy, 'uefaq.SYMS.CAL'), sym(sy, 'uefaq.SYMS.CAL_CUR')
+    os.environ['CORE'] = 'normal'                        # (the debugger's BPs fire on the normal core only: the harness's
+                                                         #  default core=dynamic runs past them - 0 snapshots, sa_it 24/11;
+                                                         #  set before the run's Session and recorded in the recipe)
     os.makedirs(out, exist_ok=True)
     st = {'n': 0, 'armed': False, 'per': {lab: 0 for lab, *_ in labs}, 'hits': {lab: 0 for lab, *_ in labs}}   # (max_: per label)
     rec = recipe(build, label, week_min, max_, every)   # (now: the caller's argv and environment, before the run changes them)
@@ -133,7 +136,7 @@ def take(build, label, out, scenario='world_uru_nacional', team=None, car=None, 
     """the snapshots (see the module doc); -> (n, ok, msg) of the career run"""
     import swostest as T
     hook, st = make_hook(T, build, label, out, week_min, max_, every)
-    keep = {k: os.environ.get(k) for k in ('URU_BUILD', 'URU_TEAM', 'URU_TMO', 'GPLAY_BUILD', 'W8485_FROM')}
+    keep = {k: os.environ.get(k) for k in ('URU_BUILD', 'URU_TEAM', 'URU_TMO', 'GPLAY_BUILD', 'W8485_FROM', 'CORE')}
     os.environ.update(URU_BUILD=build, URU_TMO='900', GPLAY_BUILD=build)
     if team:
         os.environ['URU_TEAM'] = team

@@ -22,7 +22,11 @@ Here:
       0..15 clamp) to at least the career club's squad median price / 3 - FLOOR_BELOW. The flag is cleared there.
   The values: engine item 'TR' (1 B: bits 0-3 = 0 QUALSIASI / 1..8 = position 0..7, bit 4 = QUALITA'+ off). An older save
   or a new career = 0 = QUALSIASI with QUALITA'+ on (release notes: old saves start with it on).
-  TRIAL_FORCE=1 (test builds only, buildrel clears *_FORCE): a trial player every week (`cmp word [D0], 25` -> 0FFh).
+  T1's 10th value NESSUNO / NONE / AUCUN / KEINE (4.3, Regia 24/11 GO, Davide "si, aggiungi a 4.3"): TR bits 0-3 = 9;
+      tr_roll replaces CheckPlayersLeavingComing's `cmp word [D0], 25` (after its Rand: the random stream is the same):
+      9 -> CF = 0 = no trial player ever (the managed club only: the routine is the career club's). Old saves: 0 = on.
+  TRIAL_FORCE=1 (test builds only, buildrel clears *_FORCE): a trial player every week (tr_roll's 25 -> 0FFh; NONE still
+      none).
 """
 import os
 import re
@@ -33,6 +37,8 @@ import sacups
 
 PREFIX = {'it': 'PROVA: ', 'en': 'TRIAL: ', 'fr': 'ESSAI: ', 'de': 'PROBE: '}
 ANY = {'it': 'QUALSIASI', 'en': 'ANY', 'fr': 'TOUS', 'de': 'ALLE'}
+NONE = {'it': 'NESSUNO', 'en': 'NONE', 'fr': 'AUCUN', 'de': 'KEINE'}   # (4.3: TR 9, no trial players)
+MAXMODE = 9                            # TR bits 0-3: 0 ANY, 1..8 a position, 9 NONE
 # the positions 0..7 (G RB LB D RW LW M A) as each exe writes them in the squad screens: obj2 playerPositionsStringTable
 # (IT obj2+0x53b5c, EN +0x53a12, FR +0x536ec, DE +0x5350c; the one-letter ones end in a '*' pad there, not drawn here)
 POS = {'it': ('P', 'TD', 'TS', 'D', 'MD', 'MS', 'M', 'A'),
@@ -53,8 +59,8 @@ SITES = {}                             # (the last patch's sites(): t3.py reads 
 
 
 def texts(lang):
-    """(the trial button's 9 labels, the QUALITA'+ button's 2)."""
-    return ([PREFIX[lang] + x for x in (ANY[lang],) + POS[lang]],
+    """(the trial button's 10 labels - tr_mode 0..9 -, the QUALITA'+ button's 2)."""
+    return ([PREFIX[lang] + x for x in (ANY[lang],) + POS[lang] + (NONE[lang],)],
             [QPREFIX[lang] + x for x in QYESNO[lang]])
 
 
@@ -82,6 +88,17 @@ tr_add:                                 ; replaces AddTrialPlayer's mov [A0], of
     mov dword [tr_tries], 0
     pop eax
     ret
+
+;  (mode 9 = NONE never gets here: tr_roll; ja .any keeps it safe)
+tr_roll:                                ; replaces CheckPlayersLeavingComing's cmp word [D0], 25 (then jnb: no trial)
+    push eax
+    mov al, [tr_mode]
+    and al, 15
+    cmp al, 9                           ; NONE: ZF = 1, CF = 0 -> jnb taken: no trial player
+    pop eax
+    je .r
+    cmp word [D0], byte ROLL_           ; the game's 25 of 256 (TRIAL_FORCE: byte -1 = 0FFFFh, as 4.2's 0FFh imm8)
+.r: ret
 
 tr_t2:                                  ; ZF = 1: T2 applies now (the trial flag, QUALITA'+ on = bit 4 clear)
     cmp byte [tr_flag], 1
@@ -152,10 +169,10 @@ tr_label:                               ; both buttons' labels for tr_mode -> tr
     dec edi
     movzx ecx, byte [tr_mode]
     and ecx, 15
-    cmp ecx, 8
+    cmp ecx, 9
     jbe .s
     xor ecx, ecx
-.s: mov esi, tr_sfx                     ; the ecx-th of the 9 NUL-ended names (ecx: lodsb writes al)
+.s: mov esi, tr_sfx                     ; the ecx-th of the 10 NUL-ended names (ecx: lodsb writes al)
 .z: test ecx, ecx
     jz .t
 .y: lodsb
@@ -188,7 +205,7 @@ tr_toggle:                              ; fire on the trial button: the next rol
     mov ah, al
     and al, 15
     inc al
-    cmp al, 8
+    cmp al, 9                           ; (4.3: .. A -> NONE -> ANY)
     jbe .s
     xor al, al
 .s: and ah, 16
@@ -212,7 +229,7 @@ tr_load:                                ; engine: after a career load (an older 
     and al, 31
     mov ah, al
     and ah, 15
-    cmp ah, 8
+    cmp ah, 9
     jbe .k
     and al, 16
 .k: mov [tr_mode], al
@@ -226,7 +243,7 @@ align 4
 tr_tries: dd 0
 tr_last: dw 0                           ; (the last floored level: the harness reads it)
 tr_mark: db 'TRFL'                      ; (the harness finds tr_mode by this)
-tr_mode: db 0                           ; engine item 'TR': bits 0-3 = 0 QUALSIASI / 1..8 = position 0..7, bit 4 = T2 off
+tr_mode: db 0                           ; engine item 'TR': bits 0-3 = 0 QUALSIASI / 1..8 = position 0..7 / 9 NONE, bit 4 = T2 off
 tr_flag: db 0
 tr_one: times 11 db 0
 """
@@ -278,9 +295,10 @@ def patch(p, at, lang, cr):
     xb = xbrowse.find(lepatch.LEPatch(bytes(p.le.data)))
     career = gkinj.find(p)['CAREER']
     ent, qent = cr.NEWENT + 1, cr.NEWENT + 2
-    src = f'%define TRIES_ {TRIES}\n%define FLOOR_ {FLOOR_BELOW}\n%define ENT_ {ent}\n%define QENT_ {qent}\n' + ASM
+    roll = -1 if os.environ.get('TRIAL_FORCE') else 25     # (test builds only: a trial player every week, < 30 players)
+    src = f'%define ROLL_ {roll}\n%define TRIES_ {TRIES}\n%define FLOOR_ {FLOOR_BELOW}\n%define ENT_ {ent}\n%define QENT_ {qent}\n' + ASM
     q = lambda t: "'" + t + "'" if "'" not in t else '"' + t + '"'
-    src += f"tr_pre: db {q(PREFIX[lang])}, 0\ntr_sfx:\n" + ''.join(f"    db {q(x)}, 0\n" for x in (ANY[lang],) + POS[lang])
+    src += f"tr_pre: db {q(PREFIX[lang])}, 0\ntr_sfx:\n" + ''.join(f"    db {q(x)}, 0\n" for x in (ANY[lang],) + POS[lang] + (NONE[lang],))
     src += f"tr_qpre: db {q(QPREFIX[lang])}, 0\ntr_qyes: db {q(QYESNO[lang][0])}, 0\ntr_qno: db {q(QYESNO[lang][1])}, 0\n"
     src += f"tr_buf: db {q(labs[0])}, 0\n    times {24 - len(labs[0]) - 1} db 0\n"
     src += f"tr_qbuf: db {q(qlabs[0])}, 0\n    times {20 - len(qlabs[0]) - 1} db 0\n"
@@ -315,8 +333,11 @@ def patch(p, at, lang, cr):
     p.remove(1, c + 2)
     p.put(1, c, b'\xe8' + struct.pack('<i', 0) + b'\x90')
     p.branch(1, c, 0xE8, 4, lab['tr_floor'])
-    if os.environ.get('TRIAL_FORCE'):                # test builds only: a trial player every week (< 30 players)
-        p.put(1, s['roll'] + 7, b'\xff')
+    # CheckPlayersLeavingComing: cmp word [D0], 25 (8 B) -> call tr_roll; 3 x nop (the jnb after it stays)
+    o = s['roll']
+    p.remove(1, o + 3)
+    p.put(1, o, b'\xe8' + struct.pack('<i', 0) + b'\x90' * 3)
+    p.branch(1, o, 0xE8, 4, lab['tr_roll'])
     # the buttons: entries appended to cpurefill's buyPlayerMenu copy (cr.EXTRA): the trial button left of ESCI
     # (ESCI's left -> it), QUALITA'+ above it, left of entry 6 (entry 6's left -> it)
     def entry(box, links, buf, fn):
@@ -336,6 +357,6 @@ def patch(p, at, lang, cr):
     engine.CALL_AT['tr_new'] = (4, lab['tr_new'])
     LABELS.update(lab)
     print(f'exe: trial players (T1 role button entry {ent}, QUALITA+ entry {qent}, T2 all worlds'
-          f', floor median/3 - {FLOOR_BELOW}{", TRIAL_FORCE" if os.environ.get("TRIAL_FORCE") else ""}): code obj4+{at:#x} '
+          f', NONE = TR {MAXMODE}, floor median/3 - {FLOOR_BELOW}{", TRIAL_FORCE" if os.environ.get("TRIAL_FORCE") else ""}): code obj4+{at:#x} '
           f'({len(code)} B), AddTrialPlayer obj1+{t:#x}, source test obj1+{q:#x}, clamp obj1+{c:#x}')
     return at3

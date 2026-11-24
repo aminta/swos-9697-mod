@@ -43785,11 +43785,17 @@ def trial_vars(exe):
 
 def trial_forced(exe):
     """True when exe is a TRIAL_FORCE build (trial.py: CheckPlayersLeavingComing's `cmp word [D0], 25` -> 0FFh, a trial
-    player every week), False for the game's own rate (19h), None when the roll is not found"""
+    player every week), False for the game's own rate (19h), None when the roll is not found. 4.3 (TRIAL NONE): the cmp
+    sits in obj4's tr_roll (followed by its ret) and obj1 calls it; 4.2 builds: in obj1, followed by the jnb."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import lepatch
-    d = bytes(lepatch.LEPatch(os.path.join(exe, 'ITALIAN.EXE')).le.obj_bytes(1))
+    le = lepatch.LEPatch(os.path.join(exe, 'ITALIAN.EXE')).le
+    d = bytes(le.obj_bytes(1))
     m = re.findall(rb'\x66\x83\x3d.{4}([\x19\xff])\x73.\xe8', d, re.S)   # (one site in obj1: rc5 / TRT3 obj1+0x54F3B)
+    if not m and len(le.objs) >= 4:
+        d4 = bytes(le.obj_bytes(4))
+        k = d4.find(b'TRFL')
+        m = re.findall(rb'\x3c\x09\x58\x74\x08\x66\x83\x3d.{4}([\x19\xff])\xc3', d4, re.S) if k >= 0 else []
     return m[0] == b'\xff' if len(m) == 1 else None
 
 
@@ -43915,6 +43921,167 @@ def trial_role():
                 check(lv == lv0, f"{tag}: QUALITA'+ off but tr_last moved {lv0} -> {lv}", errs)
             info.append(f'{tag}: last level {lv}')
         s.shot('trial_squad')
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+def trial_none():
+    """4.3 TRIAL NONE (trial.py tr_roll, Regia 24/11 GO, Davide "si, aggiungi a 4.3") on TRIAL_BUILD (a TRIAL_FORCE build of
+    the release recipe: a trial player every week while the squad is under 30; any other build is a SKIP, as trial_role).
+    A new INTER career (World 2026-27): fire the trial button (entry 9) until tr_mode 9 -> 'PROVA: NESSUNO' (the exe's own
+    text, trial.texts, within the button, font characters). TRIAL_NONE_WEEKS (6) calendar weeks: no player joins (no new
+    squad slot). Saved (TRNO). Red twin, same session: fired once more -> 'PROVA: QUALSIASI' (tr_mode 0): a trial player
+    joins within those weeks (the forced roll works, so NONE is what stopped it). Loaded (another session): tr_mode 9, the
+    NONE label, 3 weeks without arrivals. SWOSTEST_UI en / fr / de (the language's exe as ITALIAN.EXE): the NONE and ANY
+    labels and shots only (the 4-language tour). IT only: an older save (a new INTER career saved by TRIAL_OLD_BUILD, default
+    c/REL411 = 4.1.1, no 'TR' item), tr_mode poked 9 before the load: 0 after it (QUALSIASI), a trial player joins.
+    Shots: the menu with NONE, the menu with QUALSIASI, the old save's menu."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import complist
+    import lepatch
+    import trial
+    import xtra
+    exe = os.environ.get('TRIAL_BUILD') or builds()['it']
+    v = trial_vars(exe)
+    if not v:
+        return False, 'no TRFL mark in obj4 / obj3 (a build without trial.py)'
+    if len(trial.texts(UI)[0]) < 10:
+        return False, 'trial.py has no NONE value (a pre-4.3 checkout)'
+    fz = trial_forced(exe)
+    if not fz:
+        return True, (f'SKIP: {exe} is not a TRIAL_FORCE build (the trial roll {"not found" if fz is None else "is the game\'s 25/256"}'
+                      f'): set TRIAL_BUILD to a TRIAL_FORCE=1 build of the release recipe')
+    mode_at, _ = v
+    _, cnp, ct, cmp, sel = xtra.sites(lepatch.LEPatch(os.path.join(exe, 'ITALIAN.EXE')))
+    labs, _ = trial.texts(UI)
+    weeks = int(os.environ.get('TRIAL_NONE_WEEKS', '6'))
+    path = ['CARRIERA', 'SCEGLI SQUADRA', 'CARR. STORICHE', 'MONDO 2026-27', 'EUROPA', 'ITALIA', 'SERIE A', 'INTER']
+    errs, info = [], []
+    b8 = lambda r, a: r.read(r.lin(a), 1)[0]
+
+    def squad(r):                                       # {slot: (name, flag)} of the career club
+        n = struct.unpack('<H', bytes(r.obj2(cnp, 2)))[0]
+        out = {}
+        for k in list(r.obj2(cmp, n)):
+            b = bytes(r.obj2(ct + 76 + k * 38, 38))
+            out[k] = (b[3:25].split(b'\0')[0].decode('latin1'), b[0x25])
+        return out
+
+    def leave(s):
+        for _ in range(10):
+            if 'PROSS. PARTITA' in s.screen().texts():
+                return
+            press(s, s.screen(), 'CONTINUA', 3) or press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+
+    def to_main(s):
+        for _ in range(8):
+            if s.screen().find('SALVA CARRIERA', exact=True) is not None:
+                return
+            press(s, s.screen(), 'ESCI', 3) or press(s, s.screen(), 'ABBANDONA', 3)
+
+    def set_mode(s, k, tag):                            # PROSS. PARTITA -> buy menu, fire entry 9 until tr_mode & 15 == k
+        walk(s, 'TRASFERIMENTI', 3)
+        walk(s, 2, 3)
+        for _ in range(11):
+            if b8(s.result, mode_at) & 15 == k:
+                break
+            walk(s, 9, 3)
+        scr = s.screen()
+        s.shot(tag)
+        b = (scr.raw_texts[9], scr.geom[9]) if len(scr.entries) > 9 else None
+        check(b8(s.result, mode_at) & 15 == k and b is not None and b[0] == labs[k], f'{tag}: tr_mode '
+              f'{b8(s.result, mode_at)} (want {k}), button {b}', errs)
+        if b:
+            t, (x, y, w, h) = b
+            check(complist.px(t) <= w - 8 and not complist.font_odd(t), f'{tag}: {t!r} {complist.px(t)} px in {w}, odd '
+                  f'{complist.font_odd(t)}', errs)
+        leave(s)
+
+    def play(s, n, until=None):                         # n calendar weeks (or until(squad) first); the joined slots
+        r = s.result
+        sq0 = squad(r)
+        cal = lambda: struct.unpack('<H', bytes(s.result.obj2(CAL_CUR_AT, 2)))[0]
+        seen = [cal()]
+
+        def stop(scr):
+            c = cal()
+            if c != seen[-1]:
+                seen.append(c)
+            here = 'PROSS. PARTITA' in scr.texts()
+            return here and (len(seen) > n or (until is not None and until(squad(s.result), sq0)))
+        ok, msg = advance(s, stop, 60 * n)
+        new = {k: x for k, x in squad(s.result).items() if k not in sq0}
+        return ok, msg, new, len(seen) - 1
+
+    joined = lambda sq, sq0: any(k not in sq0 for k in sq)
+    car = None
+    with Session('trial_none', exe, {}, 'dump:2', 900) as s:
+        s.wait()
+        if not pick_career(s, path):
+            return False, 'new career: ' + str(s.screen().texts()[:8])
+        s.send('fire dump:3')
+        leave(s)
+        check(b8(s.result, mode_at) == 0, f'new career: tr_mode {b8(s.result, mode_at)}', errs)
+        info.append(f'INTER: {len(squad(s.result))} players')
+        set_mode(s, 9, f'trial_menu_none_{UI}')
+        if UI != 'it':                                  # (the language tour: the labels + shots; weeks played: IT only)
+            set_mode(s, 0, f'trial_menu_any_{UI}')
+            info.append(f'{UI}: labels {labs[9]!r} / {labs[0]!r} (weeks, reload, old save: IT only)')
+            return not errs, '; '.join(errs + info)
+        ok, msg, new, w = play(s, weeks)
+        check(ok and not new and w >= weeks, f'NONE: {msg}, {w} weeks, joined {new}', errs)
+        info.append(f'NONE: {w} weeks, joined {len(new)}')
+        to_main(s)
+        walk(s, 'SALVA CARRIERA', 2)
+        s.send(name_entry('TRNO') + ' dump:3')
+        car = os.path.join(s.run, 'SWOS', 'TRNO.CAR')
+        press(s, s.screen(), 'CONTINUA CARRIERA', 3)    # (main menu after the save -> the career)
+        leave(s)
+        set_mode(s, 0, 'trial_menu_any')                # red twin: the same build, QUALSIASI
+        ok, msg, new, w = play(s, weeks, joined)
+        check(ok and len(new) >= 1 and all(0x98 <= x[1] <= 0x9B for x in new.values()), f'QUALSIASI (red twin): {msg}, '
+              f'{w} weeks, joined {new}', errs)
+        info.append(f'QUALSIASI: joined {list(new.values())} in {w} weeks')
+    if not car or not os.path.exists(car):
+        return False, '; '.join(errs + ['no TRNO.CAR'])
+    with Session('trial_none_load', exe, {'TRNO.CAR': car}, 'dump:2', 900) as s:
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        leave(s)
+        check(b8(s.result, mode_at) & 15 == 9, f'loaded: tr_mode {b8(s.result, mode_at)}', errs)
+        set_mode(s, 9, 'trial_menu_loaded')
+        ok, msg, new, w = play(s, 3)
+        check(ok and not new, f'loaded NONE: {msg}, {w} weeks, joined {new}', errs)
+        info.append(f'loaded: tr_mode 9, {w} weeks, joined {len(new)}')
+    ob = os.environ.get('TRIAL_OLD_BUILD') or os.path.join(MAIN, 'c', 'REL411', 'SWOS')   # (4.1.1: no 'TR')
+    if UI != 'it':
+        info.append('old save: IT only')
+    elif not os.path.exists(os.path.join(ob, 'ITALIAN.EXE')):
+        info.append(f'old save: no build {ob}')
+    else:
+        old = None
+        with Session('trial_none_oldmake', ob, {}, 'dump:2', 900) as s:
+            s.wait()
+            if pick_career(s, path):
+                s.send('fire dump:3')
+                leave(s)
+                to_main(s)
+                walk(s, 'SALVA CARRIERA', 2)
+                s.send(name_entry('OLDN') + ' dump:3')
+                old = os.path.join(s.run, 'SWOS', 'OLDN.CAR')
+        if not old or not os.path.exists(old):
+            errs.append('old save: not made')
+        else:
+            with Session('trial_none_old', exe, {'OLDN.CAR': old}, 'dump:2', 900) as s:
+                s.wait()
+                s.poke(s.result.lin(mode_at), b'\x09')  # (poisoned: an old save must load as 0 = QUALSIASI)
+                s.send(LOAD1 + ' dump:3')
+                leave(s)
+                check(b8(s.result, mode_at) == 0, f'old save: tr_mode {b8(s.result, mode_at)}', errs)
+                set_mode(s, 0, 'trial_menu_oldsave')
+                ok, msg, new, w = play(s, weeks, joined)
+                check(ok and len(new) >= 1, f'old save: {msg}, {w} weeks, joined {new}', errs)
+                info.append(f'old save: tr_mode 0, joined {len(new)} in {w} weeks')
     return not errs, '; '.join(errs + info)
 
 

@@ -291,7 +291,7 @@ def append_only(cut, cur):
         bad.append('rows added without a new ver')
     for a, b in zip(cut['rows'], cur['rows']):
         if cur['ver'] == cut['ver'] and a != b:
-            bad.append(f"pid {a['pid']} changed with the cut's ver")
+            bad.append(f"pid {a['pid']} changed without a ver bump (ver {cur['ver']})")
         elif any(a[k] != b[k] for k in IDENT):
             bad.append(f"pid {a['pid']}: its identity changed ({', '.join(k for k in IDENT if a[k] != b[k])})")
         elif a['v_ret'] is not None and b['v_ret'] != a['v_ret']:
@@ -302,7 +302,8 @@ def append_only(cut, cur):
 def test_registry_append_only():
     """data/pidreg/W5.tsv after the v1 cut (the commit that added it): append_only holds; red twins on a sample registry
     (a changed key, two pids swapped, a row removed, a row added with the cut's ver, a loc changed with the cut's ver, a
-    retired pid back) are all caught, an update (ver + 1: a loc changed, a row appended, a pid retired) passes"""
+    retired pid back, a mutable change without a ver bump between two later versions) are all caught; every
+    consecutive pair of the file's history (cut, later commits, the working copy) holds too; an update (ver + 1: a loc changed, a row appended, a pid retired) passes"""
     import copy
     with tempfile.TemporaryDirectory() as t:
         w = sample(t)
@@ -327,22 +328,37 @@ def test_registry_append_only():
             c['rows'][2].update(v_ret=c['ver'], rec=fake_record(2).hex())
             c['rows'].append(dict(c['rows'][0], pid=len(c['rows']), key='new', v_first=c['ver']))
         good = red(upd)
+        v2 = copy.deepcopy(cut)                  # (MC 24/11: every mutable change bumps ver - the DB editor keys on
+        upd(v2)                                  #  (lineage, pver); checked on every consecutive pair, not only vs the cut)
+        v2b = copy.deepcopy(v2)
+        v2b['rows'][1].update(name=v2b['rows'][1]['name'] + 'X')
+        if not append_only(v2, v2b):
+            missed.append('a mutable change without a ver bump (v2 -> v2)')
         if missed or good:
             return False, f'red twins missed {missed}; the update refused: {good}'
     if not os.path.exists(REG):
-        return None, f'SKIP: not cut yet (data/pidreg/W5.tsv; the cut Fri 27/11 12:00) - the {len(reds)} red twins + the update twin ok'
+        return None, f'SKIP: not cut yet (data/pidreg/W5.tsv; the cut Fri 27/11 12:00) - the {len(reds) + 1} red twins + the update twin ok'
     root = os.path.join(HERE, '..', '..')
     h = subprocess.run(['git', '-C', root, 'log', '--diff-filter=A', '--format=%H', '--', 'data/pidreg/W5.tsv'],
                        capture_output=True, text=True).stdout.split()
     if not h:
         return False, 'data/pidreg/W5.tsv is not committed (the cut is the commit that adds it)'
+    hist = subprocess.run(['git', '-C', root, 'log', '--reverse', '--format=%H', f'{h[-1]}^!', 'HEAD', '--', 'data/pidreg/W5.tsv'],
+                          capture_output=True, text=True).stdout.split()
+    hist = [h[-1]] + [x for x in hist if x != h[-1]]
+    regs = []
     with tempfile.TemporaryDirectory() as t:
-        p = os.path.join(t, 'cut.tsv')
-        open(p, 'wb').write(subprocess.run(['git', '-C', root, 'show', f'{h[-1]}:data/pidreg/W5.tsv'],
-                                           capture_output=True, check=True).stdout)
-        cut = pidmap.read_registry(p)
-    bad = append_only(cut, pidmap.read_registry(REG))
-    return not bad, f"cut {h[-1][:8]} ({len(cut['rows'])} pids, ver {cut['ver']}): " + ('; '.join(bad[:5]) or 'append-only')
+        for i, c in enumerate(hist):             # (the cut, every later commit of the file, then the working copy:
+            p = os.path.join(t, f'{i}.tsv')      #  each consecutive pair - a change with the same ver FAILs)
+            open(p, 'wb').write(subprocess.run(['git', '-C', root, 'show', f'{c}:data/pidreg/W5.tsv'],
+                                               capture_output=True, check=True).stdout)
+            regs.append((c[:8], pidmap.read_registry(p)))
+    regs.append(('work', pidmap.read_registry(REG)))
+    cut = regs[0][1]
+    bad = append_only(cut, regs[-1][1])
+    for (na, a), (nb, b) in zip(regs, regs[1:]):
+        bad += [f'{na}->{nb}: {x}' for x in append_only(a, b)]
+    return not bad, f"cut {h[-1][:8]} ({len(cut['rows'])} pids, ver {cut['ver']}), {len(regs) - 1} later states: " + ('; '.join(bad[:5]) or 'append-only')
 
 
 def main():

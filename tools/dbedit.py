@@ -8,7 +8,7 @@ Used by the host tests (tools/hosttest/tests/test_dbedit.py), the harness checks
     diff(pristine, edited, world, f, o, pids=None) -> entries   (the OK diff of one team, slot by slot)
     guard(player)                    -> u32            (FNV-1a over the ORIGINAL nationality +0 and name +3..+24)
 
-File (little-endian): header 16 B = 'DBOV', u16 format 2 (format 1 refused: E_FORMAT; none was ever shipped), u16 n,
+File (little-endian): header 16 B = 'DBOV', u16 format 2 (format 1 read, mask 1..3, written as 2 - MC 24/11; any other: E_FORMAT), u16 n,
 u32 file length, u32 FNV-1a of the entries;
 entry 44 B = world, file, ordinal, slot, u32 pid (0xFFFFFFFF none), u32 guard, mask (bit 0 name, bit 1 skills + price,
 bit 2 position; 1..7), name 22 B (record +3..+24), pad 0, skills 4 B (+28..+31), price (+32), +41 the position 1..7
@@ -87,7 +87,7 @@ def read(data):
     if data[:4] != MAGIC:
         return E_MAGIC, []
     fmt, n, flen, h = struct.unpack_from('<HHII', data, 4)
-    if fmt != FORMAT:
+    if fmt not in (1, FORMAT):                      # (MC 24/11: DBO_FORMAT 2 reads format 1 - no position)
         return E_FORMAT, []
     if flen != len(data):
         return E_FLEN, []
@@ -107,7 +107,7 @@ def read(data):
             return E_WORLD, []
         if s >= NPL:
             return E_SLOT, []
-        if not m or m > 7 or p0 or p1 != bytes(2) or (not 1 <= pos <= 7 if m & M_POS else pos != 0):
+        if not m or m > (3 if fmt == 1 else 7) or p0 or p1 != bytes(2) or (not 1 <= pos <= 7 if m & M_POS else pos != 0):
             return E_MASK, []
         out.append(dict(world=w, file=f, ordinal=o, slot=s, pid=pid, guard=g, mask=m, name=name, skills=sk, price=price,
                         pos=pos))

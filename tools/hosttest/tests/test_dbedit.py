@@ -39,10 +39,13 @@ def test_dbedit_format():
     posn = D.pack([_e(m=7, pos=5)])
     assert D.read(posn)[1][0]['pos'] == 5 and posn[D.HDR + 41] == 5, 'bit 2: the position at +41'
     assert D.read(D.pack([_e(m=4, pos=1)]))[0] == D.OK and D.read(D.pack([_e(m=4, pos=7)]))[0] == D.OK
+    f1 = one[:4] + struct.pack('<H', 1) + one[6:]                 # format 1 (MC 24/11): read, the same entries
+    assert D.read(f1) == D.read(one) and D.read(f1)[0] == D.OK, 'format 1 not read as format 2'
+    assert D.pack(D.read(f1)[1])[4:6] == struct.pack('<H', 2), 'written back as format 2'
     reds = {
         'short': (one[:15], D.E_SHORT),
         'magic': (b'DBOW' + one[4:], D.E_MAGIC),
-        'format 1 (never shipped)': (one[:4] + struct.pack('<H', 1) + one[6:], D.E_FORMAT),
+        'format 1 with mask 4 (no position in format 1)': (one[:4] + struct.pack('<H', 1) + _rehash(D.pack([_e(m=4, pos=1)]))[6:], D.E_MASK),
         'format 3': (one[:4] + struct.pack('<H', 3) + one[6:], D.E_FORMAT),
         'file length field': (one[:8] + struct.pack('<I', len(one) + 1) + one[12:], D.E_FLEN),
         'cap': (_rehash(one[:6] + struct.pack('<H', D.CAP + 1) + one[8:]), D.E_CAP),

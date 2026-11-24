@@ -43,12 +43,13 @@ uint32_t dbo_guard(const uint8_t *pl)
 /* -> DBO_OK or the first refusal, in dbedit.read's order; never a partial overlay */
 int dbo_read(const uint8_t *d, uint32_t len)
 {
-    uint32_t n, k, prev = 0;
+    uint32_t n, k, prev = 0, fmt;
     if (len < DBO_HDR)
         return DBO_E_SHORT;
     if (d[0] != 'D' || d[1] != 'B' || d[2] != 'O' || d[3] != 'V')
         return DBO_E_MAGIC;
-    if (u16le(d + 4) != DBO_FORMAT)
+    fmt = u16le(d + 4);                 /* (format 1 read too, MC 24/11: its entries are format 2 ones without a position) */
+    if (fmt != DBO_FORMAT && fmt != 1)
         return DBO_E_FORMAT;
     if (u32le(d + 8) != len)
         return DBO_E_FLEN;
@@ -69,7 +70,7 @@ int dbo_read(const uint8_t *d, uint32_t len)
         if (e[3] >= DBO_NPL)
             return DBO_E_SLOT;
 #ifndef DBO_NOPAD
-        if (!e[12] || e[12] > 7 || e[35] || e[42] || e[43] || (e[12] & 4 ? !e[41] || e[41] > 7 : e[41] != 0))
+        if (!e[12] || e[12] > 7 || e[35] || e[42] || e[43] || (e[12] & 4 ? fmt == 1 || !e[41] || e[41] > 7 : e[41] != 0))
 #else
         if (!e[12] || e[12] > 7)          /* (test_dbovl's red twin only) */
 #endif

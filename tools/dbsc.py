@@ -26,13 +26,13 @@ FLOOR = 512                                     # DBSC band: bytes left at link 
 
 TEXTS = {                                       # (DATABASE, RESET DATABASE, the reset button, the prompt's two lines,
     'it': (b'DATABASE', b'AZZERA DATABASE', b'AZZERA', b'LE MODIFICHE AL DATABASE', b'SARANNO CANCELLATE',   # the picker's
-           b'DATABASE - SCEGLI SQUADRA', b'RIPRISTINA'),                                                                     # header)
+           b'DATABASE - SCEGLI SQUADRA', b'RIPRISTINA', b'ALMENO 2 PER REPARTO'),                                                                     # header)
     'en': (b'DATABASE', b'RESET DATABASE', b'RESET', b'DATABASE CHANGES', b'WILL BE DELETED', b'DATABASE - SELECT TEAM',
-           b'RESET TEAM'),
+           b'RESET TEAM', b'AT LEAST 2 PER LINE'),
     'fr': (b'BASE DE DONNEES', b'RAZ BASE', b'RAZ', b'LES MODIFS DE LA BASE', b'SERONT EFFACEES',
-           b'BASE - CHOISIR EQUIPE', b'RAZ EQUIPE'),
+           b'BASE - CHOISIR EQUIPE', b'RAZ EQUIPE', b'AU MOINS 2 PAR LIGNE'),
     'de': (b'DATENBANK', b'DATENBANK ZURUECK', b'ZURUECK', b'DATENBANK-AENDERUNGEN', b'WERDEN GELOESCHT',
-           b'DATENBANK - TEAM WAEHLEN', b'ORIGINAL'),
+           b'DATENBANK - TEAM WAEHLEN', b'ORIGINAL', b'MINDESTENS 2 PRO REIHE'),
 }
 D0_ASM = r"""
 dbs_d0:                                 ; ChooseTeamsDialog's world choice (mainbtn's mb_d0 call site, chained ahead):
@@ -61,6 +61,8 @@ dbs_mcc:                                ; step 3 - se_ctl's first call (stars' s
     cmp byte [dbs_ed], 0
     je .r
     pushad
+    cmp word [CURMENU + 10h], 58         ; (the page's entry count first: a menu shown over it - the floor's error box -
+    jb .x                               ;  is unpacked in the same buffer and keeps the page's stale entry 23)
     cmp dword [CURMENU + 16h + 23 * 38h + 30h], EPBD
     jne .x
     mov byte [SE_DW], 0                 ; the number box never lights (its dwell; RIGHT = the move to the name)
@@ -97,35 +99,28 @@ dbs_mcc:                                ; step 3 - se_ctl's first call (stars' s
 .x: popad
 .r: ret
 
-dbs_pos:                                ; a face's on-select in DB mode (A5 = it): outfield TD TS D AD AS C A cycled
-    pushad                              ; (+26 bits 5..7 = 1..7, P skipped; a keeper row: nothing); the skills
-    mov ebx, [A5]                       ; rescaled to the same value by the new profile (st_rescale from all-zero
-    movzx eax, word [ebx + 2]           ; skills: the role's profile + its keys), except TD -> TS and AD -> AS
-    sub eax, 23                         ; (the same profile, stars.KEYS)
+dbs_pos:                                ; a face's on-select in DB mode (A5 = it): dbsc.c dbs_posnext - the next
+    pushad                              ; outfield role (TD TS D AD AS C A, a keeper row: nothing), no reprice; a
+    mov ebx, [A5]                       ; move under the role floor (< 2 DF / MF / FW, MC 24/11) refused: the game's
+    movzx eax, word [ebx + 2]           ; error box (ShowErrorMenu: errorText, A6 = continueMenu, ShowMenu)
+    sub eax, 23
     jb .x
     cmp eax, 16
     jae .x
-    imul esi, eax, 38
-    add esi, ETT
-    add esi, 76
-    movzx eax, byte [esi + 26]
-    shr eax, 5
-    jz .x
-    mov edx, eax
-    cmp eax, 7
-    jb .i
-    xor eax, eax
-.i: inc eax
-    shl eax, 5
-    and byte [esi + 26], 1Fh
-    or [esi + 26], al
-    cmp edx, 1
-    je .d
-    cmp edx, 4
-    je .d
-    mov dword [esi + 28], 0
-    movzx eax, byte [esi + 32]
-    call ST_RESCALE
+    push es
+    push ds
+    pop es
+    cld
+    push eax
+    push ETT + 76
+    call DBS_POSNEXT
+    add esp, 8
+    pop es
+    test eax, 100h
+    jz .d
+    mov dword [ERRTEXT], FLOOR_T
+    mov dword [A6R], CONTMENU
+    call SHOWMENU
 .d: call DRAWMENU
 .x: popad
     ret
@@ -377,6 +372,13 @@ def _str(b):
     return 'db ' + ', '.join(str(x) for x in b + b'\0')
 
 
+def require():
+    """MC 24/11: DBSC=1 needs STARS=1 (the edit page's controls chain behind stars' st_mcc; no standalone dbs_mcc):
+    a DBSC=1 STARS=0 build is refused here, before anything is patched (patch.py), and again at link time (patch)."""
+    import stars
+    assert not on() or stars.on(), 'dbsc: DBSC=1 requires STARS=1 (MC 24/11)'
+
+
 def patch(p, lang):
     """the menu + glue at obj4:swreg.DBSC_AT (DBSC=1 only); after dbedx.patch (dbo_load_main) and fmtpage (WN).
     Returns the end, or None."""
@@ -399,7 +401,7 @@ def patch(p, lang):
     ext['swe_save_atomic'] = swefile.LABELS['swe_save_atomic'][:2]
     obj = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dbsc.c'),
                          ['-Oz', '-fno-zero-initialized-in-bss'], sections=True)
-    syms, c_end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4, roots=('dbs_load', 'dbs_reset', 'dbs_okdiff'))
+    syms, c_end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4, roots=('dbs_load', 'dbs_reset', 'dbs_okdiff', 'dbs_posnext'))
     assert bss == 0, ('dbsc.c: no .bss', bss)
     gat = (c_end + 15) & ~15
     t = TEXTS[lang]
@@ -425,17 +427,21 @@ def patch(p, lang):
     import edteam
     import stars
     se_ = shirtedit.INFO                                # step 3: the edit page's controls, chained ahead of stars'
-    ed = bool(stars.LABELS.get('st_mcc'))               # (only with stars linked: STARS=1 on a world build)
-    src = nasmcave.sub(src, 'DBS_ED\n', ED_ASM if ed else 'dbs_rt: db 0\n')
-    if ed:
+    assert stars.LABELS.get('st_mcc'), 'dbsc: DBSC=1 requires STARS=1 (MC 24/11): stars not linked'
+    src = nasmcave.sub(src, 'DBS_ED\n', ED_ASM)
+    if True:                                            # (the edit page's controls, always: DBSC needs STARS)
         so, se = se_.get('obj', 1), se_['se_ctl']       # (se_ctl's first call; golesc chains ahead at MCC_SITE)
+        assert 'obj' in se_, 'dbsc: shirtedit.INFO exports se_ctl\'s object'
         prev = p.call_target(so, se)
-        assert prev == stars.LABELS['st_mcc'], ('dbsc: se_ctl first call', prev)
+        assert prev == stars.LABELS['st_mcc'] and prev[0] == so, ('dbsc: se_ctl first call / its object', prev, so)
         e_ = edteam.sites(p)
         data.append(f'RT_T: {_str(t[6])}')
+        data.append(f'FLOOR_T: {_str(t[7])}')
+        import instcheck
+        sym.update({k: v for k, v in instcheck.sites(p).items() if k in ('ERRTEXT', 'CONTMENU', 'SHOWMENU', 'A6R')})
         sym.update(PREV=prev, CURMENU=se_['CURMENU'], EPBD=e_['EPBD'], ETT=e_['ETT'], FIRE=se_['FIRE'],
                    SHORTFIRE=se_['SHORTFIRE'], SE_DW=(se_.get('obj', 1), se_['se_dwell']), RX_=(0, RX), RW_=(0, RW),
-                   A5=(2, e_['A0'][1] + 20), ST_RESCALE=stars.LABELS['st_rescale'], DBO_RAW=swe.LABELS['DBO_RAW'],
+                   A5=(2, e_['A0'][1] + 20), DBS_POSNEXT=syms['dbs_posnext'][:2], DBO_RAW=swe.LABELS['DBO_RAW'],
                    DBS_OKDIFF=syms['dbs_okdiff'][:2])
     src = nasmcave.sub(src, 'DBS_BUTTONS\n', '\n'.join(btn) + '\n')
     src = nasmcave.sub(src, 'DBS_DATA\n', '\n'.join(data) + '\n')
@@ -464,7 +470,7 @@ def patch(p, lang):
     if p.rel_target(1, call + 1):
         p.remove(1, call + 1)
     p.branch(1, call, 0xE8, 4, lab['dbs_menu'])
-    if ed:
+    if True:
         if p.rel_target(so, se + 1):
             p.remove(so, se + 1)
         p.branch(so, se, 0xE8, 4, lab['dbs_mcc'])
@@ -476,7 +482,7 @@ def patch(p, lang):
         p.branch(1, cs, 0xE8, 4, lab['dbs_d0'], n=7)
     LABELS.clear()
     LABELS.update(syms, **{k: (4, v) for k, v in lab.items()})
-    print(f'exe: DB editor screen (4.3, DBSC=1) steps 1-{3 if ed else 2}: obj4+{at:#x}..{end:#x} (C {c_end - at} B, glue {len(code)} B, '
+    print(f'exe: DB editor screen (4.3, DBSC=1) steps 1-4b: obj4+{at:#x}..{end:#x} (C {c_end - at} B, glue {len(code)} B, '
           f'{lim - end} B left in DBSC); EditCustomTeamMenu obj1+{call:#x} -> dbs_menu'
           + (f'; ChooseTeamsDialog obj1+{ch["cs"]:#x} -> dbs_d0 (then mb_d0)' if ch else '; no world: the game\'s picker'))
     return end

@@ -441,6 +441,7 @@ def patch_exe(src, dst, remap, lang='it'):
         engine.before_save('db_save')                  #  trailer.late)
         engine.after_load('db_load')
     import dbsc                                        # 4.3 DB editor SCREEN (DBSC=1 only, implies DBEDIT=1): obj4 DBSC band
+    dbsc.require()                                     # (MC 24/11: and STARS=1)
     if dbsc.on():
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.DBSC_END // 0x1000))
     import s7swap

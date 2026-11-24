@@ -145,5 +145,104 @@ def test_dbsc_okdiff():
                   f'DBO_N 0 over garbage -> a fresh format 2 file')
 
 
+def _grp(r):
+    return 2 if r >= 7 else 1 if r >= 4 else 0
+
+
+def _posnext(pl, row):
+    """Py model of dbs_posnext (MC 24/11): next role, floor (< 2 per DF / MF / FW group) -> the group's first role"""
+    r = pl[38 * row + 26] >> 5
+    if not r:
+        return 0
+    n, g, out = r % 7 + 1, _grp(r), 0
+    if _grp(n) != g and sum(1 for k in range(16) if pl[38 * k + 26] >> 5 and _grp(pl[38 * k + 26] >> 5) == g) <= 2:
+        n, out = (1, 4, 7)[g], 0x100
+    pl[38 * row + 26] = (pl[38 * row + 26] & 0x1F) | n << 5
+    return n | out
+
+
+def test_dbsc_posnext():
+    """step 4b (MC 24/11): dbs_posnext == the Py model on 3000 random squads (no reprice: only +26 bits 5..7 of the row
+    change; a keeper row: nothing - the GK assert); the floor twin: the 3rd-to-last DF leaving = OK, the 2nd-to-last
+    = refused (back to TD, bit 8); a lone FW stays FW (refused)."""
+    L = _lib(5)
+    L.dbs_posnext.restype = ctypes.c_uint32
+    r = random.Random(4344)
+    bad, refused = [], 0
+    for it in range(3000):
+        pl = bytearray(r.randrange(256) for _ in range(38 * 16))
+        for k in range(16):
+            pl[38 * k + 26] = (pl[38 * k + 26] & 0x1F) | (r.choice([0, 1, 2, 3, 4, 5, 6, 7, 3, 7]) << 5)
+        row = r.randrange(16)
+        want = bytearray(pl)
+        w = _posnext(want, row)
+        buf = (ctypes.c_uint8 * len(pl)).from_buffer_copy(pl)
+        c = L.dbs_posnext(buf, row)
+        got = bytes(buf)
+        refused += bool(w & 0x100)
+        diff = [i for i in range(len(pl)) if got[i] != pl[i]]
+        if c != w or got != bytes(want) or any(i != 38 * row + 26 for i in diff):
+            bad.append(f'it {it}: c {c:#x} py {w:#x} changed {diff[:4]}')
+            break
+        if not (pl[38 * row + 26] >> 5) and (c or diff):
+            bad.append(f'it {it}: a keeper row changed (GK assert)')
+            break
+    def squad(roles):
+        pl = bytearray(38 * 16)
+        for k, x in enumerate(roles):
+            pl[38 * k + 26] = x << 5
+        return pl
+    base = [0, 3, 3, 3, 4, 5, 6, 6, 7, 7, 0, 3, 6, 6, 7, 7]          # DF: 4 (rows 1 2 3 11)
+    pl = squad(base)
+    twin = []
+    for row in (1, 2, 3):                                          # D -> AD: 4 -> 3 -> 2 DF OK, then refused
+        b = (ctypes.c_uint8 * len(pl)).from_buffer_copy(pl)
+        c = L.dbs_posnext(b, row)
+        pl = bytearray(bytes(b))
+        twin.append(c)
+    if twin != [4, 4, 0x101]:
+        bad.append(f'floor twin: {twin} (want [4, 4, 0x101])')
+    pl = squad([0, 3, 3, 3, 4, 4, 6, 6, 7, 3, 0, 3, 6, 6, 6, 6])        # one FW: A -> TD refused, stays A
+    b = (ctypes.c_uint8 * len(pl)).from_buffer_copy(pl)
+    c = L.dbs_posnext(b, 8)
+    if c != 0x107 or bytes(b)[38 * 8 + 26] >> 5 != 7:
+        bad.append(f'lone FW: {c:#x}')
+    # MC 24/11 twin: only 2 FW among the 16 (rows 8 9) + a FW at row 20 of a long squad (past the 16: not in the page)
+    pl = squad([0, 3, 3, 3, 4, 5, 6, 6, 7, 7, 0, 3, 6, 6, 6, 6]) + bytes([0] * 26 + [7 << 5] + [0] * 11) * 4
+    b = (ctypes.c_uint8 * len(pl)).from_buffer_copy(pl)
+    c = L.dbs_posnext(b, 9)                                         # A -> TD: refused (row 20's FW does not count)
+    if c != 0x107:
+        bad.append(f'FW + row 20 FW: {c:#x} (want 0x107)')
+    if bad:
+        return False, '; '.join(bad)
+    return True, (f'3000 squads: C == Py ({refused} refused by the floor), only the row\'s role bits change, keeper rows '
+                  f'untouched; floor twin 4 -> 3 -> 2 DF ok, the 2nd-to-last refused (-> TD); a lone FW stays FW; 2 FW in the 16 + a FW at row 20: refused')
+
+
+def test_dbsc_requires_stars():
+    """MC 24/11: DBSC=1 needs STARS=1 - dbsc.require() refuses DBSC=1 STARS=0 (red twin), lets DBSC=1 STARS=1 and
+    DBSC=0 through."""
+    import dbsc
+    out = {}
+    old = {k: os.environ.get(k) for k in ('DBSC', 'STARS')}
+    try:
+        for d, st in (('1', '0'), ('1', '1'), ('0', '0')):
+            os.environ['DBSC'], os.environ['STARS'] = d, st
+            try:
+                dbsc.require()
+                out[(d, st)] = 'ok'
+            except AssertionError as ex:
+                out[(d, st)] = f'refused ({ex})'
+    finally:
+        for k, v in old.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    good = out[('1', '0')].startswith('refused') and out[('1', '1')] == 'ok' and out[('0', '0')] == 'ok'
+    return good, '; '.join(f'DBSC={d} STARS={st}: {v}' for (d, st), v in out.items())
+
+
 if __name__ == '__main__':
     print(test_dbsc_okdiff())
+    print(test_dbsc_posnext())

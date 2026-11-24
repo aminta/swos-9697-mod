@@ -144,3 +144,33 @@ int32_t dbs_okdiff(const uint8_t *page, const uint8_t *raw)
     DBO_N = (uint16_t)nn;
     return (int32_t)m;
 }
+
+/* step 4b (MC 24/11, replaces section 15's rescale): FIRE on an outfield face -> the next role TD TS D AD AS C A
+   (+26 bits 5..7 = 1..7), skills / price / stars untouched (no reprice); a keeper row: nothing (-> 0). The role
+   floor: a move out of a group (DF 1-3 / MF 4-6 / FW 7, cpurefill's) that leaves the club's 16 records with < 2 in
+   it is refused: the role goes to its group's first one instead (so the cycle stays useful), bit 8 set (the asm
+   shows the message). -> the new role | 0x100 if refused. */
+static uint32_t dbs_grp(uint32_t r)
+{
+    return r >= 7 ? 2 : r >= 4 ? 1 : 0;
+}
+
+uint32_t dbs_posnext(uint8_t *pl, uint32_t row)
+{
+    uint8_t *p = pl + 38 * row;
+    uint32_t r = p[26] >> 5, n, g, k, cnt = 0, out = 0;
+    if (!r || row >= 16)
+        return 0;
+    n = r % 7 + 1;
+    g = dbs_grp(r);
+    if (dbs_grp(n) != g) {
+        for (k = 0; k < 16; k++)
+            cnt += (pl[38 * k + 26] >> 5) && dbs_grp(pl[38 * k + 26] >> 5) == g;
+        if (cnt <= 2) {
+            n = g == 0 ? 1 : g == 1 ? 4 : 7;
+            out = 0x100;
+        }
+    }
+    p[26] = (uint8_t)((p[26] & 0x1F) | n << 5);
+    return n | out;
+}

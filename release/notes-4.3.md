@@ -1,27 +1,354 @@
-# 4.3 (draft, in progress)
+<!-- DRAFT 4.3 (Mercato CPU session, started 14/11 at M-b on MC's request). Not final: the market's other items
+     (the transfer windows, the job change, the player ages) are added as they land. EN + IT kept in sync, and every
+     gameplay / market decision also goes into README.md (EN + IT), Davide 15/11.
 
+     DECISIONS CHECKLIST (regia checks it before the rc; [x] = in the game and in notes + README, [~] = text written,
+     the feature lands later)
+     [x] CPU MARKET / MERCATO CPU row: REALISTIC, CALM, OFF; OFF (DISATTIVATO / DESACTIVE / AUS) is the default
+         (Davide 14/11, M-c 2666922)
+     [x] careers started before 4.3 load without the market, no message (Davide 14/11)
+     [x] "DATI MERCATO CPU ASSENTI: RIPARTE A FINE STAGIONE" box only for careers with the market whose .MKT is
+         missing or not theirs (Davide 14/11)
+     [x] SWOS++: no row, the market on REALISTIC
+     [~] job change (MC 16/11, h1 + H3-job): the old club keeps the human's squad (sales out; purchases need the BUY
+         hook: backlog-43 rc BLOCKER), then a CPU club; a job outside the map: market on, no human (Q3);
+         B team = a CPU club in 4.3 (human2 0, Q2)
+     [x] wait lines SAVING / LOADING (Davide 14/11) and PREPARING MARKET for a new career (Davide 15/11), 4 languages
+     [~] ageing, retirements, youngsters, contract ends of the computer's clubs (rules.py; live with the C6
+         season-end hooks)
+     [~] each country's season end on its own date (C6, MC 15/11): ageing, retirements, youngsters, contract ends
+         and money when that country's league ends (calendar-year leagues in December); every player ages exactly
+         once a career season, movers included; free agents and clubs with no league at the end of the career's own
+         season; youth-team level vs the world at the end of the career's season (a country ending on another date:
+         as it was at the last one; giants gate 15/11) (oracle_i C6 + C engine 9ab218d done; hooks to come)
+     [~] the league driver plays each country's league at its own dates (C6 per-country legs, MC 15/11: exact
+         transfer windows per country): leg 0 / leg 1 / tables per country set (engine + oracle runs lc6-; hooks
+         to come)
+     [ ] AGEING / INVECCHIAMENTO / VIEILLISSEMENT / ALTERN row at the career start, YES / NO, default NO, fixed for the
+         career, every club alike, yours too (Davide 12/11; text written 15/11, the row and your own squad's ageing +
+         "retired from your squad" list are a 4.3 item at Regia, mercato-integration.md); engine: SmWorld.ageing
+         0 unset = refused, 1 NO, 2 YES (MC 15/11); giants gate with NO: to measure
+     [x] the big clubs stay big: YOUTH_LEVEL_MIX -0.15 (Davide 15/11); gate tools/cpumarket/giants.py: A 0 giants
+         relegated, at most A_TAIL tail cases in 12 runs that come straight back; Brazil <= 3 and
+         Argentina <= 2 a run (as in reality, Davide 15/11); B rel. zone <= 5, C bottom third <= 19, D top half
+         >= 90%, E top 4 / median 1.25-1.31 at season 20
+         RC GATE (MC 15/11): giants.py gate PASS on the rc's rules (AGEING YES); rerun after every rules.py change
+         C6 rules (15/11): A 3 tail cases, all French; Davide 15/11 interim A_TAIL 3, then option 2.
+     [x] option 2 (Davide 15/11, choice "B"): a top league's brand0 = half its real 2024-25 income (Brazil 2024,
+         data/revenue-2425.tsv: ENG/ESP/FRA/BRA/ITA; PARMA left out, weak figures marked) and half its squad value
+         (formula (a), MC 15/11: owner-funded COMO / CRUZEIRO keep their place). R2 (replace a sold starter first)
+         dropped and removed: every form that kept the market alive measured as no R2. France interim sentence
+         removed from README + notes. Gate with AGEING YES: PASS, 0 tail cases.
+         AGEING NO (no youngsters at all): the big clubs fade a little, E 1.21-1.25 at season 20 (below 1.25),
+         accepted by Davide 15/11 (B) and told in README + notes ("big CPU clubs fade ~6% over 20 seasons");
+         youth renewal for NO = think-only idea, internal/cpumarket/giants/YOUTH-NO-IDEA.md
+     [~] each country's own transfer windows (row 13, MC 22/11): window instances by home group, a club follows its
+         home's windows (Q9 CHOSEN: clubs register with their FA), homes without pack windows the default ones
+         (engine ABI 9 + oracle 82b3150; hooks to come); one CPU move a player per window of his club's country, a
+         free agent at any begin (CHOSEN, MC 22/11: no club, no federation; twin test_row13_moved_other_window);
+         Q5 = B (Davide 22/11 "1B"): real dates, no clip - windows open across the career's season roll, a country's
+         own season end allowed mid-window (MC's C6 ruling); open groups at once 53 on 403c20 (cap 64, MC 22/11);
+         one season end per country per career season asserted (oracle check_ends, red twin)
+     [ ] 1996-97 ages from benefactor_r's table (OpenSWOS Career+ fork; measure only, internal/ages9697): credit in
+         README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it -->
 ## English
-**4.3, player strength in EDIT CUSTOM TEAMS (idea of Gianfranco):** every player now shows his value as the game's own stars (the ones on the squad screens of friendlies and cups, half a star to five). RIGHT on a player's name lights his stars: UP / DOWN raise or lower him by half a star, and his seven skills follow together, so he really plays better or worse, not just costs more. FIRE on the lit stars opens a panel with the seven skills one by one (UP / DOWN choose a skill, LEFT / RIGHT set it from 0 to 7, his key skills in yellow stay key skills); the value is always the sum of the skills, as in the original game. A goalkeeper has seven skills of his own instead (distribution, kicking, high balls, one on one, handling, diving, reflexes): his panel opens on his value, DOWN reaches his skills. The first time you change one, all seven start from his value, so he plays the same until you move them; his value stays as you set it, and once he has skills UP / DOWN on his stars move all seven by one. They count with GAMEPLAY > KEEPERS: BY SKILLS; with BY PRICE (the default) his saves follow his value, as in the original game (his kicking and passing follow his skills either way, as they always did). ENTER keeps the change, ESC undoes it. The edits are saved with the team as usual (CUSTOMS.EDT, same file format). A custom team can also be picked in a career, so an edited team is stronger there too.
 
-**4.3, goalkeeper skills (idea by David; GAMEPLAY > KEEPERS: BY PRICE / BY SKILLS, default BY PRICE = saves by value, as in the original game):** with BY SKILLS a goalkeeper who has skills of his own plays by them instead of by his value alone: diving (speed) = how fast and how far he dives, reflexes (finishing) = how early he reacts to a shot, handling (ball control) = catches instead of parries, one on one (tackling) = point-blank saves, high balls (heading) = how high he comes for a cross (from a little lower than today at 0 to a little higher at 7), each plus the same match bonus his value gets today (+1 or +2, +1 against a player-coach). Distribution and kicking (passing, shooting) already counted in the original game, for every player and for keepers too: they do not depend on the option. A goalkeeper whose seven skills are all 0 plays by his value whatever the option, exactly as before; so do all keepers with GAMEPLAY ORIGINALE, with SWOS++ and in a training game. All keepers of the mod's own worlds and packs now have all seven at 0, like almost every keeper of the original teams: in 4.2 many of them (the 1996-97 expansions, Europe 1984-85, the historic and generated clubs) carried skill values copied by accident from the outfield ratings, which made them run faster and kick and pass farther than the original game's keepers; now they move and kick like the original ones. Keepers you rate yourself in EDIT CUSTOM TEAMS keep their skills. His value (price) never follows his skills. The choice is saved with the career (same save format: older saves load BY PRICE).
+**SWOS 96/97 Mod 4.3 (draft)**
 
-**4.3, 1996-97 world: positions, nationalities and values of some players corrected:** 91 players of the original 1996-97 teams, each change checked against a second source (Wikipedia or a football statistics site); where the sources disagreed, a third one decided (national-team caps, the club's history or a statistics site), and a player stays as in the game when no third source settles it. 83 players now have the nationality they really played for, most of them British and Irish players who had the wrong one of the home nations (they now show up for the right national team); Paul Conway (Carlisle) is American. 5 positions: Dragoslav Jevric of Red Star Belgrade is a goalkeeper (the squad held his name twice; the second one is now the keeper), Benjamin Clement (Laval), Sebastian Henriksson (Orgryte) and Karapetyan (Los Angeles) are forwards, Patrick Pothuizen (NEC) is a defender. 3 values: Cafu (Palmeiras) up from 22 to 39, Alvaro Benito (Real Madrid) down from 35 to 9, Andy Gray (Leeds) down from 23 to 8; a player's value is the sum of his skills, so his skills change with it and he really plays better or worse. The full list with every source is in packs/fixes-9697.tsv.
+### What's new
 
-**4.3, preseason friendly and play-off names after loading a career:** a career saved with another version, or in another language of the game, could show a wrong name on the fixture list for a preseason friendly or a one-match play-off after you loaded it (a few letters of another name, such as "AMPEONES" or "GIORN. 1"). After loading, the game now writes these names again in the language you are playing.
+#### The CPU transfer market (World 2026-27)
+The clubs run by the computer now buy, sell and release players during the season, the way real clubs do (the CPU
+market). It works in World 2026-27 careers.
 
-**4.3, no trial players (career; TRANSFERS > BUY PLAYER):** the TRIAL button has a tenth value, NONE (AUCUN / KEINE in the French and German games): while it is set no player joins your club on trial; players already on trial stay or leave as before. Saved with the career; a career saved with an older version starts with ANY, as before. The README now also describes the 4.2 TRIAL and QUALITY+ buttons and the YOUTH page (six boys of your club's youth team, one signing a month, no fee), which the 4.2 notes left out.
+#### Each country's own transfer windows
+A computer club buys and sells only while its country's transfer windows are open, on the real 2026-27 dates of each
+federation: a European summer window and a South American one run at different times, side by side. A club follows
+the windows of its own country even when it plays in another country's league (clubs register with their own
+federation: our choice). Clubs of countries without a league in the game follow the standard summer and January
+windows. A player the computer has bought cannot move again until his new club's country opens its next window; a
+free agent can sign in any country's window (he belongs to no federation: our choice). Windows follow each country's
+real dates even when one spans your career's season start (e.g. Europe's January window in an Argentine career): it
+stays open across it. With AGEING on YES, contracts can end and players retire while a window is open, as in reality.
 
-**4.3, contrasts:** the 4.2 notes said that CPU defenders tackling more often would come in 4.3. That promise is withdrawn: the defenders keep pressing as in 4.2.
+#### A new row when you start a career: CPU MARKET
+When you start a new career, the screen with your name and START CAREER AS has a new row, **CPU MARKET**, with three
+choices:
+- **OFF** (the default): no CPU market, the computer's clubs keep their squads as in earlier versions.
+- **REALISTIC**: the computer's clubs trade as busily as real clubs do.
+- **CALM**: fewer moves, squads stay closer to the ones you know.
+
+Press FIRE on the value to go to the next one. The choice is saved with the career and cannot be changed later.
+Careers started before 4.3 keep playing without the CPU market. In the other languages the row reads MERCATO CPU
+(Italian, French) and CPU-TRANSFERMARKT (German); OFF reads DISATTIVATO, DESACTIVE and AUS.
+
+#### With SWOS++
+SWOS++ uses its own menus, so the CPU MARKET row is not shown there. The market still runs, always on REALISTIC.
+
+#### A second new row: AGEING
+The same screen has a second new row, **AGEING**, with **NO** (the default) and **YES**. It is chosen when you start
+the career and cannot be changed later, and it counts for every club, yours too. With NO nobody gets older, retires
+or comes up from a youth team: every player keeps his age, his level and his value. In the other languages the row reads
+INVECCHIAMENTO (SI / NO), VIEILLISSEMENT (OUI / NON) and ALTERN (JA / NEIN).
+
+#### Players who age
+A player who ages keeps his strengths; his ratings move by the game's own steps.
+
+#### Older players, retirements and youngsters
+With AGEING on YES, at the end of every season:
+- every player gets older, yours too: they improve until about 25, then slowly decline, faster after 30 (goalkeepers
+  two years later);
+- nobody retires before 33; from 33 the chance grows every season (1 in 10 at 33, 4 in 10 at 35) and everybody has
+  stopped by 38 (goalkeepers two years later); one of your players waits while your squad would drop below its
+  minimum;
+- every computer club brings 1 to 3 youngsters aged 17 to 19 up from its youth team: they start well below the first
+  team and grow over the seasons, and a big club's youth team brings better ones;
+- some players outside a computer club's best eleven leave on a free when their contract ends (about 1 in 8 a season
+  on REALISTIC, 1 in 20 on CALM), and other clubs can sign them.
+
+#### Every country ends its season on its own date
+With AGEING on YES, the clubs of each country do their end of season (older players, retirements, youngsters,
+contracts that end) when that country's league ends: in May for most of Europe, in December for the leagues that
+follow the calendar year (Brazil, Argentina, the Nordic countries, Japan and others). Every player still gets
+exactly one year older each season, also a player who moves to a country whose season has already ended, or not
+ended yet. Free agents, and clubs that play no league, do theirs at the end of your own season. The level of the
+youngsters a youth team brings up is set against the world as it stands at the end of your season; a country whose
+league ends at another time uses the world as it stood at the end of your last season.
+
+#### The big clubs stay big
+With AGEING on YES, over a long career the big clubs keep their place: their youth teams bring through players that
+match the club, so a top club stays among the best of its league season after season. A big club can have a bad
+spell, and very rarely one drops into the second division, but it comes straight back up. Only in Brazil and
+Argentina, as in real life, can a big club be relegated now and then (think of Palmeiras, Corinthians or River
+Plate).
+
+A club's starting money comes half from its real income and half from the value of its squad. The income is
+taken from the clubs' 2024-25 accounts in England, Spain, France, Brazil (its 2024) and Italy, without the money
+from selling players. The squad half keeps a club whose owners spend more than it earns, such as Como, from being
+left poor. Everywhere else a club's money comes from its squad, as before.
+
+With AGEING on NO nobody gets older and no youngsters come up, so a big club can only lose players, never renew
+them. Over a long career the big clubs slowly lose a little of their edge: after 20 seasons the top four of a
+league are about 6% less far ahead of the rest than at the start, and now and then one can drop a division.
+
+Loans between computer clubs (in preparation) change this a little: with loans on, mid-table clubs get stronger,
+because they borrow good players the big clubs do not use; the big clubs' own teams are unchanged.
+
+#### A computer club's squad on screen
+A computer club's squad screen shows its 16 best players by role, always with two goalkeepers, the first one in goal;
+the others stay in the club and can come into the 16 later. A player keeps his place in the list while he stays; a
+new one takes the place, and the shirt number, of the player he replaces. A new player in a place that was empty
+takes number 1 if he is a goalkeeper and 1 is free, otherwise the first free number from 12 up. A computer club
+always shows 16 players, two of them goalkeepers, with youth players filling any gaps: if retirements or sales leave
+it short, youngsters come up from its youth team at the season end; during the season the club signs a free player
+or, if none fits, brings up a youngster. A computer club also never sells an outfield player when that would leave it
+with fewer than 14.
+
+Players the market creates (youngsters and the players a club signs to fill its squad) get a name made of a first
+name and a surname of real players of their country, and a face to match. Within one club no two players ever have
+the same full name; now and then such a name can be the same as a famous player's at another club.
+
+#### Players' ages on screen
+In the transfer lists, in other clubs' squads and on the offer screens, a player's age now follows his club, for
+example (JUVENTUS) 31. In OPTIONS, a new row **PLAYERS COLUMN** (COLONNA GIOCATORI, COLONNE JOUEURS,
+SPIELERSPALTE) switches the right-hand column of your squad, of the squad screen before a match and of the tactics list
+between **VALUE** and **AGE** (VALORE / ETA', VALEUR / AGE, WERT / ALTER). You can also switch it right on your
+squad screen or on the screen before a match: press FIRE on your team's name at the top (with the joystick or pad, go
+up from the first player; before a match, up to the kits button and then right). It is the same setting as the row in
+OPTIONS. The choice is saved with the career; a new career starts with the one set in OPTIONS. With AGEING on NO every player shows the age he had at the
+start of the career, season after season, and his value does not change with the years either. Ages are shown in
+World 2026-27 careers with the CPU market on, never for players whose birth year is not known or that the
+game itself makes up. The age is kept in a spare
+byte of each player's record, so saves do not grow.
+
+#### Player strength in EDIT CUSTOM TEAMS (idea of Gianfranco)
+every player now shows his value as the game's own stars (the ones on the squad screens of friendlies and cups, half a star to five). RIGHT on a player's name lights his stars: UP / DOWN raise or lower him by half a star, and his seven skills follow together, so he really plays better or worse, not just costs more. FIRE on the lit stars opens a panel with the seven skills one by one (UP / DOWN choose a skill, LEFT / RIGHT set it from 0 to 7, his key skills in yellow stay key skills); the value is always the sum of the skills, as in the original game. A goalkeeper has seven skills of his own instead (distribution, kicking, high balls, one on one, handling, diving, reflexes): his panel opens on his value, DOWN reaches his skills. The first time you change one, all seven start from his value, so he plays the same until you move them; his value stays as you set it, and once he has skills UP / DOWN on his stars move all seven by one. They count with GAMEPLAY > KEEPERS: BY SKILLS; with BY PRICE (the default) his saves follow his value, as in the original game (his kicking and passing follow his skills either way, as they always did). ENTER keeps the change, ESC undoes it. The edits are saved with the team as usual (CUSTOMS.EDT, same file format). A custom team can also be picked in a career, so an edited team is stronger there too.
+
+#### Goalkeeper skills (idea by David; GAMEPLAY > KEEPERS: BY PRICE / BY SKILLS, default BY PRICE = saves by value, as in the original game)
+with BY SKILLS a goalkeeper who has skills of his own plays by them instead of by his value alone: diving (speed) = how fast and how far he dives, reflexes (finishing) = how early he reacts to a shot, handling (ball control) = catches instead of parries, one on one (tackling) = point-blank saves, high balls (heading) = how high he comes for a cross (from a little lower than today at 0 to a little higher at 7), each plus the same match bonus his value gets today (+1 or +2, +1 against a player-coach). Distribution and kicking (passing, shooting) already counted in the original game, for every player and for keepers too: they do not depend on the option. A goalkeeper whose seven skills are all 0 plays by his value whatever the option, exactly as before; so do all keepers with GAMEPLAY ORIGINALE, with SWOS++ and in a training game. All keepers of the mod's own worlds and packs now have all seven at 0, like almost every keeper of the original teams: in 4.2 many of them (the 1996-97 expansions, Europe 1984-85, the historic and generated clubs) carried skill values copied by accident from the outfield ratings, which made them run faster and kick and pass farther than the original game's keepers; now they move and kick like the original ones. Keepers you rate yourself in EDIT CUSTOM TEAMS keep their skills. His value (price) never follows his skills. The choice is saved with the career (same save format: older saves load BY PRICE).
+
+#### 1996-97 world: positions, nationalities and values of some players corrected
+91 players of the original 1996-97 teams, each change checked against a second source (Wikipedia or a football statistics site); where the sources disagreed, a third one decided (national-team caps, the club's history or a statistics site), and a player stays as in the game when no third source settles it. 83 players now have the nationality they really played for, most of them British and Irish players who had the wrong one of the home nations (they now show up for the right national team); Paul Conway (Carlisle) is American. 5 positions: Dragoslav Jevric of Red Star Belgrade is a goalkeeper (the squad held his name twice; the second one is now the keeper), Benjamin Clement (Laval), Sebastian Henriksson (Orgryte) and Karapetyan (Los Angeles) are forwards, Patrick Pothuizen (NEC) is a defender. 3 values: Cafu (Palmeiras) up from 22 to 39, Alvaro Benito (Real Madrid) down from 35 to 9, Andy Gray (Leeds) down from 23 to 8; a player's value is the sum of his skills, so his skills change with it and he really plays better or worse. The full list with every source is in packs/fixes-9697.tsv.
+
+#### Preseason friendly and play-off names after loading a career
+a career saved with another version, or in another language of the game, could show a wrong name on the fixture list for a preseason friendly or a one-match play-off after you loaded it (a few letters of another name, such as "AMPEONES" or "GIORN. 1"). After loading, the game now writes these names again in the language you are playing.
+
+#### No trial players (career; TRANSFERS > BUY PLAYER)
+the TRIAL button has a tenth value, NONE (AUCUN / KEINE in the French and German games): while it is set no player joins your club on trial; players already on trial stay or leave as before. Saved with the career; a career saved with an older version starts with ANY, as before. The README now also describes the 4.2 TRIAL and QUALITY+ buttons and the YOUTH page (six boys of your club's youth team, one signing a month, no fee), which the 4.2 notes left out.
+
+#### Contrasts
+the 4.2 notes said that CPU defenders tackling more often would come in 4.3. That promise is withdrawn: the defenders keep pressing as in 4.2.
+
+### Good to know
+- A career save now writes a second file next to the .CAR with the same name and the extension .MKT: it holds the
+  CPU market. Keep the two files together when you copy a save.
+- If the .MKT of a career with the CPU market is missing or does not belong to that save (for example a .CAR copied
+  without it), the career still loads: a message says the CPU market data are missing, the CPU clubs keep their
+  squads as they are, and the market starts again by itself at the end of the season.
+- Saving or loading a World 2026-27 career with the CPU market takes a few seconds more on a real PC or a MiSTer: a
+  line at the bottom of the screen says PLEASE WAIT: SAVING or PLEASE WAIT: LOADING meanwhile (ATTENDERE in Italian,
+  PATIENTEZ in French, BITTE WARTEN in German).
+- Starting a new World 2026-27 career with the CPU market on takes a few seconds too: the line says PLEASE WAIT:
+  PREPARING MARKET (ATTENDERE: PREPARAZIONE MERCATO, PATIENTEZ: PREPARATION MERCATO, BITTE WARTEN: MARKT WIRD
+  VORBEREITET).
+- The CPU transfer market needs at least 16 MB of memory (the DOSBox and MiSTer default). With less, the game runs
+  with the market off, with no message; it starts by itself at a season end on a machine with enough memory.
+- When you take a job at another club, the club you leave keeps the players you had (the ones you sold are gone),
+  and from then on the computer's market runs it like any other club. A job at a club outside the World 2026-27
+  clubs keeps the market going for everybody else. A B team is a normal computer club for the market in 4.3.
 
 ## Italiano
-**4.3, forza dei giocatori in MODIFICA SQUADRE (idea di Gianfranco):** ogni giocatore mostra ora il suo valore con le stelle del gioco (quelle delle schermate della rosa in amichevoli e coppe, da mezza stella a cinque). DESTRA sul nome di un giocatore accende le sue stelle: SU / GIÙ lo alzano o abbassano di mezza stella e le sue sette abilità cambiano insieme, quindi gioca davvero meglio o peggio, non costa solo di più. FUOCO sulle stelle accese apre un pannello con le sette abilità una per una (SU / GIÙ scelgono l'abilità, SINISTRA / DESTRA la portano da 0 a 7, le abilità chiave in giallo restano tali); il valore è sempre la somma delle abilità, come nel gioco originale. Un portiere ha invece sette abilità sue (rilancio, rinvio, uscite alte, uno contro uno, presa, tuffo, riflessi): il suo pannello si apre sul valore, GIÙ porta alle abilità. La prima volta che ne cambi una, tutte e sette partono dal suo valore, quindi gioca uguale finché non le sposti; il valore resta quello che hai impostato e, quando ha le sue abilità, SU / GIÙ sulle stelle le spostano tutte e sette di uno. Contano con GAMEPLAY > PORTIERI: DA ABILITA; con DA PREZZO (il valore di partenza) le sue parate dipendono dal valore, come nel gioco originale (rinvii e passaggi seguono le abilità in entrambi i casi, come sempre). INVIO conferma, ESC annulla. Le modifiche si salvano con la squadra come sempre (CUSTOMS.EDT, stesso formato del file). Una squadra personalizzata si può scegliere anche in carriera, quindi una squadra modificata è più forte anche lì.
 
-**4.3, abilità dei portieri (idea di David; GAMEPLAY > PORTIERI: DA PREZZO / DA ABILITA, di partenza DA PREZZO = parate in base al valore, come nel gioco originale):** con DA ABILITA un portiere che ha abilità sue gioca in base a quelle invece che solo in base al valore: tuffo (velocità) = quanto veloce e lontano si tuffa, riflessi (finalizzazione) = quanto presto reagisce al tiro, presa (controllo di palla) = blocca invece di respingere, uno contro uno (contrasto) = le parate a distanza ravvicinata, uscite alte (colpo di testa) = quanto in alto esce su un cross (da un po' più basso di oggi a 0 a un po' più alto a 7), ognuna più lo stesso bonus partita che oggi riceve il suo valore (+1 o +2, +1 contro un allenatore-giocatore). Rilancio e rinvio (passaggio, tiro) contavano già nel gioco originale, per tutti i giocatori e anche per i portieri: non dipendono dall'opzione. Un portiere con tutte e sette le abilità a 0 gioca in base al valore qualunque sia l'opzione, esattamente come prima; così tutti i portieri con GAMEPLAY ORIGINALE, con SWOS++ e in allenamento. Tutti i portieri dei mondi e dei pacchetti del mod hanno ora le sette abilità a 0, come quasi tutti i portieri delle squadre originali: nella 4.2 molti di loro (le espansioni 1996-97, Europa 1984-85, le squadre storiche e generate) avevano per errore abilità copiate dai valori dei giocatori di movimento, che li facevano correre più veloci e rinviare e passare più lontano dei portieri del gioco originale; ora si muovono e calciano come quelli originali. I portieri a cui dai tu le abilità in MODIFICA SQUADRE le tengono. Il suo valore (prezzo) non segue mai le abilità. La scelta si salva con la carriera (stesso formato: i salvataggi precedenti si caricano con DA PREZZO).
+**SWOS 96/97 Mod 4.3 (bozza)**
 
-**4.3, mondo 1996-97: ruoli, nazionalità e valori di alcuni giocatori corretti:** 91 giocatori delle squadre originali 1996-97, ogni modifica verificata su una seconda fonte (Wikipedia o un sito di statistiche calcistiche); dove le fonti non erano d'accordo ha deciso una terza (presenze in nazionale, la storia del club o un sito di statistiche), e un giocatore resta come nel gioco quando nessuna terza fonte basta. 83 giocatori hanno ora la nazionalità per cui hanno giocato davvero, quasi tutti britannici e irlandesi a cui era assegnata la nazione sbagliata tra Inghilterra, Scozia, Galles e le due Irlande (ora compaiono per la nazionale giusta); Paul Conway (Carlisle) è statunitense. 5 ruoli: Dragoslav Jevric della Stella Rossa è un portiere (la rosa conteneva il suo nome due volte; il secondo ora è il portiere), Benjamin Clement (Laval), Sebastian Henriksson (Orgryte) e Karapetyan (Los Angeles) sono attaccanti, Patrick Pothuizen (NEC) è un difensore. 3 valori: Cafu (Palmeiras) sale da 22 a 39, Alvaro Benito (Real Madrid) scende da 35 a 9, Andy Gray (Leeds) scende da 23 a 8; il valore di un giocatore è la somma delle sue abilità, quindi cambiano anche quelle e gioca davvero meglio o peggio. L'elenco completo con ogni fonte è in packs/fixes-9697.tsv.
+### Novità
 
-**4.3, nomi di amichevoli e spareggi dopo il caricamento di una carriera:** una carriera salvata con un'altra versione, o in un'altra lingua del gioco, poteva mostrare sul calendario un nome sbagliato per un'amichevole estiva o uno spareggio in partita unica dopo il caricamento (qualche lettera di un altro nome, come "AMPEONES" o "GIORN. 1"). Dopo il caricamento il gioco riscrive ora questi nomi nella lingua in cui giochi.
+#### Il mercato delle squadre del computer (Mondo 2026-27)
+Le squadre guidate dal computer ora comprano, vendono e svincolano giocatori durante la stagione, come le squadre
+vere (il mercato CPU). Funziona nelle carriere del Mondo 2026-27.
 
-**4.3, nessun giocatore in prova (carriera; TRASFERIMENTI > ACQUISTA GIOCATORE):** il pulsante PROVA ha un decimo valore, NESSUNO: finché è scelto nessun giocatore arriva in prova nella tua squadra; quelli già in prova restano o se ne vanno come prima. Si salva con la carriera; una carriera salvata con una versione precedente parte con QUALSIASI, come prima. Il README ora descrive anche i pulsanti PROVA e QUALITA'+ e la pagina PRIMAVERA della 4.2 (sei ragazzi delle giovanili della tua squadra, uno al mese, senza costo di cartellino), che le note della 4.2 non citavano.
+#### Le finestre di mercato di ogni paese
+Una squadra del computer compra e vende solo mentre sono aperte le finestre di mercato del suo paese, con le date vere
+2026-27 di ogni federazione: una finestra estiva europea e una sudamericana vanno in momenti diversi, una accanto
+all'altra. Una squadra segue le finestre del proprio paese anche se gioca nel campionato di un altro (le squadre sono
+iscritte alla propria federazione: è una nostra scelta). Le squadre dei paesi senza un campionato nel gioco seguono le
+finestre normali, estiva e di gennaio. Un giocatore comprato dal computer non può cambiare di nuovo squadra finché il
+paese del suo nuovo club non apre la finestra successiva; uno svincolato può firmare nella finestra di qualsiasi paese
+(non appartiene a nessuna federazione: è una nostra scelta). Le finestre seguono le date vere di ogni paese anche
+quando una scavalca l'inizio della stagione della tua carriera (per esempio la finestra europea di gennaio in una
+carriera argentina): resta aperta a cavallo. Con INVECCHIAMENTO su SI i contratti possono scadere e i giocatori
+ritirarsi mentre una finestra è aperta, come nella realtà.
 
-**4.3, contrasti:** le note della 4.2 dicevano che i difensori CPU sarebbero entrati in contrasto più spesso con la 4.3. La promessa è ritirata: i difensori continuano a pressare come nella 4.2.
+#### Una riga nuova quando inizi una carriera: MERCATO CPU
+Quando inizi una nuova carriera, la schermata con il tuo nome e INIZIA CARRIERA COME ha una riga nuova, **MERCATO
+CPU**, con tre scelte:
+- **DISATTIVATO** (quella di partenza): niente mercato CPU, le squadre del computer tengono le loro rose come nelle
+  versioni precedenti.
+- **REALISTICO**: le squadre del computer trattano tanto quanto le squadre vere.
+- **TRANQUILLO**: meno trasferimenti, le rose restano più vicine a quelle che conosci.
+
+Premi FIRE sul valore per passare al successivo. La scelta resta salvata con la carriera e non si cambia più. Le
+carriere iniziate prima della 4.3 continuano senza il mercato CPU. Nelle altre lingue la riga si chiama CPU MARKET
+(inglese), MERCATO CPU (francese) e CPU-TRANSFERMARKT (tedesco); DISATTIVATO diventa OFF, DESACTIVE e AUS.
+
+#### Con SWOS++
+SWOS++ usa menu suoi, quindi lì la riga MERCATO CPU non c'è. Il mercato funziona lo stesso, sempre su REALISTICO.
+
+#### Una seconda riga nuova: INVECCHIAMENTO
+La stessa schermata ha una seconda riga nuova, **INVECCHIAMENTO**, con **NO** (quella di partenza) e **SI**. Si
+sceglie quando inizi la carriera e non si cambia più, e vale per tutte le squadre, anche la tua. Con NO nessuno
+invecchia, si ritira o arriva dal settore giovanile: ogni giocatore resta con la sua età, il suo livello e il suo valore. Nelle
+altre lingue la riga si chiama AGEING (YES / NO), VIEILLISSEMENT (OUI / NON) e ALTERN (JA / NEIN).
+
+#### I giocatori che invecchiano
+Un giocatore che invecchia conserva i suoi punti di forza; i suoi valori cambiano a passi, come fa il gioco.
+
+#### Giocatori che invecchiano, ritiri e giovani
+Con INVECCHIAMENTO su SI, alla fine di ogni stagione:
+- tutti i giocatori invecchiano, anche i tuoi: migliorano fino a circa 25 anni, poi calano piano, più in fretta dopo
+  i 30 (i portieri due anni più tardi);
+- nessuno si ritira prima dei 33 anni; dai 33 la probabilità cresce ogni stagione (1 su 10 a 33 anni, 4 su 10 a 35)
+  e a 38 hanno smesso tutti (i portieri due anni più tardi); uno dei tuoi aspetta se la tua rosa scenderebbe sotto
+  il minimo;
+- ogni squadra del computer promuove dal settore giovanile da 1 a 3 ragazzi di 17-19 anni: partono molto sotto la
+  prima squadra e crescono con le stagioni, e il vivaio di una grande sforna ragazzi migliori;
+- alcuni giocatori fuori dai migliori undici di una squadra del computer se ne vanno a parametro zero a fine
+  contratto (circa 1 su 8 a stagione con REALISTICO, 1 su 20 con TRANQUILLO) e le altre squadre possono ingaggiarli.
+
+#### Ogni paese chiude la stagione nella sua data
+Con INVECCHIAMENTO su SI, le squadre di ogni paese fanno la loro fine stagione (giocatori più vecchi, ritiri,
+giovani, contratti che scadono) quando finisce il campionato di quel paese: a maggio per quasi tutta l'Europa, a
+dicembre per i campionati che seguono l'anno solare (Brasile, Argentina, paesi nordici, Giappone e altri). Ogni
+giocatore invecchia comunque esattamente di un anno a stagione, anche se passa a un paese che ha già chiuso la
+stagione o non l'ha ancora chiusa. Gli svincolati e le squadre senza campionato la fanno alla fine della tua
+stagione. Il livello dei ragazzi che un vivaio promuove si misura sul mondo com'è alla fine della tua stagione; un
+paese il cui campionato finisce in un altro momento usa il mondo com'era alla fine della tua ultima stagione.
+
+#### Le grandi squadre restano grandi
+Con INVECCHIAMENTO su SI, in una carriera lunga le grandi squadre tengono il loro posto: i loro settori giovanili
+sfornano giocatori all'altezza del club, quindi una squadra di vertice resta tra le migliori del suo campionato
+stagione dopo stagione. Una grande può avere un periodo nero e, molto di rado, finire in serie B, ma risale subito.
+Solo in Brasile e in Argentina, come nella realtà, una grande può retrocedere ogni tanto (pensate al Palmeiras, al
+Corinthians o al River Plate).
+
+I soldi di partenza di una squadra vengono per metà dai suoi ricavi veri e per metà dal valore della sua rosa. I
+ricavi sono quelli dei bilanci 2024-25 dei club di Inghilterra, Spagna, Francia, Brasile (il suo 2024) e Italia,
+senza i soldi delle cessioni di giocatori. La metà legata alla rosa evita che una squadra i cui proprietari
+spendono più di quanto incassa, come il Como, resti povera. Altrove i soldi di una squadra vengono dalla sua rosa,
+come prima.
+
+Con INVECCHIAMENTO su NO nessuno invecchia e non arrivano giovani, quindi una grande può solo perdere giocatori,
+mai rinnovarli. In una carriera lunga le grandi perdono piano un po' del loro vantaggio: dopo 20 stagioni le prime
+quattro di un campionato sono circa il 6% meno avanti rispetto alle altre che all'inizio, e ogni tanto una può
+scendere di categoria.
+
+I prestiti tra squadre del computer (in preparazione) cambiano un po' le cose: con i prestiti attivi, le squadre di
+metà classifica diventano più forti, perché prendono in prestito buoni giocatori che le grandi non usano; le squadre
+delle grandi restano come sono.
+
+#### La rosa di una squadra del computer sullo schermo
+La schermata della rosa di una squadra del computer mostra i suoi 16 migliori giocatori per ruolo, sempre con due
+portieri, il primo in porta; gli altri restano nella squadra e possono entrare nei 16 più avanti. Un giocatore tiene
+il suo posto nell'elenco finché resta; uno nuovo prende il posto, e il numero di maglia, di quello che sostituisce. Un
+giocatore nuovo in un posto che era vuoto prende il numero 1 se è un portiere e l'1 è libero, altrimenti il primo
+numero libero dal 12 in su. Una squadra del computer mostra sempre 16 giocatori, due dei quali portieri, e i buchi li
+riempiono i giovani: se ritiri o cessioni la lasciano corta, a fine stagione salgono ragazzi dal suo settore giovanile;
+durante la stagione la squadra prende uno svincolato o, se nessuno va bene, fa salire un ragazzo. Una squadra del
+computer inoltre non vende mai un giocatore di movimento se così ne resterebbe con meno di 14.
+
+I giocatori creati dal mercato (i ragazzi e quelli che una squadra prende per completare la rosa) ricevono un nome
+fatto di un nome e un cognome di giocatori veri del loro paese, e un aspetto adatto. Nella stessa squadra non ci sono
+mai due giocatori con lo stesso nome completo; ogni tanto un nome così può coincidere con quello di un giocatore
+famoso di un'altra squadra.
+
+#### L'età dei giocatori sullo schermo
+Negli elenchi del mercato, nelle rose delle altre squadre e nelle schermate delle offerte, l'età di un giocatore ora
+segue la sua squadra, per esempio (JUVENTUS) 31. In OPZIONI una riga nuova, **COLONNA GIOCATORI** (PLAYERS COLUMN,
+COLONNE JOUEURS, SPIELERSPALTE), cambia la colonna di destra della tua rosa, della rosa prima di una partita e
+dell'elenco della tattica tra **VALORE** ed **ETA'** (VALUE / AGE, VALEUR / AGE, WERT / ALTER). Puoi cambiarla anche
+direttamente dalla schermata della tua rosa o da quella prima di una partita: premi FIRE sul nome della tua squadra in
+alto (con joystick o pad, sali dal primo giocatore; prima di una partita, sali fino al pulsante delle maglie e poi vai a
+destra). È la stessa impostazione della riga in OPZIONI. La scelta si salva con la carriera; una carriera nuova parte
+con quella impostata in OPZIONI. Con
+INVECCHIAMENTO su NO ogni giocatore mostra l'età che aveva all'inizio della carriera, stagione dopo stagione, e
+nemmeno il suo valore cambia con gli anni. Le età si vedono nelle carriere del Mondo 2026-27 con il mercato CPU
+acceso, mai per i giocatori di cui non si conosce l'anno di nascita o inventati dal gioco stesso. L'età sta in un byte libero della scheda di ogni giocatore,
+quindi i salvataggi non crescono.
+
+#### Forza dei giocatori in MODIFICA SQUADRE (idea di Gianfranco)
+ogni giocatore mostra ora il suo valore con le stelle del gioco (quelle delle schermate della rosa in amichevoli e coppe, da mezza stella a cinque). DESTRA sul nome di un giocatore accende le sue stelle: SU / GIÙ lo alzano o abbassano di mezza stella e le sue sette abilità cambiano insieme, quindi gioca davvero meglio o peggio, non costa solo di più. FUOCO sulle stelle accese apre un pannello con le sette abilità una per una (SU / GIÙ scelgono l'abilità, SINISTRA / DESTRA la portano da 0 a 7, le abilità chiave in giallo restano tali); il valore è sempre la somma delle abilità, come nel gioco originale. Un portiere ha invece sette abilità sue (rilancio, rinvio, uscite alte, uno contro uno, presa, tuffo, riflessi): il suo pannello si apre sul valore, GIÙ porta alle abilità. La prima volta che ne cambi una, tutte e sette partono dal suo valore, quindi gioca uguale finché non le sposti; il valore resta quello che hai impostato e, quando ha le sue abilità, SU / GIÙ sulle stelle le spostano tutte e sette di uno. Contano con GAMEPLAY > PORTIERI: DA ABILITA; con DA PREZZO (il valore di partenza) le sue parate dipendono dal valore, come nel gioco originale (rinvii e passaggi seguono le abilità in entrambi i casi, come sempre). INVIO conferma, ESC annulla. Le modifiche si salvano con la squadra come sempre (CUSTOMS.EDT, stesso formato del file). Una squadra personalizzata si può scegliere anche in carriera, quindi una squadra modificata è più forte anche lì.
+
+#### Abilità dei portieri (idea di David; GAMEPLAY > PORTIERI: DA PREZZO / DA ABILITA, di partenza DA PREZZO = parate in base al valore, come nel gioco originale)
+con DA ABILITA un portiere che ha abilità sue gioca in base a quelle invece che solo in base al valore: tuffo (velocità) = quanto veloce e lontano si tuffa, riflessi (finalizzazione) = quanto presto reagisce al tiro, presa (controllo di palla) = blocca invece di respingere, uno contro uno (contrasto) = le parate a distanza ravvicinata, uscite alte (colpo di testa) = quanto in alto esce su un cross (da un po' più basso di oggi a 0 a un po' più alto a 7), ognuna più lo stesso bonus partita che oggi riceve il suo valore (+1 o +2, +1 contro un allenatore-giocatore). Rilancio e rinvio (passaggio, tiro) contavano già nel gioco originale, per tutti i giocatori e anche per i portieri: non dipendono dall'opzione. Un portiere con tutte e sette le abilità a 0 gioca in base al valore qualunque sia l'opzione, esattamente come prima; così tutti i portieri con GAMEPLAY ORIGINALE, con SWOS++ e in allenamento. Tutti i portieri dei mondi e dei pacchetti del mod hanno ora le sette abilità a 0, come quasi tutti i portieri delle squadre originali: nella 4.2 molti di loro (le espansioni 1996-97, Europa 1984-85, le squadre storiche e generate) avevano per errore abilità copiate dai valori dei giocatori di movimento, che li facevano correre più veloci e rinviare e passare più lontano dei portieri del gioco originale; ora si muovono e calciano come quelli originali. I portieri a cui dai tu le abilità in MODIFICA SQUADRE le tengono. Il suo valore (prezzo) non segue mai le abilità. La scelta si salva con la carriera (stesso formato: i salvataggi precedenti si caricano con DA PREZZO).
+
+#### Mondo 1996-97: ruoli, nazionalità e valori di alcuni giocatori corretti
+91 giocatori delle squadre originali 1996-97, ogni modifica verificata su una seconda fonte (Wikipedia o un sito di statistiche calcistiche); dove le fonti non erano d'accordo ha deciso una terza (presenze in nazionale, la storia del club o un sito di statistiche), e un giocatore resta come nel gioco quando nessuna terza fonte basta. 83 giocatori hanno ora la nazionalità per cui hanno giocato davvero, quasi tutti britannici e irlandesi a cui era assegnata la nazione sbagliata tra Inghilterra, Scozia, Galles e le due Irlande (ora compaiono per la nazionale giusta); Paul Conway (Carlisle) è statunitense. 5 ruoli: Dragoslav Jevric della Stella Rossa è un portiere (la rosa conteneva il suo nome due volte; il secondo ora è il portiere), Benjamin Clement (Laval), Sebastian Henriksson (Orgryte) e Karapetyan (Los Angeles) sono attaccanti, Patrick Pothuizen (NEC) è un difensore. 3 valori: Cafu (Palmeiras) sale da 22 a 39, Alvaro Benito (Real Madrid) scende da 35 a 9, Andy Gray (Leeds) scende da 23 a 8; il valore di un giocatore è la somma delle sue abilità, quindi cambiano anche quelle e gioca davvero meglio o peggio. L'elenco completo con ogni fonte è in packs/fixes-9697.tsv.
+
+#### Nomi di amichevoli e spareggi dopo il caricamento di una carriera
+una carriera salvata con un'altra versione, o in un'altra lingua del gioco, poteva mostrare sul calendario un nome sbagliato per un'amichevole estiva o uno spareggio in partita unica dopo il caricamento (qualche lettera di un altro nome, come "AMPEONES" o "GIORN. 1"). Dopo il caricamento il gioco riscrive ora questi nomi nella lingua in cui giochi.
+
+#### Nessun giocatore in prova (carriera; TRASFERIMENTI > ACQUISTA GIOCATORE)
+il pulsante PROVA ha un decimo valore, NESSUNO: finché è scelto nessun giocatore arriva in prova nella tua squadra; quelli già in prova restano o se ne vanno come prima. Si salva con la carriera; una carriera salvata con una versione precedente parte con QUALSIASI, come prima. Il README ora descrive anche i pulsanti PROVA e QUALITA'+ e la pagina PRIMAVERA della 4.2 (sei ragazzi delle giovanili della tua squadra, uno al mese, senza costo di cartellino), che le note della 4.2 non citavano.
+
+#### Contrasti
+le note della 4.2 dicevano che i difensori CPU sarebbero entrati in contrasto più spesso con la 4.3. La promessa è ritirata: i difensori continuano a pressare come nella 4.2.
+
+### Da sapere
+- Il salvataggio di una carriera ora scrive accanto al .CAR un secondo file con lo stesso nome e l'estensione .MKT:
+  contiene il mercato CPU. Quando copi un salvataggio, tieni insieme i due file.
+- Se il .MKT di una carriera con il mercato CPU manca o non è di quel salvataggio (per esempio un .CAR copiato
+  senza), la carriera si carica lo stesso: un messaggio avvisa che mancano i dati del mercato CPU, le squadre del
+  computer restano come sono e il mercato riparte da solo a fine stagione.
+- Salvare o caricare una carriera del Mondo 2026-27 con il mercato CPU richiede qualche secondo in più su un PC vero
+  o sul MiSTer: intanto una riga in fondo allo schermo dice ATTENDERE: SALVATAGGIO o ATTENDERE: CARICAMENTO (PLEASE
+  WAIT in inglese, PATIENTEZ in francese, BITTE WARTEN in tedesco).
+- Anche iniziare una nuova carriera del Mondo 2026-27 con il mercato CPU attivo richiede qualche secondo: la riga
+  dice ATTENDERE: PREPARAZIONE MERCATO (PLEASE WAIT: PREPARING MARKET, PATIENTEZ: PREPARATION MERCATO, BITTE WARTEN:
+  MARKT WIRD VORBEREITET).
+- Il mercato CPU ha bisogno di almeno 16 MB di memoria (quella predefinita di DOSBox e del MiSTer). Con meno, il
+  gioco va con il mercato spento, senza messaggi; il mercato parte da solo a una fine stagione su una macchina con
+  abbastanza memoria.
+- Quando accetti un'offerta di un'altra squadra, quella che lasci tiene i giocatori che avevi (quelli che hai venduto
+  non ci sono più), e da lì in poi il mercato del computer la gestisce come tutte le altre. Se vai in una squadra
+  fuori dal Mondo 2026-27 il mercato continua per tutte le altre. Una squadra B, nella 4.3, per il mercato è una
+  squadra del computer come le altre.

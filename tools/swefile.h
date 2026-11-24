@@ -9,7 +9,8 @@
  *         SWEF_ENAME   a name too long for swe_save_atomic's temporary name
  * swe_fread returns the bytes read: fewer than asked = the end of the file, not an error.
  *
- * swe_save_atomic(name, buf, len): writes NAME.MK$ (NAME's extension replaced), closes it, renames it NAME.MK! (the
+ * swe_save_atomic(name, buf, len) = swe_save_atomic_cb(name, fill, ctx) with fill = one swe_fwrite of buf (4.3, the
+ * CPU market's NAME.MKT: a file written in pieces by fill(h, ctx); a fill error < 0 is a write error): writes NAME.MK$ (NAME's extension replaced), closes it, renames it NAME.MK! (the
  * mark of a complete file), removes NAME, renames NAME.MK! to NAME. Any error before the remove leaves NAME as it
  * was (and removes the temporary file); a power cut leaves the old NAME, or the new one, or - in the remove..rename
  * window only - no NAME and a complete NAME.MK!. A loader calls swe_recover(name) before swe_fopen_r: it removes a
@@ -42,6 +43,8 @@ int swe_frename(const char *from, const char *to);  /* removes `to` first (DOS r
 int swe_tmpname(const char *name, char *out, char last);   /* NAME.EXT -> NAME.MK<last> in out (SWEF_NAMEMAX), 0 /
                                                                SWEF_ENAME */
 int swe_save_atomic(const char *name, const void *buf, unsigned int len);
+typedef int (*swe_fill_fn)(int h, void *ctx);   /* writes the file's bytes to h (swe_fwrite): >= 0 ok, < 0 an error */
+int swe_save_atomic_cb(const char *name, swe_fill_fn fill, void *ctx);     /* swe_save_atomic, the bytes from fill */
 int swe_recover(const char *name);              /* MK$ removed; MK! -> NAME: 1, nothing to do: 0, an error: < 0 */
 
 #ifdef SWEFILE_IMPL
@@ -117,7 +120,7 @@ int swe_tmpname(const char *name, char *out, char last)
     return 0;
 }
 
-int swe_save_atomic(const char *name, const void *buf, unsigned int len)
+int swe_save_atomic_cb(const char *name, swe_fill_fn fill, void *ctx)
 {
     char tmp[SWEF_NAMEMAX], done[SWEF_NAMEMAX];
     int r = swe_tmpname(name, tmp, '$');
@@ -127,7 +130,7 @@ int swe_save_atomic(const char *name, const void *buf, unsigned int len)
     int h = swe_fopen_w(tmp);
     if (h < 0)
         return h;
-    r = swe_fwrite(h, buf, len);
+    r = fill(h, ctx);
     int c = swe_fclose(h);
     if (r >= 0 && c < 0)
         r = c;
@@ -141,6 +144,20 @@ int swe_save_atomic(const char *name, const void *buf, unsigned int len)
         return r;
     }
     return swe_frename(done, name);
+}
+
+struct swef_buf { const void *buf; unsigned int len; };
+
+static int swef_fill_buf(int h, void *ctx)
+{
+    const struct swef_buf *b = ctx;
+    return swe_fwrite(h, b->buf, b->len);
+}
+
+int swe_save_atomic(const char *name, const void *buf, unsigned int len)
+{
+    struct swef_buf b = { buf, len };
+    return swe_save_atomic_cb(name, swef_fill_buf, &b);
 }
 
 int swe_recover(const char *name)

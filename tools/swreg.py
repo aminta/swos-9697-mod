@@ -99,6 +99,9 @@ STARS_END = 0x2EC00                     #  band never linked in 4.2; >= 512 B fr
                                         # 16/11 Mercato: page-aligned end, -0x100 after the tail shift: check_pages wants code in the
                                         # last page, the 256 B floor wants none in a 0x100 tail - both hold only at a page end;
                                         # 16/11 MC: +0x200 behind S6 (now 4.2), the end page-aligned at 0x23000: 0x2D00, room for the H3-cache sweep)
+MKT_RELEASE = ('MKTHOOK', 'MKTLOAD', 'MKTAGE')   # 43-mktbin-rb only (MC 16/11): in a build that links the CPU market
+                                        # (build.log: mkt_loaded) obj4check classes these 4.3 bands as release bands (256 B floor);
+                                        # 42-int has no such line (unlinked there); since 4.2 (42-bssat) DRP8D is a 4.2 release band before them
 GPLX_AT = 0x1A200                       # 4.2 GPLX "gplay overflow" (MC 15/11, obj1-room.md): gplx.c (gplay.c code out of the full
 GPLX_END = 0x1A500                      # gplay pages: the supercups' sc_rule); a RELEASE band, >= 256 B left; temporary address after
                                         # the MKT reservations and R17 (0x22000..0x22400, Panchina), packed at the rc freeze

@@ -63,6 +63,7 @@ the game's 68400-B cache; a world career's whole 'EN' block fits there only up t
 | ST | 144 | swe / engine sr_stled.c (Panchina P6, MC A1) | 4.2 | a groups stage's state: 16 B key (season, purpose, entrants' FNV-1a) + groups + results, 8x4 2 legs (obj4+0x5000); world-only; absent = not started, redrawn |
 | TR | 1 | trial (Mercato CPU) | 4.2.x | trial players: bits 0-3 the PROVA role (0 QUALSIASI, 1..8 = position 0..7, 9 NESSUNO = no trial players: 4.3), bit 4 QUALITA'+ off; all careers; a save without it: 0 = QUALSIASI with QUALITA'+ on |
 | T3 | 1 | t3 (Mercato CPU) | 4.2.y | PRIMAVERA: the period code of the last youth signing (t3.c T3_ITEM: 1 + (currentSeasonNumber x 64 + week / 4) mod 255; 0 = none); all careers (not world_only); a save without it: 0 = none signed, the list open. With its header 5 B, as TR (MC's room note 12/11: 414 B of the .CAR fixed part left) |
+| MK | 1 | market (Mercato CPU) | planned (4.3) | the career option "Invecchiamento SI / NO" (Davide 12/11): bit 0 = ageing ON (SI, the engine's SmWorld.ageing = 1), bits 1-7 reserved for later market options, written 0. A save without it reads 0 = NO, Davide's default (careers from before 4.3 are NO). Written once at the career start, fixed for the career; world_only (the market exists only in World 2026-27). Copied in NAME.MKT's header; on a fallback the .CAR's value wins. 1 B + 4 = **5 B** of the fixed part (MC 12/11: 409 -> 404 B left after T3). Tests: an old save without 'MK' loads as NO; SI round-trips through save / load; a fallback keeps SI |
 | DF | 1 | difficulty (Difficoltà) | 4.2 | OPTIONS row DIFFICULTY: DF_W's low byte (0 = NORMAL); all careers (not world_only); after_load df_load / after_new df_new keep the session's level as cpucards. A save without it loads NORMAL. With its header 5 B, as TR / T3 |
 | DB | 6 planned | dbedit (Shaved; db_ovl Mercato CPU) | 4.3 (not linked yet: the size column becomes a plain 6 when the code lands, so test_ledger checks it from then on) | the in-game DATABASE EDITOR's career flag (internal/handoff/dbedit-screen-43.md §11-§12, MC 23/11): u16 n (the career's overlay entries) + u32 FNV-1a of the entries in the career's SIDECAR file <save base>.DBE (the DBEDIT format, written at after_new before the first team read and on every career save, read on every load; the entries never live in the .CAR). n > 0 = the management record's DATABASE MODIFICATO line. All careers (not world_only). A save without it: n 0 = no overlay, no line. Sidecar missing / refused / hash != the item's: no overlay + dbo_rc, the line still shown. With its header 10 B: big cache room 21 -> **11 B left** at TC_CAP 155 (rc6 recipe, measured 23/11). **The next 4.3 save item over 11 B needs MC's room ruling first** |
 | TK | 27 | takers (Difficolta') | 4.2 | set-piece TAKERS (TIRATORI SCELTI): the career club's 9 picks (free kicks, penalties, corners x 3) as {u8 file player index + 1 (0 none), u16 name hash}; all careers (not world_only); before_save tk_save copies the club's session entry, after_load tk_load restores it (a stale pick - index / name hash not matching - = the original taker). A save without it: no picks = the original takers. With its header 31 B: big cache room 479 -> **448 B left** (release recipe, world5tm-h3s, 42-int 9749ced) |
@@ -174,6 +175,65 @@ D 9 x 18 = 162 rows; the 36 stand-ins stay off-file, pool 253, as in 4.1) theref
   192..347 are those of the 4.1 slots (102, 100..255), so the import must move them with the clubs (OPEN, import
   piece: not covered by S7-G).
 - Dormant build (no league over two files): exe + DATA md5-identical to 42-s1rank 78fbf73.
+
+## Not save room: the CPU market's sidecar NAME.MKT (4.3, Mercato CPU, 2026-11-12)
+
+- **NAME.MKT** (the career's sidecar next to its .CAR, plan item 5): **0 B of the .CAR (EN items) and 0 B of the
+  career cache.** Format 3 (ABI 8, 20/11; format 2 = ABI 7 still read, format 1 = ABI 6 is refused) = the engine's records as they are, little-endian:
+  - header + scalars (~128 B): 'SMK1', format and rules versions, **the .CAR's FNV-1a** (the pairing, below), seed,
+    season, profile, q0, drift, base_min, next_pid, np, nc, open, the 'MK' byte's copy (the ageing option; the .CAR's
+    value wins; ABI 7: 1 = NO, 2 = SI, 0 refused), the FNV-1a of SmLeague's `played` bytes; **+114 nnew** (u16, ABI 7:
+    the host's sm_note_new records in the open window); **+112 the mode byte** (MC 14/11): 0 = the full state, the
+    only form today; a later form (e.g. compressed) gets its own value under the same format id, and a reader refuses
+    a mode it does not know (engine f5fa11c, mkt.py);
+  - `level_base` + `level_youth`: 8·nkeys B (sm_init's season-1 values; World 2026-27: 968 B);
+  - players: **16·np B** (SmPlayer, retired ones dropped by sm_compact);
+  - clubs: **Σ (32 + 4·n_c) B** (SmClub's 32-B head + its players' ids in arrival order);
+  - **SmWin**: `SM_WIN_SAVE(nc, nkeys) = 32 + 2*nc + 4*nkeys + 4*43` B (window state: phase, kind, buyers, cursor,
+    the half-done buyer's need cursor + count (kn, nn), wno, the PCG32 state, the buyers' order, the level caps, and
+    the half-done buyer's needs, SM_NEED_MAX 43 x 4 B; format 2 / ABI 7, item 3b, MC 15/11: head 28 -> 32, +172 B for
+    the needs); World 2026-27: **5,140 B**;
+  - **SmSeasonEnd**: `SM_SE_SAVE(nkeys) = 8 + 4*nkeys` B (phase, cursor, the squad-value medians); World 2026-27:
+    **492 B**.
+  - **SmLeague** (the league driver, engine `market` milestone 8): `SM_LG_SAVE(nc) = 8 + 10*nc` B (phase, leg, legs
+    played, cursor; per club the season's games / points / goal difference / goals for, 4 x i16, and the leg begin's
+    XI sum, u16); World 2026-27: **22,268 B**. Lives from the first leg's begin to the season's tables; the host's
+    `played` mask (which divisions the game plays itself) is not saved, it is set again on load;
+  - **the week's block log** (only when a window is open mid-week): the CPU moves not shown yet, which
+    `sm_note_move` undoes when the human wins (MC 12/11). Its bound is **ceil(nc/W) x 2*A_max x 16 B**, with W the
+    window's weeks and A_max the profile's arrivals per window. World 2026-27: summer (W 8, A 8) **71 KB**, winter
+    (W 4, A 2) **36 KB** at most; ~22 KB in a real summer week. The loader rejects a longer log (the fallback, never a
+    crash);
+  - **the game-origin store** (format 3 / ABI 8, engine f1d9d3a, MC 20/11): the players the game created at a CPU
+    club (sm_note_game, SM_F_GAME), 42 B each = pid (4) + the game's 38-B record; count u16 at **+116**, at most
+    SM_GAME_MAX 128 (**5,376 B**). A format-2 file reads as format 3 with no store entries; the store full: a dead
+    entry is evicted (engine dc7d294, MC 20/11 Q2: a player out of the world, else a released one - he retires with
+    it; 9863712, MC 21/11: the longest released first, ties by pid, SM_MORE back, the Mod's hgret), and only with every entry's player at a club is sm_note_game refused (7480151: SM_E_FULL, nothing made, the
+    Mod's hgfull) - never a plain generated player. 128 by tools/cpumarket/gamecount.py over 20 seasons: LIVE
+    (at a club) peak TestHuman2 115 / 122 / 113 (seeds 1-3; ~10x the realistic rate, the upper bound), TestHuman 11..12;
+- **World 2026-27, measured** (oracle v3i realistic, seed 1; nc 2,226, nkeys 121):
+  - season 1: np 60,680 -> ~1.25 MB;
+  - season 19: np 65,094, 59,540 in squads -> 1,041,504 + 309,392 + 5,456 + 22,268 + ~1,100 = **~1.38 MB**;
+  - maximum over 20 seasons: np 69,498 -> **~1.45 MB** (with SmLeague).
+  The earlier "~120 KB" counted only a player-to-club map and was wrong.
+- The players' LISTED / MOVED flags and the clubs' arrivals / sold_starters are in those records, saved as they are
+  mid-window.
+- Not saved: the engine's kept role lists. A loaded world sets `lst_np = 0` and the next step rebuilds them, with the
+  same result.
+- Packing (later, if MC wants a smaller file): an original player (pid < 60,680) needs only club + q + flags +
+  fa_since (6 B, the rest is in the world's team files). That gives about 0.9-1.0 MB at season 19.
+- **Pairing with the .CAR** (0 B in the .CAR):
+  - The .MKT stores the FNV-1a of the .CAR bytes written at the same save.
+  - At load the hook hashes the .CAR it just read. A missing .MKT, or a hash that differs, never mixes the two: the
+    career loads with the market off for the season, a warning is shown, and the market restarts from the shipped
+    world at the next season end (details in internal/handoff/mercato-integration.md).
+- **The load half (tools/mktload.c, obj4 MKTLOAD; MC 13/11 S1/S3, MC 14/11):** by the 'MKT0' item's `on` byte - 1 =
+  on: the .CAR read back (FNV-1a), NAME.MKT read into a fresh DPMI block; it becomes the market only when the whole
+  file passed the engine's reader and the pairing (car_fnv, world 5, the human's club = careerTeam's, seed / profile
+  = MKT0's, no league leg open or played until the league hooks set `played` again). Any refusal frees the block: the
+  .CAR loads intact, the market is off, one box in the exe's language, `on` = 2. 2 = off, waiting for the career's next
+  season end (mkt_restart: sm_init(seed, profile, S), `on` 1, a new pair at the next save); no box. 0 = no item (a 4.2
+  .CAR): seed = its FNV-1a, profile 0 (REALISTICO), then as a refusal. A stale NAME.MKT is never deleted.
 
 ## Not save room: the S7 redraw's rule version in the registry's 'IT' flags (4.2, 42-redrawc, MC 15/11)
 - **0 B.** SWC1 section 'IT' (the club registry, sr_regsave) keeps its size: the u16 flags at +8 had bits 0 IMPORTED, 1 PENDING

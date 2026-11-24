@@ -291,7 +291,7 @@ cr_inrec:                               ; esi -> a name -> ZF = 0 when one of [c
     add edi, [cr_rec]
     add edi, 76 + 3
     push esi
-    mov ecx, 23
+    mov ecx, 22                         ; the 22-B name (byte 25: looks + 4.3 age stamp, 43-age)
     repe cmpsb
     pop esi
     je .yes

@@ -230,7 +230,7 @@ xl_inrec:                               ; esi -> a name: eax 1 if one of careerT
     imul edi, edx, PLAYER_
     add edi, CT + 76 + 3
     push esi
-    mov ecx, 23
+    mov ecx, 22                         ; the 22-B name (byte 25: looks + 4.3 age stamp, 43-age)
     repe cmpsb
     pop esi
     je .yes
@@ -272,7 +272,7 @@ xl_find:                                ; ax team, esi -> a name: eax = his inde
     cmp byte [edi], 0
     je .jn
     push esi
-    mov ecx, 23
+    mov ecx, 22                         ; the 22-B name (byte 25: looks + 4.3 age stamp, 43-age)
     repe cmpsb
     pop esi
     je .hit

@@ -172,7 +172,7 @@ if BUILD:
 SWOSPP_BASE = {'ENGLISH.EXE + SWOS++': 'ENGLISH.EXE', 'ENGLISH.EXE + SWOS++ (GOG)': 'ENGLISH.EXE (GOG)'}
 # Career worlds' own files, named by mkseason from the build's packs instead of listed by hand: the team files of a
 # world with a namespace of its own (TMWn.nnn, several worlds in one exe), the managed club's extra players (XTRA.nnn /
-# XTWn.nnn), a world's first-season European clubs (WORLDnn.TMD) and foreign-market pool (POOLnn.DAT), the FORMAT
+# XTWn.nnn; 4.3: the off-file pools' extras XP<w><file>.DAT, mkseason.pool_xtra_files), a world's first-season European clubs (WORLDnn.TMD) and foreign-market pool (POOLnn.DAT), the FORMAT
 # pages' texts (FMTxx[world].DAT, fmtgame.py). Not a listing of
 # the DATA folder: release dirs keep stale test files (WORLD01.TMD, WORLD03.TMD). New files: produced with TEAM.020.
 
@@ -190,7 +190,7 @@ def world_entries(data_dir=None):
     with contextlib.redirect_stdout(io.StringIO()):          # (the packs' build logs)
         import guests                                        # (4.0: the off-file pools RS<w><file>.DAT and the
         names = sorted(set(mkseason.ns_team_files()) | set(mkseason.xtra_files()) | set(mkseason.world_files())
-                       | set(mkseason.rs_files()) | set(guests.team_files())    # continental cups' guest files)
+                       | set(mkseason.rs_files()) | set(mkseason.pool_xtra_shipped()) | set(guests.team_files())    # continental cups' guest files)
                        | set(mkseason.nat_today_names()))             # (4.0.6: today's national team names)
         import fmtgame                                       # the FORMAT page's texts (fmtpage.py), per world
         names = sorted(set(names) | set(fmtgame.file_names([e if os.sep in e else os.path.join(mkseason.PACKS, e)
@@ -210,6 +210,14 @@ def world_entries(data_dir=None):
         names = sorted(set(names) | {'STRMAP41.DAT'})              # buildrel.sh writes it once the 4.1 names are pinned)
     if os.path.exists(os.path.join(data_dir, 'FRSS.DAT')):       # (4.2 frstr.py: the friendlies' strength tables, every
         names = sorted(set(names) | {'FRSS.DAT'})                  # world; patch_exe writes it, buildrel.sh asserts it)
+    mkt = [n for n in ('MARKET.BIN', 'PIDMAP.W5', 'NAMES.W5', 'SMW5.DAT') if os.path.exists(os.path.join(data_dir, n))]
+    assert len(mkt) in (0, 4), f'4.3 market DATA files: all four or none, {data_dir} has {mkt}'
+    if mkt:                                                       # (MC 20/11: the interim PIDMAP lineage never ships once
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cpumarket'))   # data/pidreg/W5.tsv
+        __import__('mktdata').check_lineage(data_dir)            #  exists)
+    names = sorted(set(names) | set(mkt))                          # (4.3 cpumarket/mktdata.py: the CPU market's files,
+    #                                                                 a build that links the market; buildrel.sh writes them)
     names = sorted(set(names) | {n for n in os.listdir(data_dir)      # (4.0.6 stadium.py: the stadium names, one
                                  if re.fullmatch(r'STAD(TEAM|TMW\d)\.DAT', n)})   # file per team-file namespace)
     rows = [(n, None, os.path.relpath(os.path.join(data_dir, n), ROOT), 'DATA/' + n) for n in names

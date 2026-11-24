@@ -450,6 +450,10 @@ def patch_exe(src, dst, remap, lang='it'):
     if frnd.on():                                      # 4.2 friendlies (frnd.py): FRSS.DAT through the file layer, the
         swe.SWEFILE = True                             # FRND band's pages
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.FRND_END + 0xFFF) // 0x1000)
+    import mkthook                                     # 4.3 the CPU market's hooks (MC 13/11): page 20, needs the file layer
+    mkthook.prepare()
+    if mkthook.on():
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, mkthook.page_end() // 0x1000)
     import swefile
     if swefile.on():                                   # 4.2 file layer (MC 12/11): page 18, only when linked
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, swefile.page_end() // 0x1000)
@@ -1240,6 +1244,8 @@ def patch_exe(src, dst, remap, lang='it'):
     if __import__('frnd').on():
         __import__('frnd').check(p)              # 4.2 friendlies: the season hook, GP_PSTEP / GP_PLEG, fi_gate's dword
     __import__('tempmark').check()               # MC 17/11: a release build with a TEMP-* block linked is REFUSED here
+    import mkthook
+    mkthook.check_pages(p)                       # (4.3: market linked => no empty obj4 page in a release)
     delta, shift = p.save(dst)
     import le as _le, lepatch as _lp, swreg as _sr   # 4.2 (MC 17/11): obj4's file pages end at its highest LINKED byte
     raw = open(dst, 'rb').read()                  # (put() or a C .bss: LEPatch.hi), never at a band END; vsize unchanged
@@ -1411,6 +1417,9 @@ def write_new_teams(src_dir, dst_dir):
         assert 0 < k <= 95, (name, k)
         open(os.path.join(dst_dir, name), 'wb').write(team_fix(data))
         print(f'{name}: {k} off-file pool clubs')
+    for name, data in mkseason.pool_xtra_shipped().items():   # 4.3: the off-file pools' players past slot 15 (XP<w><file>.DAT; market builds only, MC 20/11)
+        open(os.path.join(dst_dir, name), 'wb').write(data)
+        print(f'{name}: up to {data[2]} more players for {struct.unpack(">H", data[:2])[0]} pool clubs')
     for name, data in mkseason.xtra_files().items():   # extended career squads: players beyond 16 (xtra.py)
         open(os.path.join(dst_dir, name), 'wb').write(data)
         print(f'{name}: up to {data[2]} more players for {struct.unpack(">H", data[:2])[0]} clubs')

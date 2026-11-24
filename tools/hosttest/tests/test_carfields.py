@@ -59,6 +59,43 @@ def test_carfields_control_stat_neighbour():
     return True, f'caught {fail[0]:#x} (record + 31, after the stat at + 30)'
 
 
+def test_carfields_stamped_age():
+    """43-age (MC 23/11): a World 2026-27 career save carries the age stamp in byte + 25 (bits 3-7, looks 0-2). The
+    name field = + 3 .. + 24 + byte + 25 (never NUL-checked): stamped records in both halves, the practice's player in
+    the slot with another stamp -> every practice-only byte named (the name's and + 25); a 22-character name (byte
+    + 25 its NUL) too. Red twin: the old 23-byte field (+ 25 had to be NUL padding) FAILs the stamped save."""
+    import subprocess
+    import types
+
+    def stamped(pr_name, c25, p25, cname=b'ROBERT DRAMEH'):
+        d = list(saves(pr_name, ORDER2, None))
+        c1, p1 = bytearray(d[2]), bytearray(d[3])
+        c1[REC + 3:REC + 25] = cname.ljust(22, b'\0')
+        c1[REC + 25], p1[REC + 25] = c25, p25
+        blank = bytes(N)
+        return carfields.diff(blank, c1), carfields.diff(blank, p1), bytes(c1), bytes(p1)
+
+    cases = {'stamped': stamped(b'SIMONE PULISIC', 0x5A, 0x8B),
+             'stamp only in the practice': stamped(b'SIMONE PULISIC', 0x02, 0x8B),
+             '22 chars': stamped(b'SIMONE PULISIC', 0x00, 0x8B, b'ROBERTO DRAMEH ALVAREZ')}
+    out = []
+    for tag, sv in cases.items():
+        fail, info = carfields.classify(*sv)
+        assert not fail, (tag, [hex(i) for i in fail], info)
+        got = {i: f for i, f in info}
+        want = [i for i in (REC + 16, REC + 25) if i in sv[1] and i not in sv[0]]   # (the practice-only ones)
+        assert want, tag
+        assert all(got.get(i, '').startswith('player name') for i in want), (tag, info)
+        out.append(f'{tag}: {", ".join(hex(i) for i in want)} named')
+    src = subprocess.run(['git', '-C', TOOLS, 'show', '80bc9dd:tools/carfields.py'], capture_output=True, text=True,
+                         check=True).stdout
+    old = types.ModuleType('carfields_old')
+    exec(compile(src, 'carfields_old', 'exec'), old.__dict__)
+    rfail, _ = old.classify(*cases['stamped'])
+    assert REC + 16 in rfail, ('red twin: the 23-byte field must FAIL the stamp', [hex(i) for i in rfail])
+    return True, '; '.join(out) + f'; red (23-byte field): FAIL at {[hex(i) for i in rfail]}'
+
+
 def test_carfields_control_loose_byte():
     fail, info = carfields.classify(*saves(b'ROBERT DRAMEH', ORDER2, None, extra=0x300))
     assert fail == [0x300], ([hex(i) for i in fail], info)

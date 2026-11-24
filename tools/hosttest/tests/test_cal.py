@@ -67,15 +67,17 @@ def test_cal_window_at_and_data():
     cal_s = cal.season_start
     cal.season_start = lambda pk, exe=None: 56
     try:
-        t = cal.transfer_windows(pk)                    # (summer 01/07 = 48 opens before S 56: clipped to S)
-        if t != [('summer', 56, 64, 'data'), ('winter', 96, 104, 'data')]:
+        t = cal.transfer_windows(pk)                    # (summer 01/07 = 48 opens before S 56: Q5 = B, no clip -
+        if t != [('summer', 48, 64, 'data'), ('winter', 96, 104, 'data')]:   # it spans the roll)
             bad.append(f'data windows {t}')
         cy = cal.transfer_windows({'id': 'zz', 'transfer_windows': {     # (a calendar-year league seen from S 56:
             'summer': {'from': '05/01', 'to': '03/03'}, 'winter': {'from': '20/07', 'to': '11/09'}}})  # Brazil's dates)
-        if cy != [('winter', 56, 66, 'data'), ('summer', 97, 112, 'data')]:
+        if cy != [('winter', 52, 66, 'data'), ('summer', 97, 112, 'data')]:
             bad.append(f'calendar-year windows {cy}')
         for tw in ({'summer': {'from': '01/09', 'to': '01/07'}},
-                   {'summer': {'from': '01/07', 'to': '01/03+1'}, 'winter': {'from': '02/01+1', 'to': '02/02+1'}}):
+                   {'summer': {'from': '01/07', 'to': '01/03+1'}, 'winter': {'from': '02/01+1', 'to': '02/02+1'}},
+                   {'summer': {'from': '01/07', 'to': '20/08'}, 'winter': {'from': '01/05', 'to': '10/07'}}):   # (across
+                                                    #  the frame's end: winter 128..146, summer next frame 144..)
             try:
                 cal.transfer_windows({'id': 'zz', 'transfer_windows': tw})
                 bad.append(f'not refused: {tw}')
@@ -86,7 +88,7 @@ def test_cal_window_at_and_data():
             bad.append(f'defaults {d}')
     finally:
         cal.season_start = cal_s
-    return not bad, '; '.join(bad) or f'{len(cases)} lookups, data override, 2 refusals, defaults'
+    return not bad, '; '.join(bad) or f'{len(cases)} lookups, data override (no clip), 3 refusals, defaults'
 
 
 def test_cal_season_end():
@@ -112,3 +114,50 @@ def test_cal_season_end():
             if not (m['S'] <= e < m['S'] + 96) or (e - max(lu, r)) % 96:
                 bad.append(f'{cc}: end {e} ({src}), S {m["S"]}, league {lu}, reserved {r}')
     return not bad, '; '.join(bad[:5]) or f'{sum(kinds.values())} countries: {kinds}'
+
+
+def test_cal_window_groups_cap():
+    """row 13 (MC 22/11): the window groups (countries with the same kind / B' / E' in the career frame; Q5 = B: real
+    dates, no clip - a window across the roll counts in both frames' weeks) open at once stay <= cal.WIN_OPEN_MAX, else
+    cal.world refuses the world. Vectors: a synthetic world of cap + 1 countries with as many different overlapping
+    windows -> refused, cap -> accepted; a window across the roll counted after it; the real windows (world5tm-403c20,
+    if present) -> accepted with their most, and refused under one less (red twin of the cap)"""
+    import cal
+
+    def synth(n):
+        return {f'c{i:02d}': {'S': 56, 'transfer': [('summer', 57 + i, 140, 'data'),        # (all open at 105..140)
+                                                     ('winter', 145, 146, 'data')]} for i in range(n)}
+    bad, facts = [], []
+    m = cal.WIN_OPEN_MAX
+    try:
+        cal.check_open(synth(m + 1))
+        bad.append(f'{m + 1} groups open at once accepted')
+    except AssertionError as e:
+        facts.append(f'{m + 1} refused ({e})')
+    try:
+        facts.append(f'{m} accepted ({cal.check_open(synth(m))})')
+    except AssertionError as e:
+        bad.append(f'{m} refused: {e}')
+    roll = {'a': {'S': 56, 'transfer': [('summer', 140, 150, 'data')]},    # (a: 140..150 = 44..54 of the next frame)
+            'b': {'S': 56, 'transfer': [('summer', 50, 60, 'data')]}}      # (b: 50..60 placed by E: 146..156)
+    if cal.place(50, 60, 56) != (50, 60) or cal.frame_begin(50, 56) != 146 or cal.open_max(roll)[0] != 2:
+        bad.append(f'across the roll: place {cal.place(50, 60, 56)}, open {cal.open_max(roll)}')
+    if [g[3] for g in cal.groups(synth(3), 56)][:3] != [['c00'], ['c01'], ['c02']]:
+        bad.append('groups not in (B, first country) order')
+    real = os.path.join(MAIN, 'internal', 'world2526', 'world5tm-403c20')
+    if os.path.isdir(real) and os.path.isfile(EXE):
+        w = cal.world(real, EXE, check=False)
+        n = cal.check_open(w)
+        facts.append(f'403c20: {n} open at most, accepted')
+        for s0, co in ((4, 'col'), (8, 'per')):           # (Q5 = B: Italy's January window across a South American
+            it = [(b, e) for k, b, e, cs in cal.groups(w, s0) if k == 'winter' and 'ita' in cs]   #  career's roll)
+            if w[co]['S'] != s0 or len(it) != 1 or not it[0][0] < s0 <= it[0][1]:
+                bad.append(f'{co} S {w[co]["S"]}: Italy winter {it} not across the roll')
+            else:
+                facts.append(f'{co} (S {s0}): Italy winter {it[0]} across the roll')
+        try:
+            cal.check_open(w, n - 1)
+            bad.append(f'403c20 accepted under a cap of {n - 1}')
+        except AssertionError:
+            facts.append(f'refused under {n - 1}')
+    return not bad, '; '.join(bad) or '; '.join(facts)

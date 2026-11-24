@@ -26,16 +26,30 @@ inst_chk:                               ; called first in cont_check (D7 = the l
     jmp .w
 .chk:
     mov esi, [esi + 2]                  ; the world's groups: prefix, 0, count, count numbers (a name prefix.nnn
-.g:                                     ; each; count 0: the prefix is the name); an empty prefix ends them
-    cmp byte [esi], 0
-    je .ok
+.g:                                     ; each; count 0: the prefix is the name); an empty prefix ends them. A '#'
+    cmp byte [esi], 0                   ; in the prefix (4.3: RS5#.DAT, XP5#.DAT) is where the nnn goes, the rest
+    je .ok                              ; after it
     mov edi, inst_name
+    xor ebp, ebp                        ; (ebp: the '#' place or 0; the caller's ebp is kept by the pushad above)
 .cp:
     lodsb
+    cmp al, '#'
+    jne .st
+    mov ebp, edi                        ; (the number's place; its 3 bytes skipped)
+    add edi, 3
+    jmp .cp
+.st:
     stosb
     test al, al
     jnz .cp
     dec edi                             ; (the NUL: the number goes there)
+    test ebp, ebp
+    jz .nb
+    mov edi, ebp
+    jmp .nn
+.nb:
+    mov dword [edi], 0                  ; (prefix.nnn: the name ends after the number)
+.nn:
     lodsb
     movzx ecx, al
     jecxz .one
@@ -52,7 +66,6 @@ inst_chk:                               ; called first in cont_check (D7 = the l
     div bl
     add ax, 3030h
     mov [edi + 1], ax
-    mov byte [edi + 3], 0
     call .open
     jc .bad
     loop .num
@@ -121,19 +134,34 @@ def files(w):
     xw = 'XTW%d.' % w if stem != 'TEAM' else None
     out += sorted(k for k in mkseason.xtra_files() if xw and k.startswith(xw))
     out += sorted(k for k in mkseason.rs_files() if k.startswith('RS%d' % w))
+    out += sorted(k for k in mkseason.pool_xtra_shipped() if k.startswith('XP%d' % w))   # (market builds only, MC 20/11)
     return out
 
 
+HASH_STEMS = ('RS5', 'XP5')  # the only 'STEMnnn.EXT' stems grouped (Panchina 16/11: no accidental MAP128.DAT group)
+
+
 def groups(names):
-    """[(prefix, [numbers])]: names 'STEM.nnn' grouped by stem (nnn < 256), the others alone (no numbers)."""
+    """[(prefix, [numbers])]: names 'STEM.nnn' grouped by stem (nnn < 256); 4.3 (MC 16/11, OBJ1MV room): names
+    'STEMnnn.EXT' (RS5nnn.DAT, XP5nnn.DAT) grouped as 'STEM#.EXT' ('#': the number's place); the others alone (no
+    numbers). Every name is still opened: expand(groups(x)) == x as a set."""
     out, by = [], {}
     for n in names:
         m = re.fullmatch(r'([A-Z0-9]+\.)(\d{3})', n)
+        m2 = None if m else re.fullmatch(r'([A-Z][A-Z0-9]*?)(\d{3})(\.[A-Z0-9]+)', n)
         if m and int(m.group(2)) < 256:
             by.setdefault(m.group(1), []).append(int(m.group(2)))
+        elif m2 and m2.group(1) in HASH_STEMS and int(m2.group(2)) < 256:
+            by.setdefault(m2.group(1) + '#' + m2.group(3), []).append(int(m2.group(2)))
         else:
             out.append((n, []))
     return [(k, v[i:i + 255]) for k, v in by.items() for i in range(0, len(v), 255)] + out
+
+
+def expand(gs):
+    """the names inst_chk opens for groups gs (the asm's rule: the number at '#', else after the prefix)"""
+    return [(pre.replace('#', '%03d' % k) if '#' in pre else pre + '%03d' % k) for pre, nums in gs for k in nums] + \
+        [pre for pre, nums in gs if not nums]
 
 
 def asm(wmenus, lang):

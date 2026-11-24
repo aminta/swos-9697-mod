@@ -290,3 +290,43 @@ def test_obj4check_temp_mkt():
     f, i, _ = oc.check_obj4(o, BL, temp=oc.temp_mkt(o, BL, 'MOD 4.3')[:2])   # control: no marker
     assert any(x.startswith('(a) zero page obj4+0x27000') for x in f) and any(x.startswith('(c)') and 'COS4' in x for x in f), f
     return True, 'allowed with the marker (8 zero pages + COS4 bytes); (d) once MKT links or on a 4.3 rc; control FAILs (a)+(c)'
+
+
+def test_obj4check_market_linked():
+    """43-mktbin-rb (MC 16/11): in a build whose log links the market (mkt_loaded), swreg.MKT_RELEASE bands are release
+    bands - bytes allowed, the 256 B floor checked; without that log line they stay 4.3 ((c) on any byte); a 4.3 band
+    outside MKT_RELEASE stays 4.3 either way (20/11: since 42-bssat the MKT bands are obj4's last, DRP8D a 4.2 band
+    before them - the 'stays 4.3' witness is the map's first other 4.3 band)."""
+    rel = tuple(getattr(swreg, 'MKT_RELEASE', ()))
+    if not rel:
+        return True, 'SKIP: no swreg.MKT_RELEASE on this branch'
+    on = 'exe: .CAR trailer C7 (...; after load / new: st_ovr, mkt_loaded, tr_new; before save: tk_save)\n'
+    assert oc.market_linked(on) and not oc.market_linked('exe: .CAR trailer C7 (after load / new: st_ovr, tr_new)\n')
+    BF = {n: (a, e) for n, a, e in BLF}                        # (clean() is the freeze's shape: test bands at 0x30000+)
+    other = next(n for n, a, e in BLF if oc.kind(n) == 'unlinked (4.3)' and n not in rel)
+    o = clean()
+    n0 = len(o)
+    o += bytes(max(0, -(-max(BF[n][1] for n in rel) // 0x1000) * 0x1000 - len(o)))
+
+    def k_at(x):                                                # (the innermost band holding x, its class with rel linked)
+        hold = [(e - a, n) for n, a, e in BLF if a <= x < e]
+        return oc.kind(min(hold)[1], rel) if hold else 'release'
+    for p in range(n0 // 0x1000, len(o) // 0x1000):             # (the added pages: a byte in each, where a release byte
+        x = p * 0x1000 + 0x10                                   #  is allowed, outside MKTHOOK's floor test; (a) is not
+        if not (BF['MKTHOOK'][0] <= x < BF['MKTHOOK'][1]) and k_at(x) == 'release':   # this test's)
+            o[x] = 0x90
+    a, e = BF['MKTHOOK']
+    o[a:a + 0x400] = b'\x90' * 0x400
+    f0, _, _ = oc.check_obj4(o, BLF)
+    assert any(x.startswith('(c) unlinked (4.3) band MKTHOOK') for x in f0), f0
+    f1, _, rows = oc.check_obj4(o, BLF, linked43=rel)
+    assert not any('MKTHOOK' in x for x in f1 if not x.startswith('(a)')), f1
+    assert not any(x.startswith('(c)') for x in f1), f1
+    assert dict((n, k) for n, k, *_ in rows)['MKTHOOK'] == 'release', rows
+    o[e - 0x80:e] = b'\x90' * 0x80                              # (128 B under its end: under the floor)
+    f2, _, _ = oc.check_obj4(o, BLF, linked43=rel)
+    assert any(x.startswith('(b) band MKTHOOK') and '0 B free' in x for x in f2), f2
+    o[BF[other][0] + 4] = 0xC3
+    f3, _, _ = oc.check_obj4(o, BLF, linked43=rel)
+    assert any(x.startswith(f'(c) unlinked (4.3) band {other}') for x in f3), f3
+    return True, f'{", ".join(rel)}: release when the market is linked (floor caught), 4.3 otherwise; {other} stays 4.3'

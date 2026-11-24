@@ -19,9 +19,14 @@ import dbedit as D
 import test_dbovl_link as LK
 
 
+FRENAME = '''
+int swe_frename(const char *a, const char *b) { remove(b); return rename(a, b) ? -2 : 0; }
+'''
+
+
 def _lib(basew):
     d = tempfile.mkdtemp(prefix='dbsc')
-    open(os.path.join(d, 'shim.c'), 'w').write('#include <stdint.h>\n#include <stdio.h>\n' + LK.SHIM)
+    open(os.path.join(d, 'shim.c'), 'w').write('#include <stdint.h>\n#include <stdio.h>\n' + LK.SHIM + FRENAME)
     out = os.path.join(d, 'l.so')
     subprocess.check_call(['cc', '-O2', '-shared', '-fPIC', '-Wall', '-DDBO_EXE', '-DDBO_HOST', '-DDBO_WTPHYS',
                            '-DDBO_BUF_SZ=16912', f'-DDBO_BASEW={basew}', '-o', out, os.path.join(TOOLS, 'dbovl.c'),
@@ -241,6 +246,60 @@ def test_dbsc_requires_stars():
                 os.environ[k] = v
     good = out[('1', '0')].startswith('refused') and out[('1', '1')] == 'ok' and out[('0', '0')] == 'ok'
     return good, '; '.join(f'DBSC={d} STARS={st}: {v}' for (d, st), v in out.items())
+
+
+def test_dbsc_save():
+    """step 5 (dbs_save, dbovl.c dbo_save_rb; section 4 + Q6), in a scratch dir: (1) DBO_BUF after an OK diff -> SAVE:
+    DBEDIT.EDT == header + n entries byte for byte, rc 0, dbs_chg 0, DBO_BUF untouched; (2) a refused DBEDIT.EDT at the
+    editor start (dbs_bad): its bytes kept as DBEDIT.BAD, the new file written; (3) the write fails (DBEDIT.EDT a
+    directory): rc 13, dbs_chg still 1, DBO_BUF / DBO_N kept (the overlay stays in memory); (4) an empty overlay
+    (n 0): a 16-B file."""
+    L = _lib(5)
+    L.dbs_save.restype = ctypes.c_int32
+    r = random.Random(4345)
+    cwd = os.getcwd()
+    d = tempfile.mkdtemp(prefix='dbsv')
+    bad = []
+    try:
+        os.chdir(d)
+        raw = _team(r, 20, 33)
+        page = bytearray(raw)
+        page[76 + 38 * 4 + 30] ^= 1
+        rc, nn, buf, chg = _run(L, b'', 0, page, raw)
+        want = buf[:16 + 44 * nn]
+        ctypes.c_uint8.in_dll(L, 'dbs_chg').value = 1
+        rc = L.dbs_save()
+        got = open('DBEDIT.EDT', 'rb').read()
+        if (rc, got, ctypes.c_uint8.in_dll(L, 'dbs_chg').value) != (0, want, 0):
+            bad.append(f'(1) rc {rc} file ok {got == want} chg {ctypes.c_uint8.in_dll(L, "dbs_chg").value}')
+        open('DBEDIT.EDT', 'wb').write(b'GARBAGE!')
+        ctypes.c_uint8.in_dll(L, 'dbs_bad').value = 1
+        rc = L.dbs_save()
+        if (rc, open('DBEDIT.BAD', 'rb').read(), open('DBEDIT.EDT', 'rb').read(), ctypes.c_uint8.in_dll(L, 'dbs_bad').value) \
+                != (0, b'GARBAGE!', want, 0):
+            bad.append(f'(2) rc {rc} BAD {open("DBEDIT.BAD", "rb").read()[:8]!r}')
+        os.remove('DBEDIT.EDT')
+        os.mkdir('DBEDIT.EDT')
+        ctypes.c_uint8.in_dll(L, 'dbs_chg').value = 1
+        before = bytes((ctypes.c_uint8 * len(want)).in_dll(L, 'DBO_BUF'))
+        rc = L.dbs_save()
+        after = bytes((ctypes.c_uint8 * len(want)).in_dll(L, 'DBO_BUF'))
+        if (rc, ctypes.c_uint8.in_dll(L, 'dbs_chg').value, after == before, ctypes.c_uint16.in_dll(L, 'DBO_N').value) \
+                != (13, 1, True, nn):
+            bad.append(f'(3) rc {rc} chg {ctypes.c_uint8.in_dll(L, "dbs_chg").value} kept {after == before}')
+        os.rmdir('DBEDIT.EDT')
+        e = bytes([68, 66, 79, 86, 2, 0, 0, 0, 16, 0, 0, 0, 0xC5, 0x9D, 0x1C, 0x81])
+        ctypes.memmove((ctypes.c_uint8 * 16).in_dll(L, 'DBO_BUF'), e, 16)
+        ctypes.c_uint16.in_dll(L, 'DBO_N').value = 0
+        rc = L.dbs_save()
+        if (rc, open('DBEDIT.EDT', 'rb').read()) != (0, e):
+            bad.append(f'(4) rc {rc}')
+    finally:
+        os.chdir(cwd)
+    if bad:
+        return False, '; '.join(bad)
+    return True, (f'SAVE: DBEDIT.EDT == DBO_BUF ({nn} entries), dbs_chg 0; a refused file kept as DBEDIT.BAD; a failed '
+                  f'write -> 13, the overlay kept in memory, dbs_chg 1; n 0 -> the 16-B file')
 
 
 if __name__ == '__main__':

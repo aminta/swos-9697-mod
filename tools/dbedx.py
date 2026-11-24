@@ -72,7 +72,7 @@ def patch(p, swe_labels):
         roots = ROOTS + ('db_after_hook',)
     import dbsc
     if dbsc.on():                                      # (4.3 DBSC: the screen's menu reads the main file too)
-        roots = roots + ('dbo_load_main', 'dbo_world', 'dbo_guard', 'dbo_fnv')
+        roots = roots + ('dbo_load_main', 'dbo_world', 'dbo_guard', 'dbo_fnv', 'dbo_save_rb')
     obj = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dbovl.c'), flags, sections=True)
     syms, end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4, roots=roots)
     assert bss == 0, ('dbovl.c: no .bss of its own (its state is swe.c\'s)', bss)

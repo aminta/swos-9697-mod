@@ -7530,7 +7530,9 @@ def dbsc_pick():
             if scr.find(lab, exact=False) is not None and 'DATABASE' not in scr.texts() and \
                     not any('DATABASE' in x for x in scr.texts()):
                 break
-            if scr.find('ESCI') is not None:
+            if scr.find('SALVA', exact=True) is not None and scr.find('ABBANDONA') is not None:
+                press(s, scr, 'ABBANDONA', 3)            # (step 5's prompt: OK dropped slot 7's dead entry - not kept)
+            elif scr.find('ESCI') is not None:
                 press(s, scr, 'ESCI', 2)
             else:
                 s.send('esc dump:2')
@@ -7840,7 +7842,7 @@ def dbsc_ok():
             out += bytes(e)
         return out
 
-    def ok_fire(s, to=21):                                      # OK without crossing the names (a RIGHT on a name lights
+    def ok_fire(s, to=21, stay=False):                                      # OK without crossing the names (a RIGHT on a name lights
         sel0 = sel = s.screen().selected                 #  the stars box, UP / DOWN would step it): the game's own
         path, bad = [], set()                            #  links (Screen.path), no move onto a name / number row
         for _ in range(30):                              #  -> the page as fired, or None
@@ -7870,6 +7872,8 @@ def dbsc_ok():
         s.send('fire dump:3')
         if to == 20:
             return et_editor(s)
+        if stay:
+            return pg
         if et_editor(s):
             errs.append(f'OK: still on the page ({s.screen()})')
             return None
@@ -7953,18 +7957,26 @@ def dbsc_ok():
                                                                        str(b5[16 + 44 * i + 12]) + '/p' + str(b5[16 + 44 * i + 41])
                                                                        for i in range(n5)))
             check(open(os.path.join(g, 'DBEDIT.EDT'), 'rb').read() == good, '(4) DBEDIT.EDT changed', errs)
-            open(os.path.join(g, 'DBEDIT.EDT'), 'wb').write(b5)   # (step 5's SAVE stand-in: leaving the editor sets
-            good = b5                                             #  DBO_SRC 0, the next team read takes the file)
-            for _ in range(10):
+            saved = False                                 # (step 5: leaving the picker -> DATABASE MODIFICATO, SALVA)
+            for _ in range(12):
                 scr = s.screen()
                 if scr.find('AMICHEVOLE') is not None:
                     break
+                if scr.find('SALVA', exact=True) is not None and scr.find('ABBANDONA') is not None:   # (the prompt)
+                    s.shot('save_prompt')
+                    press(s, scr, 'SALVA', 3)
+                    saved = True
+                    continue
                 x = next((x for x in ('ESCI', 'ABBANDONA') if scr.find(x) is not None), None)
                 if x and press(s, scr, x, 2) is None:
                     s.send('down ' * 8 + 'dump:1')
                     s.send('fire dump:2')
                 elif not x:
                     s.send('esc dump:2')
+            check(saved, '(5) no SAVE prompt on leaving the editor', errs)
+            disk = open(os.path.join(g, 'DBEDIT.EDT'), 'rb').read()
+            check(disk == b5, f'(5) SAVE: DBEDIT.EDT {disk[:16].hex()} n {len(disk)} != DBO_BUF after OK', errs)
+            good = disk
             try:
                 gl = cc_sites(b)[4]                       # (3-minute match: g_gameLength 0; the default watched
                 s.poke(s.result.base2 + gl[1], b'\x00\x00')  #  friendly ran > 30 min under the dumps, Regia 24/11)
@@ -8018,6 +8030,73 @@ def dbsc_ok():
             except AssertionError as ex:
                 errs.append(f'(5) {ex}')
         check(open(os.path.join(g, 'DBEDIT.EDT'), 'rb').read() == good, '(4) DBEDIT.EDT changed', errs)
+
+    def leave(s, answer):                                 # (step 5) the picker left: the prompt answered SALVA /
+        seen = False                                      #  ABBANDONA (the game's ABORT text); -> the prompt was shown
+        for _ in range(12):
+            scr = s.screen()
+            if scr.find('AMICHEVOLE') is not None:
+                break
+            if scr.find('SALVA', exact=True) is not None and scr.find('ABBANDONA') is not None:   # (the prompt: its
+                # text line is not an entry - title DATABASE, SALVA, the game's ABBANDONA)
+                seen = True
+                s.shot(f'prompt_{answer.lower()}')
+                press(s, scr, answer, 3)
+                continue
+            x = next((x for x in ('ESCI', 'ABBANDONA') if scr.find(x) is not None), None)
+            if x and press(s, scr, x, 2) is None:
+                s.send('down ' * 8 + 'dump:1')
+                s.send('fire dump:2')
+            elif not x:
+                s.send('esc dump:2')
+        return seen
+
+    def role_ok(s):                                       # one role step on row 4 + OK (the page as fired)
+        press(s, s.screen(), 23 + 4, 2)
+        s.send('dump:1')
+        return ok_fire(s)
+
+    # (6) step 5: a refused DBEDIT.EDT (garbage) at the start; edit + ABORT: the file untouched, no DBEDIT.BAD; edit +
+    # SALVA: DBEDIT.BAD = the garbage, DBEDIT.EDT = DBO_BUF (format 2, LAZIO's entry)
+    junk = b'NOT A DATABASE FILE'
+    fj = os.path.join(WORK, 'saves', 'DBSC_junk.EDT')
+    open(fj, 'wb').write(junk)
+    with Session('dbsc_ok_save', b, {'DBEDIT.EDT': fj}, 'dump:3', 600) as s:
+        s.wait()
+        g = s.result.game
+        set_world(s, 1)
+        if open_lazio(s, True) and role_ok(s) is not None:
+            check(leave(s, 'ABBANDONA'), '(6) ABORT: no prompt', errs)
+            ed = open(os.path.join(g, 'DBEDIT.EDT'), 'rb').read()
+            check(ed == junk and not os.path.exists(os.path.join(g, 'DBEDIT.BAD')),
+                  f'(6) ABORT: DBEDIT.EDT {ed[:20]!r}, BAD {os.path.exists(os.path.join(g, "DBEDIT.BAD"))}', errs)
+            if open_lazio(s, True) and role_ok(s) is not None:
+                n6, b6 = ovl(s)
+                check(leave(s, 'SALVA'), '(6) SAVE: no prompt', errs)
+                ed = open(os.path.join(g, 'DBEDIT.EDT'), 'rb').read()
+                bd = open(os.path.join(g, 'DBEDIT.BAD'), 'rb').read() if os.path.exists(os.path.join(g, 'DBEDIT.BAD')) else None
+                check(ed == b6 and n6 == 1 and bd == junk, f'(6) SAVE: DBEDIT.EDT == DBO_BUF {ed == b6} (n {n6}), '
+                      f'DBEDIT.BAD {bd!r}', errs)
+                notes.append(f'(6) ABORT kept the file; SAVE wrote {len(ed)} B, the refused file kept as DBEDIT.BAD')
+    # (7) DATABASE PIENO: 384 entries of other teams; a LAZIO edit + OK -> the box, the page stays, DBO_N 384
+    full = D.pack(sorted((dict(world=0, file=200 + k // 256 % 50, ordinal=k % 256 // 16, slot=k % 16, guard=k, mask=2,
+                               skills=bytes(4), price=1) for k in range(384)), key=D.key))
+    ff = os.path.join(WORK, 'saves', 'DBSC_full.EDT')
+    open(ff, 'wb').write(full)
+    with Session('dbsc_ok_full', b, {'DBEDIT.EDT': ff}, 'dump:3', 600) as s:
+        s.wait()
+        set_world(s, 1)
+        if open_lazio(s, True):
+            press(s, s.screen(), 23 + 4, 2)
+            s.send('dump:1')
+            ok_fire(s, stay=True)
+            box = 'DATABASE PIENO' in ' '.join(s.screen().texts())
+            s.shot('full_box')
+            if box:
+                s.send('fire dump:2')
+            n7, _ = ovl(s)
+            check(box and et_editor(s) and n7 == 384, f'(7) DATABASE PIENO: box {box}, page {et_editor(s)}, DBO_N {n7}', errs)
+            notes.append(f'(7) full: box {box}, DBO_N {n7}')
     return not errs, '; '.join(errs + notes)
 
 

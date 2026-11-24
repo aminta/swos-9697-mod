@@ -18,13 +18,33 @@ uint32_t dbo_fnv(const uint8_t *p, uint32_t n, uint32_t h);
 #define E_CAP 384u
 
 uint8_t dbs_chg = 0;                    /* step 5: the overlay in memory differs from DBEDIT.EDT (the SAVE / ABORT prompt) */
+uint8_t dbs_bad = 0;                    /* step 5: DBEDIT.EDT was there but refused when the editor opened (Q6: kept as .BAD) */
+int32_t dbo_save_rb(const char *nm);    /* dbovl.c: DBO_BUF written (atomic) + read back -> 0 / 13 */
+int swe_frename(const char *from, const char *to);
 
 /* the menu's onInit: the main file in DBO_BUF (the competition prompt ran first, so no career copy is lost);
    -> its entries (RESET DATABASE shown only when > 0) */
 uint32_t dbs_load(void)
 {
     dbo_load_main();
+    dbs_bad = DBO_RC > 0;               /* (a reader refusal; < 0 = a DOS code: no file, nothing to keep) */
     return DBO_N;
+}
+
+/* step 5 - SAVE at the DATABASE exit (section 4 + Q6), only when dbs_chg: a refused DBEDIT.EDT found when the editor
+   opened is renamed DBEDIT.BAD first (its bytes kept for a report); then DBO_BUF written through the atomic layer and
+   read back (dbo_save_rb). -> 0 (dbs_chg 0), or 13: the message, the overlay kept in memory. */
+int32_t dbs_save(void)
+{
+    int32_t rc;
+    if (dbs_bad) {
+        swe_frename("DBEDIT.EDT", "DBEDIT.BAD");
+        dbs_bad = 0;
+    }
+    rc = dbo_save_rb("DBEDIT.EDT");
+    if (!rc)
+        dbs_chg = 0;
+    return rc;
 }
 
 /* RESET DATABASE, confirmed: DBEDIT.EDT = the empty overlay (16-B header, n 0, the FNV of nothing), written and read

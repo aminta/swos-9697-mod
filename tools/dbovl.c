@@ -257,22 +257,17 @@ void db_new(void)
     dbo_item_set();
 }
 
-void db_save(void)
+/* DBO_BUF (header + DBO_N entries) written to nm (swe_save_atomic) and read back (Q6): the whole file's length and its
+   entries' FNV == the header's; DBO_BUF never touched (a failed read-back keeps the overlay in memory). -> 0, or
+   DBO_E_RB (DBO_RC set). The career's .DBE (db_save) and the editor's SAVE (dbsc.c dbs_save, 4.3 step 5). */
+int32_t dbo_save_rb(const char *nm)
 {
-    char nm[80];
     uint8_t chunk[64];
-    uint32_t len, got = 0, hash = 0x811C9DC5u;
+    uint32_t len = DBO_HDR + (uint32_t)DBO_N * DBO_ENT, got = 0, hash = 0x811C9DC5u;
     int h, n;
-    if (DBO_SRC != 2 || !DBO_N)             /* (no copy in memory: the item as the load / the new career left it) */
-        return;
-    dbo_item_set();
-    len = DBO_HDR + DBO_N * DBO_ENT;
-    dbo_sidename(nm);
-    if (swe_save_atomic(nm, DBO_BUF, len) < 0) {
-        DBO_RC = DBO_E_RB;
-        return;
-    }
-    h = swe_fopen_r(nm);                    /* the read-back (Q6): the whole file's length + its entries' FNV */
+    if (swe_save_atomic(nm, DBO_BUF, len) < 0)
+        return DBO_RC = DBO_E_RB;
+    h = swe_fopen_r(nm);
     if (h >= 0) {
         while ((n = swe_fread(h, chunk, sizeof chunk)) > 0) {
             uint32_t a = got < DBO_HDR ? DBO_HDR - got : 0;
@@ -283,7 +278,18 @@ void db_save(void)
         swe_fclose(h);
     }
     if (h < 0 || got != len || hash != u32le(DBO_BUF + 12))
-        DBO_RC = DBO_E_RB;
+        return DBO_RC = DBO_E_RB;
+    return 0;
+}
+
+void db_save(void)
+{
+    char nm[80];
+    if (DBO_SRC != 2 || !DBO_N)             /* (no copy in memory: the item as the load / the new career left it) */
+        return;
+    dbo_item_set();
+    dbo_sidename(nm);
+    dbo_save_rb(nm);
 }
 
 void db_load(void)

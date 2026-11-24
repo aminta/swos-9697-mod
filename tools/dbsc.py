@@ -26,13 +26,16 @@ FLOOR = 512                                     # DBSC band: bytes left at link 
 
 TEXTS = {                                       # (DATABASE, RESET DATABASE, the reset button, the prompt's two lines,
     'it': (b'DATABASE', b'AZZERA DATABASE', b'AZZERA', b'LE MODIFICHE AL DATABASE', b'SARANNO CANCELLATE',   # the picker's
-           b'DATABASE - SCEGLI SQUADRA', b'RIPRISTINA', b'ALMENO 2 PER REPARTO'),                                                                     # header)
+           b'DATABASE - SCEGLI SQUADRA', b'RIPRISTINA', b'ALMENO 2 PER REPARTO', b'DATABASE PIENO',
+           b'SALVATAGGIO FALLITO', b'SALVA', b'DATABASE MODIFICATO'),                                                                     # header)
     'en': (b'DATABASE', b'RESET DATABASE', b'RESET', b'DATABASE CHANGES', b'WILL BE DELETED', b'DATABASE - SELECT TEAM',
-           b'RESET TEAM', b'AT LEAST 2 PER LINE'),
+           b'RESET TEAM', b'AT LEAST 2 PER LINE', b'DATABASE FULL', b'SAVE FAILED', b'SAVE', b'DATABASE CHANGED'),
     'fr': (b'BASE DE DONNEES', b'RAZ BASE', b'RAZ', b'LES MODIFS DE LA BASE', b'SERONT EFFACEES',
-           b'BASE - CHOISIR EQUIPE', b'RAZ EQUIPE', b'AU MOINS 2 PAR LIGNE'),
+           b'BASE - CHOISIR EQUIPE', b'RAZ EQUIPE', b'AU MOINS 2 PAR LIGNE', b'BASE PLEINE',
+           b'ECHEC SAUVEGARDE', b'SAUVER', b'BASE MODIFIEE'),
     'de': (b'DATENBANK', b'DATENBANK ZURUECK', b'ZURUECK', b'DATENBANK-AENDERUNGEN', b'WERDEN GELOESCHT',
-           b'DATENBANK - TEAM WAEHLEN', b'ORIGINAL', b'MINDESTENS 2 PRO REIHE'),
+           b'DATENBANK - TEAM WAEHLEN', b'ORIGINAL', b'MINDESTENS 2 PRO REIHE', b'DATENBANK VOLL',
+           b'SPEICHERN FEHLGESCHLAGEN', b'SPEICHERN', b'DATENBANK GEAENDERT'),
 }
 D0_ASM = r"""
 dbs_d0:                                 ; ChooseTeamsDialog's world choice (mainbtn's mb_d0 call site, chained ahead):
@@ -171,8 +174,10 @@ dbs_ok:                                 ; OK (entry 21's on-select in DB mode, s
     je .stay
     mov byte [dbs_rt], 0
     jmp SETEXIT
-.stay:
-    ret
+.stay:                                  ; (step 5: over the cap, the page stays + DATABASE PIENO)
+    mov dword [ERRTEXT], FULL_T
+    mov dword [A6R], CONTMENU
+    jmp SHOWMENU
 
 align 4
 dbs_okrc: dd 0
@@ -240,6 +245,30 @@ dbs_db:                                 ; step 2 - DATABASE: EditCustomTeam's pi
     call CHOOSE_TD
     cmp word [D0], -1
     jne .again
+    cmp byte [DBS_CHG], 0               ; step 5: edits not on disk -> the game's SAVE / ABORT prompt (EditCustomTeam's
+    je .done                            ; title, its text, our SAVE label, its ABORT); SAVE = dbs_save (atomic write +
+    mov dword [A0], DB_T                ; read-back; a refused file found at the start kept as DBEDIT.BAD); a failed
+    mov dword [A1], CH_TXT              ; write = SALVATAGGIO FALLITO (the file as it was); ABORT = the overlay read
+    mov dword [A2], SV_T                ; again from DBEDIT.EDT at the next team read (DBO_SRC 0)
+    mov dword [A3], ABORT_T
+    mov word [D0], 0
+    call DOCAM
+    jnz .done
+    pushad
+    push es
+    push ds
+    pop es
+    cld
+    call DBS_SAVE
+    pop es
+    test eax, eax
+    popad
+    jz .done
+    mov dword [ERRTEXT], SVF_T
+    mov dword [A6R], CONTMENU
+    call SHOWMENU
+.done:
+    mov byte [DBS_CHG], 0
     mov byte [dbs_ed], 0
     mov byte [DBO_SRC], 0
     mov byte [LASTEXT], 255
@@ -396,12 +425,13 @@ def patch(p, lang):
     assert not any(p.get(4, at, lim - at)), 'dbsc: obj4 DBSC band not free'
     call, sym = sites(p)
     ext = {n: swe.LABELS[n] for n in ('DBO_BUF', 'DBO_N', 'DBO_SRC', 'DBO_RC')}
-    for x in ('dbo_load_main', 'dbo_world', 'dbo_guard', 'dbo_fnv'):
+    for x in ('dbo_load_main', 'dbo_world', 'dbo_guard', 'dbo_fnv', 'dbo_save_rb'):
         ext[x] = dbedx.LABELS[x][:2]
-    ext['swe_save_atomic'] = swefile.LABELS['swe_save_atomic'][:2]
+    for x in ('swe_save_atomic', 'swe_frename'):
+        ext[x] = swefile.LABELS[x][:2]
     obj = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dbsc.c'),
                          ['-Oz', '-fno-zero-initialized-in-bss'], sections=True)
-    syms, c_end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4, roots=('dbs_load', 'dbs_reset', 'dbs_okdiff', 'dbs_posnext'))
+    syms, c_end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4, roots=('dbs_load', 'dbs_reset', 'dbs_okdiff', 'dbs_posnext', 'dbs_save'))
     assert bss == 0, ('dbsc.c: no .bss', bss)
     gat = (c_end + 15) & ~15
     t = TEXTS[lang]
@@ -437,11 +467,13 @@ def patch(p, lang):
         e_ = edteam.sites(p)
         data.append(f'RT_T: {_str(t[6])}')
         data.append(f'FLOOR_T: {_str(t[7])}')
+        data += [f'FULL_T: {_str(t[8])}', f'SVF_T: {_str(t[9])}', f'SV_T: {_str(t[10])}', 'CH_TXT: db 1',
+                 f'    {_str(pad(t[11]))}']
         import instcheck
         sym.update({k: v for k, v in instcheck.sites(p).items() if k in ('ERRTEXT', 'CONTMENU', 'SHOWMENU', 'A6R')})
         sym.update(PREV=prev, CURMENU=se_['CURMENU'], EPBD=e_['EPBD'], ETT=e_['ETT'], FIRE=se_['FIRE'],
                    SHORTFIRE=se_['SHORTFIRE'], SE_DW=(se_.get('obj', 1), se_['se_dwell']), RX_=(0, RX), RW_=(0, RW),
-                   A5=(2, e_['A0'][1] + 20), DBS_POSNEXT=syms['dbs_posnext'][:2], DBO_RAW=swe.LABELS['DBO_RAW'],
+                   A5=(2, e_['A0'][1] + 20), DBS_POSNEXT=syms['dbs_posnext'][:2], DBS_SAVE=syms['dbs_save'][:2], DBS_CHG=syms['dbs_chg'][:2], DBO_RAW=swe.LABELS['DBO_RAW'],
                    DBS_OKDIFF=syms['dbs_okdiff'][:2])
     src = nasmcave.sub(src, 'DBS_BUTTONS\n', '\n'.join(btn) + '\n')
     src = nasmcave.sub(src, 'DBS_DATA\n', '\n'.join(data) + '\n')

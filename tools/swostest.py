@@ -23839,7 +23839,7 @@ def world_gplay_reserve(force='20', team='EUROPA,ITALIA,SERIE C GIRONE A,RENATE'
     sts = [b for b in sts if b[:2] == b'GK']
     if not sts:
         return False, f'{msg}; the play-out never ran (no GP_ST seen)'
-    ko = gp_ko(sts[-1][GP_STKO:])
+    ko = gp_ko(gp_st_season(sts)[GP_STKO:])               # (the season's, not a rolled dump's K_FR: backlog-43)
     me = div * GP_GT + int(force) - 1
     check(ko['kind'] == 4 and ko['n'] == 4 and me in ko['code'], f"play-out kind {ko['kind']} codes {ko['code']}", errs)
     i = ko['code'].index(me) if me in ko['code'] else None
@@ -24265,6 +24265,20 @@ def world_title(code, force='3', team=None, fill=False, kof=None, chf=None):
                                          f"{win:#x} (first of the top-9 list {[hex(t) for t in top]})")
 
 
+def gp_st_season(sts, seas=None):
+    """The GP_ST dump of the season under test (backlog-43 "GP_ST dump by season", MC/Regia 21/11): sts = the 'GK'
+    dumps in log order; the LAST one whose season byte (st[2]) is seas - default the first dump's, a W8485_ONE run's
+    season. Not sts[-1]: a dump taken after the record screen, once the season rolled (0x7f), has no stage title
+    decided (world_rlines_arg3, rc1 L1) and the next preseason's K_FR friendly in ko[0] ('kind 13': world_gplay_reserve
+    / _poule). None when sts is empty. GPST_LAST_TWIN=1 (the red twin): sts[-1], the old read."""
+    if not sts:
+        return None
+    if os.environ.get('GPST_LAST_TWIN'):
+        return sts[-1]
+    seas = sts[0][2] if seas is None else seas
+    return next((b for b in reversed(sts) if b[2] == seas), sts[-1])
+
+
 def world_rlines(team, tag, res, show=None, fill=False):
     """The season record's extra lines (gplay.c gp_rlines_c): a season of the release data (W2627REL_DATA, default
     internal/world2526/world5tm-rel40-names-2214) at team; each result the engine holds for the career club - a stage
@@ -24315,7 +24329,7 @@ def world_rlines(team, tag, res, show=None, fill=False):
     recs = hexes.get(seas_at, [])
     if not sts or not recs:
         return False, f'{msg}; no GP_ST / season record seen'
-    st, rec = sts[-1], recs[-1]
+    st, rec = gp_st_season(sts), recs[-1]
     seas = st[2]
     free = [o for o in (3, 2, 1) if not struct.unpack_from('<I', recs[0], 22 + 4 * o)[0]] if len(recs) > 1 else []
     want = []
@@ -24723,6 +24737,8 @@ def world_rlines_arg():
 
 
 @scenario
+@probe.red_twin(env={'GPST_LAST_TWIN': '1'}, why="fixture: GP_ST read as sts[-1] (a dump after the season rolled), not gp_st_season's",
+                expect=r'no stage title decided')
 def world_rlines_arg3():
     """world_rlines at ROSARIO CENTRAL (the strongest Argentine squad), forced 1st, every match won by the stronger
     side (W8485_FILL: simdraw's table 3-0) and every stage title forced won (GPLAY_RLFORCE=1: no luck - Davide's rule):
@@ -34137,6 +34153,8 @@ def world_gplay_seried_out():
 
 
 @scenario
+@probe.red_twin(env={'GPST_LAST_TWIN': '1'}, why="fixture: GP_ST read as sts[-1] (a dump after the season rolled), not gp_st_season's",
+                expect=r'kind 13|K_FR|kind')
 def world_gplay_reserve_gap():
     """world_gplay_reserve with the career club forced 16th: the 19th 8+ points behind, its play-out tie is not played
     (the gap rule) and no contest is built (the season went on; a slot-4 contest without the club stopped it)"""
@@ -34255,7 +34273,7 @@ def world_gplay_seried(force='3', team='EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA',
     logs = [b for b in logs if b[:4] == b'GPLG']
     # the play-off as the season end left it (GP_LOG, gp_end_c): a final without the career club is played by the
     # game at FINISCI STAGIONE, after the last GP_ST snapshot that still has it open (rc10: '[0, 3, 255]' was that)
-    ko = gp_ko(logs[-1][8:]) if logs else gp_ko(sts[-1][GP_STKO:])
+    ko = gp_ko(logs[-1][8:]) if logs else gp_ko(gp_st_season(sts)[GP_STKO:])
     me = div * GP_GT + int(force) - 1
     check(ko['kind'] == 3 and ko['n'] == 4 and ko['slot'] == 4 and me in ko['code'],
           f"play-off kind {ko['kind']} slot {ko['slot']} codes {ko['code']}", errs)
@@ -35793,6 +35811,8 @@ def world_s7cross_up_rel():
 
 
 @scenario
+@probe.red_twin(env={'GPST_LAST_TWIN': '1'}, why="fixture: GP_ST read as sts[-1] (a dump after the season rolled), not gp_st_season's",
+                expect=r'kind 13|K_FR|kind')
 def world_gplay_poule(force='1', team='EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA'):
     """The Poule Scudetto played (gplay: a group contest as the game's type 2 in slot 3): the data session's snapshot
     world5tm-poule (TM_RESERVE=1 TM_POULE=1: POULE_D in Italy's play-offs); LIGORNA forced 1st of Serie D girone A at
@@ -35841,8 +35861,9 @@ def world_gplay_poule(force='1', team='EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA'):
     sts = [b for b in sts if b[:2] == b'GK']
     if not sts:
         return False, f'{msg}; the Poule never ran (no GP_ST seen)'
-    ko = gp_ko(sts[-1][GP_STKO:])
-    t2 = sts[-1][GP_STKO + 570 + 7]
+    st = gp_st_season(sts)                                    # (the season's, not a rolled dump's K_FR: backlog-43)
+    ko = gp_ko(st[GP_STKO:])
+    t2 = st[GP_STKO + 570 + 7]
     check(ko['kind'] == 5 and ko['n'] == 9 and ko['slot'] == 3 and t2 == 1 and 5 * GP_GT in ko['code'],
           f"Poule kind {ko['kind']} n {ko['n']} slot {ko['slot']} t2 {t2} codes {ko['code']}", errs)
     logs = [bytes.fromhex(ln.split()[2]) for ln in lines if ln.startswith(f'HEX {log_at:x} ')]

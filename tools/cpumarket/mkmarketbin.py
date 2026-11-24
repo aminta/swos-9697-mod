@@ -31,7 +31,20 @@ import tempfile
 FMT = 1
 MAGIC = b'SMKT'
 HEADER = 32
-BLOB_MAX = 52 * 1024            # swosmarket.h SM_BLOB_MAX (48 -> 50 KB with C6, 15/11; 52 KB, MC 22/11 (b))
+
+
+def _blob_max():
+    """SM_BLOB_MAX from the vendored swosmarket.h (tools/swce_market): the cap the exe's loader (mkthook.c) enforces,
+    one home (loans 2b, MC 24/11 (a): the engine's 62 KB comes with the header's vendoring, never typed here)."""
+    import re
+    h = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'swce_market', 'swosmarket.h')
+    m = re.search(r'^#define\s+SM_BLOB_MAX\s+\(\s*(\d+)u\s*\*\s*1024u\s*\)', open(h).read(), re.M)
+    if not m:
+        raise SystemExit(f'mkmarketbin: no SM_BLOB_MAX (N u * 1024u) in {h}')
+    return int(m.group(1)) * 1024
+
+
+BLOB_MAX = _blob_max()          # swosmarket.h SM_BLOB_MAX (the vendored header: 52 KB at ABI 8)
 ABI_AT = 0                      # the entry table: the image's first bytes
 
 SCRIPT = """

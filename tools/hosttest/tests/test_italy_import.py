@@ -347,6 +347,16 @@ def test_italy_import():
     if extra is None:                                   # (n7-six-real.md's set: every other World 2026-27 .CAR we have)
         extra = ','.join(sorted(c for pat in DEFAULT_CARS for c in glob.glob(os.path.join(M, 'internal', pat))))
     cars += [c for c in extra.split(',') if c]
+    # (43, Regia 24/11: guests_end_squads-f8ff96.. - a harness cache of an S7 build on the rc data - FAILed 'sreg_import -5,
+    # club pistoiese': its someLeaguesTable deltas are the S7 rows', not REL41rc3's TMW5.102. The exe imports only a save
+    # with NO 'IT' section (swe.c it_load's absent branch -> sreg_absent); one that carries 'IT' is an S7 save, never
+    # imported - so not this test's input: the same gate, test_s7redraw._it_flags. IT_IMPORT_KEEP_S7=1: no gate.)
+    import test_s7redraw
+    s7 = [] if os.environ.get('IT_IMPORT_KEEP_S7') else \
+        [c for c in cars if test_s7redraw._it_flags(open(c, 'rb').read())]
+    if any(os.path.basename(c).startswith('c20_after_s') for c in s7):
+        return False, f"a c20 4.1 save carries an 'IT' section: {[os.path.basename(c) for c in s7][:4]}"
+    cars = [c for c in cars if c not in s7]
     tmp = tempfile.mkdtemp(prefix='itimp')
     try:
         S = _sides(tmp)
@@ -404,4 +414,5 @@ def test_italy_import():
                                          f'{", ".join(stats)}): every slot word mapped once, no 102 ordinal >= 100, '
                                          'registry = actual divisions, the 6 pending (option B: joiners off + fillers by queue / spec order, '
                                          'substitutions), queue cut short (s05: 0 / 3 entries) the same, RI + slt translated (S7 deltas = actual - row base, '
-                                         'other countries kept), IT round trip a fixed point, deterministic; s04 pergolettese queued, s05 on 144')
+                                         'other countries kept), IT round trip a fixed point, deterministic; s04 pergolettese queued, s05 on 144'
+                                         + (f"; {len(s7)} S7 save(s) with 'IT' left out (never imported)" if s7 else ''))

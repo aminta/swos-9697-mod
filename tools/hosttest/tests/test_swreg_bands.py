@@ -47,7 +47,16 @@ A1K_TEST_REGION = 0x39000
 A1S = dict(A1K, STYLE=(0x30C00, 0x31400), SWST=(0x31400, 0x32800), NTPORT=(0x32800, 0x33800), E2=(0x33800, 0x39800),
            SP_METER=(0x39800, 0x3B800), DIFF_TC=(0x3B800, 0x3C800), DRP8D_TC=(0x3CA00, 0x3D800), PRESS2_TC=(0x3D800, 0x3E000))
 A1S_TEST_REGION = 0x39800
-KC_BANDS = ('KC50', 'DBED', 'STYLE')    # (the A1 / A1G models predate them: dropped there; A1K drops STYLE)
+# A1D (MC 24/11): DBSC 0x31400..0x32000 (the DB editor screen: obj3 chain min 368 B on 43-int 0c5a94c) after STYLE; the 5.0
+# block + TEST_REGION + every test band +0xC00 (SWST 0x32000..0x33400, 0x400-aligned again); BSS_AT 0x40000 -> 0x41000 (option
+# (a): obj4 vsize +0x1000, no file pages), CDKN 0x3EC00..0x40C00 under it
+A1D = dict(A1S, DBSC=(0x31400, 0x32000), SWST=(0x32000, 0x33400), NTPORT=(0x33400, 0x34400), E2=(0x34400, 0x3A400),
+           SP_METER=(0x3A400, 0x3C400), DIFF_TC=(0x3C400, 0x3D400), DRP8D_TC=(0x3D600, 0x3E400), PRESS2_TC=(0x3E400, 0x3EC00),
+           CDKN=(0x3EC00, 0x40C00))
+A1D_TEST_REGION = 0x3A400
+A1D_BSS_AT = 0x41000
+A1_BSS_AT = 0x40000                     # (A1 .. A1S: BSS_AT before DBSC)
+KC_BANDS = ('KC50', 'DBED', 'STYLE', 'DBSC')    # (the A1 / A1G models predate them: dropped there; A1K drops STYLE, A1S DBSC)
 
 
 def bands(g):
@@ -72,8 +81,8 @@ def bands_check(g, nested=NESTED):
     return bad
 
 
-def a1_model(g, plan=None, tr=A1_TEST_REGION):
-    m = dict(g, TEST_REGION=tr)
+def a1_model(g, plan=None, tr=A1_TEST_REGION, bss=A1_BSS_AT):
+    m = dict(g, TEST_REGION=tr, BSS_AT=bss)
     for k in KC_BANDS:
         if k not in (plan or A1):
             m.pop(k + '_AT', None), m.pop(k + '_END', None)
@@ -120,6 +129,18 @@ def test_swreg_bands():
     assert any('STYLE' in b and 'SWST' in b for b in bands_check(red)), bands_check(red)
     red = dict(a1s, PRESS2_TC_END=0x3E800)                      # the packed test tail: PRESS2_TC into CDKN
     assert any('PRESS2_TC' in b and 'CDKN' in b for b in bands_check(red)), bands_check(red)
+    a1d = a1_model(g, A1D, A1D_TEST_REGION, A1D_BSS_AT)          # DBSC, the 5.0 block + test bands +0xC00, BSS_AT 0x41000 (MC 24/11)
+    assert bands_check(a1d) == [], bands_check(a1d)
+    assert (a1d['STYLE_END'], a1d['DBSC_END'] - a1d['DBSC_AT'], a1d['DBSC_END']) == (a1d['DBSC_AT'], 0xC00, a1d['SWST_AT']) and \
+        a1d['SWST_AT'] % 0x400 == 0 and a1d['SWST_END'] - a1d['SWST_AT'] == 0x1400 and \
+        a1d['SP_METER_AT'] == a1d['TEST_REGION'] == a1d['E2_END'] and a1d['DIFF_TC_END'] + 0x200 <= a1d['DRP8D_TC_AT'] and \
+        a1d['CDKN_END'] <= a1d['BSS_AT'] == A1D_BSS_AT and a1d['BSS_AT'] % 0x1000 == 0
+    red = dict(a1d, SWST_AT=0x31400, SWST_END=0x32800)          # the 5.0 block not moved: SWST over DBSC
+    assert any('DBSC' in b and 'SWST' in b for b in bands_check(red)), bands_check(red)
+    red = dict(a1d, BSS_AT=A1_BSS_AT)                           # the shift without the BSS_AT move: CDKN past the old BSS_AT
+    assert any('CDKN' in b and 'past BSS_AT' in b for b in bands_check(red)), bands_check(red)
+    red = dict(a1d, ZZ_AT=0x40C00, ZZ_END=0x41200)              # a band over the NEW BSS_AT (MC 24/11)
+    assert any('ZZ' in b and 'past BSS_AT 0x41000' in b for b in bands_check(red)), bands_check(red)
     a1 = a1_model(g)
     assert bands_check(a1) == [], bands_check(a1)
     assert a1['DIFF_TC_END'] + 0x200 <= a1['DRP8D_TC_AT'], 'TCX overflow'
@@ -137,14 +158,14 @@ def test_swreg_bands():
     carried = 'NTPORT_AT' in g                                  # a tree with the A1 block: exactly A1's values
     if carried:
         have = {k: (g[k + '_AT'], g[k + '_END']) for k in A1 if k + '_AT' in g}
-        have.update({k: (g[k + '_AT'], g[k + '_END']) for k in A1S if k not in A1 and k + '_AT' in g})
-        P, tr = ((A1S, A1S_TEST_REGION) if have.get('E2') == A1S['E2'] else (A1K, A1K_TEST_REGION) if have.get('E2') == A1K['E2']
+        have.update({k: (g[k + '_AT'], g[k + '_END']) for k in A1D if k not in A1 and k + '_AT' in g})
+        P, tr = ((A1D, A1D_TEST_REGION) if have.get('E2') == A1D['E2'] else (A1S, A1S_TEST_REGION) if have.get('E2') == A1S['E2'] else (A1K, A1K_TEST_REGION) if have.get('E2') == A1K['E2']
                  else (A1G, A1G_TEST_REGION) if have.get('E2') == A1G['E2'] else (A1, A1_TEST_REGION))
         have = {k: v for k, v in have.items() if k in P}
         assert have == {k: P[k] for k in have}, {k: (hex(v[0]), hex(v[1])) for k, v in have.items() if v != P[k]}
-        assert g['TEST_REGION'] == tr and {'COS4', 'SWST', 'NTPORT', 'E2'} <= set(have), sorted(have)
-    which = 'A1S' if g.get('E2_AT') == A1S['E2'][0] else 'A1K' if g.get('E2_AT') == A1K['E2'][0] else 'A1G' if g.get('E2_END') == A1G['E2'][1] else 'A1'
-    return True, (f'{len(bs)} bands disjoint (6 sub-bands) under BSS_AT {g["BSS_AT"]:#x}; 10 red twins; A1 + A1G (swgrp) + A1K (KC50 / DBED) + A1S (STYLE) models OK'
+        assert g['TEST_REGION'] == tr and g['BSS_AT'] == (A1D_BSS_AT if P is A1D else A1_BSS_AT) and {'COS4', 'SWST', 'NTPORT', 'E2'} <= set(have), sorted(have)
+    which = 'A1D' if g.get('E2_AT') == A1D['E2'][0] else 'A1S' if g.get('E2_AT') == A1S['E2'][0] else 'A1K' if g.get('E2_AT') == A1K['E2'][0] else 'A1G' if g.get('E2_END') == A1G['E2'][1] else 'A1'
+    return True, (f'{len(bs)} bands disjoint (6 sub-bands) under BSS_AT {g["BSS_AT"]:#x}; 13 red twins; A1 + A1G (swgrp) + A1K (KC50 / DBED) + A1S (STYLE) + A1D (DBSC, BSS_AT 0x41000) models OK'
                   + (f'; this tree carries {which} exactly' if carried
                      else '; this tree is pre-A1'))
 

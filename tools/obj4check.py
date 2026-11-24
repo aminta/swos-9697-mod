@@ -22,7 +22,7 @@ Bands come from tools/swreg.py: every NAME_AT with a NAME_END (or NAME_SIZE), wh
 in the obj4 map but absent from this swreg are listed as 'not in swreg' (info). --allow NAME: a zero page inside that
 band is reported but not counted (an intentional zero block MC has ruled on).
 
---grep: hex literals 0xC000..0x3FFFF on a line with an obj4 context (obj4, OBJ4, put(4 / get(4 / target(4, add_ptr(..., 4,
+--grep: hex literals 0xC000..BSS_AT on a line with an obj4 context (obj4, OBJ4, put(4 / get(4 / target(4, add_ptr(..., 4,
 '4, 0x'), in tools/**/*.py / *.c / *.asm, swreg.py itself excluded; each with the swreg symbol of the same value when there
 is one. Comment-only lines are listed apart (--grep-code: code lines only)."""
 import os
@@ -333,7 +333,7 @@ def split_code(f, text):
 
 
 def grep_files(files, mod=None):
-    """files: {name: text} -> [(file, lineno, literal, swreg symbol or '', is_comment)]: hex 0xC000..0x3FFFF on a line
+    """files: {name: text} -> [(file, lineno, literal, swreg symbol or '', is_comment)]: hex 0xC000..BSS_AT on a line
     with an obj4 context (the context may sit in the line's comment: 'obj4+0x...' notes)."""
     vals = {}
     if mod is None:
@@ -351,7 +351,7 @@ def grep_files(files, mod=None):
             for part, is_com in ((code, False), (com, True)):
                 for h in HEX.findall(part):
                     v = int(h, 16)
-                    if 0xC000 <= v < 0x40000:
+                    if 0xC000 <= v < getattr(mod, 'BSS_AT', 0x40000):    # (MC 24/11: the band map runs to BSS_AT 0x41000)
                         out.append((f, n, '0x' + h, '/'.join(vals.get(v, [])), is_com))
     return out
 
@@ -360,7 +360,7 @@ ASSIGN = re.compile(r'\s*(?:[A-Z][A-Z0-9_, ]*=|#define\s)')
 
 
 def grep_assign(files):
-    """files: {name: text}. Page-region constants (0x80-aligned since GAMEPLAY | PRACTICE at 0x18A80, MC 15/11; 0xC000..0x3FFFF) assigned at top level
+    """files: {name: text}. Page-region constants (0x80-aligned since GAMEPLAY | PRACTICE at 0x18A80, MC 15/11; 0xC000..BSS_AT) assigned at top level
     (NAME = 0x... / #define) in a module that names obj4 - a band address kept outside swreg is one of these; obj2 / obj3
     constants of such modules show up too (check by hand). -> [(file, lineno, literal, swreg symbol or '')]."""
     import swreg
@@ -376,7 +376,7 @@ def grep_assign(files):
             if ASSIGN.match(ln):
                 for h in HEX.findall(re.split(r'#(?!define)|//', ln)[0]):
                     v = int(h, 16)
-                    if 0xC000 <= v < 0x40000 and v % 0x80 == 0:
+                    if 0xC000 <= v < swreg.BSS_AT and v % 0x80 == 0:
                         out.append((f, i, '0x' + h, '/'.join(vals.get(v, []))))
     return out
 

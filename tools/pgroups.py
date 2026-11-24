@@ -87,8 +87,9 @@ pg_fix:                                 ; replaces `call cseg_7CAA2` (leaguesTab
     loop .s
     sub [SLTCOPY + BAL], al
 %if RI_ON
-    call RI_AFTER                       ; (ripool: the career cache's swapped records, LoadTeamFile's cache cleared)
-%endif
+pg_riafter:
+    call RI_AFTER                       ; (ripool: the career cache's swapped records, LoadTeamFile's cache cleared;
+%endif                                  ;  4.3 dbedx chains its second pass here: pg_riafter -> db_after_hook)
     popad
     jmp C7CAA2
 %if S7_ON
@@ -198,6 +199,8 @@ def patch(p, at, tables, pg_season, rs_tables=(), rs_season=None, ri=None, cd=No
     LABELS.update(RS_TAB=lab['RS_TAB'], PG_TAB=lab['PG_TAB'])
     if 'S7_PTR' in lab:
         LABELS['S7_PTR'] = (1, lab['S7_PTR'])
+    if 'pg_riafter' in lab:                    # (4.3 dbedx: the `call RI_AFTER` site, its second pass chained there)
+        LABELS['pg_riafter'] = lab['pg_riafter']
     print(f'exe: parallel groups: {len(tables)} countries, reserves {len(rs_tables)}, copy-back call obj1+{site:#x}, code obj1+{at:#x}..'
           f'{at + len(code):#x}')
     return at + len(code)

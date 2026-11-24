@@ -238,6 +238,13 @@ with Fable and, where it helps, hand the work to Fable.
       cseg_24AB6) -> eu_money; ChainFont's first instruction (`shl [D0], 2`, 7 B) -> jmp eu_chain; obj2's currency
       strings block (pound, nullString, the short K / M forms) rewritten in place. A build with a euro world fails if the
       patch did not go in (EURO_OPTIONAL=1 only for scenario builds without gplay's tail).
+    - LoadTeamFile's TEAM.nnn `call SetLoadedTeamsGlobalNumbers` (ripool._load_site; 4.3 DATABASE editor, Shaved 24/11):
+      ripool's ri_load replaces it (pooled worlds), then s7_load, then dbedx's db_ovl_hook LAST (dbedx.patch runs after
+      every other module on the site: it calls lepatch.call_target's previous target first). Hooks on this chain that
+      write outside teamFileBuffer (caches, tables, counters) honour **kc_probe** (swe.c DBO_KCPROBE != 0: KC50's step 1
+      reads team files for their colours only - nothing but teamFileBuffer may change) and the editor's **db_raw**
+      (DBO_RAW: the pristine read, no overlay). pgroups' `call RI_AFTER` (label pg_riafter) chains dbedx's second pass
+      db_after_hook after ripool's ri_after.
 
 25. **Inline asm in Mod C under `__i386__`** (MC 11/11, after 42-strmap's sm_dos broke the engine's rules-check): any
     `__asm__` in a Mod C file that the engine's host tests compile (rules-check includes gplay.c; the host suite's cc

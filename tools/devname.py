@@ -15,6 +15,7 @@ import struct
 
 import nasmcave
 
+SITES = {}              # (4.3 dbedx: 'SELNAME' = g_selectedFilename, set by patch - its fixups are gone afterwards)
 MSG = {'it': 'NOME FILE NON VALIDO', 'en': 'INVALID FILENAME', 'fr': 'NOM DE FICHIER INVALIDE',
        'de': 'DATEINAME NICHT ERLAUBT'}
 
@@ -68,6 +69,7 @@ def patch(p, lang):
     sym = {'A1': p.target(1, m.start(1)), 'SELNAME': p.target(1, m.start(2)), 'STRCOPY': (1, rel(3)),
            'A0': p.target(1, m.start(4)), 'EXT': p.target(1, m.start(5)), 'SETEXIT': (1, rel(6))}
     sym.update({k: v for k, v in instcheck.sites(p).items() if k in ('ERRTEXT', 'CONTMENU', 'SHOWMENU', 'A6R')})
+    SITES['SELNAME'] = sym['SELNAME']
     src = ASM + 'DEV_MSG: db ' + ', '.join(map(str, MSG[lang].encode('latin1') + b'\0')) + '\n'
     code, fix = nasmcave.assemble(src, at, sym)
     assert len(code) <= end - at, len(code)

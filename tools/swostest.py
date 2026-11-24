@@ -15166,9 +15166,8 @@ def world_bplace_line():
                         ours.setdefault(k, []).append((scr, m.group(1), t))
         sts = [bytes.fromhex(ln.split()[2]) for ln in lines if ln.startswith(f'HEX {st_at:x} ')]
         sts = [b for b in sts if b[:2] == b'GK']
-        if not os.environ.get('BPLACE_FR_TWIN'):      # (rc6 gate 23/11: the 4.2 friendlies are slot-4 ties too, kind K_FR 13 -
-            sts = [b for b in sts if gp_ko(b[GP_STKO:])['kind'] != 13]   # the next season's first one is built after the
-        ko = gp_ko(sts[-1][GP_STKO:]) if sts else None                  # play-off: GP_ST's last tie a friendly, no winner)
+        st = gp_st_season(sts, twin='BPLACE_FR_TWIN')  # (rc6 gate 23/11: the next season's first K_FR friendly is built
+        ko = gp_ko(st[GP_STKO:]) if st else None       #  after the play-off: GP_ST's last tie a friendly, no winner)
         hit = ours.get(want, [])
         check(hit, f'{tag}: no {want} line ({ {k: [x[2] for x in v[:2]] for k, v in ours.items()} })', errs)
         if ko:                                         # (every club our lines name: a tie's winner, the better placed)
@@ -22834,7 +22833,7 @@ def s3_b_season(force, team, src, save_end=''):
         if len(p) == 3 and p[0] == 'HEX':
             hexes.setdefault(int(p[1], 16), []).append(bytes.fromhex(p[2]))
     sts = [b for b in hexes.get(st_at, []) if b[:2] == b'GK']
-    r['st'], r['stb'] = bool(sts), (sts[-1] if sts else b'')
+    r['st'], r['stb'] = bool(sts), (gp_st_season(sts) or b'')
     logs = [b for b in hexes.get(log_at, []) if b[:4] == b'GPLG']
     r['lg'] = logs[-1] if logs else b''
     return r
@@ -23507,7 +23506,7 @@ def lrank_po(force, team, legs, uefaf=False):
             hexes.setdefault(p[1], []).append(bytes.fromhex(p[2]))
     errs = []
     check(ok, msg, errs)
-    sts = [b for b in hexes.get(f'{st_at:x}', []) if b[:2] == b'GK']
+    sts = sts0 = [b for b in hexes.get(f'{st_at:x}', []) if b[:2] == b'GK']
     if not os.environ.get('LRANK_FR_TWIN'):           # (rc5 gate 23/11: the 4.2 friendlies are slot-4 ties too - cid FEh,
         sts = [b for b in sts if gp_ko(b[GP_STKO:])['kind'] != 13]   # kind K_FR 13 - and the next season's first one is
                                                     # built after the play-off: GP_ST's last tie is a friendly, not it)
@@ -23574,7 +23573,7 @@ def lrank_po(force, team, legs, uefaf=False):
         return not errs, '; '.join(errs) or f'{msg}; no match, champion {hex(champ[0][2])} (the career club), US_REC read'
     if not sts:
         return False, f'{msg}; the play-off match never ran (no GP_ST seen)'
-    ko = gp_ko(sts[-1][GP_STKO:])
+    ko = gp_ko(gp_st_season(sts0, twin='LRANK_FR_TWIN')[GP_STKO:])
     check(ko['cid'] == 0xFE and ko['n'] == 2 and sorted(ko['code']) == [force - 1, force] and ko['ntie'] == 1,
           f"contest {ko['cid']:#x} n {ko['n']} codes {ko['code']} ties {ko['ntie']}", errs)
     logs = [b for b in hexes.get(f'{log_at:x}', []) if b[:4] == b'GPLG']
@@ -23639,7 +23638,7 @@ def world_decider_title():
     sts = [b for b in hexes.get(f'{st_at:x}', []) if b[:2] == b'GK']
     if not sts or me is None:
         return False, f'{msg}; the decider never ran (GP_ST {len(sts)}) or no career team'
-    ko = gp_ko(sts[-1][GP_STKO:])
+    ko = gp_ko(gp_st_season(sts)[GP_STKO:])
     check(ko['cid'] == 0xFE and ko['n'] == 2 and sorted(ko['code']) == [5 * 32, 5 * 32 + 1] and ko['ntie'] == 1,
           f"contest {ko['cid']:#x} n {ko['n']} codes {ko['code']} ties {ko['ntie']}", errs)
     logs = [b for b in hexes.get(f'{log_at:x}', []) if b[:4] == b'GPLG']
@@ -23998,7 +23997,7 @@ def world_gplay_reserve(force='20', team='EUROPA,ITALIA,SERIE C GIRONE A,RENATE'
     sts = [b for b in sts if b[:2] == b'GK']
     if not sts:
         return False, f'{msg}; the play-out never ran (no GP_ST seen)'
-    ko = gp_ko(gp_st_season(sts)[GP_STKO:])               # (the season's, not a rolled dump's K_FR: backlog-43)
+    ko = gp_ko(gp_st_season(sts, kind=4)[GP_STKO:])       # (the season's play-out, not a rolled dump's K_FR: backlog-43)
     me = div * GP_GT + int(force) - 1
     check(ko['kind'] == 4 and ko['n'] == 4 and me in ko['code'], f"play-out kind {ko['kind']} codes {ko['code']}", errs)
     i = ko['code'].index(me) if me in ko['code'] else None
@@ -24147,8 +24146,9 @@ def tpe_po(team, force, kof=None, flag=None):
     elig = [w for w in d1 if w not in bw]                  # (Art. 27.2.3: the reserve sides skipped)
     champ, runner, seventh, eighth = elig[0], elig[1], d0[6], d0[7]
     ko = gp_ko(lg[8:])
-    sts = [gp_ko(b[GP_STKO:]) for b in hexes.get(st_at, []) if b[:2] == b'GK']
-    sts = [k for k in sts if k['magic'] == 0x4B47 and k['n'] == 2]
+    raw = [b for b in hexes.get(st_at, []) if b[:2] == b'GK' and gp_ko(b[GP_STKO:])['n'] == 2]
+    sts = [gp_ko(b[GP_STKO:]) for b in raw]
+    sts = [k for k in sts if k['magic'] == 0x4B47]
     played = bool(sts) and any(k['slot'] == 4 for k in sts)
     mine = me in (seventh, runner)                         # (by the tables: the career club is one of the two)
     check(played == mine, f'the play-off {"not " if not played else ""}played in slot 4, the career club '
@@ -24164,7 +24164,7 @@ def tpe_po(team, force, kof=None, flag=None):
         rs = list(lg[8 + GP_KO['rs']:8 + GP_KO['rs'] + 6])     # (spec round: ties, legs, host, level, pairing, gap)
         check(rs[0] == 1 and rs[1] == 1 and rs[2] & 0x3F == 0 and rs[3] == 1,
               f'round {rs}: want 1 tie, 1 leg, host 0 (listed), level 1 (et_pens)', errs)
-        k_ = sts[-1] if sts else ko
+        k_ = gp_ko(gp_st_season(raw)[GP_STKO:]) if raw else ko   # (the season's, not a later K_FR friendly's pairs)
         check(k_['pairs'] and k_['pairs'][0][:2] == (0, 1), f"pairs {k_['pairs']}: the TFPL 7th (list index 0) not at home", errs)
         check(ko['tw'][:1] and ko['tw'][0] in (0, 1), f"tie not decided: winners {ko['tw']}", errs)
         win = ko['team'][ko['tw'][0]] if ko['tw'][:1] and ko['tw'][0] < 2 else None
@@ -24424,18 +24424,31 @@ def world_title(code, force='3', team=None, fill=False, kof=None, chf=None):
                                          f"{win:#x} (first of the top-9 list {[hex(t) for t in top]})")
 
 
-def gp_st_season(sts, seas=None):
-    """The GP_ST dump of the season under test (backlog-43 "GP_ST dump by season", MC/Regia 21/11): sts = the 'GK'
-    dumps in log order; the LAST one whose season byte (st[2]) is seas - default the first dump's, a W8485_ONE run's
-    season. Not sts[-1]: a dump taken after the record screen, once the season rolled (0x7f), has no stage title
-    decided (world_rlines_arg3, rc1 L1) and the next preseason's K_FR friendly in ko[0] ('kind 13': world_gplay_reserve
-    / _poule). None when sts is empty. GPST_LAST_TWIN=1 (the red twin): sts[-1], the old read."""
+GP_K_FR = 13                  # gplay.c K_FR: a friendly (4.2: the preseason friendlies are slot-4 ties too, cid FEh)
+
+
+def gp_st_season(sts, seas=None, kind=None, twin='GPST_LAST_TWIN', ko=0):
+    """The GP_ST dump of the season under test (backlog-43 "GP_ST dump by season", MC/Regia 21/11) - every reader of
+    GP_ST's last state goes through it: sts = the 'GK' dumps in log order; the LAST one whose season byte (st[2]) is
+    seas - default the first dump's, a W8485_ONE run's season - and whose ko[ko]'s kind is the one expected: kind = an
+    int (that kind), None (any but K_FR 13: a friendly is never the contest a reader checks), 'any'. Not sts[-1]: a dump
+    taken after the record screen, once the season rolled (0x7f), has no stage title decided (world_rlines_arg3, rc1
+    L1), and the next preseason's K_FR friendly sits in ko[0] ('kind 13': world_gplay_reserve / _poule; a play-off's
+    last dump a friendly with no winner: world_bplace_line, lrank_po). No such dump of the season: the season's last,
+    else sts[-1]. None when sts is empty. The red twin (env twin, default GPST_LAST_TWIN; BPLACE_FR_TWIN / LRANK_FR_TWIN
+    where a reader had its own): sts[-1], the old read."""
     if not sts:
         return None
-    if os.environ.get('GPST_LAST_TWIN'):
+    if twin and os.environ.get(twin):
         return sts[-1]
     seas = sts[0][2] if seas is None else seas
-    return next((b for b in reversed(sts) if b[2] == seas), sts[-1])
+    def ok_kind(b):
+        if kind == 'any':
+            return True
+        k = gp_ko(b[GP_STKO + ko * GP_KO['size']:])['kind']
+        return k != GP_K_FR if kind is None else k == kind
+    mine = [b for b in sts if b[2] == seas]
+    return next((b for b in reversed(mine) if ok_kind(b)), mine[-1] if mine else sts[-1])
 
 
 def world_rlines(team, tag, res, show=None, fill=False):
@@ -24488,7 +24501,7 @@ def world_rlines(team, tag, res, show=None, fill=False):
     recs = hexes.get(seas_at, [])
     if not sts or not recs:
         return False, f'{msg}; no GP_ST / season record seen'
-    st, rec = gp_st_season(sts), recs[-1]
+    st, rec = gp_st_season(sts, kind='any'), recs[-1]   # (GP_ST.dec as the season left it: its last dump, any ko[0])
     seas = st[2]
     free = [o for o in (3, 2, 1) if not struct.unpack_from('<I', recs[0], 22 + 4 * o)[0]] if len(recs) > 1 else []
     want = []
@@ -34432,7 +34445,7 @@ def world_gplay_seried(force='3', team='EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA',
     logs = [b for b in logs if b[:4] == b'GPLG']
     # the play-off as the season end left it (GP_LOG, gp_end_c): a final without the career club is played by the
     # game at FINISCI STAGIONE, after the last GP_ST snapshot that still has it open (rc10: '[0, 3, 255]' was that)
-    ko = gp_ko(logs[-1][8:]) if logs else gp_ko(gp_st_season(sts)[GP_STKO:])
+    ko = gp_ko(logs[-1][8:]) if logs else gp_ko(gp_st_season(sts, kind=3)[GP_STKO:])
     me = div * GP_GT + int(force) - 1
     check(ko['kind'] == 3 and ko['n'] == 4 and ko['slot'] == 4 and me in ko['code'],
           f"play-off kind {ko['kind']} slot {ko['slot']} codes {ko['code']}", errs)
@@ -36020,7 +36033,7 @@ def world_gplay_poule(force='1', team='EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA'):
     sts = [b for b in sts if b[:2] == b'GK']
     if not sts:
         return False, f'{msg}; the Poule never ran (no GP_ST seen)'
-    st = gp_st_season(sts)                                    # (the season's, not a rolled dump's K_FR: backlog-43)
+    st = gp_st_season(sts, kind=5)                            # (the season's Poule, not a rolled dump's K_FR: backlog-43)
     ko = gp_ko(st[GP_STKO:])
     t2 = st[GP_STKO + 570 + 7]
     check(ko['kind'] == 5 and ko['n'] == 9 and ko['slot'] == 3 and t2 == 1 and 5 * GP_GT in ko['code'],
@@ -39607,7 +39620,8 @@ def nz_phantom(lines, gft, mgr, fin, errs, st_at=None):
                 worse += [(q, ci0[q], ci[q]) for q in range(30) if ci[q] > ci0[q]]
             ci0 = ci
     sts = [bytes.fromhex(ln.split()[2]) for ln in lines if st_at is not None and ln.startswith(f'HEX {st_at:x} ')]
-    sts = [b for b in sts if gp_ko(b[GP_STKO:])['kind'] == 5]
+    k5 = [b for b in sts if b[:2] == b'GK' and gp_ko(b[GP_STKO:])['kind'] == 5]
+    sts = [gp_st_season(k5, seas=k5[-1][2], kind=5)] if k5 else []     # (the last dump with the Grand Final's ko[0])
     gf = gp_ko(sts[-1][GP_STKO + GP_KO['size']:]) if sts else None
     done = bool(sts) and sts[-1][GP_STKO + 570 + 6] == 3 and gf['kind'] == 11 and set(gf['team'][:2]) == set(fin)
     check(done, f"the Grand Final recorded by gf_done (state {sts[-1][GP_STKO + 570 + 6] if sts else None}, ko[1] "

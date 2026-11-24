@@ -908,7 +908,7 @@ def patch(p, cave, obj=1, lang='it'):
                                                  code)]
     assert len(dc) == 1, ('cmp word [MCD], 6', dc)     # (se_ctl's idle: the direction that opens the box - edteam's)
     INFO.update(obj=obj, se_row=lab['se_row'], se_hl=lab['se_hl'], row_call=rc[0], GPIBP=s['GPIBP'], se_on=lab['se_on'],
-                se_rec=lab['se_rec'], se_ent=lab['se_ent'], dir_at=dc[0], se_skip=lab['se_skip'],
+                se_rec=lab['se_rec'], se_ent=lab['se_ent'], se_dwell=lab['se_dwell'], se_ctl=lab['se_ctl'], dir_at=dc[0], se_skip=lab['se_skip'],
                 se_unsh=(4, blab['se_unsh']), se_ad=(4, blab['se_ad']),
                 **{k: sym[k] for k in ('CT', 'A0', 'D1', 'MCD', 'CURMENU', 'MCC', 'FIRE', 'SHORTFIRE', 'LEFT', 'RIGHT',
                                               'LASTKEY')}, MCC_SITE=mc, MC_SITE=mc)   # (4.3 stars.py reads MCC_SITE; golesc.py reads MC_SITE)

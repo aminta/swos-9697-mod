@@ -7393,6 +7393,83 @@ def dbedit_load():
     return not errs, '; '.join(errs + notes)
 
 
+@scenario
+def dbsc_menu():
+    """4.3 DB editor SCREEN step 1 (Shaved, dbsc.py; DBSC=1 builds): EDIT CUSTOM TEAMS opens the choice menu - title +
+    the game's EDIT CUSTOM TEAMS label, DATABASE, RESET DATABASE (shown only when DBEDIT.EDT holds entries), ESCI.
+    (1) with dbedit_fixture's good overlay (3 entries): 5 entries shown, RESET among them; ESCI -> the main menu;
+    (2) RESET -> the game's prompt -> the game's ABORT: the file unchanged, the menu again with RESET; (3) RESET -> the
+    reset button: DBEDIT.EDT = the 16-B empty overlay (n 0, FNV of nothing), the menu again WITHOUT RESET; (4) the game's
+    EDIT CUSTOM TEAMS label -> the game's team picker (SELECT TEAM TO EDIT). Red twin: no file -> RESET hidden from the
+    start (part of (3)'s check)."""
+    b = ui_dir(os.environ.get('DBSC_BUILD')) or build('dbsc1', env={'DBEDIT': '1', 'DBSC': '1'})
+    D, rec, good, other = dbedit_fixture(b)
+    f = os.path.join(WORK, 'saves', 'DBSC_good.EDT')
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    open(f, 'wb').write(good)
+    empty = b'DBOV\1\0\0\0\x10\0\0\0\xc5\x9d\x1c\x81'
+    errs, notes = [], []
+    lab = et_label('edit')
+
+    def menu(s):
+        if press(s, s.screen(), lab, 2, exact=False) is None:
+            errs.append(f'{lab} not on the main menu ({s.screen()})')
+            return None
+        for _ in range(4):
+            scr = s.screen()
+            if 'DATABASE' in scr.texts():
+                return scr
+            if scr.find('CONTINUA') is not None:
+                press(s, scr, 'CONTINUA', 2, exact=False)
+            else:
+                s.send('dump:1')
+        errs.append(f'no choice menu ({s.screen()})')
+        return None
+
+    with Session('dbsc_menu', b, {'DBEDIT.EDT': f}, 'dump:3', 300) as s:
+        s.wait()
+        scr = menu(s)
+        if scr:
+            t = scr.texts()
+            s.shot('menu')
+            check('AZZERA DATABASE' in t and 'ESCI' in t and t.count(lab) >= 2,
+                  f'(1) menu entries {t}', errs)
+            press(s, scr, 'ESCI', 2)
+            check(s.screen().find(lab, exact=False) is not None and 'DATABASE' not in s.screen().texts(),
+                  f'(1) ESCI: not the main menu ({s.screen()})', errs)
+            scr = menu(s)
+        if scr:
+            press(s, scr, 'AZZERA DATABASE', 2)
+            p = s.screen()
+            s.shot('prompt')
+            ab = next((x for x in p.texts() if x.startswith(('ANNULL', 'ABBANDON'))), None)   # (the game's aAbort)
+            check(ab is not None and 'AZZERA' in p.texts(), f'(2) prompt {p.texts()}', errs)
+            if ab:
+                press(s, p, ab, 2)
+                scr = s.screen()
+                check('AZZERA DATABASE' in scr.texts(), f'(2) after ABORT {scr.texts()}', errs)
+                path = os.path.join(s.result.game, 'DBEDIT.EDT')
+                check(open(path, 'rb').read() == good, '(2) ABORT changed DBEDIT.EDT', errs)
+                press(s, scr, 'AZZERA DATABASE', 2)
+                press(s, s.screen(), 'AZZERA', 3)
+                scr = s.screen()
+                s.shot('after_reset')
+                d = open(path, 'rb').read()
+                check(d == empty, f'(3) DBEDIT.EDT after RESET: {d[:24].hex()}', errs)
+                check('DATABASE' in scr.texts() and 'AZZERA DATABASE' not in scr.texts(),
+                      f'(3) menu after RESET {scr.texts()}', errs)
+                notes.append('reset: file empty, RESET hidden')
+                press(s, scr, 1, 3)
+                for _ in range(4):
+                    if s.screen().find('SQUADRE ORIGINALI', exact=False) is not None:
+                        break
+                    s.send('dump:1')
+                check(s.screen().find('SQUADRE ORIGINALI', exact=False) is not None,
+                      f'(4) CUSTOM TEAMS: no picker ({s.screen()})', errs)
+                s.shot('picker')
+    return not errs, '; '.join(errs + notes)
+
+
 def dbedit_fixture(b):
     """(dbedit_load / dbedit_career) LAZIO's record in b's TEAM.020 + two overlays on it: good (slot 2 renamed, slot 5's
     skills + price, slot 7 a guard miss) and other (slot 2 renamed differently)."""

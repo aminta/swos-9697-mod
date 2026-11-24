@@ -200,7 +200,7 @@ static void dbo_load(const char *name)
         DBO_N = (uint16_t)u16le(DBO_BUF + 6);
 }
 
-static void dbo_load_main(void)
+void dbo_load_main(void)                /* (4.3 DBSC: dbsc.c's menu reads it too; a root only with DBSC=1) */
 {
     DBO_SRC = 1;
     dbo_load("DBEDIT.EDT");

@@ -6352,8 +6352,27 @@ def joy_names():
         n8 = name()
         clean(et_team(s)[1][k], '(8)')
         check(n8 == n7 + 'X', f'(8) keyboard X + ENTER: {n7!r} -> {n8!r} (want {n7 + "X"!r})', errs)
+        nx = lambda c: joyname.NAMES[(joyname.NAMES.index(c) + 1) % len(joyname.NAMES)]
+        open_()                                         # (9) 4.3 (Davide's MiSTer 24/11): LEFT / RIGHT alone move the
+        for f in (JN_LEFT, 0, JN_LEFT, 0, JN_UP, 0, JN_FIRE, 0):   # cursor ((1) passes with RIGHT ignored: UP C, DOWN B)
+            stick(f)
+        stick(0, 2)
+        off()
+        n9 = name()
+        clean(et_team(s)[1][k], '(9)')
+        w9 = n8[:-2] + nx(n8[-2]) + n8[-1]
+        check(n9 == w9, f'(9) LEFT, LEFT, UP, FIRE: {n8!r} -> {n9!r} (want {w9!r})', errs)
+        open_()                                         # (10) LEFT, LEFT, RIGHT, UP: the last letter
+        for f in (JN_LEFT, 0, JN_LEFT, 0, JN_RIGHT, 0, JN_UP, 0, JN_FIRE, 0):
+            stick(f)
+        stick(0, 2)
+        off()
+        n10 = name()
+        clean(et_team(s)[1][k], '(10)')
+        w10 = n9[:-1] + nx(n9[-1])
+        check(n10 == w10, f'(10) LEFT, LEFT, RIGHT, UP, FIRE: {n9!r} -> {n10!r} (want {w10!r})', errs)
         notes.append(f'{n0!r} -> {n1!r} (1) -> {n2!r} (2) -> {n3!r} (3) -> {n5!r} (5) -> {n6!r} (6) -> {n7!r} (7) -> '
-                     f'{n8!r} (8); held UP shown {[t for t in buf.texts() if t.startswith(n3)][:1]}')
+                     f'{n8!r} (8) -> {n9!r} (9) -> {n10!r} (10); held UP shown {[t for t in buf.texts() if t.startswith(n3)][:1]}')
         final = bytes(et_team(s)[0])
         et_off_face(s)
         se_goto(s, 21)
@@ -6380,8 +6399,8 @@ def joy_names():
           f'slot {slot})', errs)
     if slot is not None:
         sv = d[slot:slot + 684]
-        check(sv[76 + 38 * k + 3:76 + 38 * k + 26].split(b'\0')[0] == n8.encode(), f'CUSTOMS.EDT row {k} name '
-              f'{sv[76 + 38 * k + 3:76 + 38 * k + 26]!r} != {n8!r}', errs)
+        check(sv[76 + 38 * k + 3:76 + 38 * k + 26].split(b'\0')[0] == n10.encode(), f'CUSTOMS.EDT row {k} name '
+              f'{sv[76 + 38 * k + 3:76 + 38 * k + 26]!r} != {n10!r}', errs)
         for i in range(16):
             clean(sv[76 + 38 * i:76 + 38 * i + 38], f'CUSTOMS.EDT row {i}')
         notes.append(f'CUSTOMS.EDT row {k}: {sv[76 + 38 * k + 3:76 + 38 * k + 26]!r}')
@@ -6516,8 +6535,9 @@ def stars_editor():
         im = Image.open(os.path.join(s.run, 'shots', 'lit.png')).convert('RGB')
         y0 = 22 + 10 * k
         G = lambda c: c[2] == 0 and c[1] > 0x90 and c[1] > c[0] + 0x30   # (HL 0x0E: (109, 182, 0) here)
-        green = sum(G(im.getpixel((x, y))) for x in range(128, 168) for y in range(y0, y0 + 8))
-        check(green >= 40, f'the lit box: {green} green pixels at x 128..167 y {y0}', errs)
+        bx = stars.SX
+        green = sum(G(im.getpixel((x, y))) for x in range(bx, bx + stars.SW) for y in range(y0, y0 + 8))
+        check(green >= 40, f'the lit box: {green} green pixels at x {bx}..{bx + stars.SW - 1} y {y0}', errs)
         want = r0
         trail = [r0[32]]
         for key, d in (('up', 1), ('up', 1), ('down', -1)):
@@ -6711,6 +6731,52 @@ def stars_editor():
         errs.append(msg)
     else:
         notes.append(msg)
+    return not errs, '; '.join(errs + notes)
+
+
+@scenario
+def stars_longname():
+    """4.3 (Davide's MiSTer 24/11, 'Mod 4.3 TEST'): the stars over long names. EDIT CUSTOM TEAMS -> 90 MINUTES XI, the 16
+    records poked: even rows long names (EVARISTO BECCALOSSI, KARL-HEINZ RUMMENIGGE, ALESSANDRO ALTOBELLI, 22 letters),
+    odd rows 'ROSSI', each pair one price (8 different star levels); the cursor off the names. Every row's star box (x SX..SX+SW-1,
+    the bar's shaded red as one colour) is the same for the same level, long name or short (the box is opaque
+    on the bar's own background: the name is clipped at a fixed column), and different across levels; nothing of the
+    name shows through. Red twin: STARS_BUILD = 'Mod 4.3 TEST' (f4dddd5, transparent box) FAILs (long rows
+    differ: the letters under / around the stars)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import stars
+    b = ui_dir(os.environ.get('STARS_BUILD')) or build('stars', env={'STARS': '1'})
+    errs, notes = [], []
+    longs = [b'EVARISTO BECCALOSSI', b'KARL-HEINZ RUMMENIGGE', b'ALESSANDRO ALTOBELLI', b'ABCDEFGHIJKLMNOPQRSTUV']
+    prices, seen = [], set()
+    for pr in range(50):
+        if stars.level(pr) not in seen and len(prices) < 8:
+            seen.add(stars.level(pr))
+            prices.append(pr)
+    with Session('stars_longname', b, {}, 'dump:3', 300) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        if not et_open(s, '90 MINUTES XI', errs):
+            return False, '; '.join(errs)
+        base = s.result.base2 + et_vars()['ETT'][1]
+        for i in range(16):
+            nm = longs[(i // 2) % 4] if i % 2 == 0 else b'ROSSI'
+            s.poke(base + 76 + 38 * i + 3, nm.ljust(22, b'\0')[:22])
+            s.poke(base + 76 + 38 * i + 32, bytes([prices[i // 2]]))
+        se_goto(s, 21)                                  # (the cursor off the names: no lit bar)
+        s.send('dump:2')
+        s.shot('long')
+        scr = s.screen()
+        from PIL import Image
+        im = Image.open(os.path.join(s.run, 'shots', 'long.png')).convert('RGB')
+        rows = [scr.geom[39 + i] for i in range(16)]
+        x2 = stars.SX + stars.SW
+        bar = lambda c: 'R' if c[0] >= 200 and c[1] < 100 and c[1] == c[2] else c   # (the bar's red is shaded by
+        strips = [tuple(bar(im.getpixel((x, y + dy))) for x in range(x2 - stars.SW, x2) for dy in range(8))  # row)
+                  for (_, y, _, _) in rows]
+        lv = [stars.level(prices[i // 2]) for i in range(16)]
+        errs += stars_rows_check(strips, lv)
+        notes.append(f'16 rows, levels {lv}, box x {x2 - stars.SW}..{x2 - 1}')
     return not errs, '; '.join(errs + notes)
 
 
@@ -7596,6 +7662,86 @@ def dbsc_pick_world():
         s.shot('end')
     return not errs, '; '.join(errs + [n for n in notes if n])
 
+
+
+@scenario
+def dbsc_pick_teams():
+    """4.3 DB editor, the picker's TEAMS per world (Davide's MiSTer 25/11: World 2026-27 default, DATABASE listed the
+    2026-27 continents but Europe 1984-85's countries and clubs - dbs_d0 opened the world's list without swe's world
+    selector, so the team files stayed in the base namespace). Fix: dbs_db sets swe's DB_PICK, swe_car_pre runs the
+    selector for it (CAR_ON 3) as for IMPORT, swe_db_done gives the base namespace back at the exit.
+    Start as the 4.2 disk did: SETUP.DAT with Europe 1984-85 as the default world; switched to MONDO 2026-27 on the main
+    menu (Davide's steps). (1) DATABASE > CLUB > EUROPA: 2026-27's countries (GERMANIA, no URSS / GERMANIA OVEST);
+    ITALIA > SERIE A: no ASCOLI / AVELLINO (1984-85), INTER there; INTER's page = TMW5's INTER (16 names); out by
+    ABBANDONA / ESCI. (2) MONDO 1996-97 on the main menu, DATABASE again: INTER's page = TEAM.0*'s 1996-97 INTER (the
+    namespace back; red twin of (1): the 1996-97 names != the 2026-27 ones)."""
+    b = ui_dir(os.environ.get('DBSC_BUILD'))
+    if not b or not os.path.isdir(b):
+        return True, 'SKIP: DBSC_BUILD not set'
+    data = os.path.join(b, 'DATA')
+    f27, r27 = imp_rec(data, 'TMW5.*', 'INTER')
+    f97, r97 = imp_rec(data, 'TEAM.0*', 'INTER')
+    if not r27 or not r97:
+        return False, f'SETUP-ERROR: INTER not in {data}'
+    n27, n97 = imp_names(r27), imp_names(r97)
+    if n27 == n97:
+        return False, 'red twin: 2026-27 INTER == 1996-97 INTER'
+    errs, notes = [], []
+    lab = et_label('edit')
+
+    def to(s, name):
+        sc = s.screen()
+        if press(s, sc, name, 3) is None:
+            errs.append(f'no {name} ({sc.texts()[:20]})')
+            return None
+        return s.screen().texts()
+
+    def leave(s):
+        for _ in range(10):
+            sc = s.screen()
+            if lab in sc.texts() and 'DATABASE' not in sc.texts() and not any('DATABASE' in x for x in sc.texts()):
+                return
+            x = next((x for x in ('ABBANDONA', 'ESCI') if sc.find(x) is not None), None)
+            if 'DB' in sc.texts() and sc.find('OK') is not None:   # (the edit page: OK, no change -> the picker)
+                press(s, sc, 'OK', 2)
+            elif x:
+                press(s, sc, x, 2)
+            else:
+                s.send('esc dump:2')
+
+    def inter(s, tag, want, w27):
+        press(s, s.screen(), lab, 2, exact=False)
+        for _ in range(4):
+            if 'DATABASE' in s.screen().texts():
+                break
+            s.send('dump:1')
+        to(s, 'DATABASE')
+        sc = s.screen()
+        ce = next((i for i, t, inv, _ in sc.entries if t and 'CLUB' in t and not inv), None)
+        press(s, sc, ce, 3)
+        if w27:
+            t = to(s, 'EUROPA') or []
+            check('GERMANIA' in t and 'URSS' not in t and 'GERMANIA OVEST' not in t, f'{tag} countries {t[:24]}', errs)
+        elif 'EUROPA' in s.screen().texts():
+            to(s, 'EUROPA')
+        to(s, 'ITALIA')
+        t = to(s, 'SERIE A') or []
+        if w27:
+            check('INTER' in t and 'ASCOLI' not in t and 'AVELLINO' not in t, f'{tag} Serie A {t}', errs)
+        if to(s, 'INTER') is not None:
+            got = imp_names(et_team(s)[0])
+            s.shot(tag.strip('()'))
+            check(got == want, f'{tag} INTER page {got[:3]}.. want {want[:3]}..', errs)
+            notes.append(f'{tag} INTER {got[:2]}')
+        leave(s)
+
+    with Session('dbsc_pick_teams', b, {'SETUP.DAT': setup_file('dbsc_pick_teams', 2)}, 'dump:3', 500) as s:
+        s.wait()
+        set_world(s, 0)
+        inter(s, '(1)', n27, True)
+        set_world(s, 1)
+        inter(s, '(2)', n97, False)
+    return not errs, '; '.join(errs + notes)
 
 
 @scenario

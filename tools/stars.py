@@ -358,15 +358,16 @@ st_ad:                                  ; a name entry's afterDraw (A5 = it): en
     mov word [esi + 24h], 0
     mov [esi + 26h], ax
     mov word [esi + 28h], 0
-    mov word [esi + 14h], SX
-    mov word [esi + 18h], SW
+    mov word [esi + 14h], SX            ; 4.3 (Davide's MiSTer 24/11): a fixed column at the bar's right end (x 164+
+    mov word [esi + 18h], SW            ;  is the face background, entry 56 / 60, drawn over the last row's star),
     mov ax, [ebx + 16h]                 ; the name's y / height
     mov [esi + 16h], ax
     mov ax, [ebx + 1Ah]
     mov [esi + 1Ah], ax
     mov dword [esi + 30h], 0            ; (no before / after draw)
     mov dword [esi + 34h], 0
-    mov word [esi + 1Ch], 0
+    mov eax, [ebx + 1Ch]                ;  on the bar's own background (+1Ch / +1Eh): a long name is clipped there
+    mov [esi + 1Ch], eax
     cmp byte [st_on], 0
     je .d
     cmp ecx, [st_rec]
@@ -514,7 +515,7 @@ st_dwell: db 0
 """
 PX, PY, PW, RH = 201, 21, 119, 9            # panel B: over the first kit and its title (x 201..319: the position letters end at 188); 7 skill rows
 PH = 13 + 7 * RH + 2
-SX, SW = 134, 28                        # the box: x 134..161 (the face background starts at x 164), sprite centred
+SX, SW = 134, 28                        # the box: x 134..161 (the face background starts at x 164), sprite centred, opaque (4.3)
 
 
 ASM = r"""

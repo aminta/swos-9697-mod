@@ -39584,8 +39584,18 @@ def nz_phantom(lines, gft, mgr, fin, errs, st_at=None):
     check(at is not None, f'GP_GFT 9 (the real final without the career club, gf_drop_c) never seen', errs)
     if at is None:
         return ''
+    # (43-int, Regia 25/11: the season's end bounds every check below - from 4.2.1 the season roll installs the next season's
+    #  summer friendly (K_FR, kind 13) in slot 4 and over GP_ST's ko[0]: its pairing (the career club v its opponent) and
+    #  GP_ST state are the NEXT season's, never this final's. The end = the first GP_ST dump of another season)
+    def _seas(ln):
+        b = bytes.fromhex(ln.split()[2])
+        return b[2] if len(b) > 2 and b[:2] == b'GK' else None
+    s0 = next((_seas(ln) for ln in lines[at::-1] if st_at is not None and ln.startswith(f'HEX {st_at:x} ')
+               and _seas(ln) is not None), None)
+    end = next((i for i in range(at, len(lines)) if s0 is not None and lines[i].startswith(f'HEX {st_at:x} ')
+                and _seas(lines[i]) not in (None, s0)), len(lines))
     pairs, ci0, worse = set(), None, []
-    for ln in lines[at:]:
+    for ln in lines[at:end]:
         p = ln.split()
         if len(p) != 3 or p[0] != 'HEX':
             continue
@@ -39606,12 +39616,23 @@ def nz_phantom(lines, gft, mgr, fin, errs, st_at=None):
             if ci0 is not None:
                 worse += [(q, ci0[q], ci[q]) for q in range(30) if ci[q] > ci0[q]]
             ci0 = ci
-    sts = [bytes.fromhex(ln.split()[2]) for ln in lines if st_at is not None and ln.startswith(f'HEX {st_at:x} ')]
+    sts = [bytes.fromhex(ln.split()[2]) for ln in lines[:end] if st_at is not None and ln.startswith(f'HEX {st_at:x} ')]
     sts = [b for b in sts if gp_ko(b[GP_STKO:])['kind'] == 5]
     gf = gp_ko(sts[-1][GP_STKO + GP_KO['size']:]) if sts else None
-    done = bool(sts) and sts[-1][GP_STKO + 570 + 6] == 3 and gf['kind'] == 11 and set(gf['team'][:2]) == set(fin)
-    check(done, f"the Grand Final recorded by gf_done (state {sts[-1][GP_STKO + 570 + 6] if sts else None}, ko[1] "
-          f"{[hex(t) for t in gf['team'][:2]] if gf else None}, want the final {[hex(x) for x in fin]})", errs)
+    # (decided inside FINISH SEASON's step: no GP_ST dump of this season after it - the season-end log GPLG holds the
+    #  group's ko as gf_done left it: kind 5, state GF_DONE 3, tw / tl the two finalists)
+    lg = [bytes.fromhex(ln.split()[2]) for ln in lines[at:] if ln.startswith('HEX ') and len(ln.split()) == 3
+          and ln.split()[2][:8] == b'GPLG'.hex()]
+    lg = [b for b in lg if gp_ko(b[8:])['kind'] == 5]
+    lk = gp_ko(lg[0][8:]) if lg else None
+    st = sts[-1][GP_STKO + 570 + 6] if sts else None
+    done_st = st == 3 and gf['kind'] == 11 and set(gf['team'][:2]) == set(fin)
+    done_lg = bool(lg) and lg[0][8 + 570 + 6] == 3 and lk['tw'] and max(lk['tw'][0], lk['tl'][0]) < lk['n'] and \
+        {lk['team'][lk['tw'][0]], lk['team'][lk['tl'][0]]} == set(fin)
+    done = bool(sts) and gf['kind'] == 11 and set(gf['team'][:2]) == set(fin) and (done_st or done_lg)
+    check(done, f"the Grand Final recorded by gf_done (state {st}, season-end log state "
+          f"{lg[0][8 + 570 + 6] if lg else None}, ko[1] {[hex(t) for t in gf['team'][:2]] if gf else None}, want the final "
+          f"{[hex(x) for x in fin]})", errs)
     if pairs or not done:                              # (none when the decision came inside the session's last step -
         check(pairs and all(set(x) == set(fin) for x in pairs) and not any(mgr in x for x in pairs),   # restout:
               f'slot-4 pairings after the drop {[[hex(t) for t in x] for x in pairs]} (want the final '   # FINISH SEASON

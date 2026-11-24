@@ -783,7 +783,7 @@ def sites(p):
     import edteam
     import shirtedit
     s, e = shirtedit.INFO, edteam.sites(p)
-    so, se = p.call_target(1, s['MCC_SITE'])
+    so, se = s.get('obj', 1), s['se_ctl']               # (se_ctl itself: golesc's gol_ctl chains ahead of it at MCC_SITE)
     assert so == 4 and p.get(so, se, 1) == b'\xe8' and p.rel_target(so, se + 1) == s['MCC'], ('stars: se_ctl', so, hex(se))
     d1 = p.le.obj_bytes(1)
     bd = e['EPBD'][1]

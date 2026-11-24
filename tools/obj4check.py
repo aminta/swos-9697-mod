@@ -422,11 +422,16 @@ def swreg_ns(text):
     return ns
 
 
+BAD_STATIC = ('FLOOR', 'NOT ALIGNED', 'unresolved')
+
+
 def static_pages(ref=None, root=None):
-    """MC 15/11: every OBJ4_PAGES line of tools/patch.py that floors (X // 0x1000 with no + 0xFFF / -(-X // ...) /
-    + 1) needs X page-aligned, or the band's last page is past OBJ4_PAGES. X = swreg.NAME or module.page_end() (its
-    return expression evaluated with swreg). -> [(lineno, expr, value or None, status)], status 'ok' / 'NOT ALIGNED' /
-    'rounds up' / 'unresolved'."""
+    """MC 15/11 + 24/11: every OBJ4_PAGES line of tools/patch.py is in CEILING form: (X + 0xFFF) // 0x1000,
+    -(-X // 0x1000), X // 0x1000 + 1 (the page holding X), or module.page_end() // 0x1000 where page_end itself
+    returns (... + 0xFFF) & ~0xFFF. A plain floor X // 0x1000 is refused even when X is page-aligned today (MC 24/11:
+    SP_METER's floor was latent until STYLE moved its end off a page; 43-style). X = swreg.NAME, module.page_end() or a
+    module constant, evaluated with swreg for the report. -> [(lineno, expr, value or None, status)], status
+    'rounds up' / 'FLOOR' / 'NOT ALIGNED' (a floor on an unaligned X) / 'unresolved'; BAD = the last three."""
     src = ref_text('patch.py', ref, root)
     sw = swreg_ns(ref_text('swreg.py', ref, root))
     out = []
@@ -445,7 +450,7 @@ def static_pages(ref=None, root=None):
         x = mm.group(1).strip() if mm else None
         if x and x.startswith('(') and x.endswith(')'):
             x = x[1:-1].strip()
-        val = None
+        val, rounded = None, False
         try:
             if x and re.fullmatch(r'swreg\.\w+', x):
                 val = sw[x.split('.')[1]]
@@ -454,6 +459,7 @@ def static_pages(ref=None, root=None):
                 ms = ref_text(mod + '.py', ref, root) or ''
                 fm = re.search(r'def page_end\(\):.*?return (.+?)(?:\s*#.*)?\n', ms, re.S)
                 val = eval(fm.group(1), {'swreg': type('S', (), sw)}) if fm else None
+                rounded = bool(fm) and bool(re.search(r'\+\s*0xFFF\)\s*&\s*~\s*0xFFF', fm.group(1), re.I))
             elif x and re.fullmatch(r'\w+\.[A-Z_][A-Z0-9_]*', x):          # (a module constant: spmeter.SPM_END)
                 mod, k = x.split('.')
                 ms = ref_text(mod + '.py', ref, root) or ''
@@ -461,7 +467,8 @@ def static_pages(ref=None, root=None):
                 val = eval(fm.group(1), {'swreg': type('S', (), sw)}) if fm else None
         except Exception:
             val = None
-        st = 'unresolved' if val is None else ('ok' if val % 0x1000 == 0 else 'NOT ALIGNED')
+        st = ('unresolved' if val is None else 'NOT ALIGNED' if val % 0x1000 else 'rounds up' if rounded
+              else 'FLOOR')
         out.append((n, e, val, st))
     return out
 
@@ -487,9 +494,9 @@ def main(argv):
         bad = 0
         for ref in argv[1:] or [None]:
             rows = static_pages(ref)
-            print(f'obj4check --static {ref or "(worktree)"}: tools/patch.py OBJ4_PAGES lines that floor')
+            print(f'obj4check --static {ref or "(worktree)"}: tools/patch.py OBJ4_PAGES lines (ceiling form only)')
             for n, e, v, st in rows:
-                bad += st in ('NOT ALIGNED', 'unresolved')
+                bad += st in BAD_STATIC
                 print(f'  patch.py:{n}: {e}' + (f' = {v:#x}' if v is not None else '') + f'  {st}')
         print('obj4check --static:', 'PASS' if not bad else f'FAIL ({bad})')
         return 1 if bad else 0

@@ -47,10 +47,11 @@ def rehash(b):
 
 def entry(r, w=None, f=None, o=None, s=None, mask=None):
     nl = r.choice([0, 3, 10, 21, 22])
-    return dict(world=r.randrange(2) if w is None else w, file=r.randrange(256) if f is None else f,
+    mask = mask or r.choice([1, 2, 3, 4, 5, 6, 7])
+    return dict(pos=r.randrange(1, 8) if mask & 4 else 0,world=r.randrange(2) if w is None else w, file=r.randrange(256) if f is None else f,
                 ordinal=r.randrange(256) if o is None else o, slot=r.randrange(16) if s is None else s,
                 pid=r.choice([D.NONE_PID, r.randrange(1 << 32)]), guard=r.randrange(1 << 32),
-                mask=mask or r.choice([1, 2, 3]), name=bytes(r.randrange(65, 91) for _ in range(nl)),
+                mask=mask, name=bytes(r.randrange(65, 91) for _ in range(nl)),
                 skills=bytes(r.randrange(256) for _ in range(4)), price=r.randrange(256))
 
 
@@ -67,7 +68,7 @@ def test_dbovl_read():
     r = random.Random(43)
     good = D.pack(uniq([entry(r) for _ in range(5)]))
     crafted = {D.OK: good, D.E_SHORT: good[:10], D.E_MAGIC: b'XBOV' + good[4:]}
-    b = bytearray(good); b[4] = 2; crafted[D.E_FORMAT] = bytes(b)
+    b = bytearray(good); b[4] = 3; crafted[D.E_FORMAT] = bytes(b)          # (format 3: not yet; format 1 is read, MC 24/11)
     b = bytearray(good); struct.pack_into('<I', b, 8, len(good) + 1); crafted[D.E_FLEN] = bytes(b)
     b = bytearray(good); struct.pack_into('<H', b, 6, 4); crafted[D.E_COUNT] = bytes(b)
     b = bytearray(good); struct.pack_into('<H', b, 6, 385); crafted[D.E_CAP] = bytes(b)
@@ -82,6 +83,13 @@ def test_dbovl_read():
         py, c = D.read(f)[0], c_read(f)
         if py != code or c != code:
             bad.append(f'code {code}: py {py} c {c}')
+    f1 = D.pack(uniq([dict(entry(r), mask=r.choice([1, 2, 3]), pos=0) for _ in range(5)]))
+    f1 = f1[:4] + b'\1' + f1[5:]                       # format 1 (MC 24/11: read, mask 1..3) / with a position: E_MASK
+    b = bytearray(D.pack([dict(entry(r), mask=5, pos=3)])); b[4] = 1
+    for f, code, tag in ((f1, D.OK, 'format 1'), (bytes(b), D.E_MASK, 'format 1 + position')):
+        py, c = D.read(f)[0], c_read(f)
+        if py != code or c != code:
+            bad.append(f'{tag}: py {py} c {c} (want {code})')
     for k in range(3000):
         b = bytearray(D.pack(uniq([entry(r) for _ in range(r.randrange(0, 6))])))
         op = r.randrange(5)
@@ -104,7 +112,7 @@ def test_dbovl_read():
         bad.append('red twin: the no-pad C reader still refuses the padded entry')
     if bad:
         return False, '; '.join(bad)
-    return True, f'codes 0..11 crafted: C == Py; 3000 mutations C == Py; red twin (no pad check) -> {twin}'
+    return True, f'codes 0..11 crafted + format 1 read / format 1 with a position refused: C == Py; 3000 mutations C == Py; red twin (no pad check) -> {twin}'
 
 
 def test_dbovl_apply():

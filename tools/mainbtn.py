@@ -387,7 +387,8 @@ def patch(p, at, lang, wid, onsel=None, obj=1, wid84=None):
     p.branch(1, off + 6, 0xE9, obj, lab['mb_off'], n=7)
     p.remove(1, cs + 2)                              # (the overwritten instruction's fixup: [D0])
     p.branch(1, cs, 0xE8, obj, lab['mb_d0'], n=7)
-    CHOOSE[0] = {'site': cs + 7, 'HDR': hdr, 'STR': st, 'ISTR': ist}
+    CHOOSE[0] = {'site': cs + 7, 'HDR': hdr, 'STR': st, 'ISTR': ist, 'cs': cs, 'd0': (obj, lab['mb_d0']), 'TTYPE': tt,
+                 'WID': wid, 'MAXW': len(labs) - 1}   # (4.3 dbsc: its DATABASE picker chains on mb_d0's call)
     FLAG[0] = (obj, lab['mb_flag'])                  # (4.0.3: careerworld's nat_init reads it: the coach's list)
     SETTING[0] = (sym['BUF'][0], sym['BUF'][1] + SET_OFF)   # (W-modes: the registry's pointer, swreg)
     OMM[0] = (obj, lab['mb_omm'])                    # (modver's line and swe's default world read it too)

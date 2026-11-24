@@ -440,6 +440,10 @@ def patch_exe(src, dst, remap, lang='it'):
         engine.after_new('db_new')                     #  bigtables.room_items; the addresses bound by dbedx.patch,
         engine.before_save('db_save')                  #  trailer.late)
         engine.after_load('db_load')
+    import dbsc                                        # 4.3 DB editor SCREEN (DBSC=1 only, implies DBEDIT=1): obj4 DBSC band
+    dbsc.require()                                     # (MC 24/11: and STARS=1)
+    if dbsc.on():
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.DBSC_END // 0x1000))
     import s7swap
     if s7swap.on():                                    # 4.2 S7: s7_load reads the two league files (the file layer)
         swe.SWEFILE = True
@@ -1215,6 +1219,8 @@ def patch_exe(src, dst, remap, lang='it'):
     stars.patch(p)
     import dbedx                                 # 4.3 DATABASE editor's db_ovl (obj4 DBED band; DBEDIT=1 only): LAST on
     dbedx.patch(p, swe.LABELS)                   # LoadTeamFile's SETGLOBALS chain (after ripool / s7swap)
+    import dbsc                                  # 4.3 DB editor screen (obj4 DBSC band; DBSC=1 only): after dbedx
+    dbsc.patch(p, lang)                          # (dbo_load_main) and fmtpage (WN: ESCI, ShowMenu)
     if R17_ON[0]:
         import r17                               # 4.2 the row-17 hint ("+13"), after benchx (its counts) and kits
         r17.patch(p)

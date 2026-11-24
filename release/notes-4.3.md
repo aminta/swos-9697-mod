@@ -57,6 +57,10 @@
 
 ### What's new
 
+#### Database editor (EDIT CUSTOM TEAMS > DATABASE)
+edits the players of the real teams, 1996-97 or World 2026-27 (the main menu's world setting): names, value and skills as in EDIT CUSTOM TEAMS, and the role of an outfield player: FIRE on his face gives the next of RB LB D RW LW M A. A goalkeeper stays a goalkeeper and an outfield player never becomes one. A new role changes where the player plays when ROLES is on and how the computer uses him; value, skills and stars stay the same. Every team keeps at least 2 defenders (RB LB D), 2 midfielders (RW LW M) and 2 forwards (A) among its 16: a change that would leave fewer is refused with a message, and the player goes back to his line's first role. Team name, coach, kits, faces and shirt numbers stay as they are there; RESET TEAM brings the team back as the game has it, and DB in the top right corner shows you are editing the database. Leaving the editor with unsaved changes asks SAVE or ABORT: SAVE writes DBEDIT.EDT in one safe step (a damaged old file is kept as DBEDIT.BAD); when 384 players are already changed the database is full and OK says so.
+
+
 #### The CPU transfer market (World 2026-27)
 The clubs run by the computer now buy, sell and release players during the season, the way real clubs do (the CPU
 market). It works in World 2026-27 careers.
@@ -202,6 +206,10 @@ the 4.2 notes said that CPU defenders tackling more often would come in 4.3. Tha
 **SWOS 96/97 Mod 4.3 (bozza)**
 
 ### Novità
+
+#### Editor del database (MODIFICA SQUADRE > DATABASE)
+modifica i giocatori delle squadre vere, 1996-97 o Mondo 2026-27 (l'impostazione del mondo nel menu principale): nomi, valore e abilità come in MODIFICA SQUADRE, e il ruolo di un giocatore di movimento: FUOCO sulla sua faccia dà il successivo tra TD TS D AD AS C A. Un portiere resta portiere e un giocatore di movimento non diventa mai portiere. Il nuovo ruolo cambia dove il giocatore gioca con RUOLI acceso e come lo usa il computer; valore, abilità e stelle restano gli stessi. Ogni squadra tiene almeno 2 difensori (TD TS D), 2 centrocampisti (AD AS C) e 2 attaccanti (A) tra i suoi 16: un cambio che ne lascerebbe meno viene rifiutato con un messaggio e il giocatore torna al primo ruolo del suo reparto. Nome della squadra, allenatore, divise, facce e numeri di maglia lì restano come sono; RIPRISTINA riporta la squadra com'è nel gioco, e DB in alto a destra ricorda che stai modificando il database. Uscendo dall'editor con modifiche non salvate il gioco chiede SALVA o ABBANDONA: SALVA scrive DBEDIT.EDT in un solo passo sicuro (un vecchio file danneggiato resta come DBEDIT.BAD); con 384 giocatori già modificati il database è pieno e OK lo dice.
+
 
 #### Il mercato delle squadre del computer (Mondo 2026-27)
 Le squadre guidate dal computer ora comprano, vendono e svincolano giocatori durante la stagione, come le squadre

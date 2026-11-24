@@ -18,7 +18,7 @@ TEAM8 = next((p for p in (os.path.join(TOOLS, '..', 'orig', 'DATA', 'TEAM.008'),
 
 def _e(w=0, f=8, o=0, s=2, m=3, **k):
     return dict(world=w, file=f, ordinal=o, slot=s, pid=k.get('pid', D.NONE_PID), guard=k.get('guard', 0x12345678), mask=m,
-                name=k.get('name', b'NEW NAME'), skills=k.get('skills', b'\x11\x22\x33\x44'), price=k.get('price', 20))
+                name=k.get('name', b'NEW NAME'), skills=k.get('skills', b'\x11\x22\x33\x44'), price=k.get('price', 20), pos=k.get('pos', 0))
 
 
 def _rehash(b):
@@ -36,10 +36,17 @@ def test_dbedit_format():
     assert D.pack(got) == b, 'pack(read(f)) != f'
     assert D.read(D.pack([])) == (D.OK, [])
     one = D.pack([_e()])
+    posn = D.pack([_e(m=7, pos=5)])
+    assert D.read(posn)[1][0]['pos'] == 5 and posn[D.HDR + 41] == 5, 'bit 2: the position at +41'
+    assert D.read(D.pack([_e(m=4, pos=1)]))[0] == D.OK and D.read(D.pack([_e(m=4, pos=7)]))[0] == D.OK
+    f1 = one[:4] + struct.pack('<H', 1) + one[6:]                 # format 1 (MC 24/11): read, the same entries
+    assert D.read(f1) == D.read(one) and D.read(f1)[0] == D.OK, 'format 1 not read as format 2'
+    assert D.pack(D.read(f1)[1])[4:6] == struct.pack('<H', 2), 'written back as format 2'
     reds = {
         'short': (one[:15], D.E_SHORT),
         'magic': (b'DBOW' + one[4:], D.E_MAGIC),
-        'format': (one[:4] + struct.pack('<H', 2) + one[6:], D.E_FORMAT),
+        'format 1 with mask 4 (no position in format 1)': (one[:4] + struct.pack('<H', 1) + _rehash(D.pack([_e(m=4, pos=1)]))[6:], D.E_MASK),
+        'format 3': (one[:4] + struct.pack('<H', 3) + one[6:], D.E_FORMAT),
         'file length field': (one[:8] + struct.pack('<I', len(one) + 1) + one[12:], D.E_FLEN),
         'cap': (_rehash(one[:6] + struct.pack('<H', D.CAP + 1) + one[8:]), D.E_CAP),
         'count': (_rehash(one[:6] + struct.pack('<H', 2) + one[8:]), D.E_COUNT),
@@ -47,7 +54,11 @@ def test_dbedit_format():
         'world': (_rehash(one[:D.HDR] + b'\x02' + one[D.HDR + 1:]), D.E_WORLD),
         'slot': (_rehash(one[:D.HDR + 3] + b'\x10' + one[D.HDR + 4:]), D.E_SLOT),
         'mask 0': (_rehash(one[:D.HDR + 12] + b'\x00' + one[D.HDR + 13:]), D.E_MASK),
-        'mask > 3': (_rehash(one[:D.HDR + 12] + b'\x04' + one[D.HDR + 13:]), D.E_MASK),
+        'mask > 7': (_rehash(one[:D.HDR + 12] + b'\x08' + one[D.HDR + 13:]), D.E_MASK),
+        'position without bit 2': (_rehash(one[:D.HDR + 41] + b'\x03' + one[D.HDR + 42:]), D.E_MASK),
+        'bit 2, position 0': (_rehash(posn[:D.HDR + 41] + b'\x00' + posn[D.HDR + 42:]), D.E_MASK),
+        'bit 2, position 8': (_rehash(posn[:D.HDR + 41] + b'\x08' + posn[D.HDR + 42:]), D.E_MASK),
+        'pad +42': (_rehash(one[:D.HDR + 42] + b'\x01' + one[D.HDR + 43:]), D.E_MASK),
         'pad +35': (_rehash(one[:D.HDR + 35] + b'\x01' + one[D.HDR + 36:]), D.E_MASK),
         'pad +43': (_rehash(one[:D.HDR + 43] + b'\x01'), D.E_MASK),
     }
@@ -107,8 +118,18 @@ def test_dbedit_apply():
     assert D.apply(d, 1, es) == (d, 0)
     assert D.apply(d, 0, [dict(es[0], file=f + 1)]) == (d, 0)
     assert D.apply(d, 0, [dict(es[0], ordinal=0xEE)]) == (d, 0)
+    # bit 2 (format 2): an outfield slot takes the position (+26 bits 5..7, bits 0..4 kept); a keeper slot (+26 >> 5 == 0) does
+    # not (one miss) while the same entry's name still applies
+    k0, p7 = _pl(d, r, 0), _pl(d, r, 7)
+    assert k0[26] >> 5 == 0 and p7[26] >> 5, (k0[26], p7[26])
+    np_ = 1 if p7[26] >> 5 != 1 else 2
+    t3, m3 = D.apply(d, 0, [_e(f=f, o=o, s=7, m=4, guard=D.guard(p7), pos=np_)])
+    assert m3 == 0 and _pl(t3, r, 7)[26] == (p7[26] & 0x1F) | np_ << 5 and _pl(t3, r, 7)[:26] == p7[:26]
+    t4, m4 = D.apply(d, 0, [_e(f=f, o=o, s=0, m=5, guard=D.guard(k0), name=b'KEEPER', pos=3)])
+    assert m4 == 1 and _pl(t4, r, 0)[26] == k0[26] and _pl(t4, r, 0)[3:25] == b'KEEPER'.ljust(22, b'\0'), 'keeper + bit 2'
     return True, (f'TEAM.008 club {r} (file {f}, ordinal {o}): 2 slots written, {len(changed)} bytes changed, none outside; '
-                  'look / age kept; slots swapped -> skipped (miss 1), byte-identical; world 1 / other file / club untouched')
+                  'look / age kept; slots swapped -> skipped (miss 1), byte-identical; world 1 / other file / club untouched; '
+                  'position on an outfield slot, keeper + bit 2 -> unchanged, miss 1, name applied')
 
 
 def test_dbedit_name_rule():
@@ -176,6 +197,15 @@ def test_dbedit_diff():
     seeded[k + 28:k + 32] = bytes([s7 << 4 | s7] * 3 + [s7 << 4])
     ek = D.diff(rec, bytes(seeded), 0, 8, 0)
     assert [(x['slot'], x['mask']) for x in ek] == [(0, 2)], 'a keeper whose skills were really set: one skills entry'
+    # format 2 position: an outfield change -> mask 4 + pos; a keeper row's +26 change -> no entry (never for a keeper)
+    q = D.PL0 + 5 * D.PL
+    assert rec[q + 26] >> 5, rec[q + 26]
+    ep = bytearray(rec)
+    ep[q + 26] = (rec[q + 26] & 0x1F) | ((rec[q + 26] >> 5) % 7 + 1) << 5
+    ep[k + 26] |= 2 << 5
+    ex = D.diff(rec, bytes(ep), 0, 8, 0)
+    assert [(x['slot'], x['mask'], x['pos']) for x in ex] == [(5, 4, ep[q + 26] >> 5)], ex
+    assert D.read(D.pack(ex))[0] == D.OK
     # cap: 384 entries pack; 385 refused at pack (the OK diff's 'DATABASE FULL')
     many = [_e(f=f_, o=o_, s=s_) for f_ in range(2) for o_ in range(12) for s_ in range(16)]
     assert len(many) == D.CAP and D.read(D.pack(many))[0] == D.OK

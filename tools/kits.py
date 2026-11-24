@@ -303,9 +303,66 @@ kk_fill:                                ; a career's new match: the club's keepe
     mov byte [ebp + 21], 1
 .x: ret
 
+kk_human:                               ; esi -> TeamGame: CF = 1 = NOT the career club's side. 4.3 (MC / Davide 23/11, backlog-43), v2 (MEASURED 23/11: at the
+    cmp word [GAMETYPE], 4              ; ChainFont call the two TeamGeneralInfo are still EMPTY - game pointer 0, playerNumber 0 - but the TeamGames and their
+    jne .y                              ; players' short names ("M. CORDO") are filled). Only when BOTH TeamGames carry the same name (NACIONAL URU v NACIONAL
+    cmp word [TRAIN], 0                 ; COL): this team is the career club's iff its first player (the keeper, in squad order) is careerTeam's first player:
+    jne .y                              ; the short name "X. SURNAME" = the file's "FIRST SURNAME" (or the whole name when it has no initial), compared up to the
+    pushad                              ; short name's end. Different names: nothing to tell apart (the by-name rule, as before). Training: its own slots.
+    mov ebx, esi
+    mov ebp, [A5]
+    cmp ebp, ebx
+    jne .o
+    mov ebp, [A6]
+.o: test ebp, ebp                       ; (no other team known: the by-name rule)
+    jz .ok
+    lea esi, [ebx + 16h]
+    lea edi, [ebp + 16h]
+    mov ecx, 17
+    repe cmpsb
+    jne .ok
+    mov esi, ebx
+    call kk_isclub
+    jnc .ok                             ; this one is the club's
+    mov esi, ebp
+    call kk_isclub
+    jc .ok                              ; neither is: the by-name rule (both), never the club's kit lost
+    popad                               ; the other one is the club: not this one
+    stc
+    ret
+.ok:popad
+.y: clc
+    ret
+
+kk_isclub:                              ; esi -> TeamGame: CF = 0 = its first player is careerTeam's first player (the keeper)
+    lea edi, [esi + 54]                 ; (TeamGame + 42 + 12: the short name)
+    mov esi, CAREER_TEAM + 79           ; (careerTeam + 76 + 3: the full name)
+    cmp byte [edi + 1], '.'
+    jne .c
+.sp:lodsb
+    test al, al
+    jz .no
+    cmp al, ' '
+    jne .sp
+    add edi, 3
+.c: mov al, [edi]
+    test al, al
+    jz .y
+    cmp al, [esi]
+    jne .no
+    inc esi
+    inc edi
+    jmp .c
+.y: clc
+    ret
+.no:stc
+    ret
+
 kk_rec:                                 ; kick-off, esi -> TeamGame: the career club's record -> [ebx]
     cmp word [GAMETYPE], 4
     jne .x
+    call kk_human
+    jc .x
     push esi
     push edi
     add esi, 16h
@@ -749,6 +806,8 @@ kg_match:                               ; esi / edi -> TeamGame 1 / 2: HS1 / HS2
     call kk_rec                         ; (no armed slot of that name: the career club's KEEPKIT.DAT record)
 .x: ret
 .try:                                   ; ebp -> slot: CF = 1 not this team's; its name: CF = 0, SET -> [ebx] (AUTO:
+    call kk_human                       ; (4.3: a career's slot is the human team's)
+    jc .no
     push esi                            ; as is - SOLO PARTITA's AUTO wins over a stored record too)
     push edi
     add esi, 16h                        ; TeamGame.teamName
@@ -1069,6 +1128,22 @@ def hand_data():
     return kitmasks.HC, kitmasks.HP
 
 
+def team_info(p):
+    """(top, bottom) obj2 offsets of the two TeamGeneralInfo (145 B: +4 playerNumber, +6 playerCoachNumber, +0Ah the TeamGame), from
+    MainKeysCheck's PgUp / PgDn code in the exe's own original bytes (the same match as the harness's swostest.team_data)."""
+    import re
+    import lepatch
+    q = lepatch.LEPatch(bytes(p.le.data))
+    d = q.le.obj_bytes(1)
+    m = [[q.target(1, x.start(g))[1] for g in (1, 2, 3)] for x in re.finditer(
+        rb'\x66\xa1(....)\x66[\x09\x0b]\xc0\x75.\x66\xa1(....)\x66[\x09\x0b]\xc0(?:\x0f\x84....|\x74.)'
+        rb'\x66\xc7\x05(....)\x01\x00', d, re.S)]
+    v = [(b[0] - 4, a[0] - 4) for a, b in zip(m, m[1:]) if a[1] == a[0] + 2 and b[1] == b[0] + 2
+         and a[0] - b[0] == 145 and a[2] == b[2] + 2]
+    assert len(v) == 1, ('kits: the team structs (MainKeysCheck)', v)
+    return v[0]
+
+
 def find(p):
     """the ChainFont call after LoadSpritesAndFixOffsets / D0 = 227 (then `cmp EGA_graphics, -1`) and the four keeper
     loops' `mov A0, offset teamNPlayersColorTable` (their `cmp word [D0], 1005 / 1063 / 1121 / 1179`)"""
@@ -1162,6 +1237,8 @@ def patch(p):
     assert kc.get('kg_sites') and kc.get('sym'), 'kits: kitcolors.button first (the keeper page)'
     sym.update(kc['sym'], GK_BUF=kc['gkbuf'], KS_=(0, KS_), SLOT_=(0, kitcolors.SLOT))
     sym['W27V'] = swe.LABELS.get('SWE_W27', (0, 0))
+    import benchx
+    sym['TRAIN'] = benchx.INFO['TRAIN']
     sym['W27FN'] = swe.LABELS.get('swe_match_w27', (0, 0))
     if w27:
         sym['SWE_W27F'] = swe.LABELS['swe_match_w27']

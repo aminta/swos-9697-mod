@@ -343,6 +343,46 @@ def test_kits_keepkit():
         if got != (exp, (0, 0, 0, 0)):
             errs.append(f'kg_match armed {arm} slot {k}: HS {got} (want {exp})')
     uc.mem_write(P['KG_ARM'], b'\0')
+    # 5b. 4.3 homonyms (backlog-43, Davide 23/11), v2 MEASURED on the exe: at the ChainFont call the TeamGeneralInfo are empty but the TeamGames' player
+    #     short names ("X. SURNAME") are filled: with two TeamGames of the SAME name the kept keeper kit goes to the one whose first player is careerTeam's
+    #     first player ("FIRST SURNAME"); different names / neither matches = the old by-name rule; a friendly = no record
+    import lepatch
+    fa = kits.find(lepatch.LEPatch(os.path.join(TOOLS, '..', 'orig', 'ITALIAN.EXE')))      # (the ORIGINAL exe: the patched one has no loops to find)
+    a5, a6 = tr.B2 + fa['A5'][1], tr.B2 + fa['A6'][1]
+    kb = B4 + swreg.KITS_AT + rd(B4 + swreg.KITS_AT, 0x1000).index(b'KITS') + 4
+    hs = lambda: (tuple(rd(kb + 12, 4)), tuple(rd(kb + 16, 4)))
+    tg2 = tg + 0x80
+
+    def match(n1, n2, gk1, gk2, career_gk, arm=0, k=None, gtype=4):
+        career('NACIONAL', 31, gtype=gtype)
+        uc.mem_write(CT + 79, career_gk.encode('latin-1').ljust(24, b'\0'))
+        uc.mem_write(a5, struct.pack('<I', tg))
+        uc.mem_write(a6, struct.pack('<I', tg2))
+        for base, nm, gk in ((tg, n1, gk1), (tg2, n2, gk2)):
+            uc.mem_write(base + 0x16, nm.encode('latin-1').ljust(17, b'\0'))
+            uc.mem_write(base + 54, gk.encode('latin-1').ljust(15, b'\0'))
+        slots('NACIONAL', k, 'NACIONAL', None)
+        uc.mem_write(P['KG_ARM'], bytes([arm]))
+        uc.mem_write(kb + 12, bytes(8))
+        uc.reg_write(UC_X86_REG_ESI, tg)
+        uc.reg_write(UC_X86_REG_EDI, tg2)
+        tr._call(uc, P['kg_match'])
+        return hs()
+    rec, none = want((6, 2, 2)), (0, 0, 0, 0)
+    for name_, got, exp in (
+            ('team 2 is the career club', match('NACIONAL', 'NACIONAL', 'J. PEREZ', 'S. GARCIA', 'SANTIAGO GARCIA'), (none, rec)),
+            ('team 1 is the career club', match('NACIONAL', 'NACIONAL', 'J. PEREZ', 'S. GARCIA', 'JUAN PEREZ'), (rec, none)),
+            ('neither matches: the old by-name rule', match('NACIONAL', 'NACIONAL', 'J. PEREZ', 'S. GARCIA', 'PEDRO LOPEZ'), (rec, rec)),
+            ('different names: the old rule (team 1 only)', match('NACIONAL', 'PENAROL', 'J. PEREZ', 'S. GARCIA', 'SANTIAGO GARCIA'), (rec, none)),
+            ('a keeper with one name (no initial)', match('NACIONAL', 'NACIONAL', 'NEYMAR', 'ALISSON', 'ALISSON'), (none, rec)),
+            ('a double first name', match('NACIONAL', 'NACIONAL', 'J. PEREZ', 'M. KEMPF', 'MARC_OLIVER KEMPF'), (none, rec)),
+            ('a long surname cut by the short name', match('NACIONAL', 'NACIONAL', 'J. PEREZ', 'M. ABCDEFGHIJK', 'MARTIN ABCDEFGHIJKLMNO'), (none, rec)),
+            ('armed slot, team 1 is the club', match('NACIONAL', 'NACIONAL', 'J. PEREZ', 'S. GARCIA', 'JUAN PEREZ', arm=1, k=(9, 1, 1)), (want((9, 1, 1)), none)),
+            ('armed slot, team 1 is NOT the club', match('NACIONAL', 'NACIONAL', 'J. PEREZ', 'S. GARCIA', 'SANTIAGO GARCIA', arm=1, k=(9, 1, 1)), (none, none)),
+            ('a friendly: no record', match('NACIONAL', 'NACIONAL', 'J. PEREZ', 'S. GARCIA', 'SANTIAGO GARCIA', gtype=0), (none, none))):
+        if got != exp:
+            errs.append(f'homonyms {name_}: HS {got} (want {exp})')
+    uc.mem_write(P['KG_ARM'], b'\0')
     # 6. bad files: empty, no crash
     good = dos[0].files['KEEPKIT.DAT']
     bad = {'magic': b'KEEQ' + good[4:], 'version': good[:4] + b'\2' + good[5:], 'count': good[:6] + b'\x81\0' + good[8:],

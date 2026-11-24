@@ -200,28 +200,33 @@ def test_obj4check_real():
 
 
 def test_obj4check_static():
-    """--static (MC 15/11): an OBJ4_PAGES line that floors END // 0x1000 needs END page-aligned. Control: a synthetic
-    checkout with BOX_END 0xD080 (and a page_end() returning 0x1D400) is caught; the rounding forms are not flagged;
-    this checkout's patch.py passes."""
+    """--static (MC 15/11 + 24/11): every OBJ4_PAGES line in ceiling form. Control: a synthetic checkout - a floor on an
+    unaligned BOX_END 0xD080 (NOT ALIGNED), a floor on an ALIGNED KITS_END 0x11000 (FLOOR: MC 24/11 red twin, the
+    SP_METER line before 43-style), a page_end() returning a raw END (NOT ALIGNED) are caught; (E + 0xFFF) // 0x1000,
+    -(-E // 0x1000), E // 0x1000 + 1 and a page_end() that rounds up pass; this checkout's patch.py passes."""
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(os.path.join(d, 'tools'))
         w = lambda n, s: open(os.path.join(d, 'tools', n), 'w').write(s)
-        w('swreg.py', 'BOX_END = 0xD080\nKITS_END = 0x11000\nPRACTICE_END = 0x1D400\nFPORT_END = 0x19000\n')
+        w('swreg.py', 'BOX_END = 0xD080\nKITS_END = 0x11000\nPRACTICE_END = 0x1D400\nFPORT_END = 0x19000\nTAB_AT = 0x9100\n')
         w('cdkn.py', 'def page_end():\n    """x"""\n    import swreg\n    return swreg.PRACTICE_END\n')
+        w('s6sea.py', 'def page_end():\n    """x"""\n    import swreg\n    return (swreg.BOX_END + 0xFFF) & ~0xFFF\n')
         w('patch.py', 'def f():\n'
                       '    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, swreg.BOX_END // 0x1000)   # c\n'
                       '    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, swreg.KITS_END // 0x1000)\n'
                       '    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, cdkn.page_end() // 0x1000)\n'
                       '    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.FPORT_END + 0xFFF) // 0x1000)\n'
-                      '    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.PRACTICE_END // 0x1000))\n')
+                      '    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.PRACTICE_END // 0x1000))\n'
+                      '    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, s6sea.page_end() // 0x1000)\n'
+                      '    swe.OBJ4_PAGES = max(swe.OBJ4_BASE, swreg.TAB_AT // 0x1000 + 1)\n')
         rows = {n: (v, st) for n, e, v, st in oc.static_pages(root=d)}
-    assert rows[2] == (0xD080, 'NOT ALIGNED') and rows[3] == (0x11000, 'ok') and rows[4] == (0x1D400, 'NOT ALIGNED'), rows
-    assert rows[5][1] == rows[6][1] == 'rounds up', rows
+    assert rows[2] == (0xD080, 'NOT ALIGNED') and rows[3] == (0x11000, 'FLOOR') and rows[4] == (0x1D400, 'NOT ALIGNED'), rows
+    assert rows[5][1] == rows[6][1] == rows[7][1] == rows[8][1] == 'rounds up', rows
     real = oc.static_pages()
-    bad = [r for r in real if r[3] in ('NOT ALIGNED', 'unresolved')]
+    bad = [r for r in real if r[3] in oc.BAD_STATIC]
     assert not bad, bad
-    return True, f'BOX_END 0xd080 + page_end 0x1d400 caught; this checkout: {len(real)} lines, 0 bad'
+    return True, (f'floor on unaligned / ALIGNED END (red twin) / raw page_end caught, 4 ceiling forms pass; this checkout: '
+                  f'{len(real)} lines, 0 bad')
 
 
 def test_obj4check_live_item_page():

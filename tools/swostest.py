@@ -2825,7 +2825,8 @@ def cal_offsets(r):
     """(CAL_AT, CAL_CUR_AT, CAL_SEASON_FIN, CAL_SEASON_OVER) in the exe under test (UI's language), or None.
     CALXLAT_TWIN=1 (the red twin): another language's - the Italian exe's (the rc6 read), on the Italian lane the
     English exe's"""
-    exe = os.path.join(r.game, UI_ORIG)
+    exe = next((os.path.join(r.game, x) for x in (UI_ORIG, 'ITALIAN.EXE', 'ENGLISH.EXE', 'FRENCH.EXE', 'GERMAN.EXE')
+                if os.path.isfile(os.path.join(r.game, x))), '')   # (a lane's run dir: its language's exe as ITALIAN.EXE)
     if os.environ.get('CALXLAT_TWIN'):
         exe = os.path.join(ROOT, 'orig', 'ENGLISH.EXE' if UI == 'it' else 'ITALIAN.EXE')
     if not os.path.isfile(exe):

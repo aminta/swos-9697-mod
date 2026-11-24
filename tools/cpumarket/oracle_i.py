@@ -864,6 +864,8 @@ class World:
                             s.sold_starters -= 1
                     p.club = frm
                 self.moves[i] = (se, 'void', why, pid, frm, to_, pr)
+        if p.id in self.onloan:                     # (4.3 engine step 2: the human took a player on loan - the loan
+            self.loan_drop(self.onloan[p.id])       #  ends, no money to the parent; C loan_end)
         if p.club >= 0:
             s = self.clubs[p.club]
             if to >= 0 and p.id not in self.listed:

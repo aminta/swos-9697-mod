@@ -123,7 +123,7 @@ SURPLUS_AGE = R.SURPLUS_AGE
 SATIATION16 = r16(R.SATIATION)
 SATIATION_MAX = R.SATIATION_MAX
 EXODUS_STREAK = R.EXODUS_STREAK
-LOANS = R.LOANS                                              # (4.3 loans: not in CONSTS / emit_* until the engine step)
+LOANS = R.LOANS                                              # (4.3 loans: the oracle's default; the engine's is SmWorld.loans)
 LOAN_OUT_MAX, LOAN_IN_MAX, LOAN_PAIR_MAX = R.LOAN_OUT_MAX, R.LOAN_IN_MAX, R.LOAN_PAIR_MAX
 LOAN_AGE_FREE = R.LOAN_AGE_FREE
 LOAN_FEE256, LOAN_BUY256 = x256(R.LOAN_FEE), x256(R.LOAN_BUY)
@@ -208,6 +208,12 @@ CONSTS = {  # the scalar rules: swosmarket.h's #defines (checked against it by t
     'SM_SATIATION16': SATIATION16, 'SM_SATIATION_MAX': SATIATION_MAX, 'SM_EXODUS_STREAK': EXODUS_STREAK,
     'SM_RULES_VERSION': RULES_VERSION, 'SM_LG_STEP': LG_STEP, 'SM_LG_BMAX': LG_BMAX, 'SM_LG_KMAX': LG_KMAX,
     'SM_SE_FILL_MAX': SE_FILL_MAX,
+    # 4.3 loans (engine step 2, MC 24/11): the switch is the host's (SmWorld.loans); these are the rules
+    'SM_LOAN_OUT_MAX': LOAN_OUT_MAX, 'SM_LOAN_IN_MAX': LOAN_IN_MAX, 'SM_LOAN_PAIR_MAX': LOAN_PAIR_MAX,
+    'SM_LOAN_AGE_FREE': LOAN_AGE_FREE, 'SM_LOAN_FEE256': LOAN_FEE256, 'SM_LOAN_BUY256': LOAN_BUY256,
+    'SM_LOAN_OC16': LOAN_OC16, 'SM_LOAN_RIGHT16': LOAN_RIGHT16, 'SM_LOAN_DEV_YOUNG': LOAN_DEV_YOUNG,
+    'SM_LOAN_LEND_WIN': LOAN_LEND_WIN, 'SM_LOAN_KEEP_BEST': LOAN_KEEP_BEST, 'SM_LOAN_ROLE_KEEP': LOAN_ROLE_KEEP,
+    'SM_LOAN_CASH_K16': LOAN_CASH_K16 or 0,
 }
 
 

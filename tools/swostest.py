@@ -2844,10 +2844,17 @@ def cal_check(s, step, scr=None):
             CAL_ERRS.append(e)
         return
     CAL_AT, CAL_CUR_AT, CAL_SEASON_FIN, CAL_SEASON_OVER = offs
+    shown = [] if scr is None else [w for w in ('FINE STAGIONE', 'FINISCI STAGIONE', 'FINISH SEASON', 'PARTITA',
+                                                'PLAY MATCH') if scr.find(w) is not None]
     try:
         u16 = lambda off: struct.unpack('<H', bytes(r.obj2(off, 2)))[0]
         cnt, cur = u16(CAL_AT - 4), u16(CAL_CUR_AT)
         if cnt == 0 or cnt > 400:
+            if shown:                                   # (the career menu drawn over no calendar: wrong offsets - the
+                e = f'step {step}: C1 no calendar ({cnt} entries) at the career menu [screen: {shown}]'   # rc6 read
+                s.log.append(f'[calcheck] {e}')        #  of another exe's offsets, which skipped silently on IT)
+                if e not in CAL_ERRS and len(CAL_ERRS) < 20:
+                    CAL_ERRS.append(e)
             return
         rows, o = [], 0
         for i in range(cnt):
@@ -2884,8 +2891,6 @@ def cal_check(s, step, scr=None):
     past = [(x[0], x[2], x[3]) for x in ahead if now is not None and x[3] < now]
     if past:
         bad.append(f'C3 career days ahead in a week already reached (week {now}) {past[:3]}')
-    shown = [] if scr is None else [w for w in ('FINE STAGIONE', 'FINISCI STAGIONE', 'FINISH SEASON', 'PARTITA',
-                                                'PLAY MATCH') if scr.find(w) is not None]
     if shown and u16(CAL_SEASON_FIN) == 0:            # (C4 only where the menu shows the button: the flag is what it
         flag = u16(CAL_SEASON_OVER)                    # draws; mid-screens after a match read it after their rescan)
         CAL_STATS['c4'] += 1

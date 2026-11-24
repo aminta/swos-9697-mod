@@ -54,13 +54,31 @@ def patch(p, swe_labels):
     if 'WTPHYS' in careerworld.LABELS and mkseason.worlds():
         ext['WTPHYS'] = (1, careerworld.LABELS['WTPHYS'])
         flags += ['-DDBO_WTPHYS', f'-DDBO_BASEW={mkseason.ns_base()}']
+    import pgroups                                     # step 4: the second pass after ripool's ri_after (pooled worlds)
+    ri = 'pg_riafter' in pgroups.LABELS
+    roots = ROOTS
+    if ri:
+        import careerworld
+        import gplay
+        import trailer
+        tabs = [t for t in mkseason.off_pools()]
+        site = pgroups.LABELS['pg_riafter']
+        assert p.get(1, site, 1) == b'\xe8', 'dbedx: pg_riafter is not a call'
+        ext.update(DBO_RIAFTER=p.call_target(1, site), RI_SWAPPED=gplay.LABELS['csyms']['RI_SWAPPED'],
+                   NUMSEL=trailer.INFO['NUMSEL'], SELBASEV=(1, trailer.INFO['selbasev']),
+                   DBO_SLTW=(careerworld.SITES['slt'][0], careerworld.SITES['slt'][1] + careerworld.WORLD_BYTE))
+        flags += [f'-DDBO_RIN={len(tabs)}', '-DDBO_RIF=' + ','.join(str(t[1]) for t in tabs),
+                  '-DDBO_RIW=' + ','.join(str(t[0]) for t in tabs)]
+        roots = ROOTS + ('db_after_hook',)
     obj = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dbovl.c'), flags, sections=True)
-    syms, end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4, roots=ROOTS)
+    syms, end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4, roots=roots)
     assert bss == 0, ('dbovl.c: no .bss of its own (its state is swe.c\'s)', bss)
     assert lim - end >= FLOOR, ('dbedx: the DBED band floor (512 B free, MC 23/11)', hex(end), hex(lim))
     if p.rel_target(1, call + 1):
         p.remove(1, call + 1)
     p.branch(1, call, 0xE8, *syms['db_ovl_hook'][:2], n=5)
+    if ri:                                             # (pg_riafter: a relative call, no fixup)
+        p.branch(1, site, 0xE8, *syms['db_after_hook'][:2], n=5)
     import engine
     for n in ('db_new', 'db_save', 'db_load'):
         engine.CALL_AT[n] = syms[n][:2]
@@ -70,5 +88,6 @@ def patch(p, swe_labels):
     LABELS['ext'] = ext
     print(f'exe: DATABASE editor db_ovl (4.3, DBEDIT=1): obj4+{at:#x}..{end:#x} ({lim - end} B left in DBED); '
           f'LoadTeamFile obj1+{call:#x} -> db_ovl_hook (after {ext["DBO_PREV"]}); state in swe.c .bss DBO_BUF '
-          f'{swe_labels["DBO_BUF"]} ({BUF_SZ} B)' + (f'; base world {mkseason.ns_base()}' if 'WTPHYS' in ext else ''))
+          f'{swe_labels["DBO_BUF"]} ({BUF_SZ} B)' + (f'; base world {mkseason.ns_base()}' if 'WTPHYS' in ext else '')
+          + (f'; ri_after obj1+{site:#x} -> db_after_hook ({len(tabs)} pooled files)' if ri else ''))
     return end

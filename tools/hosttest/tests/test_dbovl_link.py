@@ -37,13 +37,71 @@ int swe_save_atomic(const char *n, const void *b, unsigned int len) { FILE *f = 
 '''
 
 
-def lib(basew):
+def lib(basew, extra=(), shim2=''):
     d = tempfile.mkdtemp(prefix='dbol')
-    open(os.path.join(d, 'shim.c'), 'w').write(SHIM)
+    open(os.path.join(d, 'shim.c'), 'w').write(SHIM + shim2)
     out = os.path.join(d, 'l.so')
     subprocess.check_call(['cc', '-O2', '-shared', '-fPIC', '-Wall', '-DDBO_EXE', '-DDBO_HOST', '-DDBO_WTPHYS', '-DDBO_BUF_SZ=16912',
-                           f'-DDBO_BASEW={basew}', '-o', out, os.path.join(TOOLS, 'dbovl.c'), os.path.join(d, 'shim.c')])
+                           f'-DDBO_BASEW={basew}', *extra, '-o', out, os.path.join(TOOLS, 'dbovl.c'), os.path.join(d, 'shim.c')])
     return ctypes.CDLL(out)
+
+
+RISHIM = r'''
+uint8_t RI_SWAPPED[8][32]; uint16_t NUMSEL; uint8_t *SELBASEV; uint8_t DBO_SLTW;
+'''
+
+
+def test_dbovl_riafter():
+    """section 14 step 4 (MC (ii)): db_ovl_after, after ripool's ri_after: the overlay on the career cache's records
+    of the swapped slots only (RI_SWAPPED of the pooled file, the career's world), as dbedit.apply on each; an unswapped
+    record, another file's, a career of another world, DBO_SRC != 2 (no career copy) -> untouched (red twins)."""
+    import dbedit as D
+    r = random.Random(7)
+    L = lib(5, ('-DDBO_RIN=2', '-DDBO_RIF=161,120', '-DDBO_RIW=5,5'), RISHIM)
+    recs = []
+    for f, o in ((120, 3), (120, 4), (161, 3), (119, 3)):
+        rec = bytearray(r.randrange(256) for _ in range(D.TEAM))
+        rec[0], rec[1] = f, o
+        recs.append(bytes(rec))
+    es = []
+    for rec in recs:
+        g = D.guard(rec[D.PL0 + 2 * D.PL:D.PL0 + 3 * D.PL])
+        es.append(dict(world=1, file=rec[0], ordinal=rec[1], slot=2, guard=g, mask=1, name=b'RIAFTER'))
+    es.sort(key=D.key)
+    ovl = D.pack(es)
+    cache = (ctypes.c_uint8 * (D.TEAM * len(recs)))()
+    bad = []
+
+    def run(sltw, src, swapped):
+        ctypes.memmove(cache, b''.join(recs), D.TEAM * len(recs))
+        ctypes.memmove(ctypes.addressof(v(L, 'DBO_BUF')), ovl, len(ovl))
+        v(L, 'DBO_N', ctypes.c_uint16).value = len(es)
+        v(L, 'DBO_SRC').value = src
+        v(L, 'DBO_SLTW').value = sltw
+        v(L, 'NUMSEL', ctypes.c_uint16).value = len(recs)
+        ctypes.c_void_p.in_dll(L, 'SELBASEV').value = ctypes.addressof(cache)
+        sw = ctypes.addressof(v(L, 'RI_SWAPPED'))
+        ctypes.memset(sw, 0, 8 * 32)
+        for fi, slot in swapped:
+            ctypes.memmove(sw + fi * 32 + (slot >> 3), bytes([1 << (slot & 7)]), 1)
+        L.db_ovl_after()
+        return [bytes(cache[D.TEAM * k:D.TEAM * (k + 1)]) for k in range(len(recs))]
+    ap = lambda rec: D.apply(b'\0\1' + rec, 1, D.read(ovl)[1])[0][2:]      # noqa: E731
+    got = run(5, 2, [(1, 3), (0, 3)])                           # (file 120 slot 3, file 161 slot 3 swapped)
+    want = [ap(recs[0]), recs[1], ap(recs[2]), recs[3]]
+    if got != want:
+        bad.append('swapped slots: ' + str([k for k in range(4) if got[k] != want[k]]))
+    if got[0] == recs[0]:
+        bad.append('the swapped record unchanged (no edit to see)')
+    if run(0, 2, [(1, 3), (0, 3)]) != recs:
+        bad.append('another world: records changed')
+    if run(5, 1, [(1, 3), (0, 3)]) != recs:
+        bad.append('DBO_SRC 1 (no career copy): records changed')
+    if run(5, 2, []) != recs:
+        bad.append('nothing swapped: records changed')
+    if bad:
+        return False, '; '.join(bad)
+    return True, 'swapped records of the career world edited as dbedit.apply; unswapped / other file / other world / no copy untouched'
 
 
 def v(L, name, t=ctypes.c_uint8):

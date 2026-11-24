@@ -320,8 +320,42 @@ void db_ovl(void)
     }
 }
 
+#ifdef DBO_RIN
+/* section 14 step 4 (MC (ii)): ripool's ri_after (pg_fix, after the season end's swaps) gives the career cache's
+   records of the swapped slots their new identity's record AS READ (ri_cache copies from RI_ORIG / the pool, before
+   any overlay): the overlay again on exactly those records (file + slot keep the record's +0 / +1, ri_copy). */
+extern uint8_t RI_SWAPPED[][32];        /* gplay.c: this season end's swapped slots, per pooled file */
+extern uint16_t NUMSEL;                 /* the career cache: g_numSelectedTeams records ... */
+extern uint8_t *SELBASEV;               /* ... from [SELBASEV] (trailer / careerworld: the game's or the big cache) */
+extern uint8_t DBO_SLTW;                /* the career's world byte (careerworld SLT + WORLD_BYTE) */
+static const uint8_t dbo_rif[DBO_RIN] = { DBO_RIF }, dbo_riw[DBO_RIN] = { DBO_RIW };
+
+void db_ovl_after(void)
+{
+    uint32_t k, fi, w;
+    if (DBO_RAW || DBO_KCPROBE || DBO_SRC != 2 || !DBO_N)
+        return;
+    for (fi = 0; fi < DBO_RIN; fi++) {
+        if (dbo_riw[fi] != DBO_SLTW)
+            continue;
+        w = dbo_riw[fi] == 0 ? 0 : dbo_riw[fi] == 5 ? 1 : 0xFF;
+        if (w == 0xFF)
+            continue;
+        for (k = 0; k < NUMSEL; k++) {
+            uint8_t *r = SELBASEV + k * DBO_TEAM;
+            if (r[0] == dbo_rif[fi] && RI_SWAPPED[fi][r[1] >> 3] & 1 << (r[1] & 7))
+                DBO_MISS += dbo_apply_rec(r, w, DBO_BUF);
+        }
+    }
+}
+#endif
+
 #ifndef DBO_HOST                        /* (test_dbovl_link compiles db_ovl on the host: no stub there) */
 void DBO_PREV(void);                    /* the call's previous target: ripool's ri_load, or SetLoadedTeamsGlobalNumbers */
 __asm__(".globl db_ovl_hook\ndb_ovl_hook:\n\tcall DBO_PREV\n\tpushfl\n\tpushal\n\tcall db_ovl\n\tpopal\n\tpopfl\n\tret\n");
+#ifdef DBO_RIN
+void DBO_RIAFTER(void);                 /* ripool's ri_after (pgroups' pg_riafter call) */
+__asm__(".globl db_after_hook\ndb_after_hook:\n\tcall DBO_RIAFTER\n\tpushfl\n\tpushal\n\tcall db_ovl_after\n\tpopal\n\tpopfl\n\tret\n");
+#endif
 #endif
 #endif

@@ -7393,6 +7393,108 @@ def dbedit_load():
     return not errs, '; '.join(errs + notes)
 
 
+def dbedit_fixture(b):
+    """(dbedit_load / dbedit_career) LAZIO's record in b's TEAM.020 + two overlays on it: good (slot 2 renamed, slot 5's
+    skills + price, slot 7 a guard miss) and other (slot 2 renamed differently)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import dbedit as D
+    d = open(os.path.join(b, 'DATA', 'TEAM.020'), 'rb').read()
+    o = next(2 + t * 684 for t in range(struct.unpack('>H', d[:2])[0]) if d[2 + t * 684 + 5:2 + t * 684 + 22].split(b'\0')[0] == b'LAZIO')
+    rec = d[o:o + 684]
+    pl = lambda k: rec[76 + 38 * k:76 + 38 * (k + 1)]       # noqa: E731
+    es = [dict(world=0, file=rec[0], ordinal=rec[1], slot=2, guard=D.guard(pl(2)), mask=1, name=b'DBX NOMETEST'),
+          dict(world=0, file=rec[0], ordinal=rec[1], slot=5, guard=D.guard(pl(5)), mask=2, skills=bytes([7, 6, 5, 4]),
+               price=pl(5)[32] ^ 1),
+          dict(world=0, file=rec[0], ordinal=rec[1], slot=7, guard=D.guard(pl(7)) ^ 1, mask=1, name=b'DBX MISS')]
+    good = D.pack(es)
+    other = D.pack([dict(es[0], name=b'DBX ALTRO')])
+    return D, rec, good, other
+
+
+@scenario
+def dbedit_career():
+    """4.3 DATABASE editor, section 14 step 3b (Shaved; MC 23/11 section 11): the career's copy, a sidecar <save>.DBE.
+    A new 1996-97 career at LAZIO with DBEDIT.EDT (dbedit_fixture's good overlay): db_new took it (DBO_SRC 2, DBO_N 3,
+    the 'DB' item = n + FNV), careerTeam carries the edited names / skills / price (the order MC (iii) asks: the copy is
+    in place before the club's record is taken). Saved as DBXC: DBXC.DBE == DBEDIT.EDT. DBEDIT.EDT replaced by another
+    overlay, DBXC loaded: the sidecar wins (DBO_BUF = good, DBO_RC 0). Red twin: DBXC.DBE removed, DBXC loaded again ->
+    DBO_RC -2, DBO_N 0 (no overlay), the item still n 3. Before each load DBO_N / DBO_SRC / DBO_BUF are wiped by poke. DBX_BUILD = a build dir (default: build dbx96, HOSTTEST_SYMS)."""
+    b = ui_dir(os.environ.get('DBX_BUILD')) or build('dbx96', env={'DBEDIT': '1'})
+    D, rec, good, other = dbedit_fixture(b)
+    js = os.path.join(b, 'ITALIAN.syms.json')
+    if not os.path.isfile(js):
+        return False, f'no {js} (a HOSTTEST_SYMS build)'
+    ext = json.load(open(js)).get('dbedx', {})
+    ad = {k: tuple(ext[f'ext.{k}']) for k in ('DBO_N', 'DBO_RC', 'DBO_SRC', 'DBO_ITEM', 'DBO_BUF')}
+    f = os.path.join(WORK, 'saves', 'DBEDIT_career.EDT')
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    open(f, 'wb').write(good)
+    item_want = struct.pack('<HI', 3, struct.unpack_from('<I', good, 12)[0])
+    errs, notes = [], []
+
+    def state(s):
+        r = s.result
+        rd = lambda k, n: r.read(r.lin(ad[k]), n)          # noqa: E731
+        return (struct.unpack('<H', rd('DBO_N', 2))[0], struct.unpack('<i', rd('DBO_RC', 4))[0], rd('DBO_SRC', 1)[0],
+                rd('DBO_ITEM', 6), rd('DBO_BUF', len(good)))
+
+    def load(s, name):
+        for _ in range(5):                                # (to the main menu: ESCI from the career menu)
+            if s.screen().find('CARICA VECCHIA COMPETIZIONE', exact=True) is not None:
+                break
+            if press(s, s.screen(), 'ESCI', 3) is None:
+                s.send('esc:0.5 dump:2')
+        r = s.result                                      # (wipe the loaded state: the load must put it back)
+        s.poke(r.lin(ad['DBO_N']), b'\0\0')
+        s.poke(r.lin(ad['DBO_SRC']), b'\0')
+        s.poke(r.lin(ad['DBO_BUF']), bytes(64))
+        press(s, s.screen(), 'CARICA VECCHIA COMPETIZIONE', 2)
+        if s.screen().find(name, exact=False) is None:
+            press(s, s.screen(), 'CONTINUA', 3)
+        if press(s, s.screen(), name, 3, exact=False) is None:
+            errs.append(f'{name} not listed ({", ".join(s.screen().texts())[:120]})')
+            return False
+        for _ in range(8):
+            if s.screen().find(TRAIN_TXT['it'][0], exact=True) is not None:
+                return True
+            press(s, s.screen(), 'CONTINUA', 3) or s.send('fire dump:2')
+        errs.append(f'{name} loaded: no career menu ({", ".join(s.screen().texts())[:120]})')
+        return False
+
+    with Session('dbedit_career', b, {'DBEDIT.EDT': f}, 'dump:3', 900) as s:
+        s.wait()
+        new_career(s, 'ITALIA', 'SERIE A', 'LAZIO', original=True)
+        n, rc, src, item, buf = state(s)
+        check((n, src, item) == (3, 2, item_want), f'new career: DBO_N {n}, DBO_SRC {src}, item {item.hex()} (want 3, 2, '
+                                                   f'{item_want.hex()})', errs)
+        r = s.result
+        ct = r.read(r.base2 + se_vars()['CT'][1], 76 + 38 * 16)
+        want = D.apply(b'\0\1' + rec, 0, D.read(good)[1])[0][2:]
+        fld = lambda b_, k: (b_[76 + 38 * k + 3:76 + 38 * k + 26], b_[76 + 38 * k + 28:76 + 38 * k + 33])   # noqa: E731
+        bad = [k for k in range(16) if fld(ct, k) != fld(want, k)]
+        check(not bad, f'careerTeam: players {bad} not as the overlay ({[fld(ct, k) for k in bad]})', errs)
+        s.shot('career')
+        if practice_car_save(s, 'DBXC', errs):
+            sd = os.path.join(s.run, 'SWOS')
+            side = next((os.path.join(sd, x) for x in os.listdir(sd) if x.upper() == 'DBXC.DBE'), None)
+            check(side is not None and open(side, 'rb').read() == good, f'DBXC.DBE missing or != DBEDIT.EDT ({side})', errs)
+            edt = next(os.path.join(sd, x) for x in os.listdir(sd) if x.upper() == 'DBEDIT.EDT')
+            open(edt, 'wb').write(other)                  # (the main file changed: the career keeps its copy)
+            if load(s, 'DBXC'):
+                n, rc, src, item, buf = state(s)
+                check((n, rc, src, item, buf) == (3, 0, 2, item_want, good),
+                      f'load: DBO_N {n}, rc {rc}, src {src}, item {item.hex()}, buf == good {buf == good} (other {buf[:len(other)] == other})', errs)
+                notes.append(f'load: sidecar in DBO_BUF (n {n}, rc {rc})')
+            if side:
+                os.remove(side)                           # red twin: the sidecar missing
+            if load(s, 'DBXC'):
+                n, rc, src, item, buf = state(s)
+                check((n, rc, item) == (0, -2, item_want), f'red twin (no .DBE): DBO_N {n}, rc {rc}, item {item.hex()} '
+                                                           f'(want 0, -2, the item kept)', errs)
+                notes.append(f'red twin: no .DBE -> n {n}, rc {rc}')
+    return not errs, '; '.join(errs + notes)
+
+
 @scenario
 def shirt_marco():
     """4.0.5 (Marco, 29/10): LAZIO numbered in an external editor (AG-SWSEDT 2.5.4: 22 / 17 / 18 ... - no pin

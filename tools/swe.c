@@ -52,6 +52,7 @@ u32 DBO_MISS;
 u8 DBO_RAW, DBO_KCPROBE;
 u8 DBO_SRC;                             /* 0 = load at the next team read (the editor's SAVE clears it) */
 int DBO_RC;
+u8 DBO_ITEM[6] __attribute__((aligned(4)));   /* the career's EN item 'DB' (step 3b): u16 n + u32 FNV */
 #endif
 #ifdef FRND_BUF                         /* 4.2 friendlies (frnd.py): the world's FRSS.DAT slice, read at the season start and
                                            at each friendly's install (frstep.c fr_slice); not teamFileBuffer (MC) */

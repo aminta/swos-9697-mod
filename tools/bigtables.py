@@ -120,10 +120,21 @@ def loop_bound():
     return limit_all() if ext_files() else LIMIT_CLUBS
 
 
-def ext_room():
-    """The 'EN' bytes the extension items add to the save: BX (4 + n) + UX (4 + 12 n); 0 without ext packs."""
+def room_items():
+    """MC 23/11 (KC50 ruling): every 4.3 save item is paid by SEL_ROOM from this ONE list: [(name, item size)] - the
+    extension items BX (n) + UX (12 n) with ext packs, the DATABASE editor's 'DB' (6: n + FNV of the .DBE sidecar,
+    DBEDIT=1 builds). trailer.py checks the 'EN' bytes of these names against careerworld.EXT_ROOM."""
     n = ext_n() if ext_files() else 0
-    return 8 + 13 * n if n else 0
+    items = [('BX', n), ('UX', 12 * n)] if n else []
+    import dbedx
+    if dbedx.on():
+        items.append(('DB', dbedx.DB_ITEM))
+    return items
+
+
+def ext_room():
+    """The 'EN' bytes room_items() add to the save (each + its 4-B header); 0 without them (today's builds)."""
+    return sum(4 + sz for _, sz in room_items())
 
 
 def bx_item(new_t):

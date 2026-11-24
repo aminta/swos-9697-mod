@@ -8,7 +8,10 @@ the game's variables as a C shim: the world of the file just read and the switch
 - step 3, the loader (shim file layer over stdio, in a temp dir): DBEDIT.EDT read at the first team read outside a
   career, once (DBO_SRC); no file -> DBO_RC -2, nothing applied; a refused file (hash, one byte too long) -> its code,
   nothing applied; a career (gameType 4) -> no overlay (step 3b), back outside -> the file read again; DBO_SRC 0 (the
-  editor's SAVE) -> the new file read."""
+  editor's SAVE) -> the new file read;
+- step 3b, the career sidecar: db_new takes DBEDIT.EDT (item = n + FNV), db_save writes <save>.DBE (= the file's bytes,
+  path kept, read back), db_load reads it and the career's team reads apply it (DBEDIT.EDT changed meanwhile: the copy
+  wins); item n 0 -> none; red twins: the sidecar missing -> -2, another valid sidecar -> E_ITEM, both no overlay."""
 import ctypes, os, random, struct, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -28,6 +31,9 @@ int swe_fopen_r(const char *n) { FILE *f = fopen(n, "rb"); int k; if (!f) return
     for (k = 1; k < 8; k++) if (!fh[k]) { fh[k] = f; return k; } fclose(f); return -4; }
 int swe_fread(int h, void *b, unsigned int n) { return (int)fread(b, 1, n, fh[h]); }
 int swe_fclose(int h) { fclose(fh[h]); fh[h] = 0; return 0; }
+uint8_t DBO_ITEM[6]; char SELNAME[80]; int SAVES;
+int swe_save_atomic(const char *n, const void *b, unsigned int len) { FILE *f = fopen(n, "wb"); if (!f) return -3;
+    fwrite(b, 1, len, f); fclose(f); SAVES++; return 0; }
 '''
 
 
@@ -132,11 +138,17 @@ def _run():
     L4.db_ovl()
     if (result(L4, len(team)), opens() - o0, rc()) != (want[0], 1, 0):
         bad.append(f'loader: not read once ({opens() - o0} opens, rc {rc()}) or result differs')
-    v(L4, 'GAMETYPE', ctypes.c_uint16).value = 4                # a career: no overlay (step 3b)
+    v(L4, 'GAMETYPE', ctypes.c_uint16).value = 4                # a new career's club picker (before db_new): the file
     setup_team()
     L4.db_ovl()
-    if result(L4, len(team))[0] != team or v(L4, 'DBO_SRC').value != 2:
-        bad.append('career: overlay applied or DBO_SRC != 2')
+    if result(L4, len(team)) != want[0] or v(L4, 'DBO_SRC').value != 1 or opens() - o0 != 1:
+        bad.append('career before db_new: not the main file, or read again')
+    v(L4, 'DBO_SRC').value = 2                                  # (db_load of an old .CAR: its own copy, none)
+    v(L4, 'DBO_N', ctypes.c_uint16).value = 0
+    setup_team()
+    L4.db_ovl()
+    if result(L4, len(team))[0] != team:
+        bad.append('career with its own copy empty: overlay applied')
     open('DBEDIT.EDT', 'wb').write(ovl)
     v(L4, 'GAMETYPE', ctypes.c_uint16).value = 0                # back outside: the file again
     setup_team()
@@ -151,8 +163,52 @@ def _run():
     L4.db_ovl()
     if result(L4, len(team)) != D.apply(team, 0, D.read(ovl2)[1]):
         bad.append('after SAVE (DBO_SRC 0): the new file not applied')
+    # step 3b, the career sidecar
+    L = L4
+    item = lambda: bytes(ctypes.string_at(ctypes.addressof(v(L, 'DBO_ITEM')), 6))
+    setsel = lambda nm: ctypes.memmove(ctypes.addressof(v(L, 'SELNAME', ctypes.c_char)), nm + b'\0', len(nm) + 1)
+    open('DBEDIT.EDT', 'wb').write(ovl)
+    v(L, 'GAMETYPE', ctypes.c_uint16).value = 4
+    L.db_new()
+    if item() != struct.pack('<HI', len(es), struct.unpack_from('<I', ovl, 12)[0]):
+        bad.append(f'db_new: item {item().hex()}')
+    os.makedirs('SV', exist_ok=True)
+    for nm, side in ((b'CARRIERA.CAR', 'CARRIERA.DBE'), (b'SV\\X.CAR'.replace(b'\\', b'/'), 'SV/X.DBE'), (b'NOEXT', 'NOEXT.DBE')):
+        setsel(nm)
+        L.db_save()
+        if not os.path.exists(side) or open(side, 'rb').read() != ovl or rc() != 0:
+            bad.append(f'db_save {nm}: {side} missing / differs (rc {rc()})')
+    setsel(b'CARRIERA.CAR')
+    open('DBEDIT.EDT', 'wb').write(ovl2)                       # (the main file changed: the career keeps its copy)
+    v(L, 'DBO_SRC').value = 0
+    L.db_load()
+    setup_team()
+    L.db_ovl()
+    if result(L, len(team)) != want[0] or rc() != 0:
+        bad.append(f'db_load: the sidecar not applied in the career (rc {rc()})')
+    keep = item()
+    ctypes.memset(ctypes.addressof(v(L, 'DBO_ITEM')), 0, 6)    # an old .CAR (no item): none
+    L.db_load()
+    setup_team()
+    L.db_ovl()
+    if result(L, len(team))[0] != team:
+        bad.append('item n 0: overlay applied')
+    ctypes.memmove(ctypes.addressof(v(L, 'DBO_ITEM')), keep, 6)
+    os.rename('CARRIERA.DBE', 'CARRIERA.BAK')                  # red twin: the sidecar missing
+    L.db_load()
+    setup_team()
+    L.db_ovl()
+    if result(L, len(team))[0] != team or rc() != -2:
+        bad.append(f'sidecar missing: overlay applied or rc {rc()}')
+    open('CARRIERA.DBE', 'wb').write(ovl2)                     # red twin: another valid file != the item
+    L.db_load()
+    setup_team()
+    L.db_ovl()
+    if result(L, len(team))[0] != team or rc() != 12:
+        bad.append(f'sidecar != item: overlay applied or rc {rc()}')
     if bad:
         return False, '; '.join(bad)
     return True, ('team<101 -> world 0, tmw5 -> world 1, team>=101 base 5 -> world 1, base 4 (1984-85) -> none (red twin), '
                   'raw / kc_probe / N=0 untouched; C == dbedit.apply, guard misses counted; loader: no file -2, hash / too long '
-                  'refused, read once, career -> none, re-read after it and after SAVE')
+                  'refused, read once, new career picker -> the file, a career with an empty copy -> none, re-read after it and after SAVE; sidecar: new / save (3 names) / load '
+                  'round trip, the copy wins over a changed DBEDIT.EDT, old .CAR none, red twins missing -2 / != item 12')

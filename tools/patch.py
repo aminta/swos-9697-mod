@@ -436,6 +436,10 @@ def patch_exe(src, dst, remap, lang='it'):
     import dbedx                                       # 4.3 DATABASE editor's db_ovl (DBEDIT=1 only): obj4 DBED band
     if dbedx.on():
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.DBED_END // 0x1000))
+        engine.save_item('DB', dbedx.DB_ITEM)          # (step 3b: n + FNV of the career's <save>.DBE; paid by SEL_ROOM,
+        engine.after_new('db_new')                     #  bigtables.room_items; the addresses bound by dbedx.patch,
+        engine.before_save('db_save')                  #  trailer.late)
+        engine.after_load('db_load')
     import s7swap
     if s7swap.on():                                    # 4.2 S7: s7_load reads the two league files (the file layer)
         swe.SWEFILE = True

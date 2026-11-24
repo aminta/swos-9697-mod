@@ -151,6 +151,11 @@ int swe_recover(const char *name);      /* swefile.c (the engine's file layer, o
 int swe_fopen_r(const char *name);
 int swe_fread(int h, void *buf, unsigned int n);
 int swe_fclose(int h);
+int swe_save_atomic(const char *name, const void *buf, unsigned int len);
+extern uint8_t DBO_ITEM[6];             /* the career's EN item 'DB' (section 11): u16 n + u32 FNV of the sidecar's entries */
+extern char SELNAME[];                  /* the game's g_selectedFilename: the .CAR saved / loaded (devname.py's AddExtension) */
+#define DBO_E_ITEM 12                   /* (step 3b) the sidecar read but its n / FNV != the .CAR's 'DB' item */
+#define DBO_E_RB 13                     /* (step 3b) the sidecar written but its read-back differs (the overlay kept in memory) */
 extern uint8_t TEAMBUF[];               /* teamFileBuffer */
 extern uint8_t TEAMNAME[];              /* "data/team.nnn" (careerworld w_ns_stem rewrites +5..+8: tmwN) */
 #ifdef DBO_WTPHYS
@@ -176,14 +181,13 @@ static uint32_t dbo_world(void)
 
 /* section 14 step 3: DBEDIT.EDT -> DBO_BUF (swe_recover first: a cut editor SAVE); refused / missing -> DBO_N 0 + DBO_RC.
    One byte past the file's room = too long (E_FLEN, as dbedit.read on the whole file). */
-static void dbo_load_main(void)
+static void dbo_load(const char *name)
 {
     int h, n, more;
     uint8_t extra;
-    DBO_SRC = 1;
     DBO_N = 0;
-    swe_recover("DBEDIT.EDT");
-    h = swe_fopen_r("DBEDIT.EDT");
+    swe_recover(name);
+    h = swe_fopen_r(name);
     if (h < 0) {
         DBO_RC = h;
         return;
@@ -196,20 +200,110 @@ static void dbo_load_main(void)
         DBO_N = (uint16_t)u16le(DBO_BUF + 6);
 }
 
+static void dbo_load_main(void)
+{
+    DBO_SRC = 1;
+    dbo_load("DBEDIT.EDT");
+}
+
+/* ---- step 3b: the career's copy, a sidecar <save>.DBE beside the .CAR (section 11) ----
+   new career (engine.after_new, before its first team read): DBEDIT.EDT read again, the item = its n + FNV;
+   save (engine.before_save, g_selectedFilename = the .CAR): a non-empty copy written (swe_save_atomic) and read back;
+   load (engine.after_load, the items read: an old .CAR = n 0): n 0 -> none; else the sidecar, n + FNV == the item. */
+static void dbo_sidename(char *out)
+{
+    uint32_t k = 0, dot = 0xFFFFFFFFu;
+    while (SELNAME[k] && k < 72) {
+        out[k] = SELNAME[k];
+        if (SELNAME[k] == '.')
+            dot = k;
+        else if (SELNAME[k] == '\\' || SELNAME[k] == ':')
+            dot = 0xFFFFFFFFu;
+        k++;
+    }
+    if (dot != 0xFFFFFFFFu)
+        k = dot;
+    out[k] = '.';
+    out[k + 1] = 'D';
+    out[k + 2] = 'B';
+    out[k + 3] = 'E';
+    out[k + 4] = 0;
+}
+
+static void dbo_item_set(void)
+{
+    uint32_t n = DBO_N, h = n ? u32le(DBO_BUF + 12) : 0;
+    DBO_ITEM[0] = (uint8_t)n;
+    DBO_ITEM[1] = (uint8_t)(n >> 8);
+    DBO_ITEM[2] = (uint8_t)h;
+    DBO_ITEM[3] = (uint8_t)(h >> 8);
+    DBO_ITEM[4] = (uint8_t)(h >> 16);
+    DBO_ITEM[5] = (uint8_t)(h >> 24);
+}
+
+void db_new(void)
+{
+    dbo_load_main();
+    DBO_SRC = 2;
+    dbo_item_set();
+}
+
+void db_save(void)
+{
+    char nm[80];
+    uint8_t chunk[64];
+    uint32_t len, got = 0, hash = 0x811C9DC5u;
+    int h, n;
+    if (DBO_SRC != 2 || !DBO_N)             /* (no copy in memory: the item as the load / the new career left it) */
+        return;
+    dbo_item_set();
+    len = DBO_HDR + DBO_N * DBO_ENT;
+    dbo_sidename(nm);
+    if (swe_save_atomic(nm, DBO_BUF, len) < 0) {
+        DBO_RC = DBO_E_RB;
+        return;
+    }
+    h = swe_fopen_r(nm);                    /* the read-back (Q6): the whole file's length + its entries' FNV */
+    if (h >= 0) {
+        while ((n = swe_fread(h, chunk, sizeof chunk)) > 0) {
+            uint32_t a = got < DBO_HDR ? DBO_HDR - got : 0;
+            if (a < (uint32_t)n)
+                hash = dbo_fnv(chunk + a, (uint32_t)n - a, hash);
+            got += (uint32_t)n;
+        }
+        swe_fclose(h);
+    }
+    if (h < 0 || got != len || hash != u32le(DBO_BUF + 12))
+        DBO_RC = DBO_E_RB;
+}
+
+void db_load(void)
+{
+    char nm[80];
+    uint32_t n = u16le(DBO_ITEM);
+    DBO_SRC = 2;
+    DBO_N = 0;
+    if (!n)
+        return;
+    dbo_sidename(nm);
+    dbo_load(nm);
+    if (DBO_N && (DBO_N != n || u32le(DBO_BUF + 12) != u32le(DBO_ITEM + 2))) {
+        DBO_N = 0;
+        DBO_RC = DBO_E_ITEM;
+    }
+}
+
 void db_ovl(void)
 {
     uint32_t w, cnt, r, src;
     if (DBO_RAW || DBO_KCPROBE)
         return;
-    src = GAMETYPE == 4 ? 2 : 1;            /* a career reads its own copy only (section 11); else the main-menu file */
-    if (src != DBO_SRC) {
-        if (src == 1)
-            dbo_load_main();
-        else {
-            DBO_SRC = 2;                    /* (step 3b: the .DBE sidecar; until then no overlay in careers) */
-            DBO_N = 0;
-        }
-    }
+    /* a career reads its own copy once db_new / db_load put it in DBO_BUF (DBO_SRC 2, section 11); before that - a new
+       career's club picker, whose record careerTeam takes BEFORE engine.after_new runs (harness dbedit_career) - and
+       outside a career: the main-menu file (the same bytes db_new then takes) */
+    src = GAMETYPE == 4 && DBO_SRC == 2 ? 2 : 1;
+    if (src != DBO_SRC)
+        dbo_load_main();
     if (!DBO_N)
         return;
     w = dbo_world();

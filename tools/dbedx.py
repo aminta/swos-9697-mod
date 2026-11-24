@@ -13,9 +13,10 @@ import re
 import struct
 
 BUF_SZ = 16 + 384 * 44                  # DBO_BUF: header + cap 384 entries (MC 23/11)
+DB_ITEM = 6                             # the career's EN item 'DB' (step 3b): u16 n + u32 FNV of the .DBE
 FLOOR = 512                             # DBED band: bytes left at link (MC 23/11)
 LABELS = {}
-ROOTS = ('db_ovl_hook', 'dbo_read', 'dbo_apply_rec')
+ROOTS = ('db_ovl_hook', 'dbo_read', 'dbo_apply_rec', 'db_new', 'db_save', 'db_load')
 
 
 def on():
@@ -40,13 +41,15 @@ def patch(p, swe_labels):
     k = d2.find(b'data/team.nnn\0')
     assert k > 0 and d2.find(b'data/team.nnn\0', k + 1) < 0, 'dbedx: data/team.nnn'
     ext = {'DBO_PREV': p.call_target(1, call), 'TEAMBUF': teambuf, 'TEAMNAME': (2, k)}
-    for n in ('DBO_BUF', 'DBO_N', 'DBO_MISS', 'DBO_RAW', 'DBO_KCPROBE', 'DBO_SRC', 'DBO_RC'):
+    for n in ('DBO_BUF', 'DBO_N', 'DBO_MISS', 'DBO_RAW', 'DBO_KCPROBE', 'DBO_SRC', 'DBO_RC', 'DBO_ITEM'):
         ext[n] = swe_labels[n]
     import split
     import swefile
     ext['GAMETYPE'] = split.sites(p)['GAMETYPE']
-    for n in ('swe_recover', 'swe_fopen_r', 'swe_fread', 'swe_fclose'):          # (step 3: the loader, the file layer's one copy)
+    for n in ('swe_recover', 'swe_fopen_r', 'swe_fread', 'swe_fclose', 'swe_save_atomic'):   # (the file layer's one copy)
         ext[n] = swefile.LABELS[n]
+    import devname                                     # (step 3b: g_selectedFilename, the .CAR saved / loaded; devname.patch
+    ext['SELNAME'] = devname.SITES['SELNAME']          #  runs first and rewrites AddExtension)
     flags = ['-Oz', '-fno-zero-initialized-in-bss', '-DDBO_EXE', f'-DDBO_BUF_SZ={BUF_SZ}']
     if 'WTPHYS' in careerworld.LABELS and mkseason.worlds():
         ext['WTPHYS'] = (1, careerworld.LABELS['WTPHYS'])
@@ -58,6 +61,10 @@ def patch(p, swe_labels):
     if p.rel_target(1, call + 1):
         p.remove(1, call + 1)
     p.branch(1, call, 0xE8, *syms['db_ovl_hook'][:2], n=5)
+    import engine
+    for n in ('db_new', 'db_save', 'db_load'):
+        engine.CALL_AT[n] = syms[n][:2]
+    engine.ITEM_AT['DB'] = swe_labels['DBO_ITEM']
     LABELS.clear()
     LABELS.update(syms)
     LABELS['ext'] = ext

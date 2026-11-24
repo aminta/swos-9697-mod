@@ -380,3 +380,134 @@ def test_dbsc_pids():
     return True, (f'World 2026-27 club: {len(edited)} edited slots -> their PIDMAP pids (NOBORN taken off, '
                   f'{locs.count(0xFFFFFF)} retired skipped), header lineage / pver = PIDMAP\'s; red twins: 1996-97 club, no '
                   f'PIDMAP, world-4 PIDMAP -> pid none, lineage 0')
+
+
+def test_dbsc_io():
+    """EXPORT / IMPORT REPLACE / MERGE (dbsc-export.md): C (dbs_export / dbs_import) == a Python model on 300 random
+    pairs (current DBEDIT.EDT x an imported NAME.EDT of format 1 / 2 / 3): REPLACE = the file's entries + lineage; MERGE
+    = per key, the file wins, lineage = the current file's (the file's when the current is empty); DBEDIT.EDT written ==
+    DBO_BUF. Refusals leave DBO_BUF + DBEDIT.EDT byte-identical: each crafted bad file (magic, format 4, pad, length,
+    count, hash, order, mask, one byte too long), the editor's own name (DBEDIT.EDT), a MERGE past 2048 (-11, refused
+    whole); EXPORT: the bytes == DBO_BUF, DBEDIT refused (-2), a refused DBEDIT.EDT (dbs_bad) -> -1."""
+    r = random.Random(2411)
+    L = _lib(5)
+    for fn in ('dbs_export', 'dbs_import', 'dbs_load'):
+        getattr(L, fn).restype = ctypes.c_int32
+    sel = (ctypes.c_char * 80).in_dll(L, 'SELNAME')
+    buf = (ctypes.c_uint8 * 90136).in_dll(L, 'DBO_BUF')
+    N = lambda: ctypes.c_uint16.in_dll(L, 'DBO_N').value          # noqa: E731
+
+    def ents(n, pool=None):
+        es, seen = [], set()
+        while len(es) < n:
+            e = dict(world=r.randrange(2), file=r.choice(pool or [r.randrange(256)]), ordinal=r.randrange(6),
+                     slot=r.randrange(16), pid=r.choice([D.NONE_PID, r.randrange(1 << 32)]), guard=r.randrange(1 << 32),
+                     mask=r.choice([1, 2, 3, 4, 7]), name=b'AB', skills=bytes(r.randrange(256) for _ in range(4)),
+                     price=r.randrange(256), pos=0)
+            if e['mask'] & 4:
+                e['pos'] = r.randrange(1, 8)
+            if D.key(e) not in seen:
+                seen.add(D.key(e))
+                es.append(e)
+        return es
+
+    def old(f3, fmt):
+        body = f3[D.HDR:]
+        return b'DBOV' + struct.pack('<HHII', fmt, len(body) // D.ENT, D.HDR12 + len(body), D.fnv(body)) + body
+
+    def setup(cur):
+        open('DBEDIT.EDT', 'wb').write(cur)
+        rc = L.dbs_load()
+        return rc
+
+    d = tempfile.mkdtemp(prefix='dbio')
+    cwd = os.getcwd()
+    bad, stats = [], [0, 0, 0]
+    try:
+        os.chdir(d)
+        for it in range(300):
+            pool = [r.randrange(256) for _ in range(3)]
+            cur_e = ents(r.randrange(0, 30), pool)
+            cur = D.pack(cur_e, lineage=r.choice([0, 0x11]), pver=r.choice([0, 2]))
+            imp_e = [dict(e) for e in ents(r.randrange(0, 30), pool)]
+            fmt = r.choice([1, 2, 3, 3])
+            if fmt == 1:
+                imp_e = [dict(e, mask=e['mask'] & 3 or 1, pos=0) for e in imp_e]
+            imp3 = D.pack(imp_e, lineage=0x22, pver=5)
+            imp = imp3 if fmt == 3 else old(imp3, fmt)
+            open('MYDB.EDT', 'wb').write(imp)
+            merge = it % 2
+            setup(cur)
+            sel.value = b'MYDB.EDT'
+            rc = L.dbs_import(merge)
+            if merge:
+                m = {D.key(e): e for e in cur_e}
+                m.update({D.key(e): e for e in imp_e})
+                lv = D.lineage(cur) if cur_e else ((0x22, 5) if fmt == 3 else (0, 0))
+                want = D.pack(list(m.values()), *lv)
+            else:
+                want = D.pack(imp_e, *((0x22, 5) if fmt == 3 else (0, 0)))
+            disk = open('DBEDIT.EDT', 'rb').read()
+            if rc != 0 or disk != want or bytes(buf[:len(want)]) != want or N() != (len(want) - D.HDR) // D.ENT:
+                bad.append(f'it {it} merge {merge} fmt {fmt}: rc {rc} disk ok {disk == want} buf ok {bytes(buf[:len(want)]) == want}')
+                break
+            stats[merge] += 1
+        # refusals: DBO_BUF + DBEDIT.EDT untouched
+        cur = D.pack(ents(20, [7, 8]))
+        good = D.pack(ents(5, [7, 9]))
+        crafted = {'magic': b'XBOV' + good[4:], 'format 4': good[:4] + b'\4' + good[5:], 'pad': good[:22] + b'\1' + good[23:],
+                   'length': good[:8] + struct.pack('<I', len(good) + 44) + good[12:], 'count': good[:6] + b'\x09' + good[7:],
+                   'hash': good[:-1] + bytes([good[-1] ^ 1]), 'too long': good + b'\0',
+                   'order': _swap(good), 'mask': _mask0(good)}
+        for tag, f in crafted.items():
+            for merge in (0, 1):
+                setup(cur)
+                before = bytes(buf[:len(cur)])
+                open('MYDB.EDT', 'wb').write(f)
+                sel.value = b'MYDB.EDT'
+                rc = L.dbs_import(merge)
+                if rc != -1 or open('DBEDIT.EDT', 'rb').read() != cur or bytes(buf[:len(cur)]) != before or N() != 20:
+                    bad.append(f'{tag} merge {merge}: rc {rc}')
+            stats[2] += 1
+        setup(cur)
+        sel.value = b'DBEDIT.EDT'
+        if L.dbs_import(0) != -2 or L.dbs_export() != -2:
+            bad.append('own name not refused')
+        big = D.pack(ents(2040, list(range(30, 60))))
+        setup(big)
+        open('MYDB.EDT', 'wb').write(D.pack(ents(20, list(range(100, 110)))))
+        sel.value = b'MYDB.EDT'
+        rc = L.dbs_import(1)
+        if rc != -11 or open('DBEDIT.EDT', 'rb').read() != big or N() != 2040:
+            bad.append(f'merge over the cap: rc {rc} n {N()}')
+        setup(cur)
+        sel.value = b'OUT.EDT'
+        rc = L.dbs_export()
+        if rc != 0 or open('OUT.EDT', 'rb').read() != cur:
+            bad.append(f'export: rc {rc}')
+        open('DBEDIT.EDT', 'wb').write(b'JUNKJUNKJUNKJUNKJUNK')
+        L.dbs_load()
+        if L.dbs_export() != -1:
+            bad.append('export of a refused DBEDIT.EDT not refused')
+    finally:
+        os.chdir(cwd)
+    if bad:
+        return False, '; '.join(bad)
+    return True, (f'{stats[0]} REPLACE + {stats[1]} MERGE (formats 1/2/3): DBEDIT.EDT == DBO_BUF == the Python model; '
+                  f'{stats[2]} bad files x REPLACE/MERGE refused, nothing changed; own name -2; MERGE past 2048 -11; '
+                  f'EXPORT == DBO_BUF, refused DBEDIT.EDT -> -1')
+
+
+def _swap(f):
+    b = bytearray(f)
+    H = D.HDR
+    b[H:H + 44], b[H + 44:H + 88] = b[H + 44:H + 88], b[H:H + 44]
+    struct.pack_into('<I', b, 12, D.fnv(bytes(b[H:])))
+    return bytes(b)
+
+
+def _mask0(f):
+    b = bytearray(f)
+    b[D.HDR + 12] = 0
+    struct.pack_into('<I', b, 12, D.fnv(bytes(b[D.HDR:])))
+    return bytes(b)

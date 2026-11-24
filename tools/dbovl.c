@@ -43,6 +43,27 @@ uint32_t dbo_guard(const uint8_t *pl)
     return dbo_fnv(pl + 3, 22, dbo_fnv(pl, 1, 0x811C9DC5u));
 }
 
+/* one entry's checks (dbedit.read's per-entry order): k = its index, *prev = the previous key (set here). -> 0 or the code.
+   (4.3 DBSC import streams a file through it: dbsc.c dbs_import) */
+int dbo_entchk(const uint8_t *e, uint32_t fmt, uint32_t k, uint32_t *prev)
+{
+    uint32_t key = (uint32_t)e[0] << 24 | (uint32_t)e[1] << 16 | (uint32_t)e[2] << 8 | e[3];
+    if (k && key <= *prev)
+        return DBO_E_ORDER;
+    if (e[0] > 1)
+        return DBO_E_WORLD;
+    if (e[3] >= DBO_NPL)
+        return DBO_E_SLOT;
+#ifndef DBO_NOPAD
+    if (!e[12] || e[12] > 7 || e[35] || e[42] || e[43] || (e[12] & 4 ? fmt == 1 || !e[41] || e[41] > 7 : e[41] != 0))
+#else
+    if (!e[12] || e[12] > 7)          /* (test_dbovl's red twin only) */
+#endif
+        return DBO_E_MASK;
+    *prev = key;
+    return DBO_OK;
+}
+
 /* -> DBO_OK or the first refusal, in dbedit.read's order; never a partial overlay */
 int dbo_read(const uint8_t *d, uint32_t len)
 {
@@ -69,21 +90,9 @@ int dbo_read(const uint8_t *d, uint32_t len)
     if (dbo_fnv(d + hdr, len - hdr, 0x811C9DC5u) != u32le(d + 12))
         return DBO_E_HASH;
     for (k = 0; k < n; k++) {
-        const uint8_t *e = d + hdr + k * DBO_ENT;
-        uint32_t key = (uint32_t)e[0] << 24 | (uint32_t)e[1] << 16 | (uint32_t)e[2] << 8 | e[3];
-        if (k && key <= prev)
-            return DBO_E_ORDER;
-        if (e[0] > 1)
-            return DBO_E_WORLD;
-        if (e[3] >= DBO_NPL)
-            return DBO_E_SLOT;
-#ifndef DBO_NOPAD
-        if (!e[12] || e[12] > 7 || e[35] || e[42] || e[43] || (e[12] & 4 ? fmt == 1 || !e[41] || e[41] > 7 : e[41] != 0))
-#else
-        if (!e[12] || e[12] > 7)          /* (test_dbovl's red twin only) */
-#endif
-            return DBO_E_MASK;
-        prev = key;
+        int rc = dbo_entchk(d + hdr + k * DBO_ENT, fmt, k, &prev);
+        if (rc)
+            return rc;
     }
     return DBO_OK;
 }

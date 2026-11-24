@@ -252,3 +252,164 @@ uint32_t dbs_posnext(uint8_t *pl, uint32_t row)
     p[26] = (uint8_t)((p[26] & 0x1F) | n << 5);
     return n | out;
 }
+
+/* ---- EXPORT / IMPORT (REPLACE + MERGE), dbsc-export.md: the game's file dialogs put the name in g_selectedFilename ---- */
+extern char SELNAME[];                  /* the game's g_selectedFilename (devname.py's AddExtension wrote NAME.EDT) */
+int dbo_entchk(const uint8_t *e, uint32_t fmt, uint32_t k, uint32_t *prev);
+uint32_t dbo_norm(uint8_t *d, uint32_t len);
+
+static uint32_t dbs_u32(const uint8_t *p)
+{
+    return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+}
+
+static uint32_t dbs_key(const uint8_t *e)
+{
+    return (uint32_t)e[0] << 24 | (uint32_t)e[1] << 16 | (uint32_t)e[2] << 8 | e[3];
+}
+
+/* the chosen name's stem == DBEDIT (the editor's own file: never a target nor a source) */
+static int dbs_own(void)
+{
+    static const char own[] = "DBEDIT.";
+    uint32_t k, b = 0;
+    for (k = 0; SELNAME[k]; k++)
+        if (SELNAME[k] == '\\' || SELNAME[k] == ':' || SELNAME[k] == '/')
+            b = k + 1;
+    for (k = 0; own[k]; k++)
+        if ((SELNAME[b + k] & 0xDF) != (own[k] & 0xDF) && !(own[k] == '.' && SELNAME[b + k] == '.'))
+            return 0;
+    return 1;
+}
+
+/* EXPORT: DBO_BUF (DBEDIT.EDT as read at the menu) to the chosen NAME.EDT, atomic + read back. -> 0, -1 (DBEDIT.EDT
+   was refused: nothing valid to export), -2 (the editor's own name), -3 (the write / read-back failed) */
+int32_t dbs_export(void)
+{
+    if (dbs_bad)
+        return -1;
+    if (dbs_own())
+        return -2;
+    return dbo_save_rb(SELNAME) ? -3 : 0;
+}
+
+/* (pass A) the file's header -> fmt, n (or -1); the body's first byte is next */
+static int32_t dbs_hdr(int h, uint8_t *hd, uint32_t *fmt, uint32_t *n)
+{
+    uint32_t hdr;
+    if (swe_fread(h, hd, 16) != 16 || hd[0] != 'D' || hd[1] != 'B' || hd[2] != 'O' || hd[3] != 'V')
+        return -1;
+    *fmt = hd[4] | (uint32_t)hd[5] << 8;
+    if (*fmt < 1 || *fmt > 3)
+        return -1;
+    hdr = *fmt == 3 ? E_HDR : 16;
+    if (hdr > 16 && (swe_fread(h, hd + 16, hdr - 16) != (int)(hdr - 16) || hd[22] || hd[23]))
+        return -1;
+    *n = hd[6] | (uint32_t)hd[7] << 8;
+    if (*n > E_CAP || dbs_u32(hd + 8) != hdr + *n * E_SZ)
+        return -1;
+    return 0;
+}
+
+/* the entry with e's key among DBO_BUF's first n -> 1 */
+static int dbs_has(const uint8_t *e, uint32_t n)
+{
+    uint32_t a = 0, b = n, key = dbs_key(e);
+    while (a < b) {
+        uint32_t m = (a + b) >> 1, km = dbs_key(DBO_BUF + E_HDR + m * E_SZ);
+        if (km == key)
+            return 1;
+        if (km < key)
+            a = m + 1;
+        else
+            b = m;
+    }
+    return 0;
+}
+
+static void dbs_cpy(uint8_t *d, const uint8_t *s, uint32_t n)
+{
+    while (n--)
+        *d++ = *s++;
+}
+
+/* IMPORT (merge 0: REPLACE) / MERGE (1: the file wins on the same key) of the chosen NAME.EDT into DBO_BUF, then
+   DBEDIT.EDT written (dbs_save). Pass A reads the whole file (header, every entry's checks, FNV, the size) and, for a
+   MERGE, counts the new keys - any refusal leaves DBO_BUF + DBEDIT.EDT as they are. -> 0, -1 not valid, -2 the editor's
+   own file, -11 a MERGE over the cap, 13 DBEDIT.EDT's write failed (the overlay kept in memory). */
+int32_t dbs_import(uint32_t merge)
+{
+    uint8_t hd[24], e[44];
+    uint32_t fmt, n, k, prev = 0, h = 0x811C9DC5u, nn = 0, n1 = DBO_N, t, i, o;
+    int f;
+    if (dbs_own())
+        return -2;
+    if ((f = swe_fopen_r(SELNAME)) < 0)
+        return -1;
+    if (dbs_hdr(f, hd, &fmt, &n) < 0) {
+        swe_fclose(f);
+        return -1;
+    }
+    for (k = 0; k < n; k++) {
+        if (swe_fread(f, e, E_SZ) != E_SZ || dbo_entchk(e, fmt, k, &prev)) {
+            swe_fclose(f);
+            return -1;
+        }
+        h = dbo_fnv(e, E_SZ, h);
+        nn += !(merge && dbs_has(e, n1));
+    }
+    k = swe_fread(f, e, 1) != 0;            /* (one byte past the length: too long) */
+    swe_fclose(f);
+    if (k || h != dbs_u32(hd + 12))
+        return -1;
+    if (merge && n1 + nn > E_CAP)
+        return -11;
+    if ((f = swe_fopen_r(SELNAME)) < 0 || dbs_hdr(f, hd, &fmt, &n) < 0)
+        goto lost;
+    t = E_CAP - n1;                          /* MERGE: the current entries to the buffer's tail, merged forward */
+    if (merge) {
+        for (k = n1 * E_SZ; k--;)
+            DBO_BUF[E_HDR + t * E_SZ + k] = DBO_BUF[E_HDR + k];
+    } else {
+        n1 = 0;
+        for (k = 16; k < E_HDR; k++)         /* (REPLACE: the file's lineage / pver; formats 1 / 2: none) */
+            DBO_BUF[k] = fmt == 3 ? hd[k] : 0;
+    }
+    if (merge && !DBO_N)
+        for (k = 16; k < E_HDR; k++)         /* (MERGE into nothing: the file's lineage; else the current one's) */
+            DBO_BUF[k] = fmt == 3 ? hd[k] : 0;
+    for (k = 0, i = t, o = 0; k < n; k++) {
+        if (swe_fread(f, e, E_SZ) != E_SZ)
+            goto lost;
+        for (; i < t + n1 && dbs_key(DBO_BUF + E_HDR + i * E_SZ) < dbs_key(e); i++, o++)
+            dbs_cpy(DBO_BUF + E_HDR + o * E_SZ, DBO_BUF + E_HDR + i * E_SZ, E_SZ);
+        if (i < t + n1 && dbs_key(DBO_BUF + E_HDR + i * E_SZ) == dbs_key(e))
+            i++;
+        dbs_cpy(DBO_BUF + E_HDR + o++ * E_SZ, e, E_SZ);
+    }
+    for (; i < t + n1; i++, o++)
+        dbs_cpy(DBO_BUF + E_HDR + o * E_SZ, DBO_BUF + E_HDR + i * E_SZ, E_SZ);
+    swe_fclose(f);
+    k = E_HDR + o * E_SZ;
+    h = dbo_fnv(DBO_BUF + E_HDR, k - E_HDR, 0x811C9DC5u);
+    DBO_BUF[0] = 'D';
+    DBO_BUF[1] = 'B';
+    DBO_BUF[2] = 'O';
+    DBO_BUF[3] = 'V';
+    DBO_BUF[4] = 3;
+    DBO_BUF[5] = 0;
+    DBO_BUF[6] = (uint8_t)o;
+    DBO_BUF[7] = (uint8_t)(o >> 8);
+    for (i = 0; i < 4; i++) {
+        DBO_BUF[8 + i] = (uint8_t)(k >> 8 * i);
+        DBO_BUF[12 + i] = (uint8_t)(h >> 8 * i);
+    }
+    DBO_N = (uint16_t)o;
+    dbs_chg = 1;
+    return dbs_save();
+lost:                                       /* (the file changed between the passes: DBO_BUF back from DBEDIT.EDT) */
+    if (f >= 0)
+        swe_fclose(f);
+    dbs_load();
+    return -1;
+}

@@ -24,7 +24,6 @@ REFERENCE = {'REL40rc2': 'test_kits: golden 4.0 kit output (owner: write the rea
              'REL42i70': 'test_frdata: golden - the committed tools/frdata tables were generated from this build (Motore)'}
 # NOT valid references (MC 17/11): they must follow the current build; the owner converts them, then this entry goes
 PENDING = {'RELpr5': 'test_practice REF (Difficolta: stale for today\'s PRACTICE band, e1f9ce9)',
-           'REL42i53': 'test_practice off-sites / RBAR REF (Difficolta: stale, e1f9ce9; ask which old-vs-new pair it needs)',
            'REL42strmap-ht': 'test_strmap: rebuilt per tip by the gate script; goes into mkfixtures (Shaved)'}
 
 

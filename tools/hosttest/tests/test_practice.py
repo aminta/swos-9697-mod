@@ -129,8 +129,8 @@ def test_practice_off():
 
 REF = os.environ.get('HT_PRACTICE_REF') or os.path.join(HOME, 'swos-mod', 'c', 'RELpr5', 'SWOS', 'ITALIAN.EXE')
 # (15/11 pr_rbar's reference: an exe with step 3's sites but not the score bar hook - 42-int 1856968's release build)
-REF_RBAR = os.environ.get('HT_PRACTICE_RBAR_REF') or os.path.join(HOME, 'swos-mod', 'c', 'REL42i53', 'SWOS',
-                                                                    'ITALIAN.EXE')
+REF_RBAR = os.environ.get('HT_PRACTICE_RBAR_REF') or os.path.join(HOME, 'swos-mod', 'internal', 'hosttest', 'refs',
+                                                                    'REL42i53-ITALIAN.EXE')   # (c/REL42i53 archived: this one exe kept)
 
 
 def _run_site(exe, site, n, skip, kind=None):

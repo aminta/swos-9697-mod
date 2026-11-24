@@ -335,13 +335,14 @@ def _shirt_numbers(data):
 
 
 def _xtra_cap(q, r):
-    """An extra player (XTRA.nnn) no better than the weakest of his club's 16 (Davide 2026-10-16: the managed club
-    must not be favoured): goalkeeper price <= the lowest keeper price of the record; outfield skill sum and price
-    <= the lowest outfield price of the record (skills scaled down in proportion, key-skill marks kept; price = sum)."""
+    """An extra player (XTRA.nnn) no better than the MEDIAN of his club's 16 (Davide 2026-10-16: the managed club
+    must not be favoured; 4.3, Davide 23/11: the median, not the weakest - good players outside the 16 stay playable): goalkeeper price <=
+    the median keeper price of the record; outfield skill sum and price <= the median outfield price of the record (skills scaled down in
+    proportion, key-skill marks kept; price = sum). Median = the middle price, the lower of the two middle ones for an even count."""
     ps = [r[76 + j * 38:76 + (j + 1) * 38] for j in range(16)]
     gk = q[26] >> 5 == 0
     same = [p[32] for p in ps if (p[26] >> 5 == 0) == gk] or [p[32] for p in ps]
-    cap = min(same)
+    cap = sorted(same)[(len(same) - 1) // 2]
     if gk:
         q[32] = min(q[32], cap)
         return q

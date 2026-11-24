@@ -291,3 +291,11 @@ with Fable and, where it helps, hand the work to Fable.
     match is scored by the producer; a stage with no instance at the season end (the career club not an entrant, an
     older save) is opened, simulated and closed there. (d) State = the FP item's ML block (v2: 'ML', version 1, 2 x 56 B
     at +36); a new mini-league = a new row (a third instance = +56 B: a new FP item version).
+28. **Extras are capped at the MEDIAN of the club's 16, in three places that must agree** (Davide 23/11, 4.3, recent-arrivals audit; before: the weakest of the 16,
+    Davide 16/10): the world converter's extras (skills: `mkworld_tm.extras`), the price layer (`tmprice.fair_cap`, re-applied after every reorder by `tmprice.recap`) and
+    the pack builder (`mkseason._xtra_cap`, the XTRA files). The median is the middle value of the group (outfield / keepers apart), the LOWER of the two middle ones for an even
+    count; outfield by skill sum AND by price, keepers by price. The 16 themselves: the first 11 places (G RB LB D D RW LW M M A A) by position as before, the last bench places
+    (rows 13-16, not the second keeper) = the most valuable remaining players (`mkworld_tm.pick16`, R-A). Gate: `ra_check.py` on the FINAL snapshot after reallineups / tmprice / cap, never
+    on an intermediate step (the rc5 lesson): extras <= the median by skills and price, the named players (Mac Allister, Foden, Xhaka, Mukiele, Angulo...) in the 16 or within 6 skill
+    points of the club's median; host twin `test_xtra_cap_median`.
+

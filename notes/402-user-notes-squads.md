@@ -1,7 +1,7 @@
 # 4.0.2 user notes: bigger squads and out-of-squad buying (for the Note session)
 
 ## EN
-- **Bigger squads.** In the World 2026-27 career, the club you manage now starts with up to 30 real players (the 16 of its team record plus up to 14 more, the club's next most important players), instead of the 16 plus 10 invented reserves. Computer clubs still play with their 16. The extra players are never better than the weakest of the club's 16, and they are paid like reserves (66%) until they are transferred. The game's squad limit is still 30: a club that starts with 30 players has to sell before it can buy.
+- **Bigger squads.** In the World 2026-27 career, the club you manage now starts with up to 30 real players (the 16 of its team record plus up to 14 more, the club's next most important players), instead of the 16 plus 10 invented reserves. Computer clubs still play with their 16. The extra players are never better than the median of the club's 16 (4.3: before, the weakest), and they are paid like reserves (66%) until they are transferred. The game's squad limit is still 30: a club that starts with 30 players has to sell before it can buy.
 - **Buying from other clubs' extra players.** The national transfer market can now offer players 17-30 of other clubs, with price and wage from the mod's scale. When you buy one he joins your squad and cannot be bought a second time in that career.
 - **Saves.** A career saved with 4.0.2 whose transfer market lists such a player, or in which you have bought one, can only be loaded with 4.0.2 or later (older versions would read the player from the wrong place). Saves from older versions load normally.
 

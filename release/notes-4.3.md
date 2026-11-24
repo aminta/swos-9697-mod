@@ -13,6 +13,8 @@
 
 **4.3, contrasts:** the 4.2 notes said that CPU defenders tackling more often would come in 4.3. That promise is withdrawn: the defenders keep pressing as in 4.2.
 
+**4.3, names with a real joystick:** in 4.2 the stick's directions did nothing while typing a name with a real joystick or pad (MiSTer z486 / ao486, DOSBox with a joystick): only FIRE worked. Now UP / DOWN / LEFT / RIGHT work there too, as on the keyboard arrows.
+
 ## Italiano
 **4.3, forza dei giocatori in MODIFICA SQUADRE (idea di Gianfranco):** ogni giocatore mostra ora il suo valore con le stelle del gioco (quelle delle schermate della rosa in amichevoli e coppe, da mezza stella a cinque). DESTRA sul nome di un giocatore accende le sue stelle: SU / GIÙ lo alzano o abbassano di mezza stella e le sue sette abilità cambiano insieme, quindi gioca davvero meglio o peggio, non costa solo di più. FUOCO sulle stelle accese apre un pannello con le sette abilità una per una (SU / GIÙ scelgono l'abilità, SINISTRA / DESTRA la portano da 0 a 7, le abilità chiave in giallo restano tali); il valore è sempre la somma delle abilità, come nel gioco originale. Un portiere ha invece sette abilità sue (rilancio, rinvio, uscite alte, uno contro uno, presa, tuffo, riflessi): il suo pannello si apre sul valore, GIÙ porta alle abilità. La prima volta che ne cambi una, tutte e sette partono dal suo valore, quindi gioca uguale finché non le sposti; il valore resta quello che hai impostato e, quando ha le sue abilità, SU / GIÙ sulle stelle le spostano tutte e sette di uno. Contano con GAMEPLAY > PORTIERI: DA ABILITA; con DA PREZZO (il valore di partenza) le sue parate dipendono dal valore, come nel gioco originale (rinvii e passaggi seguono le abilità in entrambi i casi, come sempre). INVIO conferma, ESC annulla. Le modifiche si salvano con la squadra come sempre (CUSTOMS.EDT, stesso formato del file). Una squadra personalizzata si può scegliere anche in carriera, quindi una squadra modificata è più forte anche lì.
 
@@ -25,3 +27,5 @@
 **4.3, nomi di amichevoli e spareggi dopo il caricamento di una carriera:** una carriera salvata con un'altra versione, o in un'altra lingua del gioco, poteva mostrare sul calendario un nome sbagliato per un'amichevole estiva o uno spareggio in partita unica dopo il caricamento (qualche lettera di un altro nome, come "AMPEONES" o "GIORN. 1"). Dopo il caricamento il gioco riscrive ora questi nomi nella lingua in cui giochi.
 
 **4.3, contrasti:** le note della 4.2 dicevano che i difensori CPU sarebbero entrati in contrasto più spesso con la 4.3. La promessa è ritirata: i difensori continuano a pressare come nella 4.2.
+
+**4.3, nomi con un joystick vero:** nella 4.2 le direzioni dello stick non facevano nulla mentre si scriveva un nome con un joystick o un pad vero (MiSTer z486 / ao486, DOSBox con un joystick): funzionava solo FUOCO. Ora SU / GIÙ / SINISTRA / DESTRA funzionano anche lì, come le frecce della tastiera.

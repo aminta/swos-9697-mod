@@ -268,18 +268,24 @@ static uint32_t dbs_key(const uint8_t *e)
     return (uint32_t)e[0] << 24 | (uint32_t)e[1] << 16 | (uint32_t)e[2] << 8 | e[3];
 }
 
-/* the chosen name's stem == DBEDIT (the editor's own file: never a target nor a source) */
-static int dbs_own(void)
+/* the chosen name's stem == DBEDIT (the editor's own file) or CUSTOMS (the game's custom teams, CUSTOMS.EDT): never a
+   target nor a source */
+static int dbs_stem(const char *own, uint32_t b)
 {
-    static const char own[] = "DBEDIT.";
-    uint32_t k, b = 0;
-    for (k = 0; SELNAME[k]; k++)
-        if (SELNAME[k] == '\\' || SELNAME[k] == ':' || SELNAME[k] == '/')
-            b = k + 1;
+    uint32_t k;
     for (k = 0; own[k]; k++)
         if ((SELNAME[b + k] & 0xDF) != (own[k] & 0xDF) && !(own[k] == '.' && SELNAME[b + k] == '.'))
             return 0;
     return 1;
+}
+
+static int dbs_own(void)
+{
+    uint32_t k, b = 0;
+    for (k = 0; SELNAME[k]; k++)
+        if (SELNAME[k] == '\\' || SELNAME[k] == ':' || SELNAME[k] == '/')
+            b = k + 1;
+    return dbs_stem("DBEDIT.", b) || dbs_stem("CUSTOMS.", b);
 }
 
 /* EXPORT: DBO_BUF (DBEDIT.EDT as read at the menu) to the chosen NAME.EDT, atomic + read back. -> 0, -1 (DBEDIT.EDT

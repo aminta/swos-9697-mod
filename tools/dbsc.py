@@ -16,7 +16,13 @@ Step 2 - DATABASE (dbs_db): EditCustomTeam's own picker set-up with our header D
 D4 0: clubs + national teams), the game's EditTeamsCallback; ed_db (dbs_ed) 1 while it runs. Its club list = World
 2026-27's when the main menu's world setting is it (dbs_d0, chained ahead of mainbtn's mb_d0 on ChooseTeamsDialog's
 call; the 1996-97 setting and Europe 1984-85 -> the game's 1996-97 list, MC Q1). Exit: ed_db 0, DBO_SRC 0,
-lastLoadedExtNumber 255 (step 5 adds the SAVE / ABORT prompt; until then nothing is written)."""
+lastLoadedExtNumber 255 (step 5 adds the SAVE / ABORT prompt; until then nothing is written).
+
+EXPORT / IMPORT / MERGE (dbsc-export.md): menu entries 5..7 (shown 1 2 3 5 6 7 4); the game's save dialog
+(SelectFileToSaveDialog) / load dialog (GetFilenameAndExtension) with '.EDT', then dbsc.c dbs_export / dbs_import (the
+names DBEDIT and CUSTOMS refused). The dialogs take .EDT through 4 sites (io_sites / io_apply): FindFiles' first-letter
+test (a named extension listed as it is, '*.*' unchanged), the two dialogs' `cmp D1, '.HIL'` (dbs_ext) and the file
+list's description (dbs_dsc: 'DB')."""
 import os
 import re
 import struct
@@ -37,6 +43,20 @@ TEXTS = {                                       # (DATABASE, RESET DATABASE, the
            b'DATENBANK - TEAM WAEHLEN', b'ORIGINAL', b'MINDESTENS 2 PRO REIHE', b'DATENBANK VOLL',
            b'SPEICHERN FEHLGESCHLAGEN', b'SPEICHERN', b'DATENBANK GEAENDERT'),
 }
+IO_TEXTS = {                                    # EXPORT / IMPORT / MERGE (dbsc-export.md): the three buttons, the three
+    'it': (b'ESPORTA', b'IMPORTA', b'UNISCI', b'ESPORTA DATABASE', b'IMPORTA DATABASE', b'UNISCI DATABASE',  # dialogs'
+           b'SOSTITUIRE LE MODIFICHE ATTUALI?', b'UNIRE AL DATABASE ATTUALE?', b'FILE NON VALIDO',     # titles, the two
+           b'NOME RISERVATO'),                                                                        # prompts, the
+    'en': (b'EXPORT', b'IMPORT', b'MERGE', b'EXPORT DATABASE', b'IMPORT DATABASE', b'MERGE DATABASE',  # two errors
+           b'REPLACE THE CURRENT CHANGES?', b'MERGE INTO THE CURRENT DATABASE?', b'INVALID FILE', b'RESERVED NAME'),
+    'fr': (b'EXPORTER', b'IMPORTER', b'FUSIONNER', b'EXPORTER LA BASE', b'IMPORTER UNE BASE', b'FUSIONNER UNE BASE',
+           b'REMPLACER LES MODIFS ACTUELLES?', b'FUSIONNER AVEC LA BASE ACTUELLE?', b'FICHIER INVALIDE',
+           b'NOM RESERVE'),
+    'de': (b'EXPORTIEREN', b'IMPORTIEREN', b'ZUSAMMENFUEHREN', b'DATENBANK EXPORT', b'DATENBANK IMPORT',
+           b'DATENBANK VEREINEN', b'AKTUELLE AENDERUNGEN ERSETZEN?', b'IN AKTUELLE DATENBANK EINFUEGEN?',
+           b'UNGUELTIGE DATEI', b'NAME RESERVIERT'),
+}
+EDT = 0x2E454454                                # '.EDT' as the game's extension dword (MASM order: the '.' on top)
 D0_ASM = r"""
 dbs_d0:                                 ; ChooseTeamsDialog's world choice (mainbtn's mb_d0 call site, chained ahead):
     cmp dword [HDR], DB_HDR             ; the DATABASE picker's club list = World 2026-27's when the main menu's
@@ -54,7 +74,7 @@ dbs_d0:                                 ; ChooseTeamsDialog's world choice (main
 .p: pop eax
 .r: ret
 """
-BX, BW, BY, BDY = 52, 200, 60, 25               # the column (continueAbortMenu's 52..252), first y, step
+BX, BW, BY, BDY = 52, 200, 60, 21               # the column (continueAbortMenu's 52..252), first y, step
 EX, EY, EW = 204, 185, 96                       # ESCI (fmtpage's page menus)
 RX, RW = 144, 68                                # step 3: RESET TEAM = entry 20 widened left (IMPORT: 164, 40; the coach
                                                 # name ends at 142, UNDO starts at 214): a 60-px label + the 8-px margin
@@ -206,8 +226,91 @@ dbs_menu:                               ; EditCustomTeamMenu's `call EditCustomT
     je .db
     cmp al, 3
     je .reset
+    cmp al, 4
+    je .exp
+    cmp al, 5
+    je .imp
+    cmp al, 6
+    je .mrg
 .out:
     ret
+.exp:                                   ; EXPORT: the game's save dialog (.EDT), DBO_BUF (DBEDIT.EDT as read at the
+    mov dword [A0], DB_MK + 2              ; menu) to NAME.EDT, atomic + read back (dbsc.c dbs_export)
+    mov dword [D0], EDT_
+    mov dword [A1], EXP_T
+    call SELSAVE
+    jnz .show
+    pushad
+    push es
+    push ds
+    pop es
+    cld
+    call DBS_EXPORT
+    pop es
+    mov [dbs_rc], eax
+    popad
+    mov eax, [dbs_rc]
+    mov edx, SVF_T
+    cmp eax, -3
+    je .err
+    jmp .chk
+.imp:
+    mov dword [dbs_tb], IMP_TB
+    jmp .io
+.mrg:
+    mov dword [dbs_tb], MRG_TB
+.io:                                    ; IMPORT (REPLACE) / MERGE: the game's load dialog (.EDT), the confirm prompt
+    mov dword [A0], DB_MK + 2              ; (default ABORT), dbsc.c dbs_import (DBEDIT.EDT written; any refusal: the
+    mov dword [D0], EDT_                ; database as it was)
+    mov esi, [dbs_tb]
+    mov eax, [esi]
+    mov [A1], eax
+    call GETFILE
+    jnz .show
+    mov esi, [dbs_tb]
+    mov eax, [esi]
+    mov [A0], eax
+    mov eax, [esi + 4]
+    mov [A1], eax
+    mov eax, [esi + 8]
+    mov [A2], eax
+    mov dword [A3], ABORT_T
+    mov word [D0], 1
+    call DOCAM
+    jnz .show
+    mov esi, [dbs_tb]
+    pushad
+    push es
+    push ds
+    pop es
+    cld
+    push dword [esi + 12]
+    call DBS_IMPORT
+    add esp, 4
+    pop es
+    mov [dbs_rc], eax
+    popad
+    mov byte [DBO_SRC], 0               ; (the overlay read again at the next team read, the team cache too)
+    mov byte [LASTEXT], 255
+    mov eax, [dbs_rc]
+    mov edx, FULL_T
+    cmp eax, -11
+    je .err
+    mov edx, SVF_T
+    cmp eax, 13
+    je .err
+.chk:
+    test eax, eax
+    jz .show
+    mov edx, RSV_T
+    cmp eax, -2
+    je .err
+    mov edx, BADF_T
+.err:
+    mov [ERRTEXT], edx
+    mov dword [A6R], CONTMENU
+    call SHOWMENU
+    jmp .show
 .cust:
     jmp EDITCUST
 .db:
@@ -293,13 +396,14 @@ dbs_init:                               ; onInit: DBEDIT.EDT read; RESET DATABAS
     mov word [D0], 2
     call CALC
     mov esi, [A0]
-    mov al, 3                           ; (DATABASE's down: RESET, or ESCI when hidden)
+    mov al, 3                           ; (DATABASE's down: RESET, or EXPORT when hidden)
+    add al, [dbs_hid]
     add al, [dbs_hid]
     mov [esi + 11], al
-    mov word [D0], 4
+    mov word [D0], 5
     call CALC
     mov esi, [A0]
-    mov al, 3                           ; (ESCI's up: RESET, or DATABASE)
+    mov al, 3                           ; (EXPORT's up: RESET, or DATABASE)
     sub al, [dbs_hid]
     mov [esi + 10], al
     popad
@@ -313,13 +417,38 @@ dbs_c2: mov byte [dbs_go], 2
     jmp SETEXIT
 dbs_c3: mov byte [dbs_go], 3
     jmp SETEXIT
+dbs_c4: mov byte [dbs_go], 4
+    jmp SETEXIT
+dbs_c5: mov byte [dbs_go], 5
+    jmp SETEXIT
+dbs_c6: mov byte [dbs_go], 6
+    jmp SETEXIT
+
+dbs_ext:                                ; the game's load + save dialogs' `cmp D1, '.HIL'` (ZF): '.EDT' listed too
+    mov eax, [D1]                       ; (eax: both callers reload it before any use)
+    cmp eax, 2E4C4948h
+    je .r
+    cmp eax, EDT_
+.r: ret
+
+dbs_dsc:                                ; SelFilesDrawItemDescription's `mov A0, aHigh` (the last description): '.EDT'
+    mov dword [A0], AHIGH               ; -> DB
+    cmp dword [D1], EDT_
+    jne .r
+    mov dword [A0], DB_MK               ; (ED_ASM's 'DB')
+.r: ret
 
 DBS_ED
 dbs_go: db 0
 dbs_ed: db 0                            ; ed_db: 1 while the DATABASE editor runs (steps 3-5 read it)
 dbs_hid: db 0
 align 4
-DBS_MENU:                               ; 0 title, 1 EDIT CUSTOM TEAMS, 2 DATABASE, 3 RESET DATABASE, 4 ESCI
+dbs_rc: dd 0
+dbs_tb: dd 0
+IMP_TB: dd IMP_T, REP_TXT, IMP_L, 0     ; (title, prompt, the continue label, merge)
+MRG_TB: dd MRG_T, MRG_TXT, MRG_L, 1
+DBS_MENU:                               ; 0 title, 1 EDIT CUSTOM TEAMS, 2 DATABASE, 3 RESET DATABASE, 4 ESCI, 5 EXPORT,
+                                        ; 6 IMPORT, 7 MERGE (shown 1 2 3 5 6 7 4)
     dd dbs_init, 0, 0, 1
     dw 0, 0, 304, 14
     dw 4, 17h
@@ -397,6 +526,69 @@ def sites(p):
                       LASTEXT=last, EDITCUST=(1, ect))
 
 
+def io_sites(p, sym):
+    """EXPORT / IMPORT (dbsc-export.md): SelectFileToSaveDialog (SaveContest's '.DIY' call), GetFilenameAndExtension
+    (LoadOldCompetitionMenu's, between its g_skipNonCompetitionFiles -1 / 0), and the 4 places that refuse a .EDT:
+    FindFiles' first-letter test, the two dialogs' `cmp D1, '.HIL'` (after '.TAC'), SelFilesDrawItemDescription's
+    last description (aHigh)."""
+    c = p.le.obj_bytes(1)
+    fx = {s: (t, o) for so, s, _, t, o, *_ in p.le.fixups() if so == 1}
+    sv = {m.end() + struct.unpack('<i', m.group(1))[0]
+          for m in re.finditer(rb'\xc7\x05....YID\.\xc7\x05........\xc7\x05........\xe8(....)', c, re.S)}
+    assert len(sv) == 1, ('dbsc: SelectFileToSaveDialog', sv)
+    sv = sv.pop()
+    gf = {m.end() + struct.unpack('<i', m.group(2))[0]
+          for m in re.finditer(rb'\x66\xc7\x05(....)\xff\xff\xe8(....)(?=\x66\xc7\x05\1\x00\x00)', c, re.S)}
+    gf = [x for x in gf if c[x:x + 10] == c[sv:sv + 10]]  # (both: mov eax, D0 / mov g_extension, eax)
+    assert len(gf) == 1 and c[sv] == 0xA1 and fx[sv + 1] == sym['D0'], ('dbsc: GetFilenameAndExtension', gf)
+    hil = [m.start() for m in re.finditer(rb'\x81\x3d....LIH\.\x75', c, re.S)      # ('.HIL' / '.TAC' in MASM order)
+           if c[m.start() - 12:m.start() - 10] == b'\x81\x3d' and c[m.start() - 6:m.start() - 1] == b'CAT.\x74']
+    assert len(hil) == 2 and gf[0] < hil[0] < sv < hil[1], ('dbsc: the dialogs\' .HIL tests', hil)
+    d1 = fx[hil[0] + 2]
+    assert fx[hil[1] + 2] == d1
+    ds = [m for m in re.finditer(rb'\x81\x3d(....)CAT\.\x74\x0a\xc7\x05(....)(....)', c, re.S)]
+    assert len(ds) == 1 and fx[ds[0].start() + 2] == d1 and fx[ds[0].start() + 14] == sym['A0'], 'dbsc: aHigh'
+    dsc = ds[0].start() + 12
+    lt = [m.start() for m in re.finditer(rb'\x80\x7e\x01D\x74.\x80\x7e\x01P\x74.\x80\x7e\x01S\x74.\x80\x7e\x01T\x74.'
+                                         rb'\x80\x7e\x01H\x74.\x80\x7e\x01C\x74.\xeb.', c, re.S)]
+    assert len(lt) == 1, ('dbsc: FindFiles letter test', lt)
+    t = lt[0]
+    assert all(t + 6 * i + 6 + c[t + 6 * i + 5] == t + 38 for i in range(6)), 'dbsc: FindFiles letters -> one target'
+    jz = [k for k in range(t - 0x40, t) if c[k] == 0x74 and k + 2 + c[k + 1] == t      # cmp word [g_extension+2], '.*'
+          and c[k - 9:k - 6] == b'\x66\x81\x3d' and c[k - 2:k] == b'*.']
+    assert len(jz) == 1, ('dbsc: FindFiles *.* jump', jz)
+    for o, n in ((t, 38), (jz[0], 2), (hil[0], 10), (hil[1], 10), (dsc, 10), (sv, 5), (gf[0], 5)):
+        assert bytes(p.get(1, o, n)) == c[o:o + n], ('dbsc: dialog site already patched', hex(o))
+    return dict(SELSAVE=(1, sv), GETFILE=(1, gf[0]), D1=d1, AHIGH=fx[dsc + 6], HIL=hil, DSC=dsc, LT=t, JZ=jz[0],
+                NF=t + 38 + c[t + 37] if c[t + 37] < 0x80 else t + 38 + c[t + 37] - 256)
+
+
+def io_apply(p, io, lab):
+    """the 4 .EDT sites. FindFiles: a named extension (FindFiles compared all three letters already) is listed
+    whatever its first letter (the game's extensions all pass the old test; '.EDT' now too); the '*.*' listing (LOAD OLD
+    COMPETITION) keeps the D P S T H C test, so no .EXE / .EDT comes in there. In place: `jmp short L` for the named
+    path, the '*.*' jz moved past it to `mov al, [esi+1]` + 6 x (cmp al, x / jz L) + jmp short not_found."""
+    t, nf = io['LT'], io['NF']
+    L = t + 38
+    code = bytearray([0xEB, L - (t + 2), 0x8A, 0x46, 0x01])
+    for ch in b'DPSTHC':
+        k = t + len(code)
+        code += bytes([0x3C, ch, 0x74, L - (k + 4)])
+    k = t + len(code)
+    code += bytes([0xEB, (nf - (k + 2)) & 0xFF])
+    code += b'\x90' * (38 - len(code))
+    assert len(code) == 38 and -128 <= nf - (k + 2) < 128
+    p.put(1, t, bytes(code))
+    p.put(1, io['JZ'] + 1, bytes([t + 2 - (io['JZ'] + 2)]))
+    for h in io['HIL']:                                 # cmp D1, '.HIL' (10 B) -> call dbs_ext; the jnz stays
+        p.remove(1, h + 2)
+        p.branch(1, h, 0xE8, 4, lab['dbs_ext'], n=10)
+    d = io['DSC']                                       # mov A0, aHigh (10 B) -> call dbs_dsc
+    p.remove(1, d + 2)
+    p.remove(1, d + 6)
+    p.branch(1, d, 0xE8, 4, lab['dbs_dsc'], n=10)
+
+
 def _str(b):
     return 'db ' + ', '.join(str(x) for x in b + b'\0')
 
@@ -425,25 +617,32 @@ def patch(p, lang):
     assert not any(p.get(4, at, lim - at)), 'dbsc: obj4 DBSC band not free'
     call, sym = sites(p)
     ext = {n: swe.LABELS[n] for n in ('DBO_BUF', 'DBO_N', 'DBO_SRC', 'DBO_RC')}
-    for x in ('dbo_load_main', 'dbo_world', 'dbo_guard', 'dbo_fnv', 'dbo_save_rb'):
+    import devname
+    ext['SELNAME'] = devname.SITES['SELNAME']          # (EXPORT / IMPORT: the dialogs' g_selectedFilename)
+    for x in ('dbo_load_main', 'dbo_world', 'dbo_guard', 'dbo_fnv', 'dbo_save_rb', 'dbo_entchk'):
         ext[x] = dbedx.LABELS[x][:2]
     for x in ('swe_save_atomic', 'swe_frename', 'swe_fopen_r', 'swe_fread', 'swe_fclose'):     # (+ dbs_pids' PIDMAP.W5 read)
         ext[x] = swefile.LABELS[x][:2]
     obj = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dbsc.c'),
                          ['-Oz', '-fno-zero-initialized-in-bss'], sections=True)
-    syms, c_end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4, roots=('dbs_load', 'dbs_reset', 'dbs_okdiff', 'dbs_posnext', 'dbs_save'))
+    syms, c_end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4, roots=('dbs_load', 'dbs_reset', 'dbs_okdiff', 'dbs_posnext', 'dbs_save', 'dbs_export', 'dbs_import'))
     assert bss == 0, ('dbsc.c: no .bss', bss)
     gat = (c_end + 15) & ~15
     t = TEXTS[lang]
-    lbl = ['TITLE', 'DB_T', 'RS_T']
     btn = []
-    for k in range(3):                                  # (links: left, right, up, down; dbs_init fixes 2 down / 4 up)
-        up = 0xFF if k == 0 else k
-        down = k + 2
-        btn += [f'    dw {BX}, {BY + BDY * k}, {BW}, 15', '    dw 2', f'    db 0FFh, 0FFh, {up}, {down}', '    dw 4, 0Eh',
-                '    dw 8, 0', f'    dd {lbl[k]}', '    dw 13', f'    dd dbs_c{k + 1}', '    dw 0']
-    btn += [f'    dw {EX}, {EY}, {EW}, 15', '    dw 2', '    db 0FFh, 0FFh, 3, 0FFh', '    dw 4, 0Ch',
-            '    dw 8, 0', '    dd EXIT_T', '    dw 13', '    dd dbs_c0', '    dw 0']
+    order = [1, 2, 3, 5, 6, 7, 4]                      # (on screen; links: left, right, up, down; dbs_init fixes 2 down
+    lbl = {1: 'TITLE', 2: 'DB_T', 3: 'RS_T', 5: 'EXB_T', 6: 'IMP_L', 7: 'MRG_L'}   # / 5 up when RESET is hidden)
+    go = {1: 1, 2: 2, 3: 3, 5: 4, 6: 5, 7: 6}
+    for e in (1, 2, 3, 4, 5, 6, 7):
+        i = order.index(e)
+        up = 0xFF if i == 0 else order[i - 1]
+        down = 0xFF if i == len(order) - 1 else order[i + 1]
+        if e == 4:
+            btn += [f'    dw {EX}, {EY}, {EW}, 15', '    dw 2', f'    db 0FFh, 0FFh, {up}, {down}', '    dw 4, 0Ch',
+                    '    dw 8, 0', '    dd EXIT_T', '    dw 13', '    dd dbs_c0', '    dw 0']
+            continue
+        btn += [f'    dw {BX}, {BY + BDY * i}, {BW}, 15', '    dw 2', f'    db 0FFh, 0FFh, {up}, {down}', '    dw 4, 0Eh',
+                '    dw 8, 0', f'    dd {lbl[e]}', '    dw 13', f'    dd dbs_c{go[e]}', '    dw 0']
     pad = lambda s: s.center(33).encode() if isinstance(s, str) else s.decode().center(33).encode()
     data = [f'DB_T: {_str(t[0])}', f'RS_T: {_str(t[1])}', f'RS_BTN: {_str(t[2])}',
             f'DB_HDR: {_str(t[5])}', f'RS_TXT: db 2', f'    {_str(pad(t[3]))}', f'    {_str(pad(t[4]))}']
@@ -475,6 +674,13 @@ def patch(p, lang):
                    SHORTFIRE=se_['SHORTFIRE'], SE_DW=(se_.get('obj', 1), se_['se_dwell']), RX_=(0, RX), RW_=(0, RW),
                    A5=(2, e_['A0'][1] + 20), DBS_POSNEXT=syms['dbs_posnext'][:2], DBS_SAVE=syms['dbs_save'][:2], DBS_CHG=syms['dbs_chg'][:2], DBO_RAW=swe.LABELS['DBO_RAW'],
                    DBS_OKDIFF=syms['dbs_okdiff'][:2])
+    it = IO_TEXTS[lang]
+    data += [f'EXB_T: {_str(it[0])}', f'IMP_L: {_str(it[1])}', f'MRG_L: {_str(it[2])}', f'EXP_T: {_str(it[3])}',
+             f'IMP_T: {_str(it[4])}', f'MRG_T: {_str(it[5])}', 'REP_TXT: db 1', f'    {_str(pad(it[6]))}', 'MRG_TXT: db 1',
+             f'    {_str(pad(it[7]))}', f'BADF_T: {_str(it[8])}', f'RSV_T: {_str(it[9])}']
+    io = io_sites(p, sym)
+    sym.update(SELSAVE=io['SELSAVE'], GETFILE=io['GETFILE'], D1=io['D1'], AHIGH=io['AHIGH'], EDT_=(0, EDT),
+               DBS_EXPORT=syms['dbs_export'][:2], DBS_IMPORT=syms['dbs_import'][:2])
     src = nasmcave.sub(src, 'DBS_BUTTONS\n', '\n'.join(btn) + '\n')
     src = nasmcave.sub(src, 'DBS_DATA\n', '\n'.join(data) + '\n')
     site, _, _, show, _ = fmtpage.locate(p)            # (the competition view's STAT: A6, ShowMenu, and its EXIT entry -
@@ -506,6 +712,7 @@ def patch(p, lang):
         if p.rel_target(so, se + 1):
             p.remove(so, se + 1)
         p.branch(so, se, 0xE8, 4, lab['dbs_mcc'])
+    io_apply(p, io, lab)
     if ch:                                              # (mainbtn's 7-byte call site: call mb_d0 + 2 nops)
         cs = ch['cs']
         assert p.get(1, cs, 1) == b'\xe8' and p.call_target(1, cs) == ch['d0'], 'dbsc: mb_d0 call site'
@@ -514,7 +721,7 @@ def patch(p, lang):
         p.branch(1, cs, 0xE8, 4, lab['dbs_d0'], n=7)
     LABELS.clear()
     LABELS.update(syms, **{k: (4, v) for k, v in lab.items()})
-    print(f'exe: DB editor screen (4.3, DBSC=1) steps 1-4b: obj4+{at:#x}..{end:#x} (C {c_end - at} B, glue {len(code)} B, '
+    print(f'exe: DB editor screen (4.3, DBSC=1) steps 1-5 + EXPORT / IMPORT / MERGE: obj4+{at:#x}..{end:#x} (C {c_end - at} B, glue {len(code)} B, '
           f'{lim - end} B left in DBSC); EditCustomTeamMenu obj1+{call:#x} -> dbs_menu'
           + (f'; ChooseTeamsDialog obj1+{ch["cs"]:#x} -> dbs_d0 (then mb_d0)' if ch else '; no world: the game\'s picker'))
     return end

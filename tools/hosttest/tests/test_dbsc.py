@@ -388,7 +388,7 @@ def test_dbsc_io():
     = per key, the file wins, lineage = the current file's (the file's when the current is empty); DBEDIT.EDT written ==
     DBO_BUF. Refusals leave DBO_BUF + DBEDIT.EDT byte-identical: each crafted bad file (magic, format 4, pad, length,
     count, hash, order, mask, one byte too long), the editor's own name (DBEDIT.EDT), a MERGE past 2048 (-11, refused
-    whole); EXPORT: the bytes == DBO_BUF, DBEDIT refused (-2), a refused DBEDIT.EDT (dbs_bad) -> -1."""
+    whole); EXPORT: the bytes == DBO_BUF, DBEDIT / CUSTOMS refused (-2), a refused DBEDIT.EDT (dbs_bad) -> -1."""
     r = random.Random(2411)
     L = _lib(5)
     for fn in ('dbs_export', 'dbs_import', 'dbs_load'):
@@ -470,9 +470,14 @@ def test_dbsc_io():
                     bad.append(f'{tag} merge {merge}: rc {rc}')
             stats[2] += 1
         setup(cur)
-        sel.value = b'DBEDIT.EDT'
-        if L.dbs_import(0) != -2 or L.dbs_export() != -2:
-            bad.append('own name not refused')
+        for nm in (b'DBEDIT.EDT', b'customs.edt', b'C:\\SWOS\\CUSTOMS.EDT'):   # (CUSTOMS.EDT: the game's custom teams)
+            sel.value = nm
+            if L.dbs_import(0) != -2 or L.dbs_export() != -2:
+                bad.append(f'reserved name {nm} not refused')
+        for nm in (b'DBEDITX.EDT', b'CUSTOM.EDT'):
+            sel.value = nm
+            if L.dbs_export() == -2:
+                bad.append(f'{nm} refused as reserved')
         big = D.pack(ents(2040, list(range(30, 60))))
         setup(big)
         open('MYDB.EDT', 'wb').write(D.pack(ents(20, list(range(100, 110)))))

@@ -8101,6 +8101,129 @@ def dbsc_ok():
     return not errs, '; '.join(errs + notes)
 
 
+@scenario
+def dbsc_io():
+    """4.3 DB editor EXPORT / IMPORT / MERGE (dbsc.py .exp / .io + the 4 .EDT dialog sites, dbsc.c dbs_export /
+    dbs_import; DBSC_BUILD = a DBSC=1 STARS=1 release dir). DBEDIT.EDT = dbedit_fixture's good overlay, SECOND.EDT (slot 2
+    renamed DBX ALTRO + slot 9 DBX MERGE) and JUNK.EDT (a bad FNV) in the game dir. (1) the menu: EXPORT / IMPORT / MERGE
+    labels, links 3 > 5 > 6 > 7 > ESCI; (2) EXPORT as MYDB: MYDB.EDT == DBEDIT.EDT; (3) EXPORT as DBEDIT: the RESERVED
+    NAME box, DBEDIT.EDT unchanged; (3b) the same for CUSTOMS (the game's CUSTOMS.EDT); (4) RESET: empty; (5) IMPORT: the load dialog lists MYDB / SECOND / JUNK (the DB label: on
+    the shot); MYDB + the prompt's IMPORT: DBEDIT.EDT == good; (6) MERGE SECOND: DBEDIT.EDT == dbedit.pack of good's
+    entries with slot 2 = SECOND's (the file wins) + slot 9; (7) IMPORT JUNK: the INVALID FILE box, DBEDIT.EDT unchanged.
+    Red twin in-check: (6)'s want vs a REPLACE (SECOND alone) differs."""
+    b = ui_dir(os.environ.get('DBSC_BUILD'))
+    if not b or not os.path.isdir(b):
+        return True, 'SKIP: DBSC_BUILD not set'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import dbsc as DS
+    D, rec, good, other = dbedit_fixture(b)
+    good = dbo_fmt2(good)
+    pl = lambda k: rec[76 + 38 * k:76 + 38 * (k + 1)]       # noqa: E731
+    es = D.read(good)[1]
+    e9 = dict(world=0, file=rec[0], ordinal=rec[1], slot=9, guard=D.guard(pl(9)), mask=1, name=b'DBX MERGE')
+    e2 = dict(next(e for e in D.read(other)[1] if e['slot'] == 2))
+    second = D.pack([e2, e9])
+    want = D.pack([e2 if e['slot'] == 2 else e for e in es] + [e9])
+    check(want != second, 'red twin: MERGE want == REPLACE', [])
+    junk = bytearray(good)
+    junk[12] ^= 0xFF
+    t = DS.IO_TEXTS[UI]
+    t = [x.decode() for x in t]
+    fs = {}
+    for n, d in (('DBEDIT.EDT', good), ('SECOND.EDT', second), ('JUNK.EDT', bytes(junk))):
+        fs[n] = os.path.join(WORK, 'saves', 'DBSCIO_' + n)
+        os.makedirs(os.path.dirname(fs[n]), exist_ok=True)
+        open(fs[n], 'wb').write(d)
+    errs, notes = [], []
+    lab = et_label('edit')
+    rst = DS.TEXTS[UI][1].decode()
+    ne = lambda n: name_entry(n)[len('up:2 '):]          # noqa: E731 (the dialog opens on its name field)
+
+    def menu(s):
+        for _ in range(5):
+            scr = s.screen()
+            if t[0] in scr.texts():
+                return scr
+            if scr.find('CONTINUA') is not None:
+                press(s, scr, 'CONTINUA', 2, exact=False)
+            elif scr.find(lab, exact=False) is not None and 'DATABASE' not in scr.texts():
+                press(s, scr, lab, 2, exact=False)
+            else:
+                s.send('dump:1')
+        errs.append(f'no choice menu ({s.screen()})')
+        return None
+
+    def box(s, txt, tag):
+        scr = s.screen()
+        ok = check(txt in scr.texts(), f'{tag}: no "{txt}" box ({scr.texts()})', errs)
+        s.shot(tag)
+        s.send('fire:2 dump:2')
+        return ok
+
+    with Session('dbsc_io', b, fs, 'dump:3', 900) as s:
+        s.wait()
+        game = s.result.game
+        path = os.path.join(game, 'DBEDIT.EDT')
+        rd = lambda n: open(os.path.join(game, n), 'rb').read() if os.path.isfile(os.path.join(game, n)) else None  # noqa
+        scr = menu(s)
+        if scr:
+            s.shot('menu')
+            tx = scr.texts()
+            check(all(x in tx for x in t[:3]) and rst in tx, f'(1) menu {tx}', errs)
+            press(s, scr, t[0], 2)                         # (2) EXPORT as MYDB
+            s.shot('save_dialog')
+            s.send(ne('mydb') + ' dump:3')
+            check(rd('MYDB.EDT') == good, f'(2) MYDB.EDT {(rd("MYDB.EDT") or b"")[:24].hex()}', errs)
+            scr = menu(s)
+        if scr:
+            press(s, scr, t[0], 2)                         # (3) EXPORT as DBEDIT -> RESERVED NAME
+            s.send(ne('dbedit') + ' dump:3')
+            box(s, t[9], 'reserved')
+            check(rd('DBEDIT.EDT') == good, '(3) DBEDIT.EDT changed', errs)
+            scr = menu(s)
+        if scr:                                            # (3b) EXPORT as CUSTOMS (the game's custom teams) -> refused
+            cu = rd('CUSTOMS.EDT')
+            press(s, scr, t[0], 2)
+            s.send(ne('customs') + ' dump:3')
+            box(s, t[9], 'reserved_customs')
+            check(rd('CUSTOMS.EDT') == cu, '(3b) CUSTOMS.EDT changed', errs)
+            scr = menu(s)
+        if scr:
+            press(s, scr, rst, 2)                          # (4) RESET
+            press(s, s.screen(), DS.TEXTS[UI][2].decode(), 3)
+            check(rd('DBEDIT.EDT') == D.pack([]), '(4) RESET: not empty', errs)
+            scr = menu(s)
+        if scr:
+            press(s, scr, t[1], 2)                         # (5) IMPORT MYDB
+            ld = s.screen()
+            s.shot('load_dialog')
+            lt = ld.texts()
+            check(all(n in lt for n in ('MYDB', 'SECOND', 'JUNK')),        # (DB: the game draws entry 46 per row and
+                  # hides it again - on the shot only)
+                  f'(5) load dialog {lt}', errs)
+            if press(s, ld, 'MYDB', 2) is not None:
+                s.shot('prompt_imp')
+                press(s, s.screen(), t[1], 3)
+            check(rd('DBEDIT.EDT') == good, f'(5) IMPORT: {(rd("DBEDIT.EDT") or b"")[:24].hex()}', errs)
+            scr = menu(s)
+        if scr:
+            press(s, scr, t[2], 2)                         # (6) MERGE SECOND
+            if press(s, s.screen(), 'SECOND', 2) is not None:
+                s.shot('prompt_mrg')
+                press(s, s.screen(), t[2], 3)
+            got = rd('DBEDIT.EDT')
+            check(got == want, f'(6) MERGE: {len(got or b"")} B, want {len(want)} B', errs)
+            scr = menu(s)
+        if scr:
+            before = rd('DBEDIT.EDT')
+            press(s, scr, t[1], 2)                         # (7) IMPORT JUNK -> INVALID FILE
+            if press(s, s.screen(), 'JUNK', 2) is not None:
+                press(s, s.screen(), t[1], 3)
+                box(s, t[8], 'invalid')
+            check(rd('DBEDIT.EDT') == before, '(7) JUNK changed DBEDIT.EDT', errs)
+    return not errs, '; '.join(errs + notes)
+
+
 def dbo_fmt2(d):
     """a DBEDIT.EDT image as format 2 (section 15): format 1's entries are valid format 2 ones (mask 1..3, +41 = 0); the
     FNV covers the entries only"""

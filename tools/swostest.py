@@ -2783,11 +2783,67 @@ CAL_ERRS, CAL_STATS = [], {'checks': 0, 'c4': 0, 'c2l': 0, 'c2b': 0, 'c2b_last':
 CAL_SEASON_OVER, CAL_SEASON_FIN = 0x18DF2, 0x18DF0   # (obj2 careerFinished / seasonFinished, test_calendar_lib)
 
 
+_OBJ2_XLAT = {}
+
+
+def obj2_xlat(exe, offs):
+    """The Italian exe's obj2 offsets offs as the exe `exe` has them (another language's obj2 is laid out differently: EN
+    -14Ah, FR -470h, DE -650h around the career calendar). By the code: every obj1 site whose fixup targets an offset in
+    orig/ITALIAN.EXE, its bytes (10 before, the dword, 10 after; other fixup dwords wildcards) found once in exe's obj1 -
+    that site's fixup target is a vote. An offset maps only when its votes agree; else None (the caller FAILs, never
+    guesses). Cached by the exe's file state."""
+    from le import LE
+    def load(p):
+        le = LE(open(p, 'rb').read())
+        return le.obj_bytes(1), {f[1]: f[4] for f in le.fixups() if f[0] == 1 and f[3] == 2 and f[4] is not None and f[7]}
+    key = (exe, os.stat(exe).st_mtime_ns, os.stat(exe).st_size, tuple(offs))
+    if key not in _OBJ2_XLAT:
+        if 'it' not in _OBJ2_XLAT:
+            _OBJ2_XLAT['it'] = load(os.path.join(ROOT, 'orig', 'ITALIAN.EXE'))
+        (d1, fx), (e1, ex) = _OBJ2_XLAT['it'], load(exe)
+        out = []
+        for T in offs:
+            votes = set()
+            for at, t in fx.items():
+                if t != T or at < 10 or at + 14 > len(d1):
+                    continue
+                pat, i = b'', at - 10
+                while i < at + 14:
+                    if i in fx:
+                        pat, i = pat + b'.{4}', i + 4
+                    else:
+                        pat, i = pat + re.escape(d1[i:i + 1]), i + 1
+                ms = [m.start() + 10 for m in re.finditer(pat, e1, re.S)]
+                if len(ms) == 1 and ms[0] in ex:
+                    votes.add(ex[ms[0]])
+            out.append(votes.pop() if len(votes) == 1 else None)
+        _OBJ2_XLAT[key] = out
+    return _OBJ2_XLAT[key]
+
+
+def cal_offsets(r):
+    """(CAL_AT, CAL_CUR_AT, CAL_SEASON_FIN, CAL_SEASON_OVER) in the exe under test (UI's language), or None.
+    CALXLAT_TWIN=1 (the red twin): another language's - the Italian exe's (the rc6 read), on the Italian lane the
+    English exe's"""
+    exe = os.path.join(r.game, UI_ORIG)
+    if os.environ.get('CALXLAT_TWIN'):
+        exe = os.path.join(ROOT, 'orig', 'ENGLISH.EXE' if UI == 'it' else 'ITALIAN.EXE')
+    if not os.path.isfile(exe):
+        return None
+    got = obj2_xlat(exe, (CAL_AT, CAL_CUR_AT, CAL_SEASON_FIN, CAL_SEASON_OVER))
+    return None if None in got else got
+
+
 def cal_check(s, step, scr=None):
-    if UI != 'it':                                      # (rc6 23/11: CAL_AT / CAL_CUR_AT / CAL_SEASON_* are the Italian exe's
-        return                                          # obj2 offsets - another language's obj2 differs: an FR lane read 2
-    try:                                                # 'entries' of garbage and FAILed C1/C4; EN/DE skipped by luck)
-        r = s.result
+    r = s.result
+    offs = cal_offsets(r)                               # (rc6 23/11: the Italian exe's obj2 offsets read on FR were 2
+    if offs is None:                                    # 'entries' of garbage: C1/C4 FAILed; backlog-43 row 88: each exe's own)
+        e = f'cal_check: the calendar offsets not found in {UI_ORIG} (obj2_xlat): no calendar check'
+        if e not in CAL_ERRS:
+            CAL_ERRS.append(e)
+        return
+    CAL_AT, CAL_CUR_AT, CAL_SEASON_FIN, CAL_SEASON_OVER = offs
+    try:
         u16 = lambda off: struct.unpack('<H', bytes(r.obj2(off, 2)))[0]
         cnt, cur = u16(CAL_AT - 4), u16(CAL_CUR_AT)
         if cnt == 0 or cnt > 400:
@@ -28791,6 +28847,8 @@ def frtext_label():
     return frtext.LABEL[UI]
 
 
+@probe.red_twin(env={'CALXLAT_TWIN': '1'}, id='calx', why="fixture: cal_check reads another language's calendar offsets "
+                "(the rc6 FR lane read the Italian exe's: garbage entries) - backlog-43 row 88", expect=r'calendar: ')
 @probe.red_twin(env={'FRDRAW_TWIN': '1'}, why="fixture: gplay.c's K_FR guard in gp_draw_c compiled out "
                 "(GP_FRDRAW_TWIN): a drawn friendly decided by the better placed again", expect=r'goes-through line')
 @scenario

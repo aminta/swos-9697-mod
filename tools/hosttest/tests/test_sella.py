@@ -40,7 +40,7 @@ def _sites():
 
 def _snaps():
     out = []
-    for js in glob.glob(os.path.join(FIX, '*.json')):
+    for js in glob.glob(os.path.join(FIX, '[0-9]*.json')):   # (not RECIPE.json: snapshot.py's recipe, MC 17/11)
         if json.load(open(js))['label'].endswith(('sl_try', 'TRY_AT')):
             out.append(int(os.path.basename(js)[:-5]))
     return sorted(out)

@@ -47,10 +47,11 @@ def rehash(b):
 
 def entry(r, w=None, f=None, o=None, s=None, mask=None):
     nl = r.choice([0, 3, 10, 21, 22])
-    return dict(world=r.randrange(2) if w is None else w, file=r.randrange(256) if f is None else f,
+    mask = mask or r.choice([1, 2, 3, 4, 5, 6, 7])
+    return dict(pos=r.randrange(1, 8) if mask & 4 else 0,world=r.randrange(2) if w is None else w, file=r.randrange(256) if f is None else f,
                 ordinal=r.randrange(256) if o is None else o, slot=r.randrange(16) if s is None else s,
                 pid=r.choice([D.NONE_PID, r.randrange(1 << 32)]), guard=r.randrange(1 << 32),
-                mask=mask or r.choice([1, 2, 3]), name=bytes(r.randrange(65, 91) for _ in range(nl)),
+                mask=mask, name=bytes(r.randrange(65, 91) for _ in range(nl)),
                 skills=bytes(r.randrange(256) for _ in range(4)), price=r.randrange(256))
 
 
@@ -67,7 +68,7 @@ def test_dbovl_read():
     r = random.Random(43)
     good = D.pack(uniq([entry(r) for _ in range(5)]))
     crafted = {D.OK: good, D.E_SHORT: good[:10], D.E_MAGIC: b'XBOV' + good[4:]}
-    b = bytearray(good); b[4] = 2; crafted[D.E_FORMAT] = bytes(b)
+    b = bytearray(good); b[4] = 1; crafted[D.E_FORMAT] = bytes(b)          # (format 1: refused since the position, section 15)
     b = bytearray(good); struct.pack_into('<I', b, 8, len(good) + 1); crafted[D.E_FLEN] = bytes(b)
     b = bytearray(good); struct.pack_into('<H', b, 6, 4); crafted[D.E_COUNT] = bytes(b)
     b = bytearray(good); struct.pack_into('<H', b, 6, 385); crafted[D.E_CAP] = bytes(b)

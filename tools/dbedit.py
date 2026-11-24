@@ -8,9 +8,12 @@ Used by the host tests (tools/hosttest/tests/test_dbedit.py), the harness checks
     diff(pristine, edited, world, f, o, pids=None) -> entries   (the OK diff of one team, slot by slot)
     guard(player)                    -> u32            (FNV-1a over the ORIGINAL nationality +0 and name +3..+24)
 
-File (little-endian): header 16 B = 'DBOV', u16 format 1, u16 n, u32 file length, u32 FNV-1a of the entries;
-entry 44 B = world, file, ordinal, slot, u32 pid (0xFFFFFFFF none), u32 guard, mask (bit 0 name, bit 1 skills + price),
-name 22 B (record +3..+24), pad 0, skills 4 B (+28..+31), price (+32), pad 3 x 0. Entries sorted by (world, file, ordinal,
+File (little-endian): header 16 B = 'DBOV', u16 format 2 (format 1 refused: E_FORMAT; none was ever shipped), u16 n,
+u32 file length, u32 FNV-1a of the entries;
+entry 44 B = world, file, ordinal, slot, u32 pid (0xFFFFFFFF none), u32 guard, mask (bit 0 name, bit 1 skills + price,
+bit 2 position; 1..7), name 22 B (record +3..+24), pad 0, skills 4 B (+28..+31), price (+32), +41 the position 1..7
+(TD TS D AD AS C A = record +26 bits 5..7) with bit 2, else 0, pad 2 x 0 (Shaved 25/11, DBSC step 4, section 15).
+Position apply: a keeper slot (current +26 >> 5 == 0) never takes one (a miss; the entry's name / skills still apply). Entries sorted by (world, file, ordinal,
 slot), unique. Cap 384 (MC 23/11).
 Name rule (section 13): the 22 B go to record +3..+24; record +25 (blond's look bits 0-2, Mercato's age bits 3-7) is written
 ONLY when the new name has 22 letters (no NUL in the 22 B): then +25 = 0, as the game's own editor does. The OK diff compares
@@ -19,12 +22,13 @@ keeper panel's seed never makes one), and nothing here applies the KEEPERS all-o
 import struct
 
 MAGIC = b'DBOV'
-FORMAT = 1
+FORMAT = 2
 HDR = 16
 ENT = 44
 CAP = 384
 NONE_PID = 0xFFFFFFFF
-M_NAME, M_SKILLS = 1, 2
+M_NAME, M_SKILLS, M_POS = 1, 2, 4
+POS = 26                                        # player +26: bits 5..7 the position (0 = keeper)
 
 TEAM_HDR = 2                                    # team file: u16 count (big-endian), then 684-B team records
 TEAM = 684
@@ -59,8 +63,10 @@ def _ent(e):
     assert len(name) <= NAME_N, ('name over 22 B', name)
     sk = bytes(e.get('skills', bytes(SK_N)))
     assert len(sk) == SK_N
-    return struct.pack('<4BII B22sB4sB3s', e['world'], e['file'], e['ordinal'], e['slot'], e.get('pid', NONE_PID),
-                       e['guard'], e['mask'], name.ljust(NAME_N, b'\0'), 0, sk, e.get('price', 0), bytes(3))
+    pos = e.get('pos', 0)
+    assert (1 <= pos <= 7) if e['mask'] & M_POS else pos == 0, ('position', e['mask'], pos)
+    return struct.pack('<4BII B22sB4sBB2s', e['world'], e['file'], e['ordinal'], e['slot'], e.get('pid', NONE_PID),
+                       e['guard'], e['mask'], name.ljust(NAME_N, b'\0'), 0, sk, e.get('price', 0), pos, bytes(2))
 
 
 def pack(entries):
@@ -93,7 +99,7 @@ def read(data):
         return E_HASH, []
     out, prev = [], None
     for i in range(n):
-        w, f, o, s, pid, g, m, name, p0, sk, price, p1 = struct.unpack_from('<4BII B22sB4sB3s', data, HDR + i * ENT)
+        w, f, o, s, pid, g, m, name, p0, sk, price, pos, p1 = struct.unpack_from('<4BII B22sB4sBB2s', data, HDR + i * ENT)
         k = (w, f, o, s)
         if prev is not None and k <= prev:
             return E_ORDER, []
@@ -101,9 +107,10 @@ def read(data):
             return E_WORLD, []
         if s >= NPL:
             return E_SLOT, []
-        if not m or m > 3 or p0 or p1 != bytes(3):
+        if not m or m > 7 or p0 or p1 != bytes(2) or (not 1 <= pos <= 7 if m & M_POS else pos != 0):
             return E_MASK, []
-        out.append(dict(world=w, file=f, ordinal=o, slot=s, pid=pid, guard=g, mask=m, name=name, skills=sk, price=price))
+        out.append(dict(world=w, file=f, ordinal=o, slot=s, pid=pid, guard=g, mask=m, name=name, skills=sk, price=price,
+                        pos=pos))
         prev = k
     return OK, out
 
@@ -119,7 +126,8 @@ def write_name(player, name):
 def apply(team, world, entries):
     """apply the overlay to one team file's bytes (the read of TEAM.nnn / TMW5.nnn, world 0 / 1): each record whose
     (file +0, ordinal +1) matches an entry of that world; guard == the slot's current player -> name (bit 0) and
-    skills + price (bit 1) written; a mismatch -> skipped and counted. Returns (bytes, miss)."""
+    skills + price (bit 1) written, position (bit 2) unless the slot is a keeper (+26 >> 5 == 0: not applied, one miss);
+    a guard mismatch -> skipped and counted. Returns (bytes, miss)."""
     t = bytearray(team)
     n = struct.unpack_from('>H', t, 0)[0]           # (the team count: big-endian, as the game reads it)
     by = {}
@@ -142,26 +150,33 @@ def apply(team, world, entries):
             if e['mask'] & M_SKILLS:
                 pl[SK0:SK0 + SK_N] = e['skills']
                 pl[PRICE] = e['price']
+            if e['mask'] & M_POS:
+                if pl[POS] >> 5 == 0:
+                    miss += 1
+                else:
+                    pl[POS] = (pl[POS] & 0x1F) | e['pos'] << 5
             t[p:p + PL] = pl
     return bytes(t), miss
 
 
 def diff(pristine, edited, world, file, ordinal, pids=None):
     """the OK diff of one team (two 684-B records: the pristine read and the page): per slot, an entry with the absolute
-    new values when the name (+3..+24) or skills / price (+28..+32) differ from the PRISTINE record; equal = no entry
-    (an edit put back by hand, or a keeper panel opened and closed on its seed). The look / age byte never makes one."""
+    new values when the name (+3..+24), skills / price (+28..+32) or the position (+26 bits 5..7; never for a keeper row
+    of the pristine record, never to 0) differ from the PRISTINE record; equal = no entry (an edit put back by hand, or a
+    keeper panel opened and closed on its seed). The look / age byte never makes one."""
     out = []
     for s in range(NPL):
         a = pristine[PL0 + s * PL:PL0 + (s + 1) * PL]
         b = edited[PL0 + s * PL:PL0 + (s + 1) * PL]
         m = (M_NAME if a[NAME0:NAME0 + NAME_N] != b[NAME0:NAME0 + NAME_N] else 0) | \
-            (M_SKILLS if a[SK0:PRICE + 1] != b[SK0:PRICE + 1] else 0)
+            (M_SKILLS if a[SK0:PRICE + 1] != b[SK0:PRICE + 1] else 0) | \
+            (M_POS if a[POS] >> 5 and b[POS] >> 5 and a[POS] >> 5 != b[POS] >> 5 else 0)
         if not m:
             continue
         out.append(dict(world=world, file=file, ordinal=ordinal, slot=s, pid=(pids or {}).get(s, NONE_PID), guard=guard(a),
                         mask=m, name=bytes(b[NAME0:NAME0 + NAME_N]) if m & M_NAME else bytes(NAME_N),
                         skills=bytes(b[SK0:SK0 + SK_N]) if m & M_SKILLS else bytes(SK_N),
-                        price=b[PRICE] if m & M_SKILLS else 0))
+                        price=b[PRICE] if m & M_SKILLS else 0, pos=b[POS] >> 5 if m & M_POS else 0))
     return out
 
 

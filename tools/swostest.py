@@ -7404,10 +7404,11 @@ def dbsc_menu():
     start (part of (3)'s check)."""
     b = ui_dir(os.environ.get('DBSC_BUILD')) or build('dbsc1', env={'DBEDIT': '1', 'DBSC': '1'})
     D, rec, good, other = dbedit_fixture(b)
+    good1, good = good, dbo_fmt2(good)                # (dbedit.py's format 1 until its format 2: the header byte)
     f = os.path.join(WORK, 'saves', 'DBSC_good.EDT')
     os.makedirs(os.path.dirname(f), exist_ok=True)
     open(f, 'wb').write(good)
-    empty = b'DBOV\1\0\0\0\x10\0\0\0\xc5\x9d\x1c\x81'
+    empty = b'DBOV\2\0\0\0\x10\0\0\0\xc5\x9d\x1c\x81'
     errs, notes = [], []
     lab = et_label('edit')
 
@@ -7479,10 +7480,11 @@ def dbsc_pick():
     no CUSTOMS.EDT written. (World list: dbsc_pick_world, a release dir.)"""
     b = ui_dir(os.environ.get('DBSC_BUILD')) or build('dbsc1', env={'DBEDIT': '1', 'DBSC': '1'})
     D, rec, good, other = dbedit_fixture(b)
+    good1, good = good, dbo_fmt2(good)                # (dbedit.py's format 1 until its format 2: the header byte)
     f = os.path.join(WORK, 'saves', 'DBSC_good.EDT')
     os.makedirs(os.path.dirname(f), exist_ok=True)
     open(f, 'wb').write(good)
-    want = D.apply(b'\0\1' + rec, 0, D.read(good)[1])[0][2:]
+    want = D.apply(b'\0\1' + rec, 0, D.read(good1)[1])[0][2:]
     errs, notes = [], []
     lab = et_label('edit')
     with Session('dbsc_pick', b, {'DBEDIT.EDT': f}, 'dump:3', 300) as s:
@@ -7612,10 +7614,11 @@ def dbsc_edit():
     if not b or not os.path.isdir(b):
         return True, 'SKIP: DBSC_BUILD not set'
     D, rec, good, other = dbedit_fixture(b)
+    good1, good = good, dbo_fmt2(good)                # (dbedit.py's format 1 until its format 2: the header byte)
     f = os.path.join(WORK, 'saves', 'DBSC_good.EDT')
     os.makedirs(os.path.dirname(f), exist_ok=True)
     open(f, 'wb').write(good)
-    want = D.apply(b'\0\1' + rec, 0, D.read(good)[1])[0][2:]
+    want = D.apply(b'\0\1' + rec, 0, D.read(good1)[1])[0][2:]
     rlab = {'it': 'RIPRISTINA', 'en': 'RESET TEAM', 'fr': 'RAZ EQUIPE', 'de': 'ORIGINAL'}[UI]
     errs, notes = [], []
     lab = et_label('edit')
@@ -7743,6 +7746,168 @@ def dbsc_edit():
             check(p1[26] >> 5 == p0[26] >> 5 and p1 != p0, f'(6) FIRE on face {r6}: {p0.hex()} -> {p1.hex()}', errs)
             press(s, s.screen(), 22, 2)                   # (UNDO: the custom team as it was)
     return not errs, '; '.join(errs + notes)
+
+
+@scenario
+def dbsc_ok():
+    """4.3 DB editor SCREEN step 4 (dbsc.c dbs_okdiff, dbsc.py dbs_ok; DBSC_BUILD = a DBSC=1 STARS=1 HOSTTEST_SYMS release
+    dir): LAZIO with dbedit_fixture's good overlay (slot 2 name, slot 5 skills, slot 7 a guard miss); FIRE once on row 4's
+    face (the next role), OK: (1) DBO_BUF in memory = format 2, n 3, length + FNV right, LAZIO's entries = the page's diff
+    against TEAM.020's record (this model: slot 2 mask 1 name, slot 4 the role (bit 2, + bit 1 when rescaled), slot 5 mask 2;
+    guard = dbedit.guard of the pristine player, pid FFFFFFFF, unused fields 0); slot 7's dead entry gone; (2) LAZIO again
+    from the picker: the page = the edited one; (3) RESET TEAM + OK: DBO_N 0; (4) DBEDIT.EDT on disk unchanged (no SAVE
+    before step 5)."""
+    b = ui_dir(os.environ.get('DBSC_BUILD'))
+    if not b or not os.path.isdir(b):
+        return True, 'SKIP: DBSC_BUILD not set'
+    js = os.path.join(b, 'ITALIAN.syms.json')
+    if not os.path.isfile(js):
+        return False, f'no {js} (a HOSTTEST_SYMS build)'
+    ext = json.load(open(js)).get('dbedx', {})
+    ad = {k: tuple(ext[f'ext.{k}']) for k in ('DBO_N', 'DBO_BUF')}
+    D, rec, good, other = dbedit_fixture(b)
+    good1, good = good, dbo_fmt2(good)                # (dbedit.py's format 1 until its format 2: the header byte)
+    f = os.path.join(WORK, 'saves', 'DBSC_good.EDT')
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    open(f, 'wb').write(good)
+    errs, notes = [], []
+    lab = et_label('edit')
+    pls = lambda d: [bytes(d[76 + 38 * k:76 + 38 * k + 38]) for k in range(16)]   # noqa: E731
+
+    def fnv(d, h=0x811C9DC5):
+        for x in d:
+            h = ((h ^ x) * 0x01000193) & 0xFFFFFFFF
+        return h
+
+    def ovl(s):
+        r = s.result
+        n = struct.unpack('<H', r.read(r.lin(ad['DBO_N']), 2))[0]
+        return n, r.read(r.lin(ad['DBO_BUF']), 16 + 44 * n)
+
+    def model(page):
+        out = b''
+        for k in range(16):
+            p, q = page[76 + 38 * k:76 + 38 * k + 38], rec[76 + 38 * k:76 + 38 * k + 38]
+            m = (p[3:25] != q[3:25]) | (p[28:33] != q[28:33]) << 1 | bool((p[26] >> 5) != (q[26] >> 5) and p[26] >> 5 and q[26] >> 5) << 2
+            if not m:
+                continue
+            e = bytearray(44)
+            e[0:4] = bytes([0, rec[0], rec[1], k])
+            e[4:8] = b'\xff' * 4
+            e[8:12] = struct.pack('<I', D.guard(q))
+            e[12] = m
+            if m & 1:
+                e[13:35] = p[3:25]
+            if m & 2:
+                e[36:41] = p[28:33]
+            if m & 4:
+                e[41] = p[26] >> 5
+            out += bytes(e)
+        return out
+
+    def ok_fire(s, to=21):                                      # OK without crossing the names (a RIGHT on a name lights
+        sel0 = sel = s.screen().selected                 #  the stars box, UP / DOWN would step it): the game's own
+        path, bad = [], set()                            #  links (Screen.path), no move onto a name / number row
+        for _ in range(30):                              #  -> the page as fired, or None
+            if sel == to:
+                break
+            st = s.screen().path(to, bad, steps=True)
+            if not st:
+                break
+            frm, hop = sel, None
+            for k, e in st:
+                if 39 <= e <= 57:
+                    hop = (frm, k)
+                    break
+                frm = e
+            if hop:
+                bad.add(hop)
+                continue
+            k = st[0][0]
+            s.send(k + ' dump:1')
+            sel = s.screen().selected
+            path.append(f'{k}>{sel}')
+        if sel != to:
+            errs.append(f'{"OK" if to == 21 else "RESET TEAM"} not reached: selected {sel0} {" ".join(path)}; '
+                        f'entries 20..22 {[e for e in s.screen().entries if 20 <= e[0] <= 22]}')
+            return None
+        pg = bytes(et_team(s)[0])
+        s.send('fire dump:3')
+        if to == 20:
+            return et_editor(s)
+        if et_editor(s):
+            errs.append(f'OK: still on the page ({s.screen()})')
+            return None
+        return pg
+
+    def open_lazio(s, first):
+        if first:
+            press(s, s.screen(), lab, 2, exact=False)
+            for _ in range(4):
+                if 'DATABASE' in s.screen().texts():
+                    break
+                s.send('dump:1')
+            press(s, s.screen(), 'DATABASE', 3)
+            for x in ('SQUADRE CLUB', 'EUROPA', 'ITALIA', 'SERIE A'):
+                if press(s, s.screen(), x, 3) is None:
+                    errs.append(f'{x} not reached ({s.screen()})')
+                    return False
+        else:                                            # (the picker again, at its top or where it was left)
+            for x in ('SQUADRE CLUB', 'EUROPA', 'ITALIA', 'SERIE A'):
+                if s.screen().find(x) is not None and s.screen().find('LAZIO') is None:
+                    press(s, s.screen(), x, 3)
+        press(s, s.screen(), 'LAZIO', 3)
+        for _ in range(4):
+            if et_editor(s):
+                s.send('dump:2')
+                return True
+            s.send('dump:1')
+        errs.append(f'the editor not reached ({s.screen()})')
+        return False
+
+    with Session('dbsc_ok', b, {'DBEDIT.EDT': f}, 'dump:3', 600) as s:
+        s.wait()
+        g = s.result.game
+        set_world(s, 1)
+        if not open_lazio(s, True):
+            return False, '; '.join(errs)
+        press(s, s.screen(), 23 + 4, 2)
+        s.send('dump:1')
+        r_ = s.result
+        sc = json.load(open(js)).get('dbsc', {})
+        s.poke(r_.lin(tuple(sc['dbs_okrc'])), struct.pack('<i', 0x7777))   # (a sentinel: dbs_ok writes its result)
+        page = ok_fire(s)
+        if page is None:
+            return False, '; '.join(errs + notes)
+        want = model(page)
+        n, buf = ovl(s)
+        sc = json.load(open(js)).get('dbsc', {})
+        r_ = s.result
+        okrc = struct.unpack('<i', r_.read(r_.lin(tuple(sc['dbs_okrc'])), 4))[0]
+        chg = r_.read(r_.lin(tuple(sc['dbs_chg'])), 1)[0]
+        check(okrc == 3 and chg == 1, f'(1) dbs_okdiff -> {okrc} (want 3), dbs_chg {chg}', errs)
+        s.shot('after_ok')
+        slots = [want[44 * i + 3] for i in range(len(want) // 44)]
+        check(slots == [2, 4, 5], f'(1) model slots {slots} (want 2 4 5)', errs)
+        check(buf[:6] == b'DBOV\2\0' and n == len(want) // 44 and struct.unpack_from('<I', buf, 8)[0] == len(buf) and
+              struct.unpack_from('<I', buf, 12)[0] == fnv(buf[16:]), f'(1) header {buf[:16].hex()} n {n}', errs)
+        check(buf[16:] == want, f'(1) entries {buf[16:].hex()} != {want.hex()}', errs)
+        notes.append(f'DBO_N {n}, masks {[buf[16 + 44 * i + 12] for i in range(n)]}')
+        if open_lazio(s, False):
+            check(pls(et_team(s)[0]) == pls(page), '(2) LAZIO again: not the edited page', errs)
+            check(ok_fire(s, 20) is True, '(3) RESET TEAM not fired', errs)
+            page2 = ok_fire(s)
+            n, buf = ovl(s)
+            check(page2 is not None and pls(page2) == pls(rec), '(3) RESET TEAM: the page is not TEAM.020\'s LAZIO', errs)
+            check(n == 0, f'(3) RESET TEAM + OK: DBO_N {n}', errs)
+        check(open(os.path.join(g, 'DBEDIT.EDT'), 'rb').read() == good, '(4) DBEDIT.EDT changed', errs)
+    return not errs, '; '.join(errs + notes)
+
+
+def dbo_fmt2(d):
+    """a DBEDIT.EDT image as format 2 (section 15): format 1's entries are valid format 2 ones (mask 1..3, +41 = 0); the
+    FNV covers the entries only"""
+    return d[:4] + b'\2' + d[5:] if d[4:6] == b'\1\0' else d
 
 def dbedit_fixture(b):
     """(dbedit_load / dbedit_career) LAZIO's record in b's TEAM.020 + two overlays on it: good (slot 2 renamed, slot 5's

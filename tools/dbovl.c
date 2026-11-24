@@ -2,8 +2,9 @@
    (Shaved; format = internal/handoff/dbedit-screen-43.md section 5 + MC 23/11 rulings sections 11 / 13; the Python twin is
    tools/dbedit.py, Difficolta: same checks, same order, same codes - test_dbovl C == Py).
 
-   File (little-endian): header 16 B = 'DBOV', u16 format 1, u16 n, u32 file length, u32 FNV-1a of the entries;
-   entry 44 B = world, file, ordinal, slot, u32 pid, u32 guard, mask, name 22 B, pad 0, skills 4 B, price, pad 3 x 0.
+   File (little-endian): header 16 B = 'DBOV', u16 format 2, u16 n, u32 file length, u32 FNV-1a of the entries;
+   entry 44 B = world, file, ordinal, slot, u32 pid, u32 guard, mask, name 22 B, pad 0, skills 4 B, price, position, pad 2 x 0.
+   Format 2 (section 15, the position): mask bit 2 = +41 holds the outfield position 1..7 (else +41 = 0).
    Entries sorted by (world, file, ordinal, slot), unique; cap 384.
    Team file (TEAM.nnn / TMW5.nnn as read into teamFileBuffer): u16 count BIG-endian, then 684-B records; record +0 file,
    +1 ordinal; players at +76, 16 x 38 B; player +0 nationality, +3..+24 name, +25 look / age, +28..+31 skills, +32 price.
@@ -14,7 +15,7 @@
 #define DBO_HDR 16u
 #define DBO_ENT 44u
 #define DBO_CAP 384u
-#define DBO_FORMAT 1u
+#define DBO_FORMAT 2u
 #define DBO_TEAM 684u
 #define DBO_PL0 76u
 #define DBO_PL 38u
@@ -68,9 +69,9 @@ int dbo_read(const uint8_t *d, uint32_t len)
         if (e[3] >= DBO_NPL)
             return DBO_E_SLOT;
 #ifndef DBO_NOPAD
-        if (!e[12] || e[12] > 3 || e[35] || e[41] || e[42] || e[43])
+        if (!e[12] || e[12] > 7 || e[35] || e[42] || e[43] || (e[12] & 4 ? !e[41] || e[41] > 7 : e[41] != 0))
 #else
-        if (!e[12] || e[12] > 3)          /* (test_dbovl's red twin only) */
+        if (!e[12] || e[12] > 7)          /* (test_dbovl's red twin only) */
 #endif
             return DBO_E_MASK;
         prev = key;
@@ -91,7 +92,8 @@ static void dbo_name(uint8_t *pl, const uint8_t *name)
 }
 
 /* one 684-B record: every entry of (world, file +0, ordinal +1); guard == the slot's current player -> name (mask bit 0),
-   skills + price (bit 1); else skipped and counted. Entries are sorted: the scan stops past the record's key. */
+   skills + price (bit 1), the position (bit 2: never onto a keeper - P <-> outfield refused, counted as a miss); else
+   skipped and counted. Entries are sorted: the scan stops past the record's key. */
 uint32_t dbo_apply_rec(uint8_t *rec, uint32_t world, const uint8_t *ovl)
 {
     uint32_t n = u16le(ovl + 6), k, miss = 0, want = world << 16 | (uint32_t)rec[0] << 8 | rec[1];
@@ -116,6 +118,12 @@ uint32_t dbo_apply_rec(uint8_t *rec, uint32_t world, const uint8_t *ovl)
             pl[30] = e[38];
             pl[31] = e[39];
             pl[32] = e[40];
+        }
+        if (e[12] & 4) {
+            if (pl[26] >> 5)
+                pl[26] = (uint8_t)((pl[26] & 0x1F) | e[41] << 5);
+            else
+                miss++;
         }
     }
     return miss;
@@ -167,7 +175,7 @@ int mkt_owns(const uint8_t *t);         /* mkth3.c (43-age): a world club the ma
 
 /* the world of the file just read: tmwN -> N; a 'team' file >= 101 -> the base world (DBO_BASEW, the build's lowest
    career world; none in a 1996-97 build); else 1996-97 (0). -> the overlay's world byte, or 0xFF: no entries apply. */
-static uint32_t dbo_world(void)
+uint32_t dbo_world(void)              /* (4.3 DBSC: the editor's OK reads it too) */
 {
     uint32_t w = 0;
     if (TEAMNAME[5] == 't' && TEAMNAME[6] == 'm' && TEAMNAME[7] == 'w')

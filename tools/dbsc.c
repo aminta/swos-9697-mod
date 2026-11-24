@@ -9,6 +9,15 @@ extern uint8_t DBO_SRC;
 extern int32_t DBO_RC;
 void dbo_load_main(void);               /* dbovl.c: DBEDIT.EDT -> DBO_BUF (DBO_SRC 1), refused / missing -> DBO_N 0 */
 int swe_save_atomic(const char *name, const void *buf, unsigned int len);
+uint32_t dbo_world(void);               /* dbovl.c: the world of the file just read (0 1996-97, 1 World 2026-27, 0xFF none) */
+uint32_t dbo_guard(const uint8_t *pl);  /* dbovl.c: FNV-1a over the original nationality + the 22-B name */
+uint32_t dbo_fnv(const uint8_t *p, uint32_t n, uint32_t h);
+
+#define E_HDR 16u
+#define E_SZ 44u
+#define E_CAP 384u
+
+uint8_t dbs_chg = 0;                    /* step 5: the overlay in memory differs from DBEDIT.EDT (the SAVE / ABORT prompt) */
 
 /* the menu's onInit: the main file in DBO_BUF (the competition prompt ran first, so no career copy is lost);
    -> its entries (RESET DATABASE shown only when > 0) */
@@ -22,7 +31,7 @@ uint32_t dbs_load(void)
    back through the reader (section 11 Q6). -> 0 OK, else the read-back's code (the overlay in memory is empty anyway). */
 int32_t dbs_reset(void)
 {
-    static const uint8_t empty[16] = {'D', 'B', 'O', 'V', 1, 0, 0, 0, 16, 0, 0, 0, 0xC5, 0x9D, 0x1C, 0x81};
+    static const uint8_t empty[16] = {'D', 'B', 'O', 'V', 2, 0, 0, 0, 16, 0, 0, 0, 0xC5, 0x9D, 0x1C, 0x81};
     uint32_t k;
     for (k = 0; k < 16; k++)
         DBO_BUF[k] = empty[k];
@@ -33,4 +42,105 @@ int32_t dbs_reset(void)
     if (!DBO_RC && DBO_N)
         DBO_RC = 13;
     return DBO_RC;
+}
+
+/* step 4 - OK in DB mode (section 4, 13, 15): the page (editTeamsTeam) against the pristine record (the team file read
+   again with the overlay bypassed): the team's entries in DBO_BUF are rebuilt from the diff - per slot, bit 0 the name
+   (+3..+24), bit 1 skills + price (+28..+32), bit 2 the position (+26 bits 5..7, outfield <-> outfield only); guard = the
+   pristine player's (nationality + 22-B name); pid 0xFFFFFFFF (no PIDMAP in the exe yet, Q8). A team with no change
+   (RESET TEAM) keeps no entry. -> the team's entries, or -11 (DBO_E_CAP: over 384, DBO_BUF unchanged), -8 (a world the
+   overlay has no byte for). DBO_N / the header (n, length, FNV) follow; dbs_chg = 1 when the bytes changed. */
+int32_t dbs_okdiff(const uint8_t *page, const uint8_t *raw)
+{
+    uint32_t w = dbo_world(), n = DBO_N, a, b, m = 0, k, j, nn, len, h;
+    uint32_t key = w << 16 | (uint32_t)raw[0] << 8 | raw[1];
+    uint8_t mask[16];
+    if (w == 0xFF)
+        return -8;
+    for (a = 0; a < n; a++) {               /* [a, b) = the team's entries (sorted by world, file, ordinal, slot) */
+        const uint8_t *e = DBO_BUF + E_HDR + a * E_SZ;
+        if (((uint32_t)e[0] << 16 | (uint32_t)e[1] << 8 | e[2]) >= key)
+            break;
+    }
+    for (b = a; b < n; b++) {
+        const uint8_t *e = DBO_BUF + E_HDR + b * E_SZ;
+        if (((uint32_t)e[0] << 16 | (uint32_t)e[1] << 8 | e[2]) != key)
+            break;
+    }
+    for (k = 0; k < 16; k++) {
+        const uint8_t *p = page + 76 + 38 * k, *r = raw + 76 + 38 * k;
+        uint32_t f = 0, pp = p[26] >> 5, rp = r[26] >> 5;
+        for (j = 3; j < 25; j++)
+            f |= p[j] != r[j];
+        for (j = 28; j < 33; j++)
+            f |= (p[j] != r[j]) << 1;
+        if (pp != rp && pp && rp)
+            f |= 4;
+        mask[k] = (uint8_t)f;
+        m += f != 0;
+    }
+    nn = n - (b - a) + m;
+    if (nn > E_CAP)
+        return -11;
+    len = E_HDR + nn * E_SZ;
+    if (b - a != m) {                        /* the tail moves to a + m (bytes, either direction) */
+        uint8_t *src = DBO_BUF + E_HDR + b * E_SZ, *dst = DBO_BUF + E_HDR + (a + m) * E_SZ;
+        uint32_t cnt = (n - b) * E_SZ;
+        if (dst < src)
+            for (j = 0; j < cnt; j++)
+                dst[j] = src[j];
+        else
+            for (j = cnt; j--;)
+                dst[j] = src[j];
+    }
+    for (k = 0, j = a; k < 16; k++) {
+        uint8_t *e, *pg;
+        uint32_t g, i;
+        if (!mask[k])
+            continue;
+        e = DBO_BUF + E_HDR + j++ * E_SZ;
+        pg = (uint8_t *)page + 76 + 38 * k;
+        g = dbo_guard(raw + 76 + 38 * k);
+        for (i = 0; i < E_SZ; i++)
+            e[i] = 0;
+        e[0] = (uint8_t)w;
+        e[1] = raw[0];
+        e[2] = raw[1];
+        e[3] = (uint8_t)k;
+        e[4] = e[5] = e[6] = e[7] = 0xFF;
+        e[8] = (uint8_t)g;
+        e[9] = (uint8_t)(g >> 8);
+        e[10] = (uint8_t)(g >> 16);
+        e[11] = (uint8_t)(g >> 24);
+        e[12] = mask[k];
+        if (mask[k] & 1)
+            for (i = 0; i < 22; i++)
+                e[13 + i] = pg[3 + i];
+        if (mask[k] & 2)
+            for (i = 0; i < 5; i++)
+                e[36 + i] = pg[28 + i];
+        if (mask[k] & 4)
+            e[41] = pg[26] >> 5;
+    }
+    h = dbo_fnv(DBO_BUF + E_HDR, len - E_HDR, 0x811C9DC5u);   /* (n = DBO_N: a missing / refused file = no entries) */
+    if (nn != n || (n && h != (DBO_BUF[12] | (uint32_t)DBO_BUF[13] << 8 | (uint32_t)DBO_BUF[14] << 16 |
+                               (uint32_t)DBO_BUF[15] << 24)))
+        dbs_chg = 1;
+    DBO_BUF[0] = 'D';
+    DBO_BUF[1] = 'B';
+    DBO_BUF[2] = 'O';
+    DBO_BUF[3] = 'V';
+    DBO_BUF[4] = 2;
+    DBO_BUF[5] = 0;
+    DBO_BUF[6] = (uint8_t)nn;
+    DBO_BUF[7] = (uint8_t)(nn >> 8);
+    DBO_BUF[8] = (uint8_t)len;
+    DBO_BUF[9] = (uint8_t)(len >> 8);
+    DBO_BUF[10] = DBO_BUF[11] = 0;
+    DBO_BUF[12] = (uint8_t)h;
+    DBO_BUF[13] = (uint8_t)(h >> 8);
+    DBO_BUF[14] = (uint8_t)(h >> 16);
+    DBO_BUF[15] = (uint8_t)(h >> 24);
+    DBO_N = (uint16_t)nn;
+    return (int32_t)m;
 }

@@ -72,6 +72,7 @@ dbs_mcc:                                ; step 3 - se_ctl's first call (stars' s
     mov word [CURMENU + 16h + 20 * 38h + 18h], RW_
     mov dword [CURMENU + 16h + 20 * 38h + 26h], RT_T
     mov dword [CURMENU + 16h + 20 * 38h + 2Ah], dbs_rst
+    mov dword [CURMENU + 16h + 21 * 38h + 2Ah], dbs_ok  ; OK: the diff into the overlay (step 4)
     mov esi, CURMENU + 16h + 23 * 38h + 2Ah ; faces 23..38: FIRE = the next outfield role
     mov ecx, 16
 .f: mov dword [esi], dbs_pos
@@ -147,6 +148,39 @@ dbs_rst:                                ; RESET TEAM (entry 20's on-select in DB
     popad
     ret
 
+dbs_ok:                                 ; OK (entry 21's on-select in DB mode, step 4): the file read again with the
+    pushad                              ; overlay bypassed (the pristine record at editTeamsSelectedTeam), the team's
+    movzx eax, byte [LASTEXT]           ; entries rebuilt from the page's diff (dbs_okdiff), the file read again with
+    push eax                            ; the new overlay (the picker shows the edit); then the game's exit. Nothing
+    mov byte [DBO_RAW], 1               ; for CUSTOMS.EDT (no saveCustomTeams, no copy-back). Over the cap (-11): the
+    mov byte [LASTEXT], 255             ; page stays (step 5: the message)
+    mov [D0], eax
+    call LOADTF
+    push es
+    push ds
+    pop es
+    cld
+    push dword [ETS]
+    push ETT
+    call DBS_OKDIFF
+    add esp, 8
+    pop es
+    mov [dbs_okrc], eax
+    mov byte [DBO_RAW], 0
+    mov byte [LASTEXT], 255
+    pop eax
+    mov [D0], eax
+    call LOADTF
+    cmp dword [dbs_okrc], -11
+    popad
+    je .stay
+    mov byte [dbs_rt], 0
+    jmp SETEXIT
+.stay:
+    ret
+
+align 4
+dbs_okrc: dd 0
 dbs_rt: db 0
 DB_MK: db 'DB', 0
 '''
@@ -199,15 +233,18 @@ dbs_menu:                               ; EditCustomTeamMenu's `call EditCustomT
 
 dbs_db:                                 ; step 2 - DATABASE: EditCustomTeam's picker with our header (the world list
     mov byte [dbs_ed], 1                ; by the main menu's setting: dbs_d0), the game's EditTeamsCallback; every
-    mov byte [dbs_rt], 0
     mov word [NUMSEL], 0                ; exit clears ed_db, DBO_SRC 0 (the overlay read again at the next team read),
     mov word [SAVECT], 0                ; lastLoadedExtNumber 255 (the game's team cache: no edit stays in memory;
-    mov dword [A0], DB_HDR              ; step 5: the SAVE / ABORT prompt before these)
+.again:                                 ; step 5: the SAVE / ABORT prompt before these). Step 4: the picker again after
+    mov byte [dbs_rt], 0                ; each team (IMPORT's picker returns after one pick, EDIT CUSTOM TEAMS' list
+    mov dword [A0], DB_HDR              ; stays) until it is left (D0 = -1)
     mov dword [A1], EDITCB
     mov word [D2], 1                    ; (clubs + national teams, no custom teams: IMPORT's D2 1 D3 1 D4 0)
     mov word [D3], 1
     mov word [D4], 0
     call CHOOSE_TD
+    cmp word [D0], -1
+    jne .again
     mov byte [dbs_ed], 0
     mov byte [DBO_SRC], 0
     mov byte [LASTEXT], 255
@@ -332,7 +369,7 @@ def sites(p):
          and c[s_ - 3:s_ - 1] == b'\0\0']             # ... loop; call InitEditTeamsMenu; jmp DrawMenu
     assert len(u) == 1 and c[u[0] + 77:u[0] + 80] == b'\x79\xd7\xe8' and c[u[0] + 84] == 0xE9, ('dbsc: EditTeamsUndo', u)
     dm = (1, u[0] + 89 + struct.unpack_from('<i', c, u[0] + 85)[0])
-    return call, dict(pick, LOADTF=(1, lt[0]), UNDO=(1, u[0]), DRAWMENU=dm, SETEXIT=(1, se), CALC=(1, cl.pop()), A0=a0, A1=a1, A2=a2, A3=a3, D0=d0, TITLE=title, CCAP=ccap, DOCAM=docam, ABORT_T=abort,
+    return call, dict(pick, ETS=ets, LOADTF=(1, lt[0]), UNDO=(1, u[0]), DRAWMENU=dm, SETEXIT=(1, se), CALC=(1, cl.pop()), A0=a0, A1=a1, A2=a2, A3=a3, D0=d0, TITLE=title, CCAP=ccap, DOCAM=docam, ABORT_T=abort,
                       LASTEXT=last, EDITCUST=(1, ect))
 
 
@@ -357,11 +394,12 @@ def patch(p, lang):
     assert not any(p.get(4, at, lim - at)), 'dbsc: obj4 DBSC band not free'
     call, sym = sites(p)
     ext = {n: swe.LABELS[n] for n in ('DBO_BUF', 'DBO_N', 'DBO_SRC', 'DBO_RC')}
-    ext['dbo_load_main'] = dbedx.LABELS['dbo_load_main'][:2]
+    for x in ('dbo_load_main', 'dbo_world', 'dbo_guard', 'dbo_fnv'):
+        ext[x] = dbedx.LABELS[x][:2]
     ext['swe_save_atomic'] = swefile.LABELS['swe_save_atomic'][:2]
     obj = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dbsc.c'),
                          ['-Oz', '-fno-zero-initialized-in-bss'], sections=True)
-    syms, c_end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4, roots=('dbs_load', 'dbs_reset'))
+    syms, c_end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4, roots=('dbs_load', 'dbs_reset', 'dbs_okdiff'))
     assert bss == 0, ('dbsc.c: no .bss', bss)
     gat = (c_end + 15) & ~15
     t = TEXTS[lang]
@@ -397,7 +435,8 @@ def patch(p, lang):
         data.append(f'RT_T: {_str(t[6])}')
         sym.update(PREV=prev, CURMENU=se_['CURMENU'], EPBD=e_['EPBD'], ETT=e_['ETT'], FIRE=se_['FIRE'],
                    SHORTFIRE=se_['SHORTFIRE'], SE_DW=(se_.get('obj', 1), se_['se_dwell']), RX_=(0, RX), RW_=(0, RW),
-                   A5=(2, e_['A0'][1] + 20), ST_RESCALE=stars.LABELS['st_rescale'], DBO_RAW=swe.LABELS['DBO_RAW'])
+                   A5=(2, e_['A0'][1] + 20), ST_RESCALE=stars.LABELS['st_rescale'], DBO_RAW=swe.LABELS['DBO_RAW'],
+                   DBS_OKDIFF=syms['dbs_okdiff'][:2])
     src = nasmcave.sub(src, 'DBS_BUTTONS\n', '\n'.join(btn) + '\n')
     src = nasmcave.sub(src, 'DBS_DATA\n', '\n'.join(data) + '\n')
     site, _, _, show, _ = fmtpage.locate(p)            # (the competition view's STAT: A6, ShowMenu, and its EXIT entry -

@@ -6,6 +6,7 @@ python3 tools/cpumarket/test_pidmap.py      exit 1 on any FAIL
 """
 import csv
 import glob
+import json
 import os
 import shutil
 import struct
@@ -45,6 +46,28 @@ def write_csv(f, rows):
 
 def fake_record(loc):
     return bytes([loc & 255, loc >> 8 & 255, loc >> 16]) + bytes(range(35))
+
+
+def test_pool_shaped():
+    """S7 (a league over two team files, Pack.shaped): the off-file pool's locs name the LOWEST level's file, as
+    mkseason writes RS5<file>.DAT (world5tm-43ra: Serie D = league_b 144 -> RS5144, not 102). Red: one 'divisions'
+    role = the league's file."""
+    def rows_of(t, shaped):
+        d = os.path.join(t, 'shaped' if shaped else 'flat', 'ita')
+        os.makedirs(d)
+        fs = {'league': {'file': 102, 'base': 0, 'divisions': [0, 1]}, 'pool': {'file': 253, 'base': 0}}
+        if shaped:
+            fs = {'league': {'file': 102, 'base': 0, 'divisions': [0]}, 'league_b': {'file': 144, 'base': 2, 'divisions': [1]},
+                  'pool': {'file': 253, 'base': 0}}
+        json.dump({'files': fs, 'competitions': [{'type': 'league', 'clubs': 'league'}]}, open(os.path.join(d, 'pack.json'), 'w'))
+        cl = [{'key': 'a', 'file': 'league'}, {'key': 'b', 'file': 'league_b' if shaped else 'league'}, {'key': 'p', 'file': 'pool'}]
+        write_csv(os.path.join(d, 'clubs.csv'), cl)
+        write_csv(os.path.join(d, 'players.csv'), [{'club': c['key'], 'name': f'P {c["key"].upper()}', 'born': '2000', 'tm': ''} for c in cl])
+        return {x['club']: pidmap.unpack_loc(x['loc'])[0] for x in pidmap.world_rows(os.path.dirname(d))}
+    with tempfile.TemporaryDirectory() as t:
+        s, f = rows_of(t, True), rows_of(t, False)
+    ok = s == {'ita:a': 1, 'ita:b': 43, 'ita:p': 128 + 43} and f == {'ita:a': 1, 'ita:b': 1, 'ita:p': 128 + 1}
+    return ok, f'shaped: pool file code {s["ita:p"]} (RS5144), one-file league: {f["ita:p"]} (RS5102)'
 
 
 def test_v1_oracle_order():

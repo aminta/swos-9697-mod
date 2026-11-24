@@ -121,6 +121,10 @@ def world_rows(world, clubs_out=None):
                 pool_of = files[sf.pop()]
             else:
                 pool_of = files[next(c['clubs'] for c in comps if c.get('type') == 'league')]
+                shaped = [v for v in meta['files'].values() if 'divisions' in v]
+                if len(shaped) >= 2:             # (Pack.shaped, S7 Italy: the off-file pool swaps on the LOWEST level's file)
+                    last = max(x for v in shaped for x in v['divisions'])
+                    pool_of = next(v['file'] for v in shaped if last in v['divisions'])
         where, n = {}, {}
         for c in clubs:
             fk = c['file']

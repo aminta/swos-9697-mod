@@ -15265,14 +15265,16 @@ def options_gap():
             n = sc0.n                                   #  gameplay_menu's: here the rows' layout, the gaps as notes, the buttons)
             e = {i: ct_entry(r, menu, i) for i in range(n)}
             g = {x[0]: sc0.geom[j] for j, x in enumerate(sc0.entries)}
-            rows = sorted({g[i][1] for i in g if g[i][2] == 140 and dfm.TOP <= g[i][1] <= 160})
+            ag = int(n == dfm.NB + 4)                   # (4.3: a market build's COLONNA GIOCATORI row, one pitch higher)
+            rows = sorted({g[i][1] for i in g if g[i][2] == 140 and dfm.TOP - dfm.AGE_UP * ag <= g[i][1] <= 160})
             top = min(g[i][1] for i in g if i not in (0, 17, 18, 19))
             bot = max(g[i][1] + g[i][3] for i in g if i not in (0, 17, 18, 19))
             gaps = (top - (e[0][3] + e[0][5]), e[17][3] - bot)
             btn = tuple(e[i][3] for i in (17, 19, 18))
             # (old rule: 3 px under the title / 2 px above EXIT TO DOS; the 4.2 GAMEPLAY re-layout measures (35, 3): the page as it is
             #  was shown to Davide - "Ok" (Davide 20/11 ok, regia) - so the assert stays relaxed to gaps >= 2)
-            check(n == dfm.NB + 2 and rows == [dfm.TOP + dfm.PITCH * j for j in range(dfm.NROWS)] and min(gaps) >= 2
+            check(n == dfm.NB + 2 + 2 * ag and rows == [dfm.TOP - dfm.AGE_UP * ag + dfm.PITCH * j for j in range(dfm.NROWS + ag)]
+                  and min(gaps) >= 2
                   and btn == (controls.QUIT_Y, controls.BTN_Y, 185),
                   f'pass {k}: {n} entries, rows {rows}, gaps {gaps}, EXIT TO DOS / CONTROLS / EXIT y {btn}', errs)
             notes.append(f'pass {k}: gaps {gaps}, buttons {btn}')
@@ -39581,7 +39583,7 @@ def mkt_age_check(s, errs, info, toggles=0, want=None):
 
 
 def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False, started=None, ageing=False,
-               match=False):
+               match=False, before=None):
     """A new World 2026-27 career with the row set to `profile` (from DISATTIVATO, M-c: 0 FIRE x1 = REALISTICO, 1 FIRE
     x2 = TRANQUILLO, 2 FIRE x3 = the whole cycle back to DISATTIVATO), then
     the timed save NAME (mkt_timed_save) at CYCLES = MKT_CYCLES. keep(s) after the save (the session still up).
@@ -39605,6 +39607,8 @@ def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False
             if spp:
                 ok, why = swospp_on(s.result, os.path.join(s.run, 'SWOS', 'ITALIAN.EXE'))
                 check(ok, f'{name}: SWOS++ not running: {why}', errs)
+            if before:                          # (the main menu, before NEW CAREER: e.g. the tour's OPTIONS row)
+                before(s)
             ct, lg, tm = MKT_TEAM               # (SWOS++: ITALY lists its clubs at once, no league step)
             def menu(s):
                 mkt_menu_check(s, errs, info, not spp, 0 if spp else profile + 1)
@@ -39710,7 +39714,7 @@ def mkt_ageing_row():
         d = open(car, 'rb').read()
         import zlib
         k = d.find(struct.pack('<HH', zlib.crc32(b'MKT0') & 0xFFFF, 8))
-        byte = d[k + 10] if k >= 0 else None
+        byte = d[k + 10] & 1 if k >= 0 else None      # (bit 0 = AGEING; bit 1 = COLONNA GIOCATORI ETA', 43-age)
         mk = car[:-4] + '.MKT'
         h = mkt.parse(open(mk, 'rb').read())['head'] if os.path.exists(mk) else {}
         want = (1, mkt.AGEING_SI, 1) if age else (0, mkt.AGEING_NO, 0)
@@ -40838,6 +40842,124 @@ def mkt_spp_career():
     return not errs, '; '.join(errs + info)
 
 
+class _AgeTourDone(Exception):
+    pass
+
+
+@scenario
+def mkt_age_tour():
+    """4.3 visual tour of the age display (option B, 43-age; Davide 24/11 via MC: the VALORE / ETA' switch is an OPTIONS
+    row). SWOSTEST_UI's exe, the main menu: OPZIONI -> COLONNA GIOCATORI (mkthook AGE_OPT, under GAMEPLAY: entries NB+2
+    / NB+3, the 10 rows at difficulty's pitch above EXIT TO DOS, label / values within the row box) on VALORE (shot),
+    FIRE -> ETA' + mkt_age_on 1 (shot), ESCI; then a new World 2026-27 career REALISTICO (mkt_career: the session's
+    value kept by mkt_age_new) -> SQUADRA (F2, shot), PARTITA -> the pre-match screen (F2, shot; entry 5 the game's
+    again, hidden), MOD. TATTICA (F3, shot). Shots + entry geometry / nav to AGE_TOUR_OUT (default RUNS/tour-43). A
+    tour: the PASS says the row is there, fits and switches; the look is reviewed by eye."""
+    errs, info = [], []
+    b = mkt_build()
+    files = mkt_files(b)
+    out = os.environ.get('AGE_TOUR_OUT') or os.path.join(RUNS, 'tour-43')
+    os.makedirs(out, exist_ok=True)
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import complist
+    import difficulty as dfm
+    import mkthook
+    lab, val = mkthook.AGE_OPT[UI], mkthook.AGE_VAL[UI]
+    NB = dfm.NB
+    notes = []
+
+    def shot(s, tag, n=12, first=0):
+        t = f'age_{UI}_{tag}'
+        s.shot(t)
+        src = os.path.join(s.run, 'shots', t + '.png')
+        if os.path.exists(src):
+            shutil.copy(src, os.path.join(out, t + '.png'))
+        q = s.screen()
+        notes.append(f'## {t}\n' + '\n'.join(f'  {i} {q.raw_texts[i]!r} inv {q.entries[i][2]} xywh {q.geom[i]} '
+                                                 f'nav {q.nav[i][0]}' for i in range(first, min(len(q.entries), first + n))))
+        return q
+
+    def age_on(s):
+        r = s.result
+        return struct.unpack('<H', r.read(r.lin(mkt_syms(b)['mkt_age_on']), 2))[0]
+
+    def shown(s, i):                            # (a string-table entry draws its word's string: mkt_row's read)
+        q, r = s.screen(), s.result
+        if i >= len(q.ptrs) or not q.ptrs[i]:
+            return None
+        word, first = struct.unpack('<IH', r.read(q.ptrs[i], 6))
+        v = struct.unpack('<H', r.read(word, 2))[0] - first
+        sp = struct.unpack('<I', r.read(q.ptrs[i] + 6 + 4 * v, 4))[0] if 0 <= v < 2 else 0
+        return r.read(sp, 32).split(b'\0')[0].decode('latin-1') if sp else f'?{v}'
+
+    def options(s):
+        press(s, s.screen(), 'OPZIONI', 2)
+        q = shot(s, '0_options', 26)
+        i = q.find(lab, exact=True)
+        if not check(i == NB + 2 and q.n == NB + 4, f'OPTIONS: {lab!r} at {i}, {q.n} entries (want {NB + 2}, {NB + 4})', errs):
+            return
+        g = {e[0]: q.geom[j] for j, e in enumerate(q.entries)}
+        rows = sorted({g[k][1] for k in g if g[k][2] == 140 and 20 <= g[k][1] <= 160})
+        quit_y = min(g[k][1] for k in g if g[k][1] > rows[-1] and k < NB)
+        check(len(rows) == dfm.NROWS + 1 and rows == [rows[0] + dfm.PITCH * k for k in range(len(rows))]
+              and g[NB + 2][1] == g[NB + 3][1] == rows[-1] and g[NB][1] == rows[-2] and rows[-1] + dfm.HEIGHT < quit_y,
+              f'OPTIONS rows {rows}, ours {g[NB + 2]} / {g[NB + 3]}, GAMEPLAY {g[NB]}, EXIT TO DOS at {quit_y}', errs)
+        for t in (lab,) + val:
+            check(complist.px(t) <= g[NB + 3][2] - 2, f'{t!r}: {complist.px(t)} px in {g[NB + 3][2]}', errs)
+        check(shown(s, i + 1) == val[0] and age_on(s) == 0, f'start: {shown(s, i + 1)!r}, mkt_age_on {age_on(s)}', errs)
+        info.append(f'OPTIONS rows {rows[0]}..{rows[-1]} (+{dfm.HEIGHT}), EXIT TO DOS at {quit_y}')
+        walk(s, NB + 3, 2)
+        q = shot(s, '1_options_eta', 26)
+        check(shown(s, NB + 3) == val[1] and age_on(s) == 1, f'FIRE: {shown(s, NB + 3)!r}, mkt_age_on {age_on(s)}', errs)
+        press(s, s.screen(), 18, 2)             # (OPTIONS' EXIT: the main menu)
+
+    def tour(s):
+        check(age_on(s) == 1, f'the new career: mkt_age_on {age_on(s)} (the session\'s ETA\' not kept)', errs)
+        for _ in range(6):
+            scr = s.screen()
+            if scr.find('SQUADRA', exact=True) is not None and scr.find('PARTITA', exact=True) is not None:
+                break
+            s.send('fire dump:2')
+        press(s, s.screen(), 'SQUADRA', 3)
+        shot(s, '2_squad_eta', 20)
+        for _ in range(3):
+            q = s.screen()
+            if q.find('PARTITA', exact=True) is not None and q.find('SQUADRA', exact=True) is not None:
+                break
+            press(s, q, 'ESCI', 3) or s.send('escape dump:2')
+        for _ in range(6):
+            scr = s.screen()
+            if scr.find('- PARTITA -', exact=True) is not None:
+                break
+            press(s, scr, 'PARTITA', 3)
+        vis = next((e[0] for e in s.screen().entries if e[1] == '- PARTITA -' and not e[2]), None)
+        if vis is None:
+            errs.append(f'no visible - PARTITA - on {s.screen().texts()[:12]}')
+            raise _AgeTourDone
+        walk(s, vis, 3)
+        q = shot(s, '3_prematch_eta')
+        check(len(q.entries) > 6 and q.entries[5][2] != 0, f'pre-match entry 5 not the game\'s hidden one: {q.entries[5:6]}', errs)
+        tac = q.find('MOD. TATTICA')
+        if tac is not None:
+            walk(s, tac, 3)                     # (MOD. TATTICA: the user tactics list - the first one opens the editor
+            q = s.screen()                      #  with the player names, F3)
+            top = sorted((q.geom[j][1], e[0]) for j, e in enumerate(q.entries) if not e[2] and q.geom[j][1] > 20)
+            if top:
+                walk(s, top[0][1], 3)
+            shot(s, '4_tactics_eta', 20)
+        else:
+            errs.append('no MOD. TATTICA on the pre-match screen')
+        raise _AgeTourDone
+
+    try:
+        mkt_career(f'mkt_age_tour_{UI}', b, files, 0, None, errs, info, timeout=900, started=tour, before=options)
+    except _AgeTourDone:
+        pass
+    open(os.path.join(out, f'age_{UI}.txt'), 'w').write('\n'.join(notes) + '\n')
+    info.append(f'{len(notes)} shots in {out}')
+    return not errs, '; '.join(errs + info)
+
+
 @scenario
 def spp_new_career():
     """4.3 harness (MC 15/11, backlog-43): new_career under SWOS++ 1.9.2.2 with the no-latch feed (SWOSTEST_SPP_NOLATCH,
@@ -41479,14 +41601,16 @@ def gameplay_menu():
         rdr = lambda: struct.unpack('<H', s.result.read(blk + DIFF_OFF['DR'], 2))[0]
         key = lambda k: s.send(k + ' dump:1')
         lab = scr.find(gm.LABEL[UI], exact=True)
-        check(lab == NB and scr.n == NB + 2, f'OPTIONS: {gm.LABEL[UI]} at {lab}, {scr.n} entries (want {NB}, {NB + 2})', errs)
+        ag = int(scr.n == NB + 4)                       # (4.3: a market build's COLONNA GIOCATORI row under GAMEPLAY)
+        check(lab == NB and scr.n in (NB + 2, NB + 4), f'OPTIONS: {gm.LABEL[UI]} at {lab}, {scr.n} entries (want {NB}, {NB + 2})', errs)
         for old in (dfm.LABEL[UI], dfm.DRLABEL[UI]):
             check(scr.find(old, exact=True) is None, f'OPTIONS: the old row {old!r} is still there', errs)
         if lab == NB:
             g = {e[0]: scr.geom[j] for j, e in enumerate(scr.entries)}
-            rows = sorted({g[k][1] for k in g if g[k][2] == 140 and dfm.TOP <= g[k][1] <= 160})
+            rows = sorted({g[k][1] for k in g if g[k][2] == 140 and dfm.TOP - dfm.AGE_UP * ag <= g[k][1] <= 160})
             quit_y = min(g[k][1] for k in g if g[k][1] > rows[-1] and k < NB)
-            check(rows == [dfm.TOP + dfm.PITCH * k for k in range(dfm.NROWS)] and g[NB][1] == rows[-1] and g[NB + 1][1] == rows[-1]
+            check(rows == [dfm.TOP - dfm.AGE_UP * ag + dfm.PITCH * k for k in range(dfm.NROWS + ag)]
+                  and g[NB][1] == rows[-1 - ag] and g[NB + 1][1] == rows[-1 - ag]
                   and rows[-1] + dfm.HEIGHT < quit_y, f'OPTIONS rows {rows}, {NB} {g[NB]}, below {quit_y}', errs)
             for t in (gm.LABEL[UI],) + gm.VALUES[UI] + (gm.TITLE[UI], gm.LEG[UI]):
                 check(px(t) <= (g[NB][2] - 2 if t not in (gm.TITLE[UI], gm.LEG[UI]) else 278) and set(t) <= set(SMALL_W) | {' '},

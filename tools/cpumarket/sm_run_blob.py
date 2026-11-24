@@ -137,7 +137,7 @@ MKT_SWEEP_EXT = {'MKT_SELP': 0xF900, 'MKT_NSEL': 0xF904, 'MKT_CURN': 0xF906, 'MK
                  'MKT_XLR_PREV': 0xF440, 'MKT_XBLOCK': 0x10880, 'MKT_XCOUNT': 0x10AA0,
                  'MKT_XWR_PREV': 0xF450, 'MKT_XTEAM': 0x10AA2,
                  'MKT_NF_PREV': 0xF460, 'MKT_PX_PREV': 0xF480,
-                 'MKT_SUM_REST': 0xF4A0, 'MKT_SVB': 0xF4C0, 'MKT_DRAWMENU': 0xF4E0, 'MKT_TRAINING': 0xF500}  # (the age on screen: namefit's nf_mk, cseg_247C8 stand-ins)   # (the job's XTRA block: xl_read's
+                 'MKT_DRAWITEM': 0xF4A0}  # (the age on screen: namefit's nf_mk, cseg_247C8 stand-ins)   # (the job's XTRA block: xl_read's
                                                 # stand-in, xtra's xblock 14 x 38 B and xcount, past the XTRA cache)
                                                 # past the image, zero memory = no cached block)
                                                 # (the deal's direction, MC 21/11: the two deals + offerAmount / 17A6CE)

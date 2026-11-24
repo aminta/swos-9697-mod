@@ -191,6 +191,8 @@ def prepare():
         engine.save_item(ITEM, 8, world_only=True)
         engine.after_new('mkt_new')
         engine.after_process('mkt_loaded')
+        engine.after_load('mkt_age_load')       # (COLONNA GIOCATORI: MKT0's ageing bit 1 <-> the row; a new career
+        engine.after_new('mkt_age_new')         #  keeps the session's value - after mkt_new, which zeroes the item)
 
 
 def patch(p):
@@ -251,7 +253,8 @@ H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mk
             'mkt_h3_load', 'mkt_h3_sweep', 'mkt_h1', 'mkt_h3job', 'mkt_job_begin', 'mkt_job_end',
             'mkt_sold', 'mkt_sale_s', 'mkt_rm_s', 'mkt_pick_s', 'mkt_buy', 'mkt_buy_end', 'mkt_sale', 'mkt_sale_pick',
             'mkt_deal_s', 'mkt_deal_b', 'mkt_xtb_s', 'mkt_xlr_s', 'mkt_xwr_s', 'mkt_age', 'mkt_age_nf',
-            'mkt_age_f1', 'mkt_age_px', 'mkt_age_on', 'mkt_age_btn', 'mkt_age_tog', 'mkt_age_lbl']
+            'mkt_age_f1', 'mkt_age_px', 'mkt_age_on', 'mkt_opt_row', 'mkt_opt_tog', 'mkt_opt_s', 'mkt_age_load',
+            'mkt_age_new']
 
 
 def h3_patch(p, ext, flags, at):
@@ -260,6 +263,7 @@ def h3_patch(p, ext, flags, at):
     the code are trailing and patch.py's trim_tail drops them (MC 20/11 ruling A: check_pages asserts no empty page BELOW
     the last linked byte)"""
     import cobj
+    import engine
     import swreg
     import swe
     import t3
@@ -291,8 +295,9 @@ def h3_patch(p, ext, flags, at):
     ag = age_sites(p)                           # (the age on screen F1, backlog-43 row 22: namefit's market call + the
     ext['MKT_NF_PREV'] = p.call_target(1, ag['nf'])  #  club builder's `cmp A4, 0`; F2 / F3 the 3 price calls)
     ext['MKT_PX_PREV'] = p.call_target(1, ag['px'][0])
-    ext.update(MKT_SUM_REST=(1, ag['sum'] + 9), MKT_SVB=(1, ag['svb']), MKT_DRAWMENU=(1, ag['draw']),
-               MKT_TRAINING=ag['training'])         # (the VALORE / ETA' button: ShowUseMatchTeamIfTraining's rest)
+    import difficulty
+    ext['MKT_DRAWITEM'] = difficulty.SYMS.get('DRAWITEM') or (1, 0)   # (COLONNA GIOCATORI's fire: DrawMenuItem)
+    flags = flags + [f'-DMKT_OPT_SRCP={difficulty.SRCP}u', f'-DMKT_OPT_NB={difficulty.NB}u']
     syms, end, bss = cobj.link(p, cobj.compile_c(H3_SRC, flags, sections=True), at, (4, 0), externs=ext,
                                limit=swreg.MKTAGE_END, text_obj=4, roots=H3_ROOTS + (['mkt_sweep_one'] if TEST else []))
     assert not bss, 'mkth3.c: no .bss'
@@ -317,10 +322,15 @@ def h3_patch(p, ext, flags, at):
     p.branch(1, ag['cmp'], 0xE8, *syms['mkt_age_f1'][:2], 7)        #  -> mkt_age_f1: "(CLUB) nn", or the game's compare
     for c in ag['px']:                                              # the squad / play-match / tactics price calls
         p.branch(1, c, 0xE8, *syms['mkt_age_px'][:2])               #  -> mkt_age_px: the price, or the age (mkt_age_on)
-    p.remove(1, ag['sum'] + 3)                                      # ShowUseMatchTeamIfTraining's `mov word [D0], 5`
-    p.branch(1, ag['sum'], 0xE9, *syms['mkt_age_btn'][:2], 9)       #  -> mkt_age_btn: it + the body, then the button
-    lbl = AGE_BTN[swe.LANG[0]]                                      # (its two texts in the exe's language)
-    p.put(*syms['mkt_age_lbl'][:2], b''.join(t.encode('ascii').ljust(8, b'\0') for t in lbl))
+    lang = swe.LANG[0]                                              # COLONNA GIOCATORI (MC 24/11): its 3 texts, the
+    p.put(*syms['mkt_opt_s'][:2], b''.join(t.encode('ascii').ljust(20, b'\0') for t in (AGE_OPT[lang],) + AGE_VAL[lang]))
+    agerow = difficulty.LABELS.get('df_agenop')                     #  OPTIONS row after GAMEPLAY (difficulty's df_add)
+    assert bool(agerow) == bool(difficulty.age_row() and difficulty.LABELS.get('df_add')), ('mkth3: the OPTIONS row', agerow)
+    if agerow:
+        assert bytes(p.get(4, agerow, 5)) == b'\xc3\x90\x90\x90\x90' and difficulty.SYMS.get('DRAWITEM'), 'mkth3: df_agenop'
+        p.branch(4, agerow, 0xE9, *syms['mkt_opt_row'][:2])         # df_agenop -> mkt_opt_row
+    engine.CALL_AT['mkt_age_load'] = syms['mkt_age_load'][:2]
+    engine.CALL_AT['mkt_age_new'] = syms['mkt_age_new'][:2]
     print(f'exe: CPU market h3 (mkth3.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTAGE_END - end} B left to '
           f'MKTAGE_END {swreg.MKTAGE_END:#x} for the age on screen); H3-file GetTeamPointer obj1+{site:#x}; h1 '
           f'cseg_942F2 obj1+{js["job"]:#x}, H3-job jmp obj1+{js["tail"]:#x} (cseg_5DB56 callers {[hex(c) for c in js["calls"]]}); '
@@ -330,35 +340,10 @@ def h3_patch(p, ext, flags, at):
     return end
 
 
-AGE_BTN = {'it': ('VALORE', "ETA'"), 'en': ('VALUE', 'AGE'), 'fr': ('VALEUR', 'AGE'), 'de': ('WERT', 'ALTER')}
-for _t in sum(AGE_BTN.values(), ()):            # (the button's 40 px; the small font's letters and ')
-    assert len(_t) < 8 and all(c.isupper() or c == "'" for c in _t) and __import__('complist').px(_t) <= 36, _t
-
-
-def age_btn_sites(p):
-    """the VALORE / ETA' button (toggle (i), MC 23/11): ShowUseMatchTeamIfTraining (`mov word [D0], 5; call
-    CalcMenuEntryAddress; mov esi, [A0]; mov word [esi+4], 1; mov ax, [g_trainingGame]` - kitcolors.button's pattern),
-    SetVariableButtons (its caller after SetGameStartButtonText) and DrawMenu (TogglePlayerCoach's `call
-    SetVariableButtons; jmp DrawMenu`) -> {'sum', 'training', 'svb', 'draw'}"""
-    import re
-    d = bytes(p.le.obj_bytes(1))
-    rel = lambda c: c + 5 + struct.unpack_from('<i', d, c + 1)[0]
-    calls = {}
-    for c in range(len(d) - 5):
-        if d[c] == 0xE8:
-            calls.setdefault(rel(c), []).append(c)
-    hits = []
-    for m in re.finditer(rb'\x66\xC7\x05....\x05\x00\xE8....\x8B\x35....\x66\xC7\x46\x04\x01\x00\x66\xA1', d, re.S):
-        for c in calls.get(m.start(), []):
-            if d[c - 5] == 0xE8 and d[c + 5:c + 7] == b'\xff\x35':
-                hits.append((m.start(), c - 5))
-    assert len(hits) == 1, ('age: ShowUseMatchTeamIfTraining', hits)
-    sum_, svb = hits[0]
-    assert bytes(p.get(1, sum_, 9)) == d[sum_:sum_ + 9], 'age: ShowUseMatchTeamIfTraining already patched'
-    assert p.target(1, sum_ + 3)[0] == 2
-    draw = {rel(c + 5) for c in calls.get(svb, []) if d[c + 5] == 0xE9}
-    assert len(draw) == 1, ('age: DrawMenu after SetVariableButtons', draw)
-    return {'sum': sum_, 'training': p.target(1, sum_ + 28), 'svb': svb, 'draw': draw.pop()}
+AGE_OPT = {'it': 'COLONNA GIOCATORI', 'en': 'PLAYERS COLUMN', 'fr': 'COLONNE JOUEURS', 'de': 'SPIELERSPALTE'}
+AGE_VAL = {'it': ('VALORE', "ETA'"), 'en': ('VALUE', 'AGE'), 'fr': ('VALEUR', 'AGE'), 'de': ('WERT', 'ALTER')}
+for _t in tuple(AGE_OPT.values()) + sum(AGE_VAL.values(), ()):     # (the OPTIONS row box, as cpucards / RUOLI: 138 px;
+    assert len(_t) < 20 and all(c.isupper() or c in " '" for c in _t) and __import__('complist').px(_t) <= 138, _t   # font chars)
 
 
 def age_sites(p):
@@ -379,7 +364,7 @@ def age_sites(p):
     px = [m.end() - 11 for m in re.finditer(b'\xc7\x05' + P(r['A1']) + b'....\xa1' + P(r['A6']) + b'\xa3' + P(r['A0'])
                                            + b'\xe8....\x8f\x05' + P(r['A0']), d, re.S) if not nf < m.start() < nf + 0x600]
     assert len(px) == 3 and len({p.call_target(1, c) for c in px}) == 1, ('age: the 3 price calls', [hex(c) for c in px])
-    return {'nf': nf, 'cmp': nf + m[0], 'px': px, **age_btn_sites(p)}
+    return {'nf': nf, 'cmp': nf + m[0], 'px': px}
 
 
 def fixups_over(p, objn, off, n):

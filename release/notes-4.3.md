@@ -150,10 +150,10 @@ the same full name; now and then such a name can be the same as a famous player'
 
 #### Players' ages on screen
 In the transfer lists, in other clubs' squads and on the offer screens, a player's age now follows his club, for
-example (JUVENTUS) 31. On the squad screen before a match, a **VALUE** button at the end of the coach's row switches
-the right-hand column from the players' value to their age (the button then reads **AGE**); the squad and tactics
-lists follow the same choice, which goes back to value when you start the game again. In the other languages the
-button reads VALORE / ETA', VALEUR / AGE and WERT / ALTER. With AGEING on NO every player shows the age he had at the
+example (JUVENTUS) 31. In OPTIONS, a new row **PLAYERS COLUMN** (COLONNA GIOCATORI, COLONNE JOUEURS,
+SPIELERSPALTE) switches the right-hand column of your squad, of the squad screen before a match and of the tactics list
+between **VALUE** and **AGE** (VALORE / ETA', VALEUR / AGE, WERT / ALTER). The choice is saved with the career; a new
+career starts with the one set in OPTIONS. With AGEING on NO every player shows the age he had at the
 start of the career, season after season, and his value does not change with the years either. Ages are shown in
 World 2026-27 careers with the CPU market on, never for players whose birth year is not known or that the
 game itself makes up. The age is kept in a spare
@@ -283,10 +283,10 @@ famoso di un'altra squadra.
 
 #### L'età dei giocatori sullo schermo
 Negli elenchi del mercato, nelle rose delle altre squadre e nelle schermate delle offerte, l'età di un giocatore ora
-segue la sua squadra, per esempio (JUVENTUS) 31. Nella schermata della rosa prima di una partita, un pulsante
-**VALORE** in fondo alla riga dell'allenatore cambia la colonna di destra dal valore dei giocatori alla loro età (il
-pulsante allora dice **ETA'**); gli elenchi della rosa e della tattica seguono la stessa scelta, che torna al valore
-quando riavvii il gioco. Nelle altre lingue il pulsante si chiama VALUE / AGE, VALEUR / AGE e WERT / ALTER. Con
+segue la sua squadra, per esempio (JUVENTUS) 31. In OPZIONI una riga nuova, **COLONNA GIOCATORI** (PLAYERS COLUMN,
+COLONNE JOUEURS, SPIELERSPALTE), cambia la colonna di destra della tua rosa, della rosa prima di una partita e
+dell'elenco della tattica tra **VALORE** ed **ETA'** (VALUE / AGE, VALEUR / AGE, WERT / ALTER). La scelta si salva con
+la carriera; una carriera nuova parte con quella impostata in OPZIONI. Con
 INVECCHIAMENTO su NO ogni giocatore mostra l'età che aveva all'inizio della carriera, stagione dopo stagione, e
 nemmeno il suo valore cambia con gli anni. Le età si vedono nelle carriere del Mondo 2026-27 con il mercato CPU
 acceso, mai per i giocatori di cui non si conosce l'anno di nascita o inventati dal gioco stesso. L'età sta in un byte libero della scheda di ogni giocatore,

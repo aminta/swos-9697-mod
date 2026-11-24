@@ -56,6 +56,14 @@ if GMODE:                               # the game's 8 rows + GAMEPLAY: NB = 20 
     NB, BR, SRCP, KMAX = 20, 15, 12, 8
     TOPS, TOP, PITCH, HEIGHT = 54, 50, 11, 10
 NROWS = KMAX + 1
+AGE_UP = PITCH                          # (4.3 COLONNA GIOCATORI, MC 24/11: a 10th row under GAMEPLAY - the rows start one
+                                        #  pitch higher, TOP 39, so the 10 rows end at 148, above EXIT TO DOS)
+
+
+def age_row():
+    """the CPU market's VALORE / ETA' row (mkthook / mkth3 mkt_opt_row) is in this build: GAMEPLAY mode + the market"""
+    import mkthook
+    return GMODE and mkthook.on()
 LVMAP = (3, 1, 5, 2, 4)                 # DF_W -> level
 #              L1      L2      L3      L4      L5
 K1 = (80, 90, 100, 105, 110)            # opposition skills %
@@ -641,8 +649,11 @@ df_add:
     call GM_ROW                         ; (gameplay.py: label text, value table, fire handler; edi = entry NB)
     add word [edi + 16h], SRCP          ; (a copy of the bottom row's y: one source row below it)
     add word [edi + 38h + 16h], SRCP
+%if AGEROW
+    call df_agenop                      ; (4.3: mkthook links it to mkth3's mkt_opt_row - COLONNA GIOCATORI, entries
+%endif                                  ;  NB+2 / NB+3 one source row below GAMEPLAY; ebx = the menu, all kept)
     lea esi, [ebx + 16h]                ; every row at the source pitch SRCP -> y TOP + PITCH * k, HEIGHT high
-    mov ecx, NB + 2
+    movzx ecx, word [ebx + 10h]         ; (the entries now: NB + 2, or NB + 4 with the age row)
 .c: cmp word [esi + 18h], 140
     jne .cn
     movzx eax, word [esi + 16h]
@@ -663,6 +674,11 @@ df_add:
     loop .c
 .x: popad
     ret
+%if AGEROW
+df_agenop:                              ; (5 bytes: mkthook writes `jmp mkt_opt_row` here)
+    ret
+    times 4 nop
+%endif
 %else
     pushad
     cmp byte [SWOSPP], 0FFh             ; SWOS++ running: no rows (both options stay off there: df_kick)
@@ -2301,8 +2317,9 @@ def patch(p, lang):
     import spmeter
     sym['SPM_ENTRY'] = (4, spmeter.SPM_AT)
     bf = bu and 'BUFRAME' not in skips
+    ag = int(bool(row and age_row()))                  # (4.3: the CPU market's COLONNA GIOCATORI row under GAMEPLAY)
     src = (f'%define BUF {int(bf)}\n%define CKSH {int(os.environ.get("DIFF_CKSH", "11"))}\n%define STKZ {int(os.environ.get("DIFF_STKZ", "0") or 0)}\n%define DELAY {int(os.environ.get("DIFF_DELAY", "0") or 0)}\n%define STOPF {int(os.environ.get("DIFF_STOPF", "0"))}\n%define BU {int(bu)}\n%define DIFF_FORCE {int(force)}\n%define ROW {int(row)}\n%define DIFF_TRACE {int(tr)}\n%define SPM {int(bool(tr and os.environ.get("SP_METER")))}\n%define TC {int(bool(tr and os.environ.get("DIFF_TC")))}\n%define DF_START {start_w()}\n%define DR_START {start_dr()}\n'
-           f'%define GMODE {int(GMODE and row)}\n%define SP {int(SP_ROW and row)}\n%define TOP {TOP}\n%define TOPS {TOPS}\n%define PITCH {PITCH}\n%define HEIGHT {HEIGHT}\n%define NB {NB}\n%define BR {BR}\n%define SRCP {SRCP}\n%define KMAX {KMAX}\n' + ASM
+           f'%define GMODE {int(GMODE and row)}\n%define SP {int(SP_ROW and row)}\n%define AGEROW {ag}\n%define TOP {TOP - AGE_UP * ag}\n%define TOPS {TOPS}\n%define PITCH {PITCH}\n%define HEIGHT {HEIGHT}\n%define NB {NB}\n%define BR {BR}\n%define SRCP {SRCP}\n%define KMAX {KMAX + ag}\n' + ASM
            + (ASM_ROW if row else '') + (ASM_T if tr else '') + data_asm() + strs)
     if SP_ROW and row:                                  # (setpieces.py's band: its labels from a first pass)
         import setpieces

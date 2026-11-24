@@ -1779,9 +1779,9 @@ int mkt_age_f1_c(void)
 /* F2 / F3 (option B's toggle): the price column of the squad screens (SquadAfterDrawCommon, DrawPlayerEntries) and of
    the tactics list (EditTacticsAfterDrawPlayerNames) - each `call cseg_247C8` (A0 = A6 the row's player, its record at
    + 4Ch; A1 -> fundsBuffer, the text) -> mkt_age_px: the price text first (MKT_PX_PREV), then with mkt_age_on (1 = the
-   age column, not saved: 0 at every exe start) and an age, the text = 'nn'. National teams (cseg_3E04F) untouched. */
+   age column: the OPTIONS row COLONNA GIOCATORI, below) and an age, the text = 'nn'. National teams (cseg_3E04F) untouched. */
 void MKT_PX_PREV(void);
-__attribute__((section(".data"))) uint8_t mkt_age_on = 0;
+__attribute__((section(".data"))) uint16_t mkt_age_on = 0;   /* (a word: the OPTIONS row's string table reads it) */
 
 void mkt_age_px_c(uint32_t a0, uint8_t *txt)
 {
@@ -1797,48 +1797,85 @@ __asm__(".globl mkt_age_nf\nmkt_age_nf:\n\tpushfl\n\tpushal\n\tcall mkt_age_nf_c
 __asm__(".globl mkt_age_f1\nmkt_age_f1:\n\tpushal\n\tcall mkt_age_f1_c\n\ttestl %eax, %eax\n\tpopal\n\tjz 1f\n"
         "\tcmpl %eax, %eax\n\tret\n1:\n\tcmpl $0, MKT_REGS+48\n\tret\n");
 
-/* The VALORE / ETA' button (option B, toggle (i), MC 23/11: the player/coach row of playMatchMenu, no menu copy).
-   ShowUseMatchTeamIfTraining (called by SetVariableButtons, OnSwapPlayer, cseg_3FEC4, PlayMatchChangeTactics) ->
-   mkt_age_btn: the game's body first (entry 5 "USE MATCH TEAM", shown only for a training game's B team; A0 = entry 5
-   after it), then in a market career (mkt_ctx) outside training games entry 5 becomes the button: shown at the right
-   end of the coach row (entry 4, the coach name: its 142 px give MKT_BTN_W + 2 to it), its text = the column shown
-   now (mkt_age_lbl, the exe's language, mkthook), fire -> mkt_age_tog (mkt_age_on ^= 1, then TogglePlayerCoach's own
-   tail: SetVariableButtons, DrawMenu). Guard: entry 5 is still the game's (x 0, y 165, w 105) or already ours. */
-void MKT_SUM_REST(void);
-void MKT_SVB(void);
-void MKT_DRAWMENU(void);
-extern uint16_t MKT_TRAINING;                    /* (g_trainingGame) */
-void mkt_age_tog(void);
-__attribute__((section(".data"))) char mkt_age_lbl[2][8] = { "VALORE", "ETA'" };
-#define MKT_BTN_W 40u
-#define ME16(e, o) (*(uint16_t *)((e) + (o)))   /* MenuEntry: +4 isInvisible, +20 x, +22 y, +24 w, +26 h, +38 text,
-                                                   +42 onSelect; 38h B each */
-
-void mkt_age_btn_c(void)
-{
-    uint8_t *e = (uint8_t *)(uintptr_t)MKT_REGS[8], *c = e - 0x38;
-    if (!mkt_ctx || MKT_TRAINING)
-        return;
-#ifdef MKT_AGE_GUARD_RED                                /* test_mktsite_age's red twin only: b6a28db's template guard */
-    if (*(void (**)(void))(e + 42) != mkt_age_tog && (ME16(e, 20) || ME16(e, 22) != 165 || ME16(e, 24) != 105))
-        return;
-#else
-    if (*(void (**)(void))(e + 42) != mkt_age_tog &&    /* entry 5 = USE MATCH TEAM as drawn: the menu origin is */
-            (ME16(e, 24) != 105 || ME16(e, 26) != 10 || ME16(e, 20) != ME16(c - 0x38, 20)))   /* applied (x = entry 3's) */
-        return;
+/* COLONNA GIOCATORI: VALORE / ETA' (Davide 24/11 via MC: an OPTIONS row, not a button). difficulty.py's df_add (GMODE,
+   the OPTIONS init / return) calls df_agenop after the GAMEPLAY row (entries NB / NB+1, one source row below the
+   game's bottom row) -> jmp mkt_opt_row (mkthook): entries NB+2 / NB+3 = copies of them one source row further down,
+   GAMEPLAY's value -> ours -> what was below it (the up / down links, both sets), the menu's count and end + 2 entries;
+   df_add's re-layout then puts the 10 rows at its pitch. Our value: the string table on mkt_age_on (0 VALORE, 1 ETA',
+   the game's switch type copied with the row), fire -> mkt_opt_tog (as the game's own switches: xor 1, DrawMenuItem).
+   Saved with the career, no new item: MKT0's ageing byte bit 1 (bit 0 = AGEING; every reader masks & 1). A load sets
+   the row from it (a .CAR without MKT0: VALORE); a new career keeps the session's value (mkt_age_sh, as cpucards'
+   CC_SH): mkt_age_new after mkt_new zeroed the item. Not under SWOS++ (df_add adds no row there). */
+#define ME16(e, o) (*(uint16_t *)((e) + (o)))   /* MenuEntry, 38h B: +2 ordinal, +0Ah / +0Bh up / down (+12h / +13h
+                                                   the second set), +14h x, +16h y, +18h w, +1Ah h, +26h text, +2Ah fire */
+#ifndef MKT_OPT_SRCP
+#define MKT_OPT_SRCP 12u                         /* (difficulty.SRCP, the source rows' pitch: mkthook passes it) */
 #endif
-    if (ME16(c, 24) == 142)
-        ME16(c, 24) = (uint16_t)(142u - MKT_BTN_W - 2u);
-    ME16(e, 20) = (uint16_t)(ME16(c, 20) + 142u - MKT_BTN_W);
-    ME16(e, 22) = (uint16_t)(ME16(c, 22) - 1u);
-    ME16(e, 24) = (uint16_t)MKT_BTN_W;
-    ME16(e, 26) = (uint16_t)(ME16(c, 26) + 2u);
-    ME16(e, 4) = 0;
-    *(char **)(e + 38) = mkt_age_lbl[mkt_age_on & 1u];
-    *(void (**)(void))(e + 42) = mkt_age_tog;
+#ifndef MKT_OPT_NB
+#define MKT_OPT_NB 20u                           /* (difficulty.NB: GAMEPLAY's entries NB / NB+1, the last ones) */
+#endif
+void MKT_DRAWITEM(void);
+void mkt_opt_tog(void);
+__attribute__((section(".data"))) uint16_t mkt_age_sh = 0;
+__attribute__((section(".data"))) char mkt_opt_s[3][20] = { "COLONNA GIOCATORI", "VALORE", "ETA'" };  /* (mkthook: the
+                                                   exe's language) */
+__attribute__((section(".data"), aligned(4))) uint8_t mkt_opt_tab[16] = { 0 };  /* {dd var, dw first, dd s0, dd s1} */
+
+static void mkt_age_set(uint32_t v)
+{
+    mkt_age_on = mkt_age_sh = (uint16_t)(v & 1u);
+    mkt_item.ageing = (uint8_t)((mkt_item.ageing & ~2u) | (v & 1u) << 1);
 }
 
-__asm__(".globl mkt_age_btn\nmkt_age_btn:\n\tmovw $5, MKT_REGS\n\tcall MKT_SUM_REST\n\tpushfl\n\tpushal\n"
-        "\tcall mkt_age_btn_c\n\tpopal\n\tpopfl\n\tret\n");
-__asm__(".globl mkt_age_tog\nmkt_age_tog:\n\txorb $1, mkt_age_on\n\tcall MKT_SVB\n\tjmp MKT_DRAWMENU\n");
+int mkt_opt_row_c(uint8_t *m)
+{
+    uint32_t nb = ME16(m, 0x10), k;
+    uint8_t *e = m + 0x16 + nb * 0x38, *g = e - 2 * 0x38, *v = e + 0x38, *c;
+    if (nb != MKT_OPT_NB + 2 || *(uint8_t **)(m + 0x12) != e)
+        return 0;                       /* (the count / end as df_add left them, our row not in yet) */
+    for (k = 0; k < 2 * 0x38; k++)
+        e[k] = g[k];
+    ME16(e, 2) = (uint16_t)nb;
+    ME16(v, 2) = (uint16_t)(nb + 1);
+    ME16(e, 0x16) = (uint16_t)(ME16(e, 0x16) + MKT_OPT_SRCP);
+    ME16(v, 0x16) = (uint16_t)(ME16(v, 0x16) + MKT_OPT_SRCP);
+    *(uint8_t **)(mkt_opt_tab + 0) = (uint8_t *)&mkt_age_on;
+    *(uint16_t *)(mkt_opt_tab + 4) = 0;
+    *(char **)(mkt_opt_tab + 6) = mkt_opt_s[1];
+    *(char **)(mkt_opt_tab + 10) = mkt_opt_s[2];
+    *(char **)(e + 0x26) = mkt_opt_s[0];
+    *(uint8_t **)(v + 0x26) = mkt_opt_tab;
+    *(void (**)(void))(v + 0x2A) = mkt_opt_tog;
+    v[0x0A] = v[0x12] = (uint8_t)(nb - 1);         /* GAMEPLAY's value (nb - 1) -> ours -> what was below it */
+    v[0x0B] = v[0x13] = g[0x38 + 0x0B];
+    g[0x38 + 0x0B] = g[0x38 + 0x13] = (uint8_t)(nb + 1);
+    if (v[0x0B] != 0xFF) {
+        c = m + 0x16 + v[0x0B] * 0x38u;
+        if (c[0x0A] == nb - 1)
+            c[0x0A] = (uint8_t)(nb + 1);
+        if (c[0x12] == nb - 1)
+            c[0x12] = (uint8_t)(nb + 1);
+    }
+    ME16(m, 0x10) = (uint16_t)(nb + 2);
+    *(uint8_t **)(m + 0x12) = e + 2 * 0x38;
+    return 1;
+}
+
+void mkt_age_load(void)                 /* (engine.after_load: the .CAR's bit, VALORE without MKT0) */
+{
+    mkt_age_set(mkt_item.ageing >> 1);
+}
+
+void mkt_age_new(void)                  /* (engine.after_new, after mkt_new zeroed / set the item: the session's value) */
+{
+    mkt_age_set(mkt_age_sh);
+}
+
+void mkt_opt_tog_c(void)
+{
+    mkt_age_set(mkt_age_on ^ 1u);
+}
+
+__asm__(".globl mkt_opt_row\nmkt_opt_row:\n\tpushal\n\tpushl %ebx\n\tcall mkt_opt_row_c\n\taddl $4, %esp\n\tpopal\n\tret\n");
+__asm__(".globl mkt_opt_tog\nmkt_opt_tog:\n\tpushal\n\tcall mkt_opt_tog_c\n\tpopal\n\tjmp MKT_DRAWITEM\n");
 #endif

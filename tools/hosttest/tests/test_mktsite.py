@@ -135,7 +135,8 @@ class _Site(M._Trade):
                    MKT_SOLD_PREV=b1 + g['sold_target'] - B.LOADER_AT, MKT_OFFER=R(g['offer']), MKT_MAIN=R(g['main']),
                    MKT_DEALS_PREV=b1 + g['sale_fn'] - B.LOADER_AT, MKT_DEALB_PREV=b1 + g['buy_fn'] - B.LOADER_AT)
         img, syms, end = B.loader_image(('-DMKT_SITES', *defines), B.ROOTS + ['mkt_pick_s', 'mkt_sale_s', 'mkt_rm_s', 'mkt_sold',
-                                                                      'mkt_deal_s', 'mkt_deal_b', 'mkt_hpid'], ext)
+                                                                      'mkt_deal_s', 'mkt_deal_b', 'mkt_hpid', 'mkt_opt_row',
+                                                                      'mkt_opt_tog', 'mkt_age_load', 'mkt_age_new'], ext)
         img = bytearray(img)
         img[RM_PREV:RM_PREV + 7] = b'\x66\xa1' + struct.pack('<I', b2 + g['sel']) + b'\xc3'   # (mov ax, selTeamNumber; ret)
         import mkthook
@@ -800,8 +801,13 @@ def test_mktsite_age():
        age: A4 as the game set it;
     4. a purchase (T.buy: the game's cseg_56379 / cseg_56615): the bought player's careerTeam record shows his age;
     5. mkt_age_px (F2 / F3's price calls): the price text, or 'nn' with mkt_age_on and an age;
-    6. mkt_age_btn / mkt_age_tog (toggle (i)): playMatchMenu's entry 5 becomes the VALORE / ETA' button at the coach
-       row's right end, flips mkt_age_on; a training game, another entry 5 and the market off: the game's entry."""
+    6. COLONNA GIOCATORI (Davide 24/11, MC: an OPTIONS row, not a button): mkt_opt_row on an OPTIONS menu as df_add
+       leaves it (22 entries, GAMEPLAY 20 / 21 one source row below the bottom row 15 / 16) adds entries 22 / 23 one
+       source row further down, linked GAMEPLAY's value -> ours -> EXIT TO DOS (both sets), count 24, the end + 2
+       entries; a second call (OPTIONS' return re-runs df_add on an unpacked menu, a packed one never has it) and a menu
+       with another count: untouched. mkt_opt_tog flips mkt_age_on + MKT0's ageing bit 1 (bit 0 AGEING kept) and the
+       session copy, then DrawMenuItem; mkt_age_load: the item's bit (an item without it: VALORE); mkt_age_new after
+       the item was zeroed: the session's value back."""
     if not M._have_w5():
         return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
     import h3team as H
@@ -905,64 +911,71 @@ def test_mktsite_age():
     h.uc.mem_write(S['mkt_ctx'], struct.pack('<I', x))
     h.uc.mem_write(S['mkt_age_on'], b'\0')
     assert gp == ['L 280MN', f'{age}', 'L 280MN', 'L 280MN'], gp
-    # 6. the VALORE / ETA' button: ShowUseMatchTeamIfTraining's rest (stand-in: A0 = entry 5), SetVariableButtons and
-    #    DrawMenu (ret), g_trainingGame; entries 3 (COACH: label), 4 (coach name) and 5 (USE MATCH TEAM, hidden) at the
-    #    RUNTIME geometry the 4.3 tour read on the real screen (b6a28db shots: the menu origin applied - entry 3 x 8 y 172
-    #    55 x 8, entry 4 x 52 y 172 142 x 8, entry 5 x 8 y 145 105 x 10; never the packed template's 0 / 165)
-    def age_btn(h, S, ctx):
-        ents = h.put_str(bytes(0x38 * 3))
-        e3, e4, e5 = ents, ents + 0x38, ents + 0x70
-        L = B.LOADER_AT
-        h.uc.mem_write(L + 0xF4A0, b'\xc7\x05' + struct.pack('<II', D0 + 0x20, e5) + b'\xc3')
-        h.uc.mem_write(L + 0xF4C0, b'\xc3')
-        h.uc.mem_write(L + 0xF4E0, b'\xc3')
-        U = lambda e, o: struct.unpack('<H', h.rd(e + o, 2))[0]
+    # 6. COLONNA GIOCATORI: an OPTIONS menu as df_add leaves it - the header (+10h count, +12h end), entries 0..21;
+    #    15 / 16 the bottom row (y 138, the source pitch 12), 17 EXIT TO DOS below 16, 20 / 21 GAMEPLAY (y 150)
+    NB, BR, SRC = 20, 15, 12
+    m = h.put_str(bytes(0x16 + 30 * 0x38))
+    E = lambda i: m + 0x16 + i * 0x38
+    U = lambda e, o: struct.unpack('<H', h.rd(e + o, 2))[0]
 
-        def unpack(x5=8, train=0):
-            h.uc.mem_write(L + 0xF500, struct.pack('<H', train))
-            h.uc.mem_write(e3, bytes(4) + struct.pack('<H', 1) + bytes(14) + struct.pack('<HHHH', 8, 172, 55, 8) + bytes(28))
-            h.uc.mem_write(e4, bytes(4) + struct.pack('<H', 0) + bytes(14) + struct.pack('<HHHH', 52, 172, 142, 8) + bytes(28))
-            h.uc.mem_write(e5, bytes(4) + struct.pack('<H', 1) + bytes(14) + struct.pack('<HHHH', x5, 145, 105, 10)
-                           + bytes(10) + struct.pack('<II', 0x1234, 0x5678) + bytes(10))
+    def opt_menu(n=NB + 2):
+        h.uc.mem_write(m, bytes(0x16 + 30 * 0x38))
+        h.uc.mem_write(m + 0x10, struct.pack('<HI', n, E(n)))
+        for i, (y, x, txt, up, dn) in {15: (138, 16, 0x1515, 0xFF, 0xFF), 16: (138, 160, 0x1616, 14, 21),
+                                       17: (151, 16, 0x1717, 21, 18), 20: (150, 16, 0x2020, 0xFF, 0xFF),
+                                       21: (150, 160, 0x2121, 16, 17)}.items():
+            e = E(i)
+            h.uc.mem_write(e + 2, struct.pack('<H', i))
+            h.uc.mem_write(e + 0x0A, bytes([up, dn]))
+            h.uc.mem_write(e + 0x12, bytes([up, dn]))
+            h.uc.mem_write(e + 0x14, struct.pack('<HHHH', x, y, 140, 10))
+            h.uc.mem_write(e + 0x26, struct.pack('<II', txt, 0xF00D if i == 21 else 0) + struct.pack('<H', 0xE0 if i == 21 else 0))
 
-        def btn():
-            h.uc.mem_write(D0, bytes(4))
-            h.call(S['mkt_age_btn'])
-            assert struct.unpack('<H', h.rd(D0, 2))[0] == 5, 'the game\'s mov word [D0], 5'
-            return (U(e5, 4), U(e5, 20), U(e5, 22), U(e5, 24), U(e5, 26), h.cstr(h.u32(e5 + 38)).decode('latin-1')
-                    if h.u32(e5 + 38) != 0x1234 else 0x1234, h.u32(e5 + 42) == S['mkt_age_tog'], U(e4, 24))
+    def opt_row():                              # (df_add: ebx = the menu)
+        h.reg('ebx', m)
+        h.call(S['mkt_opt_row'])
 
-        def market(on):
-            h.uc.mem_write(S['mkt_ctx'], struct.pack('<I', ctx if on else 0))
-        return unpack, btn, market
-
-    unpack, btn, market = age_btn(h, S, x)
-    unpack()
-    gb = [btn(), btn()]                         # (twice: SetVariableButtons + OnSwapPlayer - the same, entry 4 once)
-    h.call(S['mkt_age_tog'])
-    gb.append(btn())
-    on1 = h.rd(S['mkt_age_on'], 1)[0]
-    h.call(S['mkt_age_tog'])
-    gb.append(btn())
-    btn_ = (0, 154, 171, 40, 10)
-    assert gb == [btn_ + ('VALORE', True, 100)] * 2 + [btn_ + ("ETA'", True, 100), btn_ + ('VALORE', True, 100)] \
-        and on1 == 1 and h.rd(S['mkt_age_on'], 1)[0] == 0, gb
-    game = (1, 8, 145, 105, 10, 0x1234, False, 142)
-    for tag, kw, off in (('training game', {'train': 1}, False), ('not entry 5 (x 13)', {'x5': 13}, False),
-                         ('market off', {}, True)):
-        unpack(**kw)
-        market(not off)
-        g6 = btn()
-        market(True)
-        assert g6 == (game[:1] + ((13,) if 'x5' in kw else (8,)) + game[2:]), (tag, g6)
-    # red twin (MC 23/11): b6a28db's template guard (x 0, y 165) on the runtime geometry leaves entry 5 hidden - the
-    # button missing, as the b6a28db tour showed in all 4 languages
-    Rd = _Site(defines=('-DMKT_AGE_GUARD_RED',))
-    ru, rb, rm = age_btn(Rd.h, Rd.S, 1)
-    ru()
-    rm(True)
-    red = rb()
-    assert red == game, ('red twin: the template guard took entry 5 over', red)
+    def row(e):
+        return (U(e, 2), h.rd(e + 0x0A, 2)[0], h.rd(e + 0x0B, 1)[0], h.rd(e + 0x12, 1)[0], h.rd(e + 0x13, 1)[0],
+                U(e, 0x14), U(e, 0x16), U(e, 0x18), U(e, 0x1A), U(e, 0x2E))
+    opt_menu()
+    opt_row()
+    o = [U(m, 0x10), h.u32(m + 0x12) == E(NB + 4), row(E(22)), row(E(23)), row(E(21)), row(E(17)),
+         h.cstr(h.u32(E(22) + 0x26)).decode('latin-1'), h.u32(E(23) + 0x2A) == S['mkt_opt_tog']]
+    tab = h.u32(E(23) + 0x26)
+    t = (h.u32(tab) == S['mkt_age_on'], U(tab, 4), h.cstr(h.u32(tab + 6)).decode('latin-1'),
+         h.cstr(h.u32(tab + 10)).decode('latin-1'))
+    assert o == [NB + 4, True, (22, 0xFF, 0xFF, 0xFF, 0xFF, 16, 150 + SRC, 140, 10, 0),
+                 (23, 21, 17, 21, 17, 160, 150 + SRC, 140, 10, 0xE0), (21, 16, 23, 16, 23, 160, 150, 140, 10, 0xE0),
+                 (17, 23, 18, 23, 18, 16, 151, 140, 10, 0), 'COLONNA GIOCATORI', True] \
+        and t == (True, 0, 'VALORE', "ETA'"), (o, t)
+    snap = h.rd(m, 0x16 + 30 * 0x38)
+    opt_row()   # (again on the same menu: our row is in - untouched)
+    assert h.rd(m, 0x16 + 30 * 0x38) == snap, 'a second call changed the menu'
+    opt_menu(NB + 1)                            # (another count: not df_add's - untouched)
+    opt_row()
+    assert U(m, 0x10) == NB + 1 and row(E(22))[0] == 0, 'another count: our row added'
+    it = S['mkt_item'] + 6                      # (MktItem: seed u32, profile, on, ageing, dirty)
+    st = lambda: (U(S['mkt_age_on'], 0), U(S['mkt_age_sh'], 0), h.rd(it, 1)[0])
+    h.uc.mem_write(B.LOADER_AT + 0xF4A0, b'\xc3')   # (MKT_DRAWITEM's stand-in: DrawMenuItem)
+    h.uc.mem_write(it, b'\x01')                 # (AGEING SI: bit 0 must stay)
+    ot = []
+    for _ in range(2):
+        h.call(S['mkt_opt_tog'])
+        ot.append(st())
+    h.uc.mem_write(it, b'\x03')                 # a load of a .CAR saved with ETA'
+    h.call(S['mkt_age_load'])
+    ot.append(st())
+    h.uc.mem_write(it, b'\x00')                 # a new career: mkt_new zeroed the item - the session's ETA' back
+    h.call(S['mkt_age_new'])
+    ot.append(st())
+    h.uc.mem_write(it, b'\x01')                 # a .CAR without the bit (older, or VALORE): VALORE
+    h.call(S['mkt_age_load'])
+    ot.append(st())
+    assert ot == [(1, 1, 3), (0, 0, 1), (1, 1, 3), (1, 1, 2), (0, 0, 1)], ot
+    h.uc.mem_write(it, b'\x00')
+    h.uc.mem_write(S['mkt_age_on'], bytes(2))
+    h.uc.mem_write(S['mkt_age_sh'], bytes(2))
     k, c, xs, px = M._seller16(T)               # 4. a purchase through the game's code: the record and its stamp
     sx, _, rv = T.buy(k, xs)                    #    move into careerTeam together
     r = T.slot(sx)
@@ -970,6 +983,6 @@ def test_mktsite_age():
     return True, (f'stamps: careerTeam {n["ct"]} slots, cache {n["cache"]} real players = 2026 - born (C = Python), '
                   f'{n["none"]} outside 15..44 or 22-char names ({n["n22"]}) unstamped, BORN_MISSING {n["nob"]} no age vs real 1999 {n["y1999"]} aged 27, {n["gen"]} generated in range; looks bits kept; '
                   f'F1 {got[0][0].decode()!r} / {got[1][0].decode()!r}, no age / market off = the game\'s; nf A4 {gn[0]!r} / {gn[1]!r}; '
-                  f'px {gp[1]!r} with ETA\' on, the price off / no age / market off; button VALORE / ETA\' at x 154 y 171 '
-                  f'40 px on the runtime geometry (coach name 142 -> 100), toggles, untouched in a training game / another entry / market off, red twin (template guard) hidden; '
+                  f'px {gp[1]!r} with ETA\' on, the price off / no age / market off; OPTIONS row COLONNA GIOCATORI 22 / 23 '
+                  f'under GAMEPLAY (y +{SRC}, nav 21 -> 23 -> 17), once; toggle / load / new career = MKT0 bit 1 + the session copy; '
                   f'bought player {px} in slot {sx}: age {H.age_shown(r, 2026)}')

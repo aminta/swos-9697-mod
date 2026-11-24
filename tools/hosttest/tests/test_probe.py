@@ -128,13 +128,16 @@ def test_probe_twin_runner():
         open(os.path.join(d, 'rel', 'ITALIAN.EXE'), 'wb').write(b'b')
         k3 = probe.twin_key('fake_sc', fn, t, 'tree', {'SWOSTEST_BUILD': os.path.join(d, 'rel')})
         k4 = probe.twin_key('fake_sc', fn, t, 'tree2', {})
-        if len({k1, k2, k3, k4}) != 4:
-            errs.append(f'keys {k1} {k2} {k3} {k4}')
+        k5 = probe.twin_key('fake_sc', fn, t, 'tree', {'SWOSTEST_UI': 'fr'})       # (the lane's language: calx 24/11)
+        k6 = probe.twin_key('fake_sc', fn, t, 'tree', {'SWOSTEST_LANG': 'fr'})
+        k7 = probe.twin_key('fake_sc', fn, t, 'tree', {'SWOSTEST_UI': 'it'})
+        if len({k1, k2, k3, k4, k5}) != 5 or k5 != k6 or k7 != k1:
+            errs.append(f'keys {k1} {k2} {k3} {k4} ui fr {k5} lang fr {k6} ui it {k7}')
         line = open(os.path.join(cache, os.listdir(cache)[0])).read() if os.path.isdir(cache) else ''
         if 'twin=t1' not in line or 'norerun=1' not in line or f'b={d}' not in line:
             errs.append(f'twin env not passed: {line[:200]}')
         probe.TWINS.pop('fake_sc', None)
-    return not errs, '; '.join(errs) or 'none / @VAR missing / proven / cached / force / off / passed / not-run / wrong / expect / keys'
+    return not errs, '; '.join(errs) or 'none / @VAR missing / proven / cached / force / off / passed / not-run / wrong / expect / keys (+ UI)'
 
 
 FAKE2 = r'''import os, sys

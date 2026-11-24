@@ -184,12 +184,16 @@ def _dir_identity(d):
 
 def twin_key(name, fn, twin, tree_key='', environ=None):
     """The twin's cache key: the scenario's and the twin's source, the twin spec, the harness tree's build key
-    (swostest.build_key: sources + build env) and the identity of every prebuilt dir the runner points at."""
+    (swostest.build_key: sources + build env), the lane's UI language (SWOSTEST_UI / _LANG, default it) and the identity
+    of every prebuilt dir the runner points at."""
     env = os.environ if environ is None else environ
     h = hashlib.sha256()
     for part in (name, twin['id'], repr(sorted(twin['env'].items())), twin['why'], twin.get('expect', ''), _src(fn),
                  _src(twin['prepare']) if twin['prepare'] else '', tree_key):
         h.update(part.encode() + b'\0')
+    ui = env.get('SWOSTEST_UI') or env.get('SWOSTEST_LANG') or 'it'   # (the lane's language: a twin proven on FR is
+    if ui != 'it':                                                   #  not proven on IT - calx 24/11, backlog-43;
+        h.update(b'ui=' + ui.encode() + b'\0')                      #  it: the key as before, the caches kept)
     for k in sorted(env):
         v = env[k]
         if (k.endswith('_BUILD') or k.endswith('_DATA')) and v and os.path.isdir(v):

@@ -26,12 +26,13 @@ FLOOR = 512                                     # DBSC band: bytes left at link 
 
 TEXTS = {                                       # (DATABASE, RESET DATABASE, the reset button, the prompt's two lines,
     'it': (b'DATABASE', b'AZZERA DATABASE', b'AZZERA', b'LE MODIFICHE AL DATABASE', b'SARANNO CANCELLATE',   # the picker's
-           b'DATABASE - SCEGLI SQUADRA'),                                                                     # header)
-    'en': (b'DATABASE', b'RESET DATABASE', b'RESET', b'DATABASE CHANGES', b'WILL BE DELETED', b'DATABASE - SELECT TEAM'),
+           b'DATABASE - SCEGLI SQUADRA', b'RIPRISTINA'),                                                                     # header)
+    'en': (b'DATABASE', b'RESET DATABASE', b'RESET', b'DATABASE CHANGES', b'WILL BE DELETED', b'DATABASE - SELECT TEAM',
+           b'RESET TEAM'),
     'fr': (b'BASE DE DONNEES', b'RAZ BASE', b'RAZ', b'LES MODIFS DE LA BASE', b'SERONT EFFACEES',
-           b'BASE - CHOISIR EQUIPE'),
+           b'BASE - CHOISIR EQUIPE', b'RAZ EQUIPE'),
     'de': (b'DATENBANK', b'DATENBANK ZURUECK', b'ZURUECK', b'DATENBANK-AENDERUNGEN', b'WERDEN GELOESCHT',
-           b'DATENBANK - TEAM WAEHLEN'),
+           b'DATENBANK - TEAM WAEHLEN', b'ORIGINAL'),
 }
 D0_ASM = r"""
 dbs_d0:                                 ; ChooseTeamsDialog's world choice (mainbtn's mb_d0 call site, chained ahead):
@@ -52,6 +53,103 @@ dbs_d0:                                 ; ChooseTeamsDialog's world choice (main
 """
 BX, BW, BY, BDY = 52, 200, 60, 25               # the column (continueAbortMenu's 52..252), first y, step
 EX, EY, EW = 204, 185, 96                       # ESCI (fmtpage's page menus)
+RX, RW = 144, 68                                # step 3: RESET TEAM = entry 20 widened left (IMPORT: 164, 40; the coach
+                                                # name ends at 142, UNDO starts at 214): a 60-px label + the 8-px margin
+ED_ASM = r'''
+dbs_mcc:                                ; step 3 - se_ctl's first call (stars' st_mcc, chained): the edit page in
+    call PREV                           ; DB mode (dbs_ed, and face 0's before-draw = EditTeamsPlayersBeforeDraw)
+    cmp byte [dbs_ed], 0
+    je .r
+    pushad
+    cmp dword [CURMENU + 16h + 23 * 38h + 30h], EPBD
+    jne .x
+    mov byte [SE_DW], 0                 ; the number box never lights (its dwell; RIGHT = the move to the name)
+    mov word [CURMENU + 16h + 38h + 4], 0   ; entry 1 (the header's right box) = the DB marker
+    mov word [CURMENU + 16h + 38h + 22h], 2
+    mov word [CURMENU + 16h + 38h + 24h], 0
+    mov dword [CURMENU + 16h + 38h + 26h], DB_MK
+    mov word [CURMENU + 16h + 20 * 38h + 14h], RX_     ; entry 20: IMPORT -> RESET TEAM
+    mov word [CURMENU + 16h + 20 * 38h + 18h], RW_
+    mov dword [CURMENU + 16h + 20 * 38h + 26h], RT_T
+    mov dword [CURMENU + 16h + 20 * 38h + 2Ah], dbs_rst
+    mov esi, CURMENU + 16h + 23 * 38h + 2Ah ; faces 23..38: FIRE = the next outfield role
+    mov ecx, 16
+.f: mov dword [esi], dbs_pos
+    add esi, 38h
+    loop .f
+    mov ebx, [CURMENU + 0Ch]            ; FIRE: the game's on the names 39..54, OK, UNDO, RESET TEAM and the faces
+    test ebx, ebx                       ; (the two above), consumed on every other entry (team name, coach, kits,
+    jz .x                               ; colours, shirt types)
+    movzx eax, word [ebx + 2]
+    cmp eax, 20
+    jb .lock
+    cmp eax, 22
+    jb .x
+    jne .n
+    mov byte [dbs_rt], 0                ; (UNDO: the session's start state again, no reset pending)
+    jmp .x
+.n: cmp eax, 55
+    jb .x
+.lock:
+    mov word [FIRE], 0
+    mov word [SHORTFIRE], 0
+.x: popad
+.r: ret
+
+dbs_pos:                                ; a face's on-select in DB mode (A5 = it): outfield TD TS D AD AS C A cycled
+    pushad                              ; (+26 bits 5..7 = 1..7, P skipped; a keeper row: nothing); the skills
+    mov ebx, [A5]                       ; rescaled to the same value by the new profile (st_rescale from all-zero
+    movzx eax, word [ebx + 2]           ; skills: the role's profile + its keys), except TD -> TS and AD -> AS
+    sub eax, 23                         ; (the same profile, stars.KEYS)
+    jb .x
+    cmp eax, 16
+    jae .x
+    imul esi, eax, 38
+    add esi, ETT
+    add esi, 76
+    movzx eax, byte [esi + 26]
+    shr eax, 5
+    jz .x
+    mov edx, eax
+    cmp eax, 7
+    jb .i
+    xor eax, eax
+.i: inc eax
+    shl eax, 5
+    and byte [esi + 26], 1Fh
+    or [esi + 26], al
+    cmp edx, 1
+    je .d
+    cmp edx, 4
+    je .d
+    mov dword [esi + 28], 0
+    movzx eax, byte [esi + 32]
+    call ST_RESCALE
+.d: call DRAWMENU
+.x: popad
+    ret
+
+dbs_rst:                                ; RESET TEAM (entry 20's on-select in DB mode): the team as the database
+    pushad                              ; file has it - its file read again with the overlay bypassed (DBO_RAW,
+    movzx eax, byte [LASTEXT]           ; MC Q2), the game's UNDO copy (editTeamsSelectedTeam -> the page,
+    push eax                            ; InitEditTeamsMenu, DrawMenu), then the file read again with the overlay
+    mov byte [DBO_RAW], 1               ; (UNDO stays the session's start state); dbs_rt = 1: at OK the team's
+    mov byte [LASTEXT], 255             ; entries go (step 4)
+    mov [D0], eax
+    call LOADTF
+    call UNDO
+    mov byte [DBO_RAW], 0
+    mov byte [LASTEXT], 255
+    pop eax
+    mov [D0], eax
+    call LOADTF
+    mov byte [dbs_rt], 1
+    popad
+    ret
+
+dbs_rt: db 0
+DB_MK: db 'DB', 0
+'''
 
 
 def on():
@@ -101,6 +199,7 @@ dbs_menu:                               ; EditCustomTeamMenu's `call EditCustomT
 
 dbs_db:                                 ; step 2 - DATABASE: EditCustomTeam's picker with our header (the world list
     mov byte [dbs_ed], 1                ; by the main menu's setting: dbs_d0), the game's EditTeamsCallback; every
+    mov byte [dbs_rt], 0
     mov word [NUMSEL], 0                ; exit clears ed_db, DBO_SRC 0 (the overlay read again at the next team read),
     mov word [SAVECT], 0                ; lastLoadedExtNumber 255 (the game's team cache: no edit stays in memory;
     mov dword [A0], DB_HDR              ; step 5: the SAVE / ABORT prompt before these)
@@ -154,6 +253,7 @@ dbs_c2: mov byte [dbs_go], 2
 dbs_c3: mov byte [dbs_go], 3
     jmp SETEXIT
 
+DBS_ED
 dbs_go: db 0
 dbs_ed: db 0                            ; ed_db: 1 while the DATABASE editor runs (steps 3-5 read it)
 dbs_hid: db 0
@@ -217,7 +317,22 @@ def sites(p):
         and fx[ect + 41] == a0 and fx[ect + 51] == a1 and b[84:86] == b'\x01\x00', 'dbsc: EditCustomTeam picker set-up'
     pick = dict(NUMSEL=fx[ect + 24], SAVECT=fx[ect + 33], EDITCB=fx[ect + 55], D2=fx[ect + 62], D3=fx[ect + 71],
                 D4=fx[ect + 80], CHOOSE_TD=(1, ect + 91 + struct.unpack_from('<i', c, ect + 87)[0]))
-    return call, dict(pick, SETEXIT=(1, se), CALC=(1, cl.pop()), A0=a0, A1=a1, A2=a2, A3=a3, D0=d0, TITLE=title, CCAP=ccap, DOCAM=docam, ABORT_T=abort,
+    lt = []                                             # LoadTeamFile: 15 x push [Dn/An]; mov ax, [teamsLoaded];
+    for s_ in (s_ for s_, v in fx.items() if v == last and c[s_ - 1] == 0xA0):   # or ax, ax; jz; mov al, [last..]
+        g = c[s_ - 12:s_ - 1]
+        st = s_ - 12 - 90
+        if g[:2] == b'\x66\xa1' and g[6:9] == b'\x66\x0b\xc0' and g[9] == 0x74 and \
+                all(c[st + 6 * i:st + 6 * i + 2] == b'\xff\x35' for i in range(15)):
+            lt.append(st)
+    assert len(lt) == 1, ('dbsc: LoadTeamFile', [hex(x) for x in lt])
+    cb = pick['EDITCB'][1]                              # EditTeamsCallback: mov eax,[A0]; mov [A5],eax; mov eax,[A0];
+    assert c[cb] == 0xA1 and c[cb + 15] == 0xA3, 'dbsc: EditTeamsCallback'   # mov [editTeamsSelectedTeam], eax
+    ets = fx[cb + 16]                                   # EditTeamsUndo: mov word [teamIsImported], 0; mov eax, [ets];
+    u = [s_ - 10 for s_, v in fx.items() if v == ets and c[s_ - 1] == 0xA1 and c[s_ - 10:s_ - 7] == b'\x66\xc7\x05'
+         and c[s_ - 3:s_ - 1] == b'\0\0']             # ... loop; call InitEditTeamsMenu; jmp DrawMenu
+    assert len(u) == 1 and c[u[0] + 77:u[0] + 80] == b'\x79\xd7\xe8' and c[u[0] + 84] == 0xE9, ('dbsc: EditTeamsUndo', u)
+    dm = (1, u[0] + 89 + struct.unpack_from('<i', c, u[0] + 85)[0])
+    return call, dict(pick, LOADTF=(1, lt[0]), UNDO=(1, u[0]), DRAWMENU=dm, SETEXIT=(1, se), CALC=(1, cl.pop()), A0=a0, A1=a1, A2=a2, A3=a3, D0=d0, TITLE=title, CCAP=ccap, DOCAM=docam, ABORT_T=abort,
                       LASTEXT=last, EDITCUST=(1, ect))
 
 
@@ -268,6 +383,21 @@ def patch(p, lang):
     if ch:
         sym.update(HDR=ch['HDR'], MB_D0=ch['d0'], TTYPE=ch['TTYPE'], SETTING=mainbtn.SETTING[0], MAXW_=(0, ch['MAXW']),
                    WID_=(0, ch['WID']))
+    import shirtedit
+    import edteam
+    import stars
+    se_ = shirtedit.INFO                                # step 3: the edit page's controls, chained ahead of stars'
+    ed = bool(stars.LABELS.get('st_mcc'))               # (only with stars linked: STARS=1 on a world build)
+    src = nasmcave.sub(src, 'DBS_ED\n', ED_ASM if ed else 'dbs_rt: db 0\n')
+    if ed:
+        so, se = se_.get('obj', 1), se_['se_ctl']       # (se_ctl's first call; golesc chains ahead at MCC_SITE)
+        prev = p.call_target(so, se)
+        assert prev == stars.LABELS['st_mcc'], ('dbsc: se_ctl first call', prev)
+        e_ = edteam.sites(p)
+        data.append(f'RT_T: {_str(t[6])}')
+        sym.update(PREV=prev, CURMENU=se_['CURMENU'], EPBD=e_['EPBD'], ETT=e_['ETT'], FIRE=se_['FIRE'],
+                   SHORTFIRE=se_['SHORTFIRE'], SE_DW=(se_.get('obj', 1), se_['se_dwell']), RX_=(0, RX), RW_=(0, RW),
+                   A5=(2, e_['A0'][1] + 20), ST_RESCALE=stars.LABELS['st_rescale'], DBO_RAW=swe.LABELS['DBO_RAW'])
     src = nasmcave.sub(src, 'DBS_BUTTONS\n', '\n'.join(btn) + '\n')
     src = nasmcave.sub(src, 'DBS_DATA\n', '\n'.join(data) + '\n')
     site, _, _, show, _ = fmtpage.locate(p)            # (the competition view's STAT: A6, ShowMenu, and its EXIT entry -
@@ -295,6 +425,10 @@ def patch(p, lang):
     if p.rel_target(1, call + 1):
         p.remove(1, call + 1)
     p.branch(1, call, 0xE8, 4, lab['dbs_menu'])
+    if ed:
+        if p.rel_target(so, se + 1):
+            p.remove(so, se + 1)
+        p.branch(so, se, 0xE8, 4, lab['dbs_mcc'])
     if ch:                                              # (mainbtn's 7-byte call site: call mb_d0 + 2 nops)
         cs = ch['cs']
         assert p.get(1, cs, 1) == b'\xe8' and p.call_target(1, cs) == ch['d0'], 'dbsc: mb_d0 call site'
@@ -303,7 +437,7 @@ def patch(p, lang):
         p.branch(1, cs, 0xE8, 4, lab['dbs_d0'], n=7)
     LABELS.clear()
     LABELS.update(syms, **{k: (4, v) for k, v in lab.items()})
-    print(f'exe: DB editor screen (4.3, DBSC=1) step 1: obj4+{at:#x}..{end:#x} (C {c_end - at} B, glue {len(code)} B, '
+    print(f'exe: DB editor screen (4.3, DBSC=1) steps 1-{3 if ed else 2}: obj4+{at:#x}..{end:#x} (C {c_end - at} B, glue {len(code)} B, '
           f'{lim - end} B left in DBSC); EditCustomTeamMenu obj1+{call:#x} -> dbs_menu'
           + (f'; ChooseTeamsDialog obj1+{ch["cs"]:#x} -> dbs_d0 (then mb_d0)' if ch else '; no world: the game\'s picker'))
     return end

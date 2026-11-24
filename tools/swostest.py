@@ -7589,6 +7589,161 @@ def dbsc_pick_world():
     return not errs, '; '.join(errs + [n for n in notes if n])
 
 
+
+@scenario
+def dbsc_edit():
+    """4.3 DB editor SCREEN step 3 (dbsc.py dbs_mcc / dbs_pos / dbs_rst; DBSC_BUILD = a DBSC=1 STARS=1 release dir):
+    1996-97 setting, dbedit_fixture's good overlay; EDIT CUSTOM TEAMS > DATABASE > ... > LAZIO: the page in DB mode.
+    (1) the header's DB marker (entry 1 shown, 'DB'); entry 20 = RESET TEAM (the language's label, x 144 w 68, fits);
+    (2) locks: FIRE on the team name, the coach, every reachable kit / colour / shirt-type entry and the keeper's face
+        leaves the page record unchanged (no input field, no look); RIGHT on a face after a pause moves to the name (no
+        number box), the number unchanged;
+    (3) the role: FIRE on an outfield row's face 7 times = TD TS D AD AS C A cycled from its role, each step = the next
+        outfield role, price unchanged, skills = stars.rescale(skills 0, price) (the new profile) except TD -> TS and
+        AD -> AS (unchanged), every other byte unchanged; the keeper row (0) never changes;
+    (4) RESET TEAM: the page = LAZIO as TEAM.020 has it (the overlay's name / skills gone); UNDO: the overlay state again;
+    (5) OK, the picker's ABBANDONA: the main menu, DBEDIT.EDT + CUSTOMS.EDT unchanged;
+    (6) the game's flow: EDIT CUSTOM TEAMS > 90 MINUTES XI: IMPORT as before (w 40, not moved to 144), no DB marker, FIRE on
+        a face = the look (role unchanged)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import complist
+    import stars
+    b = ui_dir(os.environ.get('DBSC_BUILD'))
+    if not b or not os.path.isdir(b):
+        return True, 'SKIP: DBSC_BUILD not set'
+    D, rec, good, other = dbedit_fixture(b)
+    f = os.path.join(WORK, 'saves', 'DBSC_good.EDT')
+    os.makedirs(os.path.dirname(f), exist_ok=True)
+    open(f, 'wb').write(good)
+    want = D.apply(b'\0\1' + rec, 0, D.read(good)[1])[0][2:]
+    rlab = {'it': 'RIPRISTINA', 'en': 'RESET TEAM', 'fr': 'RAZ EQUIPE', 'de': 'ORIGINAL'}[UI]
+    errs, notes = [], []
+    lab = et_label('edit')
+    pls = lambda d: [bytes(d[76 + 38 * k:76 + 38 * k + 38]) for k in range(16)]   # noqa: E731
+
+    def sel(s):
+        r = s.result
+        a = struct.unpack('<I', r.read(r.base2 + s.info['menu'] + 0x0C, 4))[0]
+        return struct.unpack('<H', r.read(a + 2, 2))[0] if a else None
+
+    with Session('dbsc_edit', b, {'DBEDIT.EDT': f}, 'dump:3', 600) as s:
+        s.wait()
+        g = s.result.game
+        cp = os.path.join(g, 'CUSTOMS.EDT')
+        cm0 = os.path.getmtime(cp) if os.path.exists(cp) else None
+        set_world(s, 1)
+        press(s, s.screen(), lab, 2, exact=False)
+        for _ in range(4):
+            if 'DATABASE' in s.screen().texts():
+                break
+            s.send('dump:1')
+        press(s, s.screen(), 'DATABASE', 3)
+        for x in ('SQUADRE CLUB', 'EUROPA', 'ITALIA', 'SERIE A', 'LAZIO'):
+            if press(s, s.screen(), x, 3) is None:
+                errs.append(f'{x} not reached ({s.screen()})')
+                break
+        for _ in range(4):
+            if et_editor(s):
+                break
+            s.send('dump:1')
+        if not et_editor(s):
+            return False, '; '.join(errs + [f'the editor not reached ({s.screen()})'])
+        s.send('dump:2')
+        s.shot('db_page')
+        d0 = et_team(s)[0]
+        check(pls(d0) == pls(want), '(0) the page is not LAZIO with the overlay', errs)
+        scr = s.screen()
+        check(scr.raw_texts[1] == 'DB' and not scr.entries[1][2], f'(1) marker: entry 1 {scr.entries[1]}', errs)
+        t20, (x, y, w, h) = scr.raw_texts[20], scr.geom[20]
+        check(t20 == rlab and (x, w) == (144, 68) and complist.px(t20.encode()) <= w - 8 and
+              not complist.font_odd(t20), f'(1) entry 20: {t20!r} x {x} w {w} px {complist.px(t20.encode())}', errs)
+        # (2) locks
+        locked = []
+        for k in [0, 3] + list(range(4, 20)) + [23]:
+            if k < len(scr.entries) and scr.entries[k][2]:
+                continue
+            b0 = bytes(et_team(s)[0])
+            if press(s, s.screen(), k, 2) is None:
+                continue
+            s.send('dump:2')
+            check(et_editor(s) and bytes(et_team(s)[0]) == b0, f'(2) FIRE on entry {k} changed the page or left it', errs)
+            locked.append(k)
+        notes.append(f'locks {locked}')
+        r_ = 4                                           # (an outfield row, none of the overlay's slots 2 5 7)
+        b0 = bytes(et_team(s)[0])
+        se_goto(s, 23 + r_)
+        s.send('dump:3')
+        s.send('dump:3')
+        s.send('right dump:2')
+        check(sel(s) == 39 + r_, f'(2) RIGHT on face {r_}: selected {sel(s)} (want the name {39 + r_})', errs)
+        s.send('5 dump:2')
+        check(bytes(et_team(s)[0]) == b0, '(2) the number box lit (the page changed)', errs)
+        # (3) the role
+        cur = bytearray(et_team(s)[1][r_])
+        pos0 = cur[26] >> 5
+        check(pos0 != 0, f'(3) row {r_} is a keeper', errs)
+        roles = []
+        for i in range(7):
+            pre = bytearray(cur)
+            other_ = [p_ for k, p_ in enumerate(et_team(s)[1]) if k != r_]
+            press(s, s.screen(), 23 + r_, 2)
+            s.send('dump:1')
+            cur = bytearray(et_team(s)[1][r_])
+            pos = pre[26] >> 5
+            nw = pos % 7 + 1
+            exp = bytearray(pre)
+            exp[26] = (exp[26] & 0x1F) | nw << 5
+            if pos not in (1, 4):
+                exp[28:32] = bytes(4)
+                exp = stars.rescale(exp, pre[32])
+            check(cur == exp, f'(3) step {i}: role {pos} -> {cur[26] >> 5} (want {nw}), bytes {cur.hex()} want {exp.hex()}', errs)
+            check([p_ for k, p_ in enumerate(et_team(s)[1]) if k != r_] == other_, f'(3) step {i}: other rows changed', errs)
+            roles.append(cur[26] >> 5)
+        notes.append(f'roles {pos0} -> {roles}')
+        k0 = bytes(et_team(s)[1][0])
+        press(s, s.screen(), 23, 2)
+        s.send('dump:1')
+        check(bytes(et_team(s)[1][0]) == k0 and k0[26] >> 5 == 0, '(3) the keeper row changed', errs)
+        s.shot('roles')
+        # (4) RESET TEAM, UNDO
+        press(s, s.screen(), 20, 3)
+        s.send('dump:2')
+        s.shot('reset')
+        check(et_editor(s) and pls(et_team(s)[0]) == pls(rec), f'(4) RESET TEAM: page != TEAM.020 LAZIO '
+              f'{[k for k in range(16) if pls(et_team(s)[0])[k] != pls(rec)[k]]}', errs)
+        press(s, s.screen(), 22, 3)
+        s.send('dump:2')
+        check(pls(et_team(s)[0]) == pls(want), '(4) UNDO: not the overlay state', errs)
+        # (5) OK, back to the main menu
+        press(s, s.screen(), 21, 3)
+        for _ in range(8):
+            scr = s.screen()
+            if lab in scr.texts() and not any('DATABASE' in x for x in scr.texts()):
+                break
+            x = next((x for x in ('ESCI', 'ABBANDONA') if scr.find(x) is not None), None)
+            if x and press(s, scr, x, 2) is None:
+                s.send('down ' * 8 + 'dump:1')
+                s.send('fire dump:2')
+            elif not x:
+                s.send('esc dump:2')
+        check(open(os.path.join(g, 'DBEDIT.EDT'), 'rb').read() == good, '(5) DBEDIT.EDT changed', errs)
+        check((os.path.getmtime(cp) if os.path.exists(cp) else None) == cm0, '(5) CUSTOMS.EDT written', errs)
+        # (6) the game's flow
+        if et_open(s, '90 MINUTES XI', errs):
+            s.send('dump:2')
+            scr = s.screen()
+            s.shot('game_page')
+            check(scr.entries[1][2] and scr.geom[20][0] != 144 and scr.geom[20][2] == 40 and scr.raw_texts[20] != rlab,
+                  f'(6) the game\'s page: entry 1 {scr.entries[1]}, entry 20 {scr.raw_texts[20]!r} {scr.geom[20]}', errs)
+            r6 = next((k for k, p_ in enumerate(et_team(s)[1]) if p_[26] >> 5), 1)
+            p0 = bytes(et_team(s)[1][r6])
+            press(s, s.screen(), 23 + r6, 2)
+            s.send('dump:1')
+            p1 = bytes(et_team(s)[1][r6])
+            check(p1[26] >> 5 == p0[26] >> 5 and p1 != p0, f'(6) FIRE on face {r6}: {p0.hex()} -> {p1.hex()}', errs)
+            press(s, s.screen(), 22, 2)                   # (UNDO: the custom team as it was)
+    return not errs, '; '.join(errs + notes)
+
 def dbedit_fixture(b):
     """(dbedit_load / dbedit_career) LAZIO's record in b's TEAM.020 + two overlays on it: good (slot 2 renamed, slot 5's
     skills + price, slot 7 a guard miss) and other (slot 2 renamed differently)."""

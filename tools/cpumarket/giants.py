@@ -25,6 +25,14 @@ the club's top-flight place that season; a season out of the top flight counts a
   E    the season-1 giants' XI / their league's median XI at season 20, the mean over the TOP leagues, in
        [1.25, 1.31] every run (1.31 at season 1): not flattened, no runaway dynasties.
 B-E count every TOP league, Brazil and Argentina included.
+
+LOANS on (CPUM_LOANS=1, 4.3): an EXCEPTION to A-E (Davide 24/11, on L5 = mod 41e4bb8, LOAN_CASH_K 6). Lending makes
+mid-table clubs stronger (the league median XI goes up) while the giants' own XI stays where it was (NO realistic:
+27.81 vs 27.88 without loans), so E drops and the tails grow in two modes (YES calm: 3 tail cases, MONACO s7 stayed
+down; NO realistic: E 1.193, A 8, B 12, C 34). The runs with loans (their JSON has 'loans') are checked per mode
+(AGEING YES / NO x profile, 6 seeds each) against LOANS_REF, the L5 numbers as measured: mean E no lower (by more than
+LOANS_E_TOL), A tail cases, stayed down, B max, C max and A-BR max no higher, D min no lower. A later change can't drift
+worse unnoticed; a better one passes (then lower the reference). The runs without loans keep the gate above, unchanged.
 """
 import json
 import os
@@ -39,6 +47,13 @@ LOOSE = {'BRA': 3, 'ARG': 2}            # A-BR: giants relegated allowed a run
 A_TAIL = 3                              # A: tail cases allowed in the 12 runs (Davide 15/11; 1 once both modes pass)
 B_MAX, C_MAX, D_MIN, E_RANGE = 5, 19, 0.90, (1.25, 1.31)
 CHECK = (5, 10, 20)
+# LOANS on, per mode (ageing, profile): (mean E, A tails, stayed down, B max, C max, D min, A-BR max per LOOSE country)
+# = L5 41e4bb8 as measured 23/11 (gl5/, 24 runs, World 2026-27 403c19); see the docstring
+LOANS_REF = {('yes', 'realistic'): (1.2698, 0, 0, 4, 18, 0.9347, {'BRA': 2, 'ARG': 0}),
+             ('yes', 'calm'):      (1.2651, 3, 1, 6, 27, 0.9130, {'BRA': 0, 'ARG': 0}),
+             ('no', 'realistic'):  (1.1930, 8, 1, 12, 34, 0.9347, {'BRA': 3, 'ARG': 0}),
+             ('no', 'calm'):       (1.2211, 0, 0, 0, 9, 0.9347, {'BRA': 0, 'ARG': 0})}
+LOANS_E_TOL = 0.005
 
 
 def run(profile, seed, out, seasons=20, mix=None, frozen=False):
@@ -78,7 +93,7 @@ def run(profile, seed, out, seasons=20, mix=None, frozen=False):
     finally:
         O.World.__init__, O.World.season_end = _init, _se
     yo = [m for m in w.moves if m[1] == 'youth']
-    snap.update(profile=profile, seed=seed, mix=mix, world=res['world'], seconds=res['seconds'],
+    snap.update(profile=profile, seed=seed, mix=mix, frozen=frozen, world=res['world'], seconds=res['seconds'],
                 youth={'n': len(yo), 'floor': sum(1 for m in yo if m[6] // 10000 == 0)})
     if w.loans_on:                                   # (4.3 loans, CPUM_LOANS=1: the peak + activity for MC)
         k = [m[1] for m in w.moves]
@@ -124,7 +139,53 @@ def measure(g):
     return r
 
 
+def _mode(fn, g):
+    """(ageing 'yes' / 'no', profile): runs before 24/11 have no 'frozen' -> the file name (g-no-... = AGEING NO)"""
+    fz = g['frozen'] if 'frozen' in g else os.path.basename(fn).startswith('g-no-')
+    return ('no' if fz else 'yes', g['profile'])
+
+
+def gate_loans(runs):
+    """LOANS on: each mode's 6 runs against LOANS_REF (the exception, see the docstring)"""
+    fails, by = [], {}
+    for fn, g in runs:
+        by.setdefault(_mode(fn, g), []).append(measure(g))
+    print('| mode (loans on) | runs | mean E (ref) | A tails | stayed down | B max | C max | D min | BRA/ARG |')
+    print('|---|---|---|---|---|---|---|---|---|')
+    for m, rs in sorted(by.items()):
+        if m not in LOANS_REF:
+            fails.append(f'{m}: no loans reference')
+            continue
+        e, a, dn, b, c, d, lo = LOANS_REF[m]
+        got = (st.mean(r['E'] for r in rs), sum(len(r['A']) for r in rs),
+               sum(1 for r in rs for _, bk in r['A'] if not bk), max(r['B'] for r in rs), max(r['C'] for r in rs),
+               min(x / y for r in rs for x, y in r['D'].values()), {k: max(r['loose'][k] for r in rs) for k in LOOSE})
+        print(f"| {' '.join(m)} | {len(rs)} | {got[0]:.3f} ({e:.3f}) | {got[1]} ({a}) | {got[2]} ({dn}) | {got[3]} ({b}) | "
+              f"{got[4]} ({c}) | {got[5]:.0%} ({d:.0%}) | " + '/'.join(f'{got[6][k]} ({lo[k]})' for k in LOOSE) + ' |')
+        mm = ' '.join(m)
+        fails += [f'{mm}: E {got[0]:.4f} < {e} - {LOANS_E_TOL}'] if got[0] < e - LOANS_E_TOL else []
+        fails += [f'{mm}: {n} {x} > {y}' for n, x, y in (('A tails', got[1], a), ('stayed down', got[2], dn),
+                                                       ('B max', got[3], b), ('C max', got[4], c)) if x > y]
+        fails += [f'{mm}: D min {got[5]:.4f} < {d}'] if got[5] < d - 1e-9 else []
+        fails += [f'{mm}: A-BR {k} {got[6][k]} > {lo[k]}' for k in LOOSE if got[6][k] > lo[k]]
+    print('giants gate, LOANS on (exception, L5 reference): ' + ('PASS' if not fails else 'FAIL\n  ' + '\n  '.join(fails)))
+    return not fails
+
+
 def gate(files):
+    loaded = [(fn, json.load(open(fn))) for fn in files]
+    on = [(fn, g) for fn, g in loaded if g.get('loans')]
+    if on:
+        ok = gate_loans(on)
+        files = [fn for fn, g in loaded if not g.get('loans')]
+        if not files:
+            return ok
+        print()
+        return gate_off(files) and ok
+    return gate_off(files)
+
+
+def gate_off(files):
     fails, tails = [], []
     print('| run | A relegated | BRA/ARG | B rel. zone | C bottom third | D top half s5/s10/s20 | E | youth at floor |')
     print('|---|---|---|---|---|---|---|---|')

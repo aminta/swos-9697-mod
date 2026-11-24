@@ -300,8 +300,8 @@ def test_s7redraw_saves():
             fl = _it_flags(b)
             nit += bool(fl)
             # (bits 2..3 free; bits 4..7 = 0 or the redraw's own version 1 - saves written by redraw builds' runs carry it)
-            bad += [(os.path.relpath(os.path.join(d, f), root), hex(x)) for x, _ in fl if x & 0x0C or (x >> 4) not in (0, 1)]
-            nv += any(x >> 4 == 1 for x, _ in fl)
+            bad += [(os.path.relpath(os.path.join(d, f), root), hex(x)) for x, _ in fl if x & 0x0C or ((x & 0xFF) >> 4) not in (0, 1)]   # (bits 8..15 = a PENDING import's season: sreg.c SREG_FLAGS)
+            nv += any((x & 0xFF) >> 4 == 1 for x, _ in fl)
     assert not bad, (len(bad), bad[:8])
     return True, (f'{n} .CAR saves under internal/, {nit} with a registry section \'IT\': flags bits 2..3 all 0, bits 4..7 0 or the '
                   f'redraw\'s version 1 ({nv} saves from redraw runs): no other use of the rule version\'s room')

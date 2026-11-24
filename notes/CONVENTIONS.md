@@ -298,4 +298,9 @@ with Fable and, where it helps, hand the work to Fable.
     (rows 13-16, not the second keeper) = the most valuable remaining players (`mkworld_tm.pick16`, R-A). Gate: `ra_check.py` on the FINAL snapshot after reallineups / tmprice / cap, never
     on an intermediate step (the rc5 lesson): extras <= the median by skills and price, the named players (Mac Allister, Foden, Xhaka, Mukiele, Angulo...) in the 16 or within 6 skill
     points of the club's median; host twin `test_xtra_cap_median`.
+29. **A play-off played only on equal points is not a zone** (Davide 24/11, 4.3, Nicola's photo of ITALIA SERIE A): a contest whose first round has `gap` 1 (played only when
+    two clubs finish level on points: Serie A's a_title 1st-2nd and a_relegation 17th-18th, Serie D girone A's dA_title / dA_reltie) is NOT painted (`zones.pack_zones`,
+    `TIEBREAK_UNPAINTED`): no colour on the table, no legend box. Real brackets (Serie B 3rd-8th and 16th-17th, the Serie C groups, ...) stay painted; the other `gap` values
+    (5, 8) are real contests. A legend box exists only for a zone that paints a place (`zones._merge`); gate `test_zone_legend` over every pack, red twin = the 4.2 tables on
+    the World 2026-27's Serie A.
 

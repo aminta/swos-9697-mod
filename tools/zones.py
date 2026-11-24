@@ -193,6 +193,7 @@ def _merge(rng, why):
     return out, ow
 
 
+TIEBREAK_UNPAINTED = True            # (False: the 4.2 tables, for the red twin test_zone_legend)
 LIGUILLA_ZONES = {'world-2026-27-mex'}    # packs whose tables colour their Liguilla places (P.OFF), not the
                                          # confederation's (Davide 2026-10-24: Liga MX + Liga de Expansion)
 
@@ -304,6 +305,9 @@ def pack_zones(d, lang, lp=False, rank=None, detail=None):
                     continue
                 kind = p.get('kind', 'promotion')
                 wd = p.get('winner_div')
+                if TIEBREAK_UNPAINTED and ((p.get('rounds') or [{}])[0].get('gap') == 1):
+                    continue                     # 4.3 (Davide 24/11): a play-off played ONLY when two clubs finish level on points (gap 1: Serie A's
+                                                 # a_title 1-2 and a_relegation 17-18, Serie D girone A's) is not a zone: no colour, no legend box
                 for _, place in ent:
                     if kind in ('europe',):              # a European play-off's entrants: P.OFF green as every
                         col, w = GREEN, 'po_eu'          # play-off (Davide 2026-10-22: in the competition's colour

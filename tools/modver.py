@@ -49,6 +49,14 @@ BUILD_SWITCHES += ('TR_HMASK', 'TR_DMASK', 'TR_RST', 'TR_WHB', 'TR_WHS', 'TR_WZ'
                                                     # the band not linked in a GP_RUOLI tree, trhd_structural's REF; build
                                                     # switches, not test ones - as GM_NOROLES the version line stays the release's)
 
+RELEASE_ON = ('DBEDIT', 'STARS', 'DBSC')            # 4.3 (MC 24/11): switches the release recipe turns ON by default
+# (buildrel.sh exports NAME=1 unless the environment sets it; an explicit NAME=0 turns one off - DBSC=1 with STARS=0 is
+# still refused at link, dbsc.require). Never in BUILD_SWITCHES (those buildrel clears). tools/relon.py checks a release
+# dir carries each one (build.log link line per exe + the band's bytes); scenario builds keep them off unless set.
+RELEASE_ON_LOG = {'DBEDIT': r'exe: DATABASE editor db_ovl ', 'STARS': r'exe: stars: obj4\+', 'DBSC': r'exe: DB editor screen '}
+RELEASE_ON_BAND = {'DBEDIT': 'DBED', 'STARS': 'STARS', 'DBSC': 'DBSC'}   # (the obj4 band each one links into: swreg)
+assert not set(RELEASE_ON) & set(BUILD_SWITCHES), 'modver: a RELEASE_ON switch is a BUILD_SWITCH (buildrel clears those)'
+
 
 def is_test():
     """A test build: a TEST_VARS switch or any *_FORCE set (MODVER_TAG aside)."""

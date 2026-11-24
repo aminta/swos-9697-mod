@@ -196,6 +196,17 @@ def market_linked(log_text):
     return bool(re.search(r'after load / new:[^;]*\bmkt_loaded\b', log_text))
 
 
+def release_on_linked(log_text):
+    """(MC 24/11) the 4.3 bands of modver.RELEASE_ON (DBED, STARS, DBSC: default ON in the release recipe) that this
+    build.log shows linked (each switch's link line): they count as release bands, as MKT_RELEASE with the market."""
+    try:
+        import modver
+    except ImportError:
+        return ()
+    on = getattr(modver, 'RELEASE_ON', ())
+    return tuple(modver.RELEASE_ON_BAND[v] for v in on if re.search(modver.RELEASE_ON_LOG[v], log_text))
+
+
 def check_obj4(o4, bl, extents=(), allow=(), items=(), temp=((), None), linked43=()):
     """o4: obj4's file bytes; bl: bands(); extents: [(start, end)] of the log; items: the log's 'engine item' extents
     (log_items: live items, counted even when one spans a whole band, e.g. ST). -> (fails, infos, rows):
@@ -263,13 +274,14 @@ def check_release(rel, mod=None, allow=()):
     if mod is None:
         import swreg as mod
     l43 = tuple(getattr(mod, 'MKT_RELEASE', ())) if market_linked(lt) else ()
+    l43 += release_on_linked(lt)
     out, bad = [], 0
     names = {b[0] for b in bl}
     miss = [n for n in map_bands() if n not in names]
     out.append(f'obj4check {rel}: {len(bl)} bands from swreg; obj4 map bands not in this swreg: {", ".join(miss) or "none"}')
     out.append('obj4 map classes: test-only ' + (', '.join(n for n, c in map_rows() if c == 'test') or 'none')
                + '; 4.3 ' + (', '.join(n for n, c in map_rows() if c == '4.3') or 'none') + f' ({_MAP["path"]})'
-               + (f'; linked as release bands (the market is in this build): {", ".join(l43)}' if l43 else ''))
+               + (f'; linked as release bands (the market / RELEASE_ON in this build): {", ".join(l43)}' if l43 else ''))
     first_rows = None
     for x in EXES:
         p = os.path.join(rel, x)

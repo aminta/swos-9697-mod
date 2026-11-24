@@ -254,7 +254,7 @@ H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mk
             'mkt_sold', 'mkt_sale_s', 'mkt_rm_s', 'mkt_pick_s', 'mkt_buy', 'mkt_buy_end', 'mkt_sale', 'mkt_sale_pick',
             'mkt_deal_s', 'mkt_deal_b', 'mkt_xtb_s', 'mkt_xlr_s', 'mkt_xwr_s', 'mkt_age', 'mkt_age_nf',
             'mkt_age_f1', 'mkt_age_px', 'mkt_age_on', 'mkt_opt_row', 'mkt_opt_tog', 'mkt_opt_s', 'mkt_age_load',
-            'mkt_age_new']
+            'mkt_age_new', 'mkt_name_tog']
 
 
 def h3_patch(p, ext, flags, at):
@@ -297,6 +297,7 @@ def h3_patch(p, ext, flags, at):
     ext['MKT_PX_PREV'] = p.call_target(1, ag['px'][0])
     import difficulty
     ext['MKT_DRAWITEM'] = difficulty.SYMS.get('DRAWITEM') or (1, 0)   # (COLONNA GIOCATORI's fire: DrawMenuItem)
+    ext.update(name_sites(p))                   # (FIRE on the team name: g_currentMenu, the two onInits, DrawMenu)
     flags = flags + [f'-DMKT_OPT_SRCP={difficulty.SRCP}u', f'-DMKT_OPT_NB={difficulty.NB}u']
     syms, end, bss = cobj.link(p, cobj.compile_c(H3_SRC, flags, sections=True), at, (4, 0), externs=ext,
                                limit=swreg.MKTAGE_END, text_obj=4, roots=H3_ROOTS + (['mkt_sweep_one'] if TEST else []))
@@ -344,6 +345,42 @@ AGE_OPT = {'it': 'COLONNA GIOCATORI', 'en': 'PLAYERS COLUMN', 'fr': 'COLONNE JOU
 AGE_VAL = {'it': ('VALORE', "ETA'"), 'en': ('VALUE', 'AGE'), 'fr': ('VALEUR', 'AGE'), 'de': ('WERT', 'ALTER')}
 for _t in tuple(AGE_OPT.values()) + sum(AGE_VAL.values(), ()):     # (the OPTIONS row box, as cpucards / RUOLI: 138 px;
     assert len(_t) < 20 and all(c.isupper() or c in " '" for c in _t) and __import__('complist').px(_t) <= 138, _t   # font chars)
+
+
+def name_sites(p):
+    """FIRE on the team name (Davide 24/11): {'MKT_CURMENU': g_currentMenu (DrawMenu's `mov dword [A6], g_currentMenu`),
+    'MKT_PMINIT': playMatchMenu's onInit (the packed header's first dword, obj2), 'MKT_SADC': SquadAfterDrawCommon
+    (squadMenu's rows' after-draw: bteam shows a copy with its own onInit),
+    'MKT_DRAWMENU': DrawMenu (TogglePlayerCoach's `call SetVariableButtons; jmp DrawMenu`, kitcolors.button's pattern)}"""
+    import re
+    import struct
+    import kitcolors
+    d, d2 = bytes(p.le.obj_bytes(1)), bytes(p.le.obj_bytes(2))
+    rel = lambda c: c + 5 + struct.unpack_from('<i', d, c + 1)[0]
+    calls = {}
+    for c in range(len(d) - 5):
+        if d[c] == 0xE8:
+            calls.setdefault(rel(c), []).append(c)
+    hits = []
+    for m in re.finditer(rb'\x66\xC7\x05....\x05\x00\xE8....\x8B\x35....\x66\xC7\x46\x04\x01\x00\x66\xA1', d, re.S):
+        for c in calls.get(m.start(), []):
+            if d[c - 5] == 0xE8 and d[c + 5:c + 7] == b'\xff\x35':
+                hits.append((m.start(), c - 5))
+    assert len(hits) == 1, ('name: ShowUseMatchTeamIfTraining', hits)
+    sum_, svb = hits[0]
+    a6 = struct.unpack_from('<I', d, sum_ + 16)[0] + 24
+    draw = {rel(c + 5) for c in calls.get(svb, []) if d[c + 5] == 0xE9}
+    assert len(draw) == 1, ('name: DrawMenu after SetVariableButtons', draw)
+    draw = draw.pop()
+    cm = {p.target(1, draw + k + 6) for k in range(80) if d[draw + k:draw + k + 6] == b'\xc7\x05' + struct.pack('<I', a6)}
+    assert d[draw:draw + 2] == b'\x8b\x35' and len(cm) == 1 and next(iter(cm))[0] == 2, ('name: g_currentMenu', cm)
+    pm = [x.start() - 8 for x in re.finditer(re.escape(kitcolors.PM_MENU_HEAD), d2)]
+    assert len(pm) == 1, ('name: playMatchMenu', pm)
+    pmi = p.target(2, pm[0])
+    import squadnum
+    sadc = squadnum.sites(p)['SADC']
+    assert pmi[0] == 1 and sadc[0] == 1, ('name: the onInit / SquadAfterDrawCommon', pmi, sadc)
+    return {'MKT_CURMENU': next(iter(cm)), 'MKT_PMINIT': pmi, 'MKT_SADC': tuple(sadc[:2]), 'MKT_DRAWMENU': (1, draw)}
 
 
 def age_sites(p):

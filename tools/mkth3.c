@@ -1783,8 +1783,11 @@ int mkt_age_f1_c(void)
 void MKT_PX_PREV(void);
 __attribute__((section(".data"))) uint16_t mkt_age_on = 0;   /* (a word: the OPTIONS row's string table reads it) */
 
+void mkt_age_link(void);
+
 void mkt_age_px_c(uint32_t a0, uint8_t *txt)
 {
+    mkt_age_link();
     int32_t a = mkt_age_on ? mkt_age((const uint8_t *)(uintptr_t)a0 + 0x4C) : -1;
     if (a >= 0)
         mkt_age_txt(txt, 0, 0, a);
@@ -1876,6 +1879,52 @@ void mkt_opt_tog_c(void)
     mkt_age_set(mkt_age_on ^ 1u);
 }
 
+/* FIRE on the team name (Davide 24/11 via Regia, "toggle ricordato"): on the pre-match screen (playMatchMenu, kitcolors'
+   copy: onInit PlayMatchMenuInit; team name entry 1, first player 13, whose up is KITS 68) and the career squad screen
+   (squadMenu, bteam's copy: its rows' after-draw SquadAfterDrawCommon; team name 2, first player 28, up none) the name toggles VALORE / ETA' -
+   the OPTIONS row's state (mkt_age_set: shared and saved), then DrawMenu (the list, and the tactics list after it, show
+   the new column). Set up from mkt_age_px (the list's first price draw, before any input) on g_currentMenu: the name
+   gets fire (mkt_name_tog, the control mask of the screen's fire-only entry 9) and down -> the first player; that
+   player's up -> the name when it has none (squad), else the entry above it (KITS) gets right -> the name and the name
+   left -> it. Market careers only (mkt_ctx); a name with someone else's fire (SWOS++ / a later hook): untouched. In the
+   original neither name has a fire (packed entries without type 13) nor a link (no type 2). */
+extern uint8_t MKT_CURMENU[];
+void MKT_PMINIT(void);
+void MKT_SADC(void);
+void MKT_DRAWMENU(void);
+void mkt_name_tog(void);
+#define MKT_ME(m, i) ((m) + 0x16 + (uint32_t)(i) * 0x38u)
+
+void mkt_age_link(void)
+{
+    uint8_t *m = MKT_CURMENU, *t, *r, *k;
+    uint32_t n = ME16(m, 0x10), name, row;
+    void (*init)(void) = *(void (**)(void))m, (**fire)(void);
+    if (!mkt_ctx)
+        return;
+    if (init == MKT_PMINIT)
+        name = 1, row = 13;
+    else if (n > 28 && *(void (**)(void))(MKT_ME(m, 28) + 0x34) == MKT_SADC)
+        name = 2, row = 28;             /* (bteam's copy wraps SquadInit: the rows' after-draw tells the squad screen) */
+    else
+        return;
+    if (n <= row)
+        return;
+    t = MKT_ME(m, name), r = MKT_ME(m, row), fire = (void (**)(void))(t + 0x2A);
+    if (*fire != mkt_name_tog) {
+        if (*fire || !ME16(MKT_ME(m, 9), 0x2E))
+            return;
+        *fire = mkt_name_tog;
+        ME16(t, 0x2E) = ME16(MKT_ME(m, 9), 0x2E);
+    }
+    t[0x0B] = (uint8_t)row;
+    if (r[0x0A] == 0xFF)
+        r[0x0A] = (uint8_t)name;
+    else if (r[0x0A] != name && r[0x0A] < n && (k = MKT_ME(m, r[0x0A]))[0x09] == 0xFF)
+        k[0x09] = (uint8_t)name, t[0x08] = r[0x0A];
+}
+
+__asm__(".globl mkt_name_tog\nmkt_name_tog:\n\tpushal\n\tcall mkt_opt_tog_c\n\tpopal\n\tjmp MKT_DRAWMENU\n");
 __asm__(".globl mkt_opt_row\nmkt_opt_row:\n\tpushal\n\tpushl %ebx\n\tcall mkt_opt_row_c\n\taddl $4, %esp\n\tpopal\n\tret\n");
 __asm__(".globl mkt_opt_tog\nmkt_opt_tog:\n\tpushal\n\tcall mkt_opt_tog_c\n\tpopal\n\tjmp MKT_DRAWITEM\n");
 #endif

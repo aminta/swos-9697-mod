@@ -136,7 +136,7 @@ class _Site(M._Trade):
                    MKT_DEALS_PREV=b1 + g['sale_fn'] - B.LOADER_AT, MKT_DEALB_PREV=b1 + g['buy_fn'] - B.LOADER_AT)
         img, syms, end = B.loader_image(('-DMKT_SITES', *defines), B.ROOTS + ['mkt_pick_s', 'mkt_sale_s', 'mkt_rm_s', 'mkt_sold',
                                                                       'mkt_deal_s', 'mkt_deal_b', 'mkt_hpid', 'mkt_opt_row',
-                                                                      'mkt_opt_tog', 'mkt_age_load', 'mkt_age_new'], ext)
+                                                                      'mkt_opt_tog', 'mkt_age_load', 'mkt_age_new', 'mkt_name_tog'], ext)
         img = bytearray(img)
         img[RM_PREV:RM_PREV + 7] = b'\x66\xa1' + struct.pack('<I', b2 + g['sel']) + b'\xc3'   # (mov ax, selTeamNumber; ret)
         import mkthook
@@ -976,6 +976,61 @@ def test_mktsite_age():
     h.uc.mem_write(it, b'\x00')
     h.uc.mem_write(S['mkt_age_on'], bytes(2))
     h.uc.mem_write(S['mkt_age_sh'], bytes(2))
+    # 7. FIRE on the team name (Davide 24/11): g_currentMenu (MKT_CURMENU's stand-in) as the pre-match screen (onInit
+    #    PlayMatchMenuInit, kitcolors' entry 68 KITS above the first player 13) / the squad screen (bteam's copy: its own
+    #    onInit, the rows' after-draw SquadAfterDrawCommon; 28 up none);
+    #    the first price draw (mkt_age_px) links the name; its fire flips the shared state, then DrawMenu
+    cm, L = B.LOADER_AT + 0x11000, lambda k: B.LOADER_AT + B.MKT_SWEEP_EXT[k]
+    C = lambda i: cm + 0x16 + i * 0x38
+    for k in ('MKT_DRAWMENU',):
+        h.uc.mem_write(L(k), b'\xc3')
+
+    def cur(init, n, up13=None, fire1=0):
+        h.uc.mem_write(cm, bytes(0x16 + 70 * 0x38))
+        if init == L('MKT_SADC'):               # (the squad screen: bteam's copy, its own onInit; the rows' after-draw)
+            init = 0xBAD0
+            h.uc.mem_write(C(28) + 0x34, struct.pack('<I', L('MKT_SADC')))
+        h.uc.mem_write(cm, struct.pack('<I', init))
+        h.uc.mem_write(cm + 0x10, struct.pack('<HI', n, C(n)))
+        for i in range(n):
+            h.uc.mem_write(C(i) + 8, b'\xff' * 4)
+        h.uc.mem_write(C(9) + 0x2A, struct.pack('<IH', 0xF00D, 0x20))   # (the fire-only entry 9: its control mask)
+        if up13 is not None:
+            h.uc.mem_write(C(13) + 0x0A, bytes([up13]))
+            h.uc.mem_write(C(68) + 0x0B, bytes([13]))
+        if fire1:
+            h.uc.mem_write(C(1) + 0x2A, struct.pack('<I', fire1))
+        px(0, rec)
+
+    nav = lambda i: tuple(h.rd(C(i) + 8, 4))
+    link = lambda i: (h.u32(C(i) + 0x2A) == S['mkt_name_tog'], U(C(i), 0x2E))
+    cur(L('MKT_PMINIT'), 69, up13=68)
+    pmr = [link(1), nav(1), nav(13), nav(68)]
+    px(0, rec)                                  # (drawn again: the same links)
+    pmr.append([link(1), nav(1), nav(13), nav(68)] == pmr[:4])
+    cur(L('MKT_SADC'), 65)
+    sqr = [link(2), nav(2), nav(28)]
+    red = []
+    cur(L('MKT_PMINIT'), 69, up13=68, fire1=0xBEEF)     # (someone else's fire on the name: untouched)
+    red.append((h.u32(C(1) + 0x2A), nav(1), nav(68)))
+    cur(L('MKT_DRAWITEM'), 69, up13=68)                 # (another menu: untouched)
+    red.append((link(1), nav(1)))
+    h.uc.mem_write(S['mkt_ctx'], bytes(4))              # (no market career: untouched)
+    cur(L('MKT_SADC'), 65)
+    red.append((link(2), nav(2), nav(28)))
+    h.uc.mem_write(S['mkt_ctx'], struct.pack('<I', x))
+    assert pmr == [(True, 0x20), (68, 0xFF, 0xFF, 13), (0xFF, 0xFF, 68, 0xFF), (0xFF, 1, 0xFF, 13), True] \
+        and sqr == [(True, 0x20), (0xFF, 0xFF, 0xFF, 28), (0xFF, 0xFF, 2, 0xFF)] \
+        and red == [(0xBEEF, (0xFF,) * 4, (0xFF, 0xFF, 0xFF, 13)), ((False, 0), (0xFF,) * 4),
+                    ((False, 0), (0xFF,) * 4, (0xFF,) * 4)], (pmr, sqr, red)
+    h.uc.mem_write(it, b'\x01')
+    nt = []
+    for _ in range(2):
+        h.call(S['mkt_name_tog'])
+        nt.append(st())
+    assert nt == [(1, 1, 3), (0, 0, 1)], nt     # (the OPTIONS row's state: shared and saved, AGEING kept)
+    h.uc.mem_write(it, b'\x00')
+    h.uc.mem_write(cm, bytes(4))
     k, c, xs, px = M._seller16(T)               # 4. a purchase through the game's code: the record and its stamp
     sx, _, rv = T.buy(k, xs)                    #    move into careerTeam together
     r = T.slot(sx)
@@ -985,4 +1040,6 @@ def test_mktsite_age():
                   f'F1 {got[0][0].decode()!r} / {got[1][0].decode()!r}, no age / market off = the game\'s; nf A4 {gn[0]!r} / {gn[1]!r}; '
                   f'px {gp[1]!r} with ETA\' on, the price off / no age / market off; OPTIONS row COLONNA GIOCATORI 22 / 23 '
                   f'under GAMEPLAY (y +{SRC}, nav 21 -> 23 -> 17), once; toggle / load / new career = MKT0 bit 1 + the session copy; '
+                  f'FIRE on the team name: pre-match 1 (KITS 68 right -> it, down -> 13, fire mask 0x20), squad 2 (28 up -> it), '
+                  f'twice = the same, red: foreign fire / other menu / market off untouched; toggles = the row\'s state; '
                   f'bought player {px} in slot {sx}: age {H.age_shown(r, 2026)}')

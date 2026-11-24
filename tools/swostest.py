@@ -40913,6 +40913,40 @@ def mkt_age_tour():
         check(shown(s, NB + 3) == val[1] and age_on(s) == 1, f'FIRE: {shown(s, NB + 3)!r}, mkt_age_on {age_on(s)}', errs)
         press(s, s.screen(), 18, 2)             # (OPTIONS' EXIT: the main menu)
 
+    def name_fire(s, name, row, kits, tag):
+        """FIRE on the team name (Davide 24/11): the links (name down -> the first player; its up -> the name, or KITS
+        with right -> the name), the pad path (down / up / right one key at a time from the first player, the list's own
+        down -> its second row as before), each FIRE flips the shared state (mkt_age_on), the shot with VALORE back"""
+        q = s.screen()
+        nv = lambda i: tuple(q.nav[i][0]) if i < len(q.nav) else None
+        want = {name: (kits if kits else 255, 255, 255, row), row: (255, nv(row)[1] if nv(row) else 255, kits or name, row + 1)}
+        if kits:
+            want[kits] = (255, name, 255, row)
+        got = {i: nv(i) for i in want}
+        check(got == want, f'{tag}: links {got}, want {want}', errs)
+        info.append(f'{tag}: links {got}')
+        a0 = age_on(s)
+        try:
+            walk(s, name, 3, tries=48)          # (the planner's pad path to the name - up the whole list -, then FIRE)
+        except AssertionError as ex:
+            q = s.screen()
+            errs.append(f'{tag}: {ex}; n {q.n}, nav ' + ', '.join(f'{i}:{tuple(q.nav[i][0])}' for i in list(range(15)) + [68]
+                                                               if i < len(q.nav)) + f', selected {q.selected}')
+            return
+        a1, sel = age_on(s), s.screen().selected
+        shot(s, f'5_{tag}_fire_value', 20)
+        pth = []
+        for k in ('down', 'down', 'up', 'up') + (('right',) if kits else ()):
+            s.send(f'{k} dump:2')
+            pth.append(s.screen().selected)
+        want_p = [row, row + 1, row, kits, name] if kits else [row, row + 1, row, name]
+        check(pth == want_p, f'{tag}: pad path {pth} (want {want_p})', errs)
+        s.send('fire dump:3')
+        a2 = age_on(s)
+        check((a0, a1, a2) == (1, 0, 1) and sel == name and s.screen().selected == name,
+              f'{tag}: FIRE on the name {a0} -> {a1} -> {a2}, selected {sel} / {s.screen().selected}', errs)
+        info.append(f'{tag}: pad path {pth}, FIRE {a0} -> {a1} -> {a2}')
+
     def tour(s):
         check(age_on(s) == 1, f'the new career: mkt_age_on {age_on(s)} (the session\'s ETA\' not kept)', errs)
         for _ in range(6):
@@ -40922,6 +40956,7 @@ def mkt_age_tour():
             s.send('fire dump:2')
         press(s, s.screen(), 'SQUADRA', 3)
         shot(s, '2_squad_eta', 20)
+        name_fire(s, 2, 28, None, 'squad')
         for _ in range(3):
             q = s.screen()
             if q.find('PARTITA', exact=True) is not None and q.find('SQUADRA', exact=True) is not None:
@@ -40938,6 +40973,8 @@ def mkt_age_tour():
             raise _AgeTourDone
         walk(s, vis, 3)
         q = shot(s, '3_prematch_eta')
+        name_fire(s, 1, 13, 68, 'prematch')
+        q = s.screen()
         check(len(q.entries) > 6 and q.entries[5][2] != 0, f'pre-match entry 5 not the game\'s hidden one: {q.entries[5:6]}', errs)
         tac = q.find('MOD. TATTICA')
         if tac is not None:

@@ -39,14 +39,24 @@ def test_dbedit_format():
     posn = D.pack([_e(m=7, pos=5)])
     assert D.read(posn)[1][0]['pos'] == 5 and posn[D.HDR + 41] == 5, 'bit 2: the position at +41'
     assert D.read(D.pack([_e(m=4, pos=1)]))[0] == D.OK and D.read(D.pack([_e(m=4, pos=7)]))[0] == D.OK
-    f1 = one[:4] + struct.pack('<H', 1) + one[6:]                 # format 1 (MC 24/11): read, the same entries
-    assert D.read(f1) == D.read(one) and D.read(f1)[0] == D.OK, 'format 1 not read as format 2'
-    assert D.pack(D.read(f1)[1])[4:6] == struct.pack('<H', 2), 'written back as format 2'
+    def old(b, fmt):                                              # the 16-B header of formats 1 / 2 (no lineage)
+        body = b[D.HDR:]
+        return b'DBOV' + struct.pack('<HHII', fmt, len(body) // D.ENT, D.HDR12 + len(body), D.fnv(body)) + body
+    f1, f2 = old(one, 1), old(posn, 2)                            # formats 1 / 2 (MC 24/11): read as before, the same entries
+    assert D.read(f1) == D.read(one) and D.read(f1)[0] == D.OK, 'format 1 not read'
+    assert D.read(f2) == D.read(posn) and D.read(f2)[0] == D.OK, 'format 2 not read'
+    assert D.pack(D.read(f1)[1]) == one and D.pack(D.read(f1)[1])[4:6] == struct.pack('<H', 3), 'written back as format 3'
+    assert D.lineage(f2) == (0, 0) and D.lineage(one) == (0, 0), 'pack defaults: lineage 0 / pver 0'
+    lv = D.pack([_e()], lineage=0xDEADBEEF, pver=9)
+    assert D.lineage(lv) == (0xDEADBEEF, 9) and D.read(lv) == D.read(one), 'format 3 lineage / pver'
     reds = {
         'short': (one[:15], D.E_SHORT),
+        'format 3, 20 B (a 16-B header with format 3)': (one[:20], D.E_SHORT),
+        'format 3, u16 pad +22 != 0 (Difficolta 24/11)': (one[:22] + b'\x01\x00' + one[24:], D.E_FORMAT),
         'magic': (b'DBOW' + one[4:], D.E_MAGIC),
-        'format 1 with mask 4 (no position in format 1)': (one[:4] + struct.pack('<H', 1) + _rehash(D.pack([_e(m=4, pos=1)]))[6:], D.E_MASK),
-        'format 3': (one[:4] + struct.pack('<H', 3) + one[6:], D.E_FORMAT),
+        'format 1 with mask 4 (no position in format 1)': (old(D.pack([_e(m=4, pos=1)]), 1), D.E_MASK),
+        'format 4': (one[:4] + struct.pack('<H', 4) + one[6:], D.E_FORMAT),
+        'format 2 header on a format 3 body': (one[:4] + struct.pack('<H', 2) + one[6:], D.E_COUNT),
         'file length field': (one[:8] + struct.pack('<I', len(one) + 1) + one[12:], D.E_FLEN),
         'cap': (_rehash(one[:6] + struct.pack('<H', D.CAP + 1) + one[8:]), D.E_CAP),
         'count': (_rehash(one[:6] + struct.pack('<H', 2) + one[8:]), D.E_COUNT),
@@ -206,13 +216,13 @@ def test_dbedit_diff():
     ex = D.diff(rec, bytes(ep), 0, 8, 0)
     assert [(x['slot'], x['mask'], x['pos']) for x in ex] == [(5, 4, ep[q + 26] >> 5)], ex
     assert D.read(D.pack(ex))[0] == D.OK
-    # cap: 384 entries pack; 385 refused at pack (the OK diff's 'DATABASE FULL')
-    many = [_e(f=f_, o=o_, s=s_) for f_ in range(2) for o_ in range(12) for s_ in range(16)]
-    assert len(many) == D.CAP and D.read(D.pack(many))[0] == D.OK
+    # cap: 2048 entries pack (MC 24/11, was 384); 2049 refused at pack (the OK diff's 'DATABASE FULL')
+    many = [_e(f=f_, o=o_, s=s_) for f_ in range(2) for o_ in range(64) for s_ in range(16)]
+    assert len(many) == D.CAP == 2048 and D.read(D.pack(many))[0] == D.OK
     try:
         D.pack(many + [_e(f=3)])
-        raise AssertionError('pack took 385')
+        raise AssertionError('pack took 2049')
     except AssertionError as x:
         assert 'cap' in str(x)
     return True, ('2 edits -> 2 entries (name mask 1 with its pid, price mask 2), +25 change -> none; apply(pristine) == page; '
-                  'edit back -> none; RESET TEAM keeps the other team; keeper seed open + close -> none; cap 384 packs, 385 refused')
+                  'edit back -> none; RESET TEAM keeps the other team; keeper seed open + close -> none; cap 2048 packs, 2049 refused')

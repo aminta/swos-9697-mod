@@ -2,6 +2,7 @@
    the C half of EDIT CUSTOM TEAMS' choice menu (dbsc.py: the menu, the hooks). State is swe.c's (DBO_*); the file
    layer and the reader are dbovl.c's one copy (dbedx.ROOTS). */
 #include <stdint.h>
+#include "pidmap.h"
 
 extern uint8_t DBO_BUF[];
 extern uint16_t DBO_N;
@@ -13,14 +14,52 @@ uint32_t dbo_world(void);               /* dbovl.c: the world of the file just r
 uint32_t dbo_guard(const uint8_t *pl);  /* dbovl.c: FNV-1a over the original nationality + the 22-B name */
 uint32_t dbo_fnv(const uint8_t *p, uint32_t n, uint32_t h);
 
-#define E_HDR 16u
+#define E_HDR 24u                       /* (DBO_BUF holds the format 3 layout: dbovl.c dbo_norm) */
 #define E_SZ 44u
-#define E_CAP 384u
+#define E_CAP 2048u
 
 uint8_t dbs_chg = 0;                    /* step 5: the overlay in memory differs from DBEDIT.EDT (the SAVE / ABORT prompt) */
 uint8_t dbs_bad = 0;                    /* step 5: DBEDIT.EDT was there but refused when the editor opened (Q6: kept as .BAD) */
 int32_t dbo_save_rb(const char *nm);    /* dbovl.c: DBO_BUF written (atomic) + read back -> 0 / 13 */
 int swe_frename(const char *from, const char *to);
+int swe_fopen_r(const char *name);
+int swe_fread(int h, void *buf, unsigned int n);
+int swe_fclose(int h);
+
+/* format 3 (dbsc-format3.md): the pids of club (team file `file`, `ord`)'s 16 records in PIDMAP.W5 (read only, a window
+   of locs at a time; no market state touched). out[slot] = pid, 0xFFFFFFFF where none; lv = the header's u32 lineage +
+   u16 ver. -> 0, or -1: no / a wrong PIDMAP.W5 (every pid none, lv untouched). */
+int32_t dbs_pids(uint32_t file, uint32_t ord, uint32_t *out, uint8_t *lv)
+{
+    uint8_t w[PIDM_HEADER > 96 ? PIDM_HEADER : 96];
+    uint32_t k, npid, pid = 0, code = file - PIDM_FILE0;
+    int h, n;
+    for (k = 0; k < 16; k++)
+        out[k] = 0xFFFFFFFFu;
+    if (code >= PIDM_NCODE || (h = swe_fopen_r("data\\pidmap.w5")) < 0)
+        return -1;
+    n = swe_fread(h, w, PIDM_HEADER);
+    if (n != PIDM_HEADER || (w[0] | w[1] << 8 | w[2] << 16 | (uint32_t)w[3] << 24) != PIDM_MAGIC
+        || w[PIDM_O_FMT] != PIDM_FMT || w[PIDM_O_WORLD] != 5) {
+        swe_fclose(h);
+        return -1;
+    }
+    npid = w[PIDM_O_NPID] | w[PIDM_O_NPID + 1] << 8 | w[PIDM_O_NPID + 2] << 16 | (uint32_t)w[PIDM_O_NPID + 3] << 24;
+    for (k = 0; k < 6; k++)
+        lv[k] = w[PIDM_O_LINEAGE + k];
+    while (pid < npid && (n = swe_fread(h, w, 96)) > 0) {
+        for (k = 0; k + PIDM_LOC <= (uint32_t)n && pid < npid; k += PIDM_LOC, pid++) {
+            uint32_t l = (w[k] | w[k + 1] << 8 | (uint32_t)w[k + 2] << 16);
+            if (l == PIDM_LOC_NONE)
+                continue;
+            l &= ~PIDM_LOC_NOBORN;
+            if (PIDM_LOC_FILE(l) == code && PIDM_LOC_ORD(l) == ord && PIDM_LOC_SLOT(l) < 16)
+                out[PIDM_LOC_SLOT(l)] = pid;
+        }
+    }
+    swe_fclose(h);
+    return 0;
+}
 
 /* the menu's onInit: the main file in DBO_BUF (the competition prompt ran first, so no career copy is lost);
    -> its entries (RESET DATABASE shown only when > 0) */
@@ -47,16 +86,17 @@ int32_t dbs_save(void)
     return rc;
 }
 
-/* RESET DATABASE, confirmed: DBEDIT.EDT = the empty overlay (16-B header, n 0, the FNV of nothing), written and read
-   back through the reader (section 11 Q6). -> 0 OK, else the read-back's code (the overlay in memory is empty anyway). */
+/* RESET DATABASE, confirmed: DBEDIT.EDT = the empty overlay (24-B format 3 header, n 0, the FNV of nothing, no lineage),
+   written and read back through the reader (section 11 Q6). -> 0 OK, else the read-back's code (the overlay in memory
+   is empty anyway). */
 int32_t dbs_reset(void)
 {
-    static const uint8_t empty[16] = {'D', 'B', 'O', 'V', 2, 0, 0, 0, 16, 0, 0, 0, 0xC5, 0x9D, 0x1C, 0x81};
+    static const uint8_t empty[E_HDR] = {'D', 'B', 'O', 'V', 3, 0, 0, 0, E_HDR, 0, 0, 0, 0xC5, 0x9D, 0x1C, 0x81};
     uint32_t k;
-    for (k = 0; k < 16; k++)
+    for (k = 0; k < E_HDR; k++)
         DBO_BUF[k] = empty[k];
     DBO_N = 0;
-    if (swe_save_atomic("DBEDIT.EDT", DBO_BUF, 16) < 0)
+    if (swe_save_atomic("DBEDIT.EDT", DBO_BUF, E_HDR) < 0)
         return DBO_RC = 13;                 /* (dbovl.c DBO_E_RB) */
     dbo_load_main();
     if (!DBO_RC && DBO_N)
@@ -67,20 +107,25 @@ int32_t dbs_reset(void)
 /* step 4 - OK in DB mode (section 4, 13, 15): the page (editTeamsTeam) against the pristine record (the team file read
    again with the overlay bypassed): the team's entries in DBO_BUF are rebuilt from the diff - per slot, bit 0 the name
    (+3..+24), bit 1 skills + price (+28..+32), bit 2 the position (+26 bits 5..7, outfield <-> outfield only); guard = the
-   pristine player's (nationality + 22-B name); pid 0xFFFFFFFF (no PIDMAP in the exe yet, Q8). A team with no change
-   (RESET TEAM) keeps no entry. -> the team's entries, or -11 (DBO_E_CAP: over 384, DBO_BUF unchanged), -8 (a world the
+   pristine player's (nationality + 22-B name); pid = PIDMAP.W5's for a World 2026-27 record (format 3, dbs_pids; the
+   header's lineage / pver = that PIDMAP's), else 0xFFFFFFFF. A team with no change
+   (RESET TEAM) keeps no entry. -> the team's entries, or -11 (DBO_E_CAP: over 2048, DBO_BUF unchanged), -8 (a world the
    overlay has no byte for). DBO_N / the header (n, length, FNV) follow; dbs_chg = 1 when the bytes changed. */
 int32_t dbs_okdiff(const uint8_t *page, const uint8_t *raw)
 {
     uint32_t w = dbo_world(), n = DBO_N, a, b, m = 0, k, j, nn, len, h;
     uint32_t key = w << 16 | (uint32_t)raw[0] << 8 | raw[1];
-    uint8_t mask[16];
+    uint8_t mask[16], lv[6];
+    uint32_t pids[16], havepid = 0;
     if (w == 0xFF)
         return -8;
-    for (a = 0; a < n; a++) {               /* [a, b) = the team's entries (sorted by world, file, ordinal, slot) */
-        const uint8_t *e = DBO_BUF + E_HDR + a * E_SZ;
-        if (((uint32_t)e[0] << 16 | (uint32_t)e[1] << 8 | e[2]) >= key)
-            break;
+    for (a = 0, b = n; a < b;) {            /* [a, b) = the team's entries (sorted by world, file, ordinal, slot): lower bound */
+        uint32_t mid = (a + b) >> 1;
+        const uint8_t *e = DBO_BUF + E_HDR + mid * E_SZ;
+        if (((uint32_t)e[0] << 16 | (uint32_t)e[1] << 8 | e[2]) < key)
+            a = mid + 1;
+        else
+            b = mid;
     }
     for (b = a; b < n; b++) {
         const uint8_t *e = DBO_BUF + E_HDR + b * E_SZ;
@@ -102,6 +147,11 @@ int32_t dbs_okdiff(const uint8_t *page, const uint8_t *raw)
     nn = n - (b - a) + m;
     if (nn > E_CAP)
         return -11;
+    if (w == 1 && m)
+        havepid = dbs_pids(raw[0], raw[1], pids, lv) == 0;
+    if (!n)                                 /* (no / a refused file: no lineage from DBO_BUF's old bytes) */
+        for (k = 16; k < E_HDR; k++)
+            DBO_BUF[k] = 0;
     len = E_HDR + nn * E_SZ;
     if (b - a != m) {                        /* the tail moves to a + m (bytes, either direction) */
         uint8_t *src = DBO_BUF + E_HDR + b * E_SZ, *dst = DBO_BUF + E_HDR + (a + m) * E_SZ;
@@ -127,7 +177,11 @@ int32_t dbs_okdiff(const uint8_t *page, const uint8_t *raw)
         e[1] = raw[0];
         e[2] = raw[1];
         e[3] = (uint8_t)k;
-        e[4] = e[5] = e[6] = e[7] = 0xFF;
+        i = havepid ? pids[k] : 0xFFFFFFFFu;
+        e[4] = (uint8_t)i;
+        e[5] = (uint8_t)(i >> 8);
+        e[6] = (uint8_t)(i >> 16);
+        e[7] = (uint8_t)(i >> 24);
         e[8] = (uint8_t)g;
         e[9] = (uint8_t)(g >> 8);
         e[10] = (uint8_t)(g >> 16);
@@ -150,17 +204,21 @@ int32_t dbs_okdiff(const uint8_t *page, const uint8_t *raw)
     DBO_BUF[1] = 'B';
     DBO_BUF[2] = 'O';
     DBO_BUF[3] = 'V';
-    DBO_BUF[4] = 2;
+    DBO_BUF[4] = 3;                         /* (format 3; +16..+23 lineage / pver as loaded, or 0: dbo_norm / reset) */
     DBO_BUF[5] = 0;
     DBO_BUF[6] = (uint8_t)nn;
     DBO_BUF[7] = (uint8_t)(nn >> 8);
     DBO_BUF[8] = (uint8_t)len;
     DBO_BUF[9] = (uint8_t)(len >> 8);
-    DBO_BUF[10] = DBO_BUF[11] = 0;
+    DBO_BUF[10] = (uint8_t)(len >> 16);
+    DBO_BUF[11] = 0;
     DBO_BUF[12] = (uint8_t)h;
     DBO_BUF[13] = (uint8_t)(h >> 8);
     DBO_BUF[14] = (uint8_t)(h >> 16);
     DBO_BUF[15] = (uint8_t)(h >> 24);
+    if (havepid)                            /* (the boot rewrite keeps every entry on the current PIDMAP: one lineage a file) */
+        for (k = 0; k < 6; k++)
+            DBO_BUF[16 + k] = lv[k];
     DBO_N = (uint16_t)nn;
     return (int32_t)m;
 }

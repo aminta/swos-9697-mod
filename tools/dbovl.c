@@ -2,20 +2,23 @@
    (Shaved; format = internal/handoff/dbedit-screen-43.md section 5 + MC 23/11 rulings sections 11 / 13; the Python twin is
    tools/dbedit.py, Difficolta: same checks, same order, same codes - test_dbovl C == Py).
 
-   File (little-endian): header 16 B = 'DBOV', u16 format 2, u16 n, u32 file length, u32 FNV-1a of the entries;
+   File (little-endian): header 24 B = 'DBOV', u16 format 3, u16 n, u32 file length, u32 FNV-1a of the entries, u32 lineage,
+   u16 pver (PIDMAP.W5's header the pids came from; 0 0 = none), u16 0 (format 3, dbsc-format3.md); formats 1 / 2 have
+   the 16-B header (no lineage) and are read too: dbo_norm turns them into the format 3 layout in memory;
    entry 44 B = world, file, ordinal, slot, u32 pid, u32 guard, mask, name 22 B, pad 0, skills 4 B, price, position, pad 2 x 0.
    Format 2 (section 15, the position): mask bit 2 = +41 holds the outfield position 1..7 (else +41 = 0).
-   Entries sorted by (world, file, ordinal, slot), unique; cap 384.
+   Entries sorted by (world, file, ordinal, slot), unique; cap 2048 (MC 24/11, was 384).
    Team file (TEAM.nnn / TMW5.nnn as read into teamFileBuffer): u16 count BIG-endian, then 684-B records; record +0 file,
    +1 ordinal; players at +76, 16 x 38 B; player +0 nationality, +3..+24 name, +25 look / age, +28..+31 skills, +32 price.
 
    Band-agnostic: no globals but the result word, no libc; the exe's caller owns the buffers (MC places it: DBED). */
 #include <stdint.h>
 
-#define DBO_HDR 16u
+#define DBO_HDR 24u                     /* (format 3; formats 1 / 2: 16, normalized at the load) */
+#define DBO_HDR12 16u
 #define DBO_ENT 44u
-#define DBO_CAP 384u
-#define DBO_FORMAT 2u
+#define DBO_CAP 2048u
+#define DBO_FORMAT 3u
 #define DBO_TEAM 684u
 #define DBO_PL0 76u
 #define DBO_PL 38u
@@ -43,25 +46,30 @@ uint32_t dbo_guard(const uint8_t *pl)
 /* -> DBO_OK or the first refusal, in dbedit.read's order; never a partial overlay */
 int dbo_read(const uint8_t *d, uint32_t len)
 {
-    uint32_t n, k, prev = 0, fmt;
-    if (len < DBO_HDR)
+    uint32_t n, k, prev = 0, fmt, hdr;
+    if (len < DBO_HDR12)
         return DBO_E_SHORT;
     if (d[0] != 'D' || d[1] != 'B' || d[2] != 'O' || d[3] != 'V')
         return DBO_E_MAGIC;
-    fmt = u16le(d + 4);                 /* (format 1 read too, MC 24/11: its entries are format 2 ones without a position) */
-    if (fmt != DBO_FORMAT && fmt != 1)
+    fmt = u16le(d + 4);                 /* (formats 1 / 2 read too, MC 24/11: 1 = format 2 entries without a position) */
+    if (fmt < 1 || fmt > DBO_FORMAT)
+        return DBO_E_FORMAT;
+    hdr = fmt == DBO_FORMAT ? DBO_HDR : DBO_HDR12;
+    if (len < hdr)
+        return DBO_E_SHORT;
+    if (fmt == DBO_FORMAT && (d[22] || d[23]))
         return DBO_E_FORMAT;
     if (u32le(d + 8) != len)
         return DBO_E_FLEN;
     n = u16le(d + 6);
     if (n > DBO_CAP)
         return DBO_E_CAP;
-    if (DBO_HDR + n * DBO_ENT != len)
+    if (hdr + n * DBO_ENT != len)
         return DBO_E_COUNT;
-    if (dbo_fnv(d + DBO_HDR, len - DBO_HDR, 0x811C9DC5u) != u32le(d + 12))
+    if (dbo_fnv(d + hdr, len - hdr, 0x811C9DC5u) != u32le(d + 12))
         return DBO_E_HASH;
     for (k = 0; k < n; k++) {
-        const uint8_t *e = d + DBO_HDR + k * DBO_ENT;
+        const uint8_t *e = d + hdr + k * DBO_ENT;
         uint32_t key = (uint32_t)e[0] << 24 | (uint32_t)e[1] << 16 | (uint32_t)e[2] << 8 | e[3];
         if (k && key <= prev)
             return DBO_E_ORDER;
@@ -80,6 +88,27 @@ int dbo_read(const uint8_t *d, uint32_t len)
     return DBO_OK;
 }
 
+/* a file dbo_read accepted (len bytes at d, room for len + 8) -> the format 3 layout in place: a format 1 / 2 body moves
+   +8, lineage 0, pver 0 (no pid source); the FNV is the body's, so it stays. -> the new length. */
+uint32_t dbo_norm(uint8_t *d, uint32_t len)
+{
+    uint32_t k;
+    if (u16le(d + 4) == DBO_FORMAT)
+        return len;
+    for (k = len; k-- > DBO_HDR12;)
+        d[k + 8] = d[k];
+    for (k = DBO_HDR12; k < DBO_HDR; k++)
+        d[k] = 0;
+    len += 8;
+    d[4] = DBO_FORMAT;
+    d[5] = 0;
+    d[8] = (uint8_t)len;
+    d[9] = (uint8_t)(len >> 8);
+    d[10] = (uint8_t)(len >> 16);
+    d[11] = (uint8_t)(len >> 24);
+    return len;
+}
+
 /* section 13: the 22 B to +3..+24; +25 = 0 only for a 22-letter name (no NUL in the 22 B) */
 static void dbo_name(uint8_t *pl, const uint8_t *name)
 {
@@ -94,13 +123,25 @@ static void dbo_name(uint8_t *pl, const uint8_t *name)
 
 /* one 684-B record: every entry of (world, file +0, ordinal +1); guard == the slot's current player -> name (mask bit 0),
    skills + price (bit 1), the position (bit 2: never onto a keeper - P <-> outfield refused, counted as a miss); else
-   skipped and counted. Entries are sorted: the scan stops past the record's key. */
+   skipped and counted. Entries are sorted (cap 2048): a binary search finds the record's first entry, the scan stops
+   past its key (-DDBO_LINEAR: the linear scan from 0, test_dbovl's twin). ovl: the format 3 layout (dbo_norm). */
+#define DBO_KEY(e) ((uint32_t)(e)[0] << 16 | (uint32_t)(e)[1] << 8 | (e)[2])
 uint32_t dbo_apply_rec(uint8_t *rec, uint32_t world, const uint8_t *ovl)
 {
-    uint32_t n = u16le(ovl + 6), k, miss = 0, want = world << 16 | (uint32_t)rec[0] << 8 | rec[1];
-    for (k = 0; k < n; k++) {
+    uint32_t n = u16le(ovl + 6), k = 0, miss = 0, want = world << 16 | (uint32_t)rec[0] << 8 | rec[1];
+#ifndef DBO_LINEAR
+    uint32_t hi = n;
+    while (k < hi) {                    /* lower bound: the first entry whose (world, file, ordinal) >= want */
+        uint32_t mid = (k + hi) >> 1;
+        if (DBO_KEY(ovl + DBO_HDR + mid * DBO_ENT) < want)
+            k = mid + 1;
+        else
+            hi = mid;
+    }
+#endif
+    for (; k < n; k++) {
         const uint8_t *e = ovl + DBO_HDR + k * DBO_ENT;
-        uint32_t key = (uint32_t)e[0] << 16 | (uint32_t)e[1] << 8 | e[2];
+        uint32_t key = DBO_KEY(e);
         uint8_t *pl;
         if (key < want)
             continue;
@@ -205,8 +246,10 @@ static void dbo_load(const char *name)
     more = n >= 0 && swe_fread(h, &extra, 1) == 1;
     swe_fclose(h);
     DBO_RC = n < 0 ? n : more ? DBO_E_FLEN : dbo_read(DBO_BUF, (uint32_t)n);
-    if (!DBO_RC)
+    if (!DBO_RC) {                      /* (format 1 / 2: at most 16 + 2048 x 44 B, so DBO_BUF has the +8 room) */
+        dbo_norm(DBO_BUF, (uint32_t)n);
         DBO_N = (uint16_t)u16le(DBO_BUF + 6);
+    }
 }
 
 void dbo_load_main(void)                /* (4.3 DBSC: dbsc.c's menu reads it too; a root only with DBSC=1) */

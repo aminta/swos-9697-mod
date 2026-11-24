@@ -427,7 +427,7 @@ def patch(p, lang):
     ext = {n: swe.LABELS[n] for n in ('DBO_BUF', 'DBO_N', 'DBO_SRC', 'DBO_RC')}
     for x in ('dbo_load_main', 'dbo_world', 'dbo_guard', 'dbo_fnv', 'dbo_save_rb'):
         ext[x] = dbedx.LABELS[x][:2]
-    for x in ('swe_save_atomic', 'swe_frename'):
+    for x in ('swe_save_atomic', 'swe_frename', 'swe_fopen_r', 'swe_fread', 'swe_fclose'):     # (+ dbs_pids' PIDMAP.W5 read)
         ext[x] = swefile.LABELS[x][:2]
     obj = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dbsc.c'),
                          ['-Oz', '-fno-zero-initialized-in-bss'], sections=True)

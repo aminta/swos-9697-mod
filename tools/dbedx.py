@@ -12,7 +12,7 @@ import os
 import re
 import struct
 
-BUF_SZ = 16 + 384 * 44                  # DBO_BUF: header + cap 384 entries (MC 23/11)
+BUF_SZ = 24 + 2048 * 44                 # DBO_BUF: format 3 header + cap 2048 entries (MC 24/11, was 16 + 384 x 44; memsize gate)
 DB_ITEM = 6                             # the career's EN item 'DB' (step 3b): u16 n + u32 FNV of the .DBE
 FLOOR = 512                             # DBED band: bytes left at link (MC 23/11)
 LABELS = {}

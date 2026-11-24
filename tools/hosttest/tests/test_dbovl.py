@@ -41,7 +41,7 @@ def c_apply(team, world, ovl):
 
 def rehash(b):
     b = bytearray(b)
-    struct.pack_into('<I', b, 12, D.fnv(bytes(b[16:])))
+    struct.pack_into('<I', b, 12, D.fnv(bytes(b[D.HDR if b[4] == 3 else D.HDR12:])))
     return bytes(b)
 
 
@@ -68,30 +68,38 @@ def test_dbovl_read():
     r = random.Random(43)
     good = D.pack(uniq([entry(r) for _ in range(5)]))
     crafted = {D.OK: good, D.E_SHORT: good[:10], D.E_MAGIC: b'XBOV' + good[4:]}
-    b = bytearray(good); b[4] = 3; crafted[D.E_FORMAT] = bytes(b)          # (format 3: not yet; format 1 is read, MC 24/11)
+    b = bytearray(good); b[4] = 4; crafted[D.E_FORMAT] = bytes(b)          # (format 4: none; formats 1 / 2 are read, MC 24/11)
     b = bytearray(good); struct.pack_into('<I', b, 8, len(good) + 1); crafted[D.E_FLEN] = bytes(b)
     b = bytearray(good); struct.pack_into('<H', b, 6, 4); crafted[D.E_COUNT] = bytes(b)
-    b = bytearray(good); struct.pack_into('<H', b, 6, 385); crafted[D.E_CAP] = bytes(b)
+    b = bytearray(good); struct.pack_into('<H', b, 6, D.CAP + 1); crafted[D.E_CAP] = bytes(b)
     b = bytearray(good); b[-1] ^= 1; crafted[D.E_HASH] = bytes(b)
-    b = bytearray(good); b[16 + 44:16 + 88], b[16:16 + 44] = b[16:16 + 44], b[16 + 44:16 + 88]; crafted[D.E_ORDER] = rehash(b)
+    H = D.HDR
+    b = bytearray(good); b[H + 44:H + 88], b[H:H + 44] = b[H:H + 44], b[H + 44:H + 88]; crafted[D.E_ORDER] = rehash(b)
     e2 = D.pack([entry(r, w=1, f=1, o=1, s=1), entry(r, w=1, f=1, o=1, s=2)])
-    b = bytearray(e2); b[16 + 44] = 2; crafted[D.E_WORLD] = rehash(b)
-    b = bytearray(e2); b[16 + 44 + 3] = 16; crafted[D.E_SLOT] = rehash(b)
-    b = bytearray(e2); b[16 + 35] = 1; crafted[D.E_MASK] = rehash(b)
+    b = bytearray(e2); b[H + 44] = 2; crafted[D.E_WORLD] = rehash(b)
+    b = bytearray(e2); b[H + 44 + 3] = 16; crafted[D.E_SLOT] = rehash(b)
+    b = bytearray(e2); b[H + 35] = 1; crafted[D.E_MASK] = rehash(b)
     bad = []
     for code, f in sorted(crafted.items()):
         py, c = D.read(f)[0], c_read(f)
         if py != code or c != code:
             bad.append(f'code {code}: py {py} c {c}')
-    f1 = D.pack(uniq([dict(entry(r), mask=r.choice([1, 2, 3]), pos=0) for _ in range(5)]))
-    f1 = f1[:4] + b'\1' + f1[5:]                       # format 1 (MC 24/11: read, mask 1..3) / with a position: E_MASK
-    b = bytearray(D.pack([dict(entry(r), mask=5, pos=3)])); b[4] = 1
-    for f, code, tag in ((f1, D.OK, 'format 1'), (bytes(b), D.E_MASK, 'format 1 + position')):
+    def old(f3, fmt):                                   # the 16-B header of formats 1 / 2
+        body = f3[D.HDR:]
+        return b'DBOV' + struct.pack('<HHII', fmt, len(body) // D.ENT, D.HDR12 + len(body), D.fnv(body)) + body
+    f1 = old(D.pack(uniq([dict(entry(r), mask=r.choice([1, 2, 3]), pos=0) for _ in range(5)])), 1)
+    f2 = old(D.pack(uniq([entry(r) for _ in range(5)])), 2)
+    b = old(D.pack([dict(entry(r), mask=5, pos=3)]), 1)
+    pad = bytearray(good); pad[22] = 1
+    for f, code, tag in ((f1, D.OK, 'format 1'), (f2, D.OK, 'format 2'), (bytes(b), D.E_MASK, 'format 1 + position'),
+                         (bytes(pad), D.E_FORMAT, 'format 3 pad +22')):
         py, c = D.read(f)[0], c_read(f)
         if py != code or c != code:
             bad.append(f'{tag}: py {py} c {c} (want {code})')
     for k in range(3000):
         b = bytearray(D.pack(uniq([entry(r) for _ in range(r.randrange(0, 6))])))
+        if k % 3 == 0:                                  # (a third of them on the old 16-B header)
+            b = bytearray(old(bytes(b), r.choice([1, 2])))
         op = r.randrange(5)
         if op == 0 and len(b) > 1:
             b = b[:r.randrange(len(b))]
@@ -102,7 +110,7 @@ def test_dbovl_read():
                 b[r.randrange(16, len(b))] = r.randrange(256)
             b = bytearray(rehash(b))
         elif op == 3:
-            struct.pack_into('<H', b, 6, r.randrange(400))
+            struct.pack_into('<H', b, 6, r.randrange(2100))
         py, c = D.read(bytes(b))[0], c_read(b)
         if py != c:
             bad.append(f'mutation {k} op {op}: py {py} c {c}')
@@ -112,7 +120,7 @@ def test_dbovl_read():
         bad.append('red twin: the no-pad C reader still refuses the padded entry')
     if bad:
         return False, '; '.join(bad)
-    return True, f'codes 0..11 crafted + format 1 read / format 1 with a position refused: C == Py; 3000 mutations C == Py; red twin (no pad check) -> {twin}'
+    return True, f'codes 0..11 crafted + formats 1 / 2 read / format 1 with a position, format 3 pad refused: C == Py; 3000 mutations C == Py; red twin (no pad check) -> {twin}'
 
 
 def test_dbovl_apply():
@@ -147,3 +155,78 @@ def test_dbovl_apply():
     if bad:
         return False, '; '.join(bad)
     return True, f'300 teams: C bytes + misses == Py ({n_miss} guard misses, {n_22} 22-letter names)'
+
+
+def _f3(es, lineage=0, pver=0):
+    """a format 3 file (dbsc-format3.md) from raw 44-B entries, sorted by their first 4 bytes"""
+    es = sorted(es, key=lambda e: e[:4])
+    body = b''.join(es)
+    return b'DBOV' + struct.pack('<HHIIIHH', 3, len(es), 24 + len(body), D.fnv(body), lineage, pver, 0) + body
+
+
+def test_dbovl_bsearch():
+    """cap 2048 (MC 24/11): dbo_apply_rec's binary search == the linear scan (-DDBO_LINEAR) on 2048 random keys
+    clustered on few files / ordinals (long runs, the first and the last entry of a run, keys past the end), bytes and
+    misses; + dbo_norm: a format 2 file read -> the format 3 layout (body +8, lineage 0), the FNV kept."""
+    r = random.Random(2048)
+    LB, LL = lib(), lib(['DBO_LINEAR'])
+    for L in (LB, LL):
+        L.dbo_apply_rec.argtypes = [ctypes.c_char_p, ctypes.c_uint32, ctypes.c_char_p]
+        L.dbo_apply_rec.restype = ctypes.c_uint32
+        L.dbo_norm.argtypes = [ctypes.c_char_p, ctypes.c_uint32]
+        L.dbo_norm.restype = ctypes.c_uint32
+    keys = set()
+    while len(keys) < 2048:
+        keys.add((r.randrange(2), r.choice([5, 6, 7, 200]), r.randrange(40), r.randrange(16)))
+    ents = []
+    for (w, f, o, s) in keys:
+        name = bytes(r.randrange(65, 91) for _ in range(r.choice([3, 10, 22]))).ljust(22, b'\0')
+        ents.append(struct.pack('<4BIIB22sB4sBB2s', w, f, o, s, 0xFFFFFFFF, r.randrange(1 << 32), 1, name, 0,
+                                bytes(4), 0, 0, b'\0\0'))
+    ovl = _f3(ents, 0x1234, 7)
+    if c_read(ovl) != D.OK:
+        return False, f'the 2048-entry format 3 file refused: {c_read(ovl)}'
+    bad, hits = [], 0
+    for k in range(600):
+        f, o = r.choice([5, 6, 7, 200, 9]), r.randrange(42)
+        rec = bytearray(r.randrange(256) for _ in range(D.TEAM))
+        rec[0], rec[1] = f, o
+        w = r.randrange(2)
+        ba = ctypes.create_string_buffer(bytes(rec), len(rec)); bb = ctypes.create_string_buffer(bytes(rec), len(rec))
+        ma, mb = LB.dbo_apply_rec(ba, w, ovl), LL.dbo_apply_rec(bb, w, ovl)
+        hits += ma
+        if ba.raw != bb.raw or ma != mb:
+            bad.append(f'case {k} (w {w} f {f} o {o}): bytes {ba.raw == bb.raw} miss {ma} / {mb}')
+            break
+    # guard hits: an entry whose guard = the record's slot player -> the name written, by both
+    rec = bytearray(D.TEAM); rec[0], rec[1] = 7, 3
+    run = sorted(k for k in keys if k[:3] == (1, 7, 3))
+    es2 = [e for e in ents if e[:3] != bytes((1, 7, 3))]
+    for (w, f, o, s) in run:
+        es2.append(struct.pack('<4BIIB22sB4sBB2s', w, f, o, s, 0xFFFFFFFF, D.guard(bytes(rec[76 + 38 * s:76 + 38 * s + 38])),
+                               1, b'HIT'.ljust(22, b'\0'), 0, bytes(4), 0, 0, b'\0\0'))
+    ovl2 = _f3(es2)
+    ba = ctypes.create_string_buffer(bytes(rec), len(rec)); bb = ctypes.create_string_buffer(bytes(rec), len(rec))
+    ma, mb = LB.dbo_apply_rec(ba, 1, ovl2), LL.dbo_apply_rec(bb, 1, ovl2)
+    nhit = sum(1 for s in range(16) if ba.raw[76 + 38 * s + 3:76 + 38 * s + 6] == b'HIT')
+    if ba.raw != bb.raw or ma != mb or nhit != len(run) or not run:
+        bad.append(f'guard run (1, 7, 3): {len(run)} entries, {nhit} written, bytes {ba.raw == bb.raw}, miss {ma}/{mb}')
+    # dbo_norm: a format 2 file -> format 3 layout
+    body = b''.join(sorted(ents[:5], key=lambda e: e[:4]))
+    f2 = b'DBOV' + struct.pack('<HHII', 2, 5, 16 + len(body), D.fnv(body)) + body
+    if c_read(f2) != D.OK:
+        bad.append(f'format 2 refused: {c_read(f2)}')
+    nb = ctypes.create_string_buffer(f2 + bytes(8), len(f2) + 8)
+    nl = LB.dbo_norm(nb, len(f2))
+    want = b'DBOV' + struct.pack('<HHIIIHH', 3, 5, 24 + len(body), D.fnv(body), 0, 0, 0) + body
+    if nl != len(want) or nb.raw[:nl] != want or c_read(want) != D.OK:
+        bad.append(f'dbo_norm: len {nl} / {len(want)}, layout {nb.raw[:nl] == want}')
+    for tag, b, code in (('format 4', b'DBOV\x04' + want[5:], D.E_FORMAT), ('format 3, +22 != 0', want[:22] + b'\x01\x00' + want[24:], D.E_FORMAT),
+                         ('format 3, 2049', b'DBOV' + struct.pack('<HHIIIHH', 3, 2049, 24 + 2049 * 44, 0, 0, 0, 0) + bytes(2049 * 44), D.E_CAP),
+                         ('format 3, 20 B', want[:20], D.E_SHORT)):
+        if c_read(b) != code:
+            bad.append(f'{tag}: {c_read(b)} (want {code})')
+    if bad:
+        return False, '; '.join(bad)
+    return True, (f'2048 entries: binary search == linear on 600 records ({hits} guard misses) + a {len(run)}-entry run with '
+                  f'guard hits; format 2 -> format 3 layout (FNV kept); format 4 / +22 / 2049 / 20 B refused')

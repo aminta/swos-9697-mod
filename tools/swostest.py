@@ -23588,6 +23588,8 @@ def lrank_po(force, team, legs, uefaf=False):
                                          f"rounds seen {sorted(set(games))}, winner {lk['tw'][0]}, moves {mv[:6]}")
 
 
+@probe.red_twin(env={'GPST_LAST_TWIN': '1'}, why="fixture: GP_ST read as sts[-1] - the next preseason's K_FR friendly "
+                "(n 2, codes [0, 1]: 43-int 3daa699's FAIL), not the decider", expect=r'contest 0xfe n 2 codes \[0, 1\]')
 @scenario
 def world_decider_title():
     """4.2 (H1, Serie D Art. 51 c.6) the 'decider' flag: a prototype world (internal/world2526/world5tm-s1rank-int2,
@@ -23598,8 +23600,10 @@ def world_decider_title():
     later play-offs read), the old 1st on row 2, and before it the career club was on row 2. Run it with
     W2627REL_DATA=<the same data> (the calendar label check's names); DECIDER_BUILD = an exe built here (remote runs)."""
     exe = os.environ.get('DECIDER_BUILD')                  # (a build made elsewhere: the remote server's run)
-    if not exe:
+    lbl = os.environ.get('W2627REL_DATA')                  # (the label check's names: the data built with - its girone
+    if not exe:                                            #  ties 'SP. PROM. G. A' are no default world's slot-4 name)
         src = os.environ.get('DECIDER_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-s1rank-int2')
+        lbl = lbl or src
         if not os.path.isdir(src):
             return True, f'SKIP: private data {src} missing'
         order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
@@ -23614,7 +23618,9 @@ def world_decider_title():
     gin, ct = syms['gplay']['GP_IN'][1], syms['gplay']['CAREERTEAM'][1]
     t5 = gin + 4 + 16 + 2 + 5 * 32 * 12                    # (gplay.c struct gp_in: GP_IN.t[5], girone A, 12 B rows)
     keep = {k: os.environ.get(k) for k in ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K',
-                                            'W8485_NOSACK', 'W8485_HEX')}
+                                            'W8485_NOSACK', 'W8485_HEX', 'W2627REL_DATA')}
+    if lbl:
+        os.environ['W2627REL_DATA'] = lbl
     os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM='EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA',
                       W8485_WNUM='5', W8485_K='108+', W8485_NOSACK='1',
                       W8485_HEX=f'{log_at:x}:{log_n},{st_at:x}:{st_n},{t5:x}:48,{ct:x}:2')

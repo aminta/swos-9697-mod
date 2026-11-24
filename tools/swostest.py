@@ -24434,8 +24434,9 @@ def gp_st_season(sts, seas=None, kind=None, twin='GPST_LAST_TWIN', ko=0):
     int (that kind), None (any but K_FR 13: a friendly is never the contest a reader checks), 'any'. Not sts[-1]: a dump
     taken after the record screen, once the season rolled (0x7f), has no stage title decided (world_rlines_arg3, rc1
     L1), and the next preseason's K_FR friendly sits in ko[0] ('kind 13': world_gplay_reserve / _poule; a play-off's
-    last dump a friendly with no winner: world_bplace_line, lrank_po). No such dump of the season: the season's last,
-    else sts[-1]. None when sts is empty. The red twin (env twin, default GPST_LAST_TWIN; BPLACE_FR_TWIN / LRANK_FR_TWIN
+    last dump a friendly with no winner: world_bplace_line, lrank_po). No dump of the expected kind: the season's last;
+    no dump of the season at all: an AssertionError 'no GP_ST dump for season N' (the scenario FAILs; MC 24/11: never
+    sts[-1], the silent read). None when sts is empty. The red twin (env twin, default GPST_LAST_TWIN; BPLACE_FR_TWIN / LRANK_FR_TWIN
     where a reader had its own): sts[-1], the old read."""
     if not sts:
         return None
@@ -24448,7 +24449,8 @@ def gp_st_season(sts, seas=None, kind=None, twin='GPST_LAST_TWIN', ko=0):
         k = gp_ko(b[GP_STKO + ko * GP_KO['size']:])['kind']
         return k != GP_K_FR if kind is None else k == kind
     mine = [b for b in sts if b[2] == seas]
-    return next((b for b in reversed(mine) if ok_kind(b)), mine[-1] if mine else sts[-1])
+    assert mine, f'no GP_ST dump for season {seas:#x} ({len(sts)} dumps, seasons {sorted({b[2] for b in sts})})'
+    return next((b for b in reversed(mine) if ok_kind(b)), mine[-1])   # (MC 24/11: never sts[-1] - the silent read)
 
 
 def world_rlines(team, tag, res, show=None, fill=False):

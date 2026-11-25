@@ -61,10 +61,12 @@ jn_b:
 FAKE_
     cmp word [CTL], 1                   ; KEYBOARD ONLY: no stick
     je .out
-    push ebp                            ; 4.3 (Davide's MiSTer 24/11, z486 / ao486, any USB stick): the axes are read
+    pushad                              ; 4.3 (Davide's MiSTer 24/11, z486 / ao486, any USB stick): the axes are read
     call RGP                            ;  only by ReadGamePort (MenuProc, Flip), never in InputTextKeyLoop: without
-    pop ebp                             ;  this the stick's directions were the menu's last (centred) reading. (it
-    call JOY1                           ;  clobbers ebp; its own timeout with no stick)
+    popad                               ;  this the stick's directions were the menu's last (centred) reading. RGP
+    call JOY1                           ;  clobbers eax ecx edx ebx ebp esi edi (xor / bx bp di si counts, dx 201h);
+                                        ;  its loop = g_numLoopsJoy1 port reads, as MenuProc's every menu frame (the
+                                        ;  name loop is frame-paced too: DrawMenu + CallToWaitRetrace)
 JCLR_
     movzx eax, word [PL1CF]
 .have:
@@ -279,7 +281,7 @@ def patch(p, at, lang):
     src = nasmcave.sub(nasmcave.sub(ASM, 'FAKE_', FAKE if fake else ''), 'JNMARK_', '    db "JNFAKE"' if fake else '')
     clr = '' if os.environ.get('JOYNAME_NOCLR') else JCLR        # (JOYNAME_NOCLR: test builds only, the red twin)
     if os.environ.get('JOYNAME_NORGP'):                          # (JOYNAME_NORGP: test builds only, 4.2's stale axes)
-        src, n = re.subn(r'    push ebp +; 4\.3 .*\n    call RGP .*\n    pop ebp .*\n', '', src)
+        src, n = re.subn(r'    pushad +; 4\.3 .*\n    call RGP .*\n    popad .*\n', '', src)
         assert n == 1, 'JOYNAME_NORGP'
     src = nasmcave.sub(src, 'JCLR_', clr, 2 if fake else 1) + f'jn_names: db {db(names)}\njn_save: db {db(SAVE)}\n'
     sym = dict(v, FILT=filt, REP1_=(0, JN_REP1), REP2_=(0, JN_REP2), LONG_=(0, JN_LONG), NNAMES_=(0, len(names)),

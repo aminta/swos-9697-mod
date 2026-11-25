@@ -6735,6 +6735,73 @@ def stars_editor():
 
 
 @scenario
+def joy_names_raw():
+    """4.3 (Davide's MiSTer 24/11: z486 / ao486, a USB stick, the stick dead in name entry since 4.2) the REAL gameport
+    path on JOYRAW_BUILD (a release-recipe dir; SKIP without): DOSBox-X joysticktype none (the port reads all ones:
+    ReadGamePort counts g_numLoopsJoy1 on both axes, kbfirst's trick), EDIT CUSTOM TEAMS -> 90 MINUTES XI, row 4's
+    name opened with the keyboard's FIRE (KEYBOARD ONLY: no port read in the menus), then the stick set up as held UP
+    (numLoops L, centre x = L, centre y above L + min y above L: full up; the raw reading left CENTRED, as a menu's last
+    one) and the device poked 3 (P1 joypad): (1) L 166: held UP changes the name (UP appends 'A', the repeat
+    cycles it); (2) L 2000 (a slow stick's calibration, 12x the port reads per pass): the same. The pass rate is read
+    from the repeat (JN_REP1 + JN_REP2 per letter) over the BIOS tick count (here ~2 passes per tick-second, the same for
+    both L: the name loop's pace, not RGP's port reads): L 2000 must keep >= 50% of L 166's (no lag; RGP is the cost
+    MenuProc pays every menu frame). Red twin: JOYRAW_BUILD = a JOYNAME_NORGP
+    build (4.2's code) FAILs: the name unchanged (the axes never read)."""
+    import controls
+    import joyname
+    b = ui_dir(os.environ.get('JOYRAW_BUILD'))
+    if not b:
+        return True, 'SKIP: JOYRAW_BUILD (a release-recipe dir) not set'
+    buf = controls.locate(lepatch_orig())['BUF'][1]
+    team, k = '90 MINUTES XI', 4
+    errs, notes, rates = [], [], []
+    keep = os.environ.get('SWOSTEST_JOY')
+    os.environ['SWOSTEST_JOY'] = 'none'
+    try:
+        with Session('joy_names_raw', b, {}, 'dump:3', 300) as s:
+            if s.wait().outcome != 'dump':
+                return False, f'START: no first pause ({s.result})'
+            s.poke(s.result.base2 + buf + 6, struct.pack('<H', 1))      # (KEYBOARD ONLY until the field is open)
+            if not et_open(s, team, errs):
+                return False, '; '.join(errs)
+            name = lambda: bytes(et_team(s)[1][k][3:25]).split(bytes(1))[0].decode('latin-1')
+            tick = lambda: struct.unpack('<I', s.result.read(0x46C, 4))[0]
+            for L in (166, 2000):
+                n0 = name()
+                se_goto(s, 39 + k)
+                s.send('fire dump:1')
+                cy = L + 300
+                s.poke(s.result.base2 + buf + 22, struct.pack('<HH', L, cy))        # raw x / y: centred (stale)
+                s.poke(s.result.base2 + buf + 92, struct.pack('<H', L))             # g_numLoopsJoy1
+                s.poke(s.result.base2 + buf + 30, struct.pack('<HH', L, cy))        # centre x, y
+                s.poke(s.result.base2 + buf + 38, struct.pack('<HH', L + 100, 0))   # min y (above L: full up), min x
+                t0 = tick()
+                s.poke(s.result.base2 + buf + 6, struct.pack('<H', 3))              # P1 joypad
+                s.send('dump:1')                            # (~16 s of BIOS ticks: the name loop's passes are slow
+                s.poke(s.result.base2 + buf + 6, struct.pack('<H', 1))
+                t1 = tick()
+                s.send('enter dump:1')
+                n1 = name()
+                ok = n1 != n0 and n1[:len(n0)] == n0 and len(n1) == len(n0) + 1
+                check(ok, f'L {L}: held UP for {t1 - t0} ticks: {n0!r} -> {n1!r} (want {n0!r} + one letter)', errs)
+                if ok and t1 > t0:
+                    r = (joyname.NAMES.index(n1[-1]) - joyname.NAMES.index('A')) % len(joyname.NAMES)
+                    rate = (joyname.JN_REP1 + joyname.JN_REP2 * r + 1) / ((t1 - t0) / 18.2065)
+                    rates.append(rate)
+                    notes.append(f'L {L}: {n0!r} -> {n1!r}, {r} repeats in {t1 - t0} ticks = ~{rate:.0f} passes/s')
+                else:
+                    notes.append(f'L {L}: {n0!r} -> {n1!r} ({t1 - t0} ticks)')
+            if len(rates) == 2:
+                check(rates[1] >= 0.5 * rates[0], f'L 2000 slows the name loop: {rates[1]:.0f} vs {rates[0]:.0f} passes/s', errs)
+    finally:
+        if keep is None:
+            os.environ.pop('SWOSTEST_JOY', None)
+        else:
+            os.environ['SWOSTEST_JOY'] = keep
+    return not errs, '; '.join(errs + notes)
+
+
+@scenario
 def stars_longname():
     """4.3 (Davide's MiSTer 24/11, 'Mod 4.3 TEST'): the stars over long names. EDIT CUSTOM TEAMS -> 90 MINUTES XI, the 16
     records poked: even rows long names (EVARISTO BECCALOSSI, KARL-HEINZ RUMMENIGGE, ALESSANDRO ALTOBELLI, 22 letters),

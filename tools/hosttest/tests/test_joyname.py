@@ -13,7 +13,7 @@ The build: HT_JOY_BUILD (default: the current fixture, HOSTTEST_SYMS=1).
   FIRE that opened the field, still held, typed char 05h every loop; red twin: a JOYNAME_NOCLR build).
 - 4.3 RAW (Davide's MiSTer 24/11, z486 / ao486, USB stick: the stick dead in name entry since 4.2): the axes reach
   player 1's flags only through ReadGamePort (stubbed: it writes the stick's directions, the buttons are live, and it
-  clobbers ebp as the game's does); jn_filt must call it each pass. Red twin: a JOYNAME_NORGP build (4.2's code)."""
+  clobbers eax ecx edx ebx ebp esi edi as the game's does); jn_filt must call it each pass. Red twin: a JOYNAME_NORGP build (4.2's code)."""
 import json
 import os
 import struct
@@ -37,7 +37,8 @@ class J:
         self.e = test_lrank.Exe()
         self.s = json.load(open(os.path.join(BUILD, 'ITALIAN.syms.json')))['joyname']
         from unicorn import UC_HOOK_CODE
-        from unicorn.x86_const import UC_X86_REG_ESP, UC_X86_REG_EIP, UC_X86_REG_ECX, UC_X86_REG_EBP
+        from unicorn.x86_const import (UC_X86_REG_ESP, UC_X86_REG_EIP, UC_X86_REG_ECX, UC_X86_REG_EBP, UC_X86_REG_EAX,
+                                       UC_X86_REG_EDX, UC_X86_REG_EBX, UC_X86_REG_ESI, UC_X86_REG_EDI)
         stubs = {self.lin('FILT'), self.lin('JOY1')}
         rgp = self.lin('RGP') if 'RGP' in self.s else None
         self.now, self.reads = None, 0                   # (now: JR's stick; None = PL1CF as the test wrote it)
@@ -48,7 +49,9 @@ class J:
                 self.reads += 1                              #  it clobbers ebp as the game's does)
                 if self.now is not None:
                     self.w16('PL1CF', (self.r16('PL1CF') & 0xF0) | (self.now & 0x0F))
-                uc.reg_write(UC_X86_REG_EBP, 0)
+                for r_ in (UC_X86_REG_EAX, UC_X86_REG_ECX, UC_X86_REG_EDX, UC_X86_REG_EBX, UC_X86_REG_EBP,
+                           UC_X86_REG_ESI, UC_X86_REG_EDI):  # (the game's: xor esi / edi / ebx / ebp / ecx, dx 201h,
+                    uc.reg_write(r_, 0x201 if r_ == UC_X86_REG_EDX else 0)   #  al the port; counts in bx bp di si)
             if addr == joy1 and self.r16('PL1CF') & FIRE:   # (a fire button down: Joy1SetStatus returns with cl =
                 ecx = uc.reg_read(UC_X86_REG_ECX)              #  5 / 6, its fire-bit shift `add cl, 5`; Davide's
                 uc.reg_write(UC_X86_REG_ECX, (ecx & ~0xFF) | 5)   #  MiSTer 19/11: 05h typed)

@@ -45,8 +45,10 @@ class DH { constructor(p) { this.p = p; this.kind = 'directory'; this.name = pat
   async getFileHandle(n, o = {}) { if (o.create) chromeName(n); const q = path.join(this.p, n); if (!fs.existsSync(q)) { if (!o.create) throw Object.assign(new Error('nf'), { name: 'NotFoundError' }); fs.writeFileSync(q, ''); } return new FH(q); }
   async isSameEntry(h) { return h.kind === this.kind && path.resolve(h.p) === path.resolve(this.p); }
   async resolve(h) { const r = path.relative(this.p, h.p); return r && !r.startsWith('..') && !path.isAbsolute(r) ? r.split(path.sep) : r === '' ? [] : null; } }
+const REFUSE = new Set();
 function chromeName(n) {                                    // 4.1.2 (Nicola, CD): Chrome's own check on a name to create
-  if (n === '' || n === '.' || n === '..' || /[\\/:*?"<>|\x00-\x1f]/.test(n) || /[. ]$/.test(n) || /\.(lnk|local)$/i.test(n) ||   // (net::
+  if (REFUSE.has(n) || /\.(scf|url)$/i.test(n) || /\.\{[^}]*\}$/.test(n) || /^ /.test(n) ||   // 4.3 (Ray); REFUSE: a rule the page lacks
+      n === '' || n === '.' || n === '..' || /[\\/:*?"<>|\x00-\x1f]/.test(n) || /[. ]$/.test(n) || /\.(lnk|local)$/i.test(n) ||   // (net::
       /^(con|prn|aux|nul|com\d|lpt\d|clock\$)(\..*)?$/i.test(n) || /^(desktop\.ini|thumbs\.db)$/i.test(n))   // IsSafePortablePathComponent)
     throw new TypeError(`Failed to execute 'getFileHandle' on 'FileSystemDirectoryHandle': Name is not allowed. (${n})`);
 }
@@ -159,6 +161,25 @@ for (const lang of ['it', 'en', 'fr', 'de']) {
          !fs.readdirSync(dst).some(x => x.includes(';') || /^(desktop\.ini|AUX\.TXT)$/i.test(x)),
          `${lang} a raw CD copy (NAME;1, desktop.ini, AUX.TXT) into a new folder: ${n} written, names without ;1, AUX.TXT listed: ${log.at(-1).slice(-200, -D.newplay.length)}`);
       check(T, dst, false, false, `${lang} a raw CD copy into a new folder`); }
+    if (T.installCopy.toString().includes('reqmiss')) {    // 4.3 (Ray, FB): names Chrome refuses at write time ("Name is not allowed")
+      const stop = path.join(R, 'raycd'), src = path.join(stop, 'SWOS'), D = T.DT[lang];
+      game(src, false);
+      const odd = ['GOG.url', 'Play.scf', ' leading.txt', 'Folder.{20D04FE0-3AEA-1069-A2D8-08002B30309D}'];
+      for (const x of odd) fs.writeFileSync(path.join(src, x), 'x');
+      fs.mkdirSync(path.join(src, 'EXTRA')); fs.writeFileSync(path.join(src, 'EXTRA', 'RAYREF.TXT'), 'x');
+      REFUSE.add('RAYREF.TXT');                             // refused only by the browser: the page's chromeName lets it through
+      let dst = path.join(R, 'newray'); fs.rmSync(dst, { recursive: true, force: true }); fs.mkdirSync(dst);
+      const n = await T.installCopy(new RO(stop), new DH(dst), say), last = log.at(-1);
+      ok(n > 0 && !last.startsWith('!') && last.endsWith(D.newplay) && odd.concat(['EXTRA/RAYREF.TXT']).every(x => last.includes(x)) &&
+         !odd.some(x => fs.existsSync(path.join(dst, x))) && !fs.existsSync(path.join(dst, 'EXTRA', 'RAYREF.TXT')),
+         `${lang} refused names (.url .scf .{GUID} leading space, one refused at write time) into a new folder: ${n} written, all listed: ${last.slice(-260, -D.newplay.length)}`);
+      check(T, dst, false, false, `${lang} refused names into a new folder`);
+      REFUSE.add('TEAM.020');                               // a game file refused: stop, name it, no mod on half a game
+      dst = path.join(R, 'newray2'); fs.rmSync(dst, { recursive: true, force: true }); fs.mkdirSync(dst);
+      const n2 = await T.installCopy(new RO(stop), new DH(dst), say);
+      ok(n2 === 0 && log.at(-1) === '! ' + D.reqmiss('DATA/TEAM.020') && md5(path.join(src, 'ITALIAN.EXE')) === md5(path.join(M, 'orig/ITALIAN.EXE')),
+         `${lang} a game file refused (DATA/TEAM.020): nothing installed, the file named: ${log.at(-1).slice(0, 140)}`);
+      REFUSE.clear(); }
     { const stop = path.join(R, 'pfcd'), D = T.DT[lang];
       const n = await T.installCopy(new RO(stop), new DH(path.join(stop, 'SWOS', 'DATA')), say);
       ok(n === 0 && log.at(-1) === '! ' + D.same, `${lang} new folder inside the game folder: refused`);

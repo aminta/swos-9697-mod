@@ -468,6 +468,7 @@ const DT = {
         same: "La cartella nuova non può essere la cartella del gioco o una sua sottocartella: scegli una cartella vuota altrove (per esempio in Documenti).",
         notempty: "La cartella nuova non è vuota e non contiene già il gioco: scegli o crea una cartella vuota.",
         skipped: l => `Non copiati: ${l} (nomi che il browser non può scrivere; al gioco non servono).`,
+        reqmiss: l => `Il browser non ha copiato nella cartella nuova questi file del gioco: ${l}. Senza di loro la mod non si può installare: non ho installato niente e il gioco originale non è cambiato. Copia la cartella del gioco a mano (Esplora file) in una cartella fuori da Program Files e premi «Scegli la cartella del gioco» e scegli quella copia.`,
         newplay: "La mod è nella cartella nuova: gioca da lì (con GOG usa i file «SWOS Mod - ….bat» di quella cartella). Il gioco originale e il collegamento di GOG Galaxy restano com'erano, senza la mod.",
         reading: 'Leggo i file…', saving: 'Salvo la copia di sicurezza e scrivo la mod…',
         kind: { gog: 'versione GOG', cd: 'versione CD' }, found: (k, l) => `Trovato: ${k}, lingue ${l}.`,
@@ -492,6 +493,7 @@ const DT = {
         same: "The new folder cannot be the game folder or a folder inside it: choose an empty folder somewhere else (for example in Documents).",
         notempty: "The new folder is not empty and does not hold the game already: choose or create an empty folder.",
         skipped: l => `Not copied: ${l} (names the browser cannot write; the game does not need them).`,
+        reqmiss: l => `The browser did not copy these game files into the new folder: ${l}. Without them the mod cannot be installed: nothing was installed and the original game was not changed. Copy the game folder by hand (File Explorer) to a folder outside Program Files and press "Choose the game folder" and pick that copy.`,
         newplay: "The mod is in the new folder: play from there (with GOG use the \"SWOS Mod - ….bat\" files in that folder). The original game and the GOG Galaxy shortcut stay as they were, without the mod.",
         reading: 'Reading the files…', saving: 'Saving the backup and writing the mod…',
         kind: { gog: 'GOG version', cd: 'CD version' }, found: (k, l) => `Found: ${k}, languages ${l}.`,
@@ -516,6 +518,7 @@ const DT = {
         same: "Le nouveau dossier ne peut pas être le dossier du jeu ni un de ses sous-dossiers : choisissez un dossier vide ailleurs (par exemple dans Documents).",
         notempty: "Le nouveau dossier n'est pas vide et ne contient pas déjà le jeu : choisissez ou créez un dossier vide.",
         skipped: l => `Non copiés : ${l} (noms que le navigateur ne peut pas écrire ; le jeu n'en a pas besoin).`,
+        reqmiss: l => `Le navigateur n'a pas copié ces fichiers du jeu dans le nouveau dossier : ${l}. Sans eux, le mod ne peut pas être installé : rien n'a été installé et le jeu original n'a pas changé. Copiez le dossier du jeu à la main (Explorateur de fichiers) dans un dossier hors de Program Files et appuyez sur « Choisir le dossier du jeu » et choisissez cette copie.`,
         newplay: "Le mod est dans le nouveau dossier : jouez depuis celui-ci (avec GOG, utilisez les fichiers « SWOS Mod - ….bat » de ce dossier). Le jeu original et le raccourci de GOG Galaxy restent tels quels, sans le mod.",
         reading: 'Lecture des fichiers…', saving: 'Sauvegarde et écriture du mod…',
         kind: { gog: 'version GOG', cd: 'version CD' }, found: (k, l) => `Trouvé : ${k}, langues ${l}.`,
@@ -540,6 +543,7 @@ const DT = {
         same: "Der neue Ordner darf nicht der Spielordner oder einer seiner Unterordner sein: Wählen Sie anderswo einen leeren Ordner (zum Beispiel unter Dokumente).",
         notempty: "Der neue Ordner ist nicht leer und enthält das Spiel noch nicht: Wählen oder erstellen Sie einen leeren Ordner.",
         skipped: l => `Nicht kopiert: ${l} (Namen, die der Browser nicht schreiben kann; das Spiel braucht sie nicht).`,
+        reqmiss: l => `Der Browser hat diese Spieldateien nicht in den neuen Ordner kopiert: ${l}. Ohne sie lässt sich der Mod nicht installieren: Es wurde nichts installiert und das Originalspiel ist unverändert. Kopieren Sie den Spielordner von Hand (Datei-Explorer) in einen Ordner außerhalb von Program Files und klicken Sie auf „Spielordner wählen“ und wählen Sie diese Kopie.`,
         newplay: "Der Mod ist im neuen Ordner: Spielen Sie von dort (mit GOG die Dateien „SWOS Mod - ….bat“ in diesem Ordner). Das Originalspiel und die Verknüpfung von GOG Galaxy bleiben, wie sie waren, ohne den Mod.",
         reading: 'Lese die Dateien…', saving: 'Sichere die Originale und schreibe den Mod…',
         kind: { gog: 'GOG-Version', cd: 'CD-Version' }, found: (k, l) => `Gefunden: ${k}, Sprachen ${l}.`,
@@ -571,7 +575,7 @@ async function isPack(g) {                        // the game folder found is th
 function isoName(n) { return n.replace(/;\d+$/, ''); }   // 4.1.2: a CD copied raw keeps ISO 9660's 'NAME.EXT;1'
 function chromeName(n) {                           // 4.1.2 (Nicola, CD): a name Chrome's File System Access writes - it throws
   return !(n === '' || n === '.' || n === '..' || /[\\/:*?"<>|\x00-\x1f]/.test(n) || /[. ]$/.test(n) ||   // TypeError 'Name
-           /\.(lnk|local)$/i.test(n) || /^\{.*\}$/.test(n) ||                                         // is not allowed'
+           /\.(lnk|local|scf|url)$/i.test(n) || /^\{.*\}$/.test(n) || /\.\{[^}]*\}$/.test(n) || /^ /.test(n) ||   // is not allowed'
            /^(con|prn|aux|nul|com\d|lpt\d|clock\$)(\..*)?$/i.test(n) || /^(desktop\.ini|thumbs\.db)$/i.test(n));   // otherwise
 }
 async function childMap(dir) {                    // upper-case name -> handle
@@ -814,17 +818,27 @@ async function pickDir() {
     await installDir(dir, say);
   } catch (e) { say(failMsg(e, DT[lang]), true); }
 }
-async function copyTree(src, dst, skip = [], at = '') {   // a game folder (CD, Program Files) into a new folder (files +
-  let n = 0;                                                // subfolders). 4.1.2: 'NAME;1' (a raw CD copy) written as NAME;
-  for await (const [name0, h] of src.entries()) {           // a name Chrome will not write (the CD's desktop.ini: Windows
-    const name = isoName(name0);                            // folder files, names no DOS game uses) left out, listed in skip
+async function copyTree(src, dst, skip = [], at = '', bad = []) {   // a game folder (CD, Program Files) into a new folder
+  let n = 0;                                                // (files + subfolders). 4.1.2: 'NAME;1' (a raw CD copy) written as
+  for await (const [name0, h] of src.entries()) {           // NAME; a name Chrome will not write (the CD's desktop.ini: Windows
+    const name = isoName(name0);                            // folder files, names no DOS game uses) left out, listed in skip.
     if (name.toUpperCase() === 'MOD_BACKUP' || IGNORE.includes(name.toUpperCase())) continue;
     if (!chromeName(name)) { skip.push(at + name0); continue; }
-    if (h.kind === 'directory') n += await copyTree(h, await dst.getDirectoryHandle(name, { create: true }), skip, at + name0 + '/');
-    else { const w = await (await dst.getFileHandle(name, { create: true })).createWritable();
-           await w.write(new Uint8Array(await (await h.getFile()).arrayBuffer())); await w.close(); n++; }
+    try {                                                   // 4.3 (Ray): an entry the browser refuses all the same (a rule
+      if (h.kind === 'directory') n += await copyTree(h, await dst.getDirectoryHandle(name, { create: true }), skip, at + name0 + '/', bad);
+      else { const w = await (await dst.getFileHandle(name, { create: true })).createWritable();   // chromeName lacks: TypeError
+             await w.write(new Uint8Array(await (await h.getFile()).arrayBuffer())); await w.close(); n++; }   // 'Name is not
+    } catch (e) {                                           // allowed') is left out and listed, the copy goes on; a folder
+      if (e && ['NotAllowedError', 'NoModificationAllowedError', 'QuotaExceededError', 'SecurityError'].includes(e.name)) throw e;
+      bad.push(at + name0);                                 // not writable / a full disk still stops it (installCopy: dstno)
+    }
   }
   return n;
+}
+function needed(p) {                              // 4.3: a game file the mod or the game needs ('DATA/TEAM.020', 'ITALIAN.EXE;1')
+  const q = p.split('/').map(x => isoName(x).toUpperCase());
+  if (q[0] === 'DATA') return true;               // the data folder or anything in it
+  return q.length === 1 && (EXES.includes(q[0]) || PATCHES.some(x => x.target.toUpperCase() === q[0] || (x.src && x.src.toUpperCase() === q[0])));
 }
 async function inside(a, b) {                     // b is a, or inside a (null-safe for browsers without the calls)
   try { if (a.isSameEntry && await a.isSameEntry(b)) return true; return !!(a.resolve && await a.resolve(b)); } catch (e) { return false; }
@@ -840,8 +854,12 @@ async function installCopy(src, dst, say) {       // 4.0.6: the game from src (P
   if (!await findGame(dst)) {                    // a game there already: a re-run / an update of an earlier new-folder install
     for (const n of (await childMap(dst)).keys()) if (!IGNORE.includes(n)) { say(D.notempty, true); return 0; }
     say(D.copying);
-    try { await copyTree(g.root, dst, skip); }
+    const bad = [];
+    try { await copyTree(g.root, dst, skip, '', bad); }
     catch (e) { say(e && (e.name === 'NotAllowedError' || e.name === 'NoModificationAllowedError') ? D.dstno : D.failnone(e && e.message || e), true); return 0; }
+    const miss = skip.concat(bad).filter(needed);  // 4.3 (Ray): a game file not copied -> stop here, naming it (not the
+    if (miss.length) { say(D.reqmiss(miss.slice(0, 5).join(', ') + (miss.length > 5 ? '…' : '')), true); return 0; }   // mod on half a game)
+    skip.push(...bad);
   }
   return await installDir(dst, say, (skip.length ? D.skipped(skip.join(', ')) + ' ' : '') + D.newplay);
 }

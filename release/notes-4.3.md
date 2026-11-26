@@ -182,6 +182,9 @@ the TRIAL button has a tenth value, NONE (AUCUN / KEINE in the French and German
 #### Contrasts
 the 4.2 notes said that CPU defenders tackling more often would come in 4.3. That promise is withdrawn: the defenders keep pressing as in 4.2.
 
+#### "+N" next to the last reserve
+When a club has more players than fit on the squad screen, a yellow "+N" (for example "+9") shows next to the last reserve: N more players are in the squad (it is not a graphics glitch). Press FIRE on that row to scroll through them. (This has been in the game since 4.2; it was missing from the notes.)
+
 ### Good to know
 - A career save now writes a second file next to the .CAR with the same name and the extension .MKT: it holds the
   CPU market. Keep the two files together when you copy a save.
@@ -342,6 +345,9 @@ il pulsante PROVA ha un decimo valore, NESSUNO: finché è scelto nessun giocato
 
 #### Contrasti
 le note della 4.2 dicevano che i difensori CPU sarebbero entrati in contrasto più spesso con la 4.3. La promessa è ritirata: i difensori continuano a pressare come nella 4.2.
+
+#### Il "+N" accanto all'ultima riserva
+Quando una squadra ha più giocatori di quanti ne entrino nello schermo della rosa, un "+N" giallo (per esempio "+9") compare accanto all'ultima riserva: ci sono altri N giocatori in rosa (non è un difetto grafico). Premi FUOCO su quella riga per scorrerli. (C'è nel gioco dalla 4.2; mancava nelle note.)
 
 ### Da sapere
 - Il salvataggio di una carriera ora scrive accanto al .CAR un secondo file con lo stesso nome e l'estensione .MKT:

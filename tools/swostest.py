@@ -1048,6 +1048,13 @@ class Dosbox:
                         mark = len(self.screen)                # next pass matches it from the same mark)
                     os.write(self.fd, f'C 160:{self.eip:X}\r'.encode())
                     self.probe_cpu = None
+                    if el > self.timeout or b"Can't run code in this page" in self.screen[-20000:]:
+                        # (26/11 fixrun3-twin: the probe's continue skipped the timeout below - a crash into a
+                        # non-code page (DYNREC 'Can't run code') stalled 86 min until regia killed it)
+                        with open(os.path.join(self.run, 'stall.txt'), 'a') as fh:
+                            fh.write(f'{time.strftime("%H:%M:%S")} stall ends the run: '
+                                     f'{"timeout" if el > self.timeout else "DYNREC: code run in a non-code page (crash)"}\n')
+                        return self.stat('run', t, 'timeout')
                     continue
             if self.shots and el >= nshot * self.shots:
                 self.shot('t%04d' % int(time.time() - self.t0))

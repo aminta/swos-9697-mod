@@ -1248,8 +1248,9 @@ def patch_exe(src, dst, remap, lang='it'):
         import frview                            # 4.3 (Enzo 25/11): REGISTRO GESTIONE's TO BE PLAYED for a bye club
         import mrecbye                           # (mrecbye) and the four friendlies' view (frview)
         sw = __import__('swreg')                 # (MC 26/11: swreg.OBJ1FREE_USE walked - each sub-band zero before its owner
-        own = {'MRECBYE': lambda a, b: a if os.environ.get('MRECBYE_NOHOOK') else    # links, then exactly its owner's
-               mrecbye.patch(p, a, lang, lib97.LABELS['bye_find']),                 # bytes; past the last all zero)
+        import nzscorers                         # (4.3 Enzo 25/11: the NZ championship's scorers, after mrecbye's code)
+        own = {'MRECBYE': lambda a, b: nzscorers.patch(p, a if os.environ.get('MRECBYE_NOHOOK') else    # links, then
+               mrecbye.patch(p, a, lang, lib97.LABELS['bye_find']), b),               # exactly its owner's bytes; past the last all zero)
                'FRVIEW': lambda a, b: frview.patch(p, a, b) if frnd.LABELS and not os.environ.get('FRVIEW_NOHOOK') and frview.linkable() else a}
         assert [n for n, _, _ in sw.OBJ1FREE_USE] == list(own), ('OBJ1FREE_USE: an owner without its module', own)
         for name, o, ln in sw.OBJ1FREE_USE:

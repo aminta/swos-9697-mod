@@ -56,6 +56,8 @@ TEST_VARS += ('MRECBYE_NOHOOK',)                    # 4.3 mrecbye: the record as
 BUILD_SWITCHES += ('MRECBYE_NOHOOK',)
 TEST_VARS += ('MRECBYE_NONFIX',)                    # 4.3 mrecbye: the game's round number n (record_bye_cup_ita's twin)
 BUILD_SWITCHES += ('MRECBYE_NONFIX',)
+TEST_VARS += ('NZSCORERS_NONFIX',)                  # 4.3 nzscorers: not linked, 4.2's NZ championship scorers (nz_scorers' red twin)
+BUILD_SWITCHES += ('NZSCORERS_NONFIX',)
 TEST_VARS += ('SIMDRAW_HOME',)                      # 4.3 record_bye_*: simulated results' table side = the home club
 BUILD_SWITCHES += ('SIMDRAW_HOME',)
 TEST_VARS += ('NCADV_NOKEEPL',)                     # 4.3 lib97 nc_adv: round 1's losers overwritten again (the twin)

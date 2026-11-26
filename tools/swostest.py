@@ -18868,6 +18868,186 @@ def record_bye_cup():
     return ok, (f'cup line {line} (want {want!r})' if not ok else f'cup line {line}') + f'; record {t if isinstance(t, str) else t[:24]}'
 
 
+NZSC_CAR = os.path.join(MAIN, 'internal', 'user-reports', 'enzo-20261125', 'AUCKLAND.CAR')
+
+
+def _nzsc_addr():
+    """nzscorers' game data (obj2) from the original exe of the UI language: DIY, selTeams pointer, careerTeam."""
+    import lepatch
+    import nzscorers
+    f = {'it': 'ITALIAN', 'en': 'ENGLISH', 'fr': 'FRENCH', 'de': 'GERMAN'}[UI] + '.EXE'
+    s = nzscorers.sites(lepatch.LEPatch(open(os.path.join(ROOT, 'orig', f), 'rb').read()))
+    return s['DIY'], s['SELP'][1], s['CTEAM'][1]
+
+
+def _nzsc_view(s, entry):
+    """VISUAL. COMPETIZ. -> entry -> STAT -> ELENCO CANNONIERI: ([(player, club)], contest id, its clubs' records)."""
+    diy, selp, cteam = _nzsc_addr()
+    walk(s, 'VISUAL. COMPETIZ.', 3)
+    sc = s.screen()
+    i = entry(sc.texts())                       # (an index into texts(), which skips hidden entries: walk by its text)
+    if i is None:
+        return None, f'no entry on {sc.texts()[:20]}'
+    walk(s, sc.texts()[i], 3)
+    walk(s, 'STAT', 3)
+    walk(s, 'ELENCO CANNONIERI', 3)
+    r = s.result
+    d = bytes(r.obj2(diy, 0x2B3 + 0x12 * 64))
+    sel = struct.unpack('<I', r.obj2(selp, 4))[0]
+    clubs = []
+    for k in range(min(struct.unpack_from('<H', d, 0x31)[0], 64)):
+        a = (sel + struct.unpack_from('<I', d, 0x2B3 + 0x12 * k)[0]) & 0xFFFFFFFF
+        clubs.append(r.read(a, 684))
+    t = [x or '' for x in s.screen().texts()]
+    rows = [(t[k], t[k + 1][1:-1]) for k in range(len(t) - 1) if t[k + 1].startswith('(') and t[k + 1].endswith(')')]
+    return (rows, d[0x2D], clubs, t[0]), None
+
+
+def _nzsc_oracle(rows, clubs, errs, tag):
+    """(a) + (b): every listed scorer plays for one of the contest's clubs and has league (LEGA) goals; every player of
+    those clubs with more LEGA goals than the weakest listed one is listed; as many rows as players with goals (<= 15)."""
+    nm = lambda t: t[5:22].split(b'\0')[0].decode('latin-1')
+    lega = {}
+    for t in clubs:
+        for j in range(16):
+            p = t[76 + 38 * j:76 + 38 * (j + 1)]
+            name = p[3:25].split(b'\0')[0].decode('latin-1')
+            if name:
+                lega[(name, nm(t))] = p[33]
+    cn = {nm(t) for t in clubs}
+    out = [r for r in rows if r[1] not in cn]
+    check(not out, f'{tag}: scorers not of the contest\'s clubs: {out[:5]}', errs)
+    xtra = [r for r in rows if r not in lega and r[1] in cn]   # (the career club's squad past the record's 16: the mod's
+    #                                                            long squad - its LEGA not in the 684-B record, counted)
+    zero = [r for r in rows if lega.get(r) == 0]
+    check(not zero, f'{tag}: listed with no league goals: {zero[:5]}', errs)
+    shown = [lega[r] for r in rows if r in lega]
+    low = min(shown) if shown else 0
+    miss = sorted(((g, k) for k, g in lega.items() if g > low and k not in rows), reverse=True)
+    check(not miss, f'{tag}: more league goals than the last listed, not listed: {miss[:5]}', errs)
+    want = min(15, sum(1 for g in lega.values() if g) + len(xtra))
+    check(len(rows) == want, f'{tag}: {len(rows)} rows, {want} players with league goals', errs)
+    return f'{tag}: {len(rows)} scorers of {len(clubs)} clubs ({len(xtra)} of the long squad), top {max(shown) if shown else 0} goals'
+
+
+@scenario
+def nz_scorers():
+    """4.3 nzscorers (Enzo 25/11, AUCKLAND.CAR, MC 26/11 (a)+(b)): the NZ National League championship's CAPO CANNONIERI
+    DI COMPETIZIONE = league (LEGA) goals of the championship's own clubs (DIY +31h clubs, rows +2B3h), on NZSC_BUILD
+    (a release dir's SWOS: the gplay world; required) - the career played to FINISCI STAGIONE (advance). Case 3: the
+    Intercontinental (slot 3, an id outside FC..FE) at the save's load: the same rows as the twin. Red twin NZSC_TWIN
+    (default c/REL42/SWOS, 4.2): the oracle FAILs on the championship (it listed INT goals of the whole selection)."""
+    b = os.environ.get('NZSC_BUILD')
+    if not b:
+        raise SetupError('NZSC_BUILD (a release dir with the NZ gplay championship) not set')
+    twin = os.environ.get('NZSC_TWIN') or os.path.join(MAIN, 'c', 'REL42', 'SWOS')
+    if not os.path.exists(NZSC_CAR):
+        raise SetupError(f'{NZSC_CAR} missing')
+    errs, notes, ic = [], [], {}
+    for tag, exe in (('new', b), ('twin', twin)):
+        with Session(f'nz_scorers_{tag}', exe, {'AUCKLAND.CAR': NZSC_CAR}, 'dump:2', 3000) as s:
+            if s.wait().outcome != 'dump':
+                return False, f'{tag} START: {s.result}'
+            s.send('down down down down down fire dump:2')
+            s.send('fire dump:4')
+            v, why = _nzsc_view(s, lambda t: next((k for k, x in enumerate(t) if x and any(
+                w in x for w in ('INTERCONT', 'CLUB WORLD', 'MONDIALE', 'COUPE DU MONDE', 'KLUB-WM'))), None))
+            if v is None:
+                return False, f'{tag} Intercontinental: {why}'
+            ic[tag] = v[0]
+            check(not 0xFC <= v[1] <= 0xFE, f'{tag} Intercontinental id {v[1]:#x} in FC..FE', errs)
+            notes.append(f'{tag} {v[3]}: {len(v[0])} rows (id {v[1]:#x})')
+            s.shot(f'nz_scorers_{tag}_ic')
+            for _ in range(3):
+                s.send('fire dump:2')
+            lk = os.environ.get('SWOSTEST_LABELS')
+            if tag == 'twin':                           # (the 4.2 exe's own labels - its NL CHAMPIONS. row, 4.3 row 121 -
+                os.environ['SWOSTEST_LABELS'] = '0'     #  are 4.2's: the label check judges this checkout's exe only)
+            try:
+                ok, msg = advance(s, lambda scr: 'FINISCI STAGIONE' in ' '.join(x for x in scr.texts() if x), 600)
+            finally:
+                if lk is None:
+                    os.environ.pop('SWOSTEST_LABELS', None)
+                else:
+                    os.environ['SWOSTEST_LABELS'] = lk
+            if not ok:
+                return False, f'{tag} advance: {msg}'
+            v, why = _nzsc_view(s, lambda t: next((k for k, x in enumerate(t) if x and 'NL CHAMPIONSHIP' in x), None))
+            if v is None:
+                return False, f'{tag} championship: {why}'
+            s.shot(f'nz_scorers_{tag}_champ')
+            check(0xFC <= v[1] <= 0xFE, f'{tag} championship id {v[1]:#x} not in FC..FE', errs)
+            if tag == 'new':
+                notes.append(_nzsc_oracle(v[0], v[2], errs, 'new championship'))
+            else:
+                e2 = []
+                notes.append(_nzsc_oracle(v[0], v[2], e2, 'twin championship'))
+                check(e2, 'red twin: the 4.2 list passes the oracle', errs)
+                notes.append(f'red twin FAILs as it must: {"; ".join(e2)[:240]}')
+    check(ic.get('new') == ic.get('twin'), f'Intercontinental rows differ from the twin\'s: {ic.get("new")} / {ic.get("twin")}',
+          errs)
+    return not errs, '; '.join(errs + notes)
+
+
+
+@scenario
+def nz_scorers_poule():
+    """4.3 nzscorers on the Poule Scudetto (gplay slot 3, id FC..FE; MC 26/11 Poule twin): world_gplay_poule_save's
+    career (LIGORNA forced, saved inside the Poule: W8485_MIDSAVE on GP_STKO; NZSC_POULE_CAR: a given save) loaded on
+    this checkout's world_gplay_poule build and on its NZSCORERS_NONFIX twin: the POULE's CAPO CANNONIERI DI
+    COMPETIZIONE = league goals of the Poule's own clubs (nz_scorers' oracle); the twin (4.2's list) FAILs it."""
+    src = os.environ.get('W2627P_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-poule')
+    if not os.path.isdir(src):
+        return True, f'SKIP: private data {src} missing'
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'GPLAY_FORCE': '1',
+           'FRVIEW_NOHOOK': '1'}                # (frview asserts vc5's FV_GO, absent in GPLAY_FORCE test builds: unrelated)
+    exe = build('nz_scorers_poule', env=env)
+    twin = build('nz_scorers_poule_twin', env=dict(env, NZSCORERS_NONFIX='1'))
+    car = os.environ.get('NZSC_POULE_CAR')
+    if not car:
+        log_at, st_at, log_n, st_n = gp_ptrs(exe)
+        keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_HEX',
+                'W8485_ONE', 'W8485_MIDSAVE', 'W8485_FROM')
+        keep = {k: os.environ.get(k) for k in keys}
+        try:
+            os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM='EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA',
+                              W8485_WNUM='5', W8485_K='108+', W8485_NOSACK='1', W8485_HEX=f'{log_at:x}:{log_n},{st_at:x}:{st_n}',
+                              W8485_ONE='1', W8485_MIDSAVE=f'{st_at + GP_STKO + 3:x}:3:6')
+            os.environ.pop('W8485_FROM', None)
+            ok, msg = world8485()
+        finally:
+            for k, v in keep.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        if not ok:
+            return False, f'the save inside the Poule: {msg}'
+        car = msg.split(': ', 1)[1]
+    errs, notes = [], [f'save {car}']
+    for tag, b in (('new', exe), ('twin', twin)):
+        with Session(f'nz_scorers_poule_{tag}', b, {'W84A.CAR': car}, 'dump:2', 600) as s:
+            if s.wait().outcome != 'dump':
+                return False, f'{tag} START: {s.result}'
+            s.send('down down down down down fire dump:2')
+            s.send('fire dump:4')
+            v, why = _nzsc_view(s, lambda t: next((k for k, x in enumerate(t) if x and 'POULE' in x), None))
+            if v is None:
+                return False, f'{tag} Poule: {why}'
+            s.shot(f'nz_scorers_poule_{tag}')
+            check(0xFC <= v[1] <= 0xFE, f'{tag} Poule id {v[1]:#x} not in FC..FE', errs)
+            if tag == 'new':
+                notes.append(_nzsc_oracle(v[0], v[2], errs, f'new {v[3]}'))
+            else:
+                e2 = []
+                notes.append(_nzsc_oracle(v[0], v[2], e2, 'twin Poule'))
+                check(e2, 'red twin: the 4.2 Poule list passes the oracle', errs)
+                notes.append(f'red twin FAILs as it must: {"; ".join(e2)[:240]}')
+    return not errs, '; '.join(errs + notes)
+
+
+
 @scenario
 def record_bye_cup_after():
     """4.3 mrecbye, after the bye club's first match (Auckland City, round 2 of the Chatham Cup: 4 winners

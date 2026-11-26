@@ -188,6 +188,9 @@ a club that skips the first round of a cup (a bye, such as AUCKLAND CITY in the 
 #### All four preseason friendlies in VIEW COMPETITIONS (reported by Enzo)
 the friendlies entry of VIEW COMPETITIONS showed only the last friendly. It now lists the four friendlies of the season: those already played with their score, the others still to be played. A career saved with an older version shows that season's friendlies without their scores; from the next season the scores are back.
 
+#### New Zealand National League Championship scorers (reported by Enzo)
+LEADING COMPETITION GOAL SCORERS of the New Zealand NL CHAMPIONSHIP listed international cup goals (OFC, Intercontinental) of players from every loaded club, foreign ones too, instead of championship goals. It now lists only the players of the championship's clubs, with their league goals. The same applies to the Italian POULE SCUDETTO. One limit: the game has a single league goal counter, so the number also includes the season's regional league goals (NORTHERN, CENTRAL, SOUTHERN), not only the NL Championship's. The Intercontinental's top scorers list is unchanged.
+
 #### No trial players (career; TRANSFERS > BUY PLAYER)
 the TRIAL button has a tenth value, NONE (AUCUN / KEINE in the French and German games): while it is set no player joins your club on trial; players already on trial stay or leave as before. Saved with the career; a career saved with an older version starts with ANY, as before. The README now also describes the 4.2 TRIAL and QUALITY+ buttons and the YOUTH page (six boys of your club's youth team, one signing a month, no fee), which the 4.2 notes left out.
 
@@ -363,6 +366,9 @@ una squadra che salta il primo turno di una coppa (esente, come l'AUCKLAND CITY 
 
 #### Tutte e quattro le amichevoli estive in VISUAL. COMPETIZ. (segnalato da Enzo)
 la voce delle amichevoli in VISUAL. COMPETIZ. mostrava solo l'ultima amichevole. Ora elenca le quattro amichevoli della stagione: quelle già giocate con il risultato, le altre da giocare. Una carriera salvata con una versione precedente mostra le amichevoli di quella stagione senza risultato; dalla stagione successiva i risultati tornano.
+
+#### Capocannonieri della National League Championship neozelandese (segnalato da Enzo)
+CAPO CANNONIERI DI COMPETIZIONE della NL CHAMPIONSHIP neozelandese elencava i gol nelle coppe internazionali (OFC, Intercontinentale) dei giocatori di tutte le squadre caricate, anche straniere, invece dei gol del campionato. Ora elenca solo i giocatori delle squadre del campionato, con i loro gol in campionato. Lo stesso vale per la POULE SCUDETTO. Un limite: il gioco ha un solo contatore per i gol di campionato, quindi il numero comprende anche i gol nella lega regionale della stagione (NORTHERN, CENTRAL, SOUTHERN), non solo quelli della NL Championship. La classifica marcatori dell'Intercontinentale resta quella di sempre.
 
 #### Nessun giocatore in prova (carriera; TRASFERIMENTI > ACQUISTA GIOCATORE)
 il pulsante PROVA ha un decimo valore, NESSUNO: finché è scelto nessun giocatore arriva in prova nella tua squadra; quelli già in prova restano o se ne vanno come prima. Si salva con la carriera; una carriera salvata con una versione precedente parte con QUALSIASI, come prima. Il README ora descrive anche i pulsanti PROVA e QUALITA'+ e la pagina PRIMAVERA della 4.2 (sei ragazzi delle giovanili della tua squadra, uno al mese, senza costo di cartellino), che le note della 4.2 non citavano.

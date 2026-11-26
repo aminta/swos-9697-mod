@@ -46420,12 +46420,12 @@ def diff_bu_block(r):
     return r.base4 + at + k if k >= 0 else None
 
 
-def diff_match(name, build, home, away, ctl, seed, level_w=0, frames=13000, polls=120, drib=0, dpk=None):
+def diff_match(name, build, home, away, ctl, seed, level_w=0, frames=13000, polls=120, drib=0, dpk=None, stale_ok=False):
     """One deterministic friendly (a DIFF_TRACE build): main menu -> AMICHEVOLE home v away (1996-97 1. LIGA) -> the
     pre-match screen; DF_SEED / DF_CTL / DF_W poked into the DIFF block; PLAY MATCH; no key after the kick-off
     (DF_KICKS > 0); played until DF_FRAMES >= frames. Returns dict(frames, hash, ck, act, goals, stats, errs)."""
     errs, out = [], {}
-    with Session(name, build, {}, 'dump:3', 900, match=True) as s:
+    with Session(name, build, {}, 'dump:3', 900, match=True, stale_ok=stale_ok) as s:   # (stale_ok: DIFF_BASE's build, from another ref on purpose)
         s.wait()
         scr = friendly_prematch(s, home, away, seed=seed, ctl=ctl)
         r = s.result
@@ -46540,7 +46540,8 @@ def diff_trace():
                                              frames))]
         elif base:                                      # (the same DRIBBLING value on both builds: one pair per value)
             for dr in (int(x) for x in os.environ.get('DIFF_BASE_DR', '0,1').split(',')):
-                a = diff_match(f'diff_trace_{pr}_base{dr}', ref, 'HAMBURG', 'SCHALKE', ctls[pr], seed, 0, frames, drib=dr)
+                a = diff_match(f'diff_trace_{pr}_base{dr}', ref, 'HAMBURG', 'SCHALKE', ctls[pr], seed, 0, frames, drib=dr,
+                               stale_ok=True)   # (DIFF_BASE: REF is built from that ref - never this tree's stamp)
                 b = diff_match(f'diff_trace_{pr}_new{dr}', new, 'HAMBURG', 'SCHALKE', ctls[pr], seed, 0, frames, drib=dr)
                 if a['errs'] or b['errs'] or 'ck' not in a or 'ck' not in b:
                     errs.append(f'{pr} DR {dr}: {a["errs"]} / {b["errs"]}')

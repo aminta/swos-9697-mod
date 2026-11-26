@@ -638,7 +638,18 @@ tk_ctl:
     mov eax, [edx + eax * 4 - 4]        ; T's sprite
     cmp word [eax + SENT], 0
     jne .z
-    mov [ecx + A3_O], eax
+    cmp word [ecx + GSP_O], 100         ; (4.3, play stopped: T not on the ball yet = the man the game sends to the ball -
+    je .c                               ;  passToPlayerPtr, passingToPlayer 1 so UpdatePlayerBeingPassedTo keeps him,
+    cmp dword [eax + 4Ah], 0            ;  passingBall 1 so he walks all the way - and the control on the keeper
+    jne .w                              ;  meanwhile: nobody else walks to the ball or kicks it; on the ball the game's
+    mov word [esi + 5Ch], 2             ;  own pass_success hands T the control, then A3 = T. T on the ball:
+    and dword [esi + 24h], 0            ;  (no man walking in)
+    jmp .c                              ;  playerSwitchTimer kept up, so UpdatePlayerBeingPassedTo picks nobody - a man
+.w: mov [esi + 24h], eax                ;  already standing on the ball would take the control back by pass_success)
+    mov word [esi + 5Ah], 1
+    mov word [esi + 58h], 1
+    mov eax, [edx]
+.c: mov [ecx + A3_O], eax
     inc word [ebp + TK_NCT - TKB]       ; (harness)
 .z: pop edx
 .y: pop eax
@@ -1202,12 +1213,12 @@ tk_bopen:
     mov [ebp + TK_WI - TKB], al
     mov [ebp + TK_WR - TKB], bl
     imul ebx, ebx, TW_LEN
-    xor eax, eax
+    xor edi, edi                        ; (edi free past TK_WG)
 .t: mov al, [ebp + TK_WTX - TKB + ebx]
-    mov [ebp + TK_WTXT - TKB + eax], al
+    mov [ebp + TK_WTXT - TKB + edi], al
     inc ebx
-    inc eax
-    cmp eax, TW_LEN
+    inc edi
+    cmp edi, TW_LEN
     jb .t
     mov word [ecx + SST_O], 4           ; the list (FirePressedInSubsMenu's coach row, without its formation row)
     mov word [ecx + SEL_O], -1
@@ -1318,7 +1329,9 @@ tk_wact:
 .set:
     mov [edx], al
     mov word [edx + 1], 0FFFFh
-.cl:mov byte [ebp + TK_WIN - TKB], 0
+    mov ebx, [ebp + TK_WT - TKB]        ; (the control let go: the game's own man may hold it on the ball - then
+    and dword [ebx + 20h], 0            ;  UpdateControlledPlayer never reaches tk_ctl; it picks again, tk_ctl gives
+.cl:mov byte [ebp + TK_WIN - TKB], 0    ;  it to the pick or parks it while he walks)
     mov eax, LEAVE
     jmp .o1
 .bn:mov byte [ebp + TK_WIN - TKB], 0    ; (the title: the game's bench)

@@ -752,10 +752,22 @@ dir built with HOSTTEST_SYMS=1; unset, or a label of `TK_ONE / TK_WIN / TK_WSEL 
   no award pending): keeper row refused (free kicks, corners) / taken (penalties), 2 down + fire, or ESC. The taker
   is read at each attempt's last gameStatePl 102 sample (settled, as practice_takers).
 - `takers_inmatch_one / _cpu / _off`, `takers_sentoff` (C): the friendly HAMBURG - WERDER BREMEN (`takers_match`).
+- `takers_inmatch_spp` (4.3, SWOSTEST_UI=en): the same friendly under SWOS++ 1.9.2.2 (`takers_match(spp=True)`: a copy
+  of the release SWOS dir, its ENGLISH.EXE + SWOS++ as ITALIAN.EXE, timer keys, the friendly through the menus as
+  gk_live): the takers are off there (SP_OK clear) - no window, the game's bench, the corner kicked, TK_NSW 0. GOG has no
+  run of its own: its exes' obj1 and obj4 are the CD exes' byte for byte (2 original obj2 bytes differ).
+- **The walk to the ball** (4.3, tk_ctl): the game sends the nearest free man to the ball (UpdatePlayerBeingPassedTo,
+  passToPlayerPtr) and hands him the control there (pass_success). A swapped taker T is made that man (passToPlayerPtr,
+  passingToPlayer 1, passingBall 1) and the control is parked on the keeper until T is on the ball (ballDistance 0):
+  samples during the walk read ordinal 1 (the prpick probe skips them), and a pick made while the camera is on the ball
+  (gameStatePl = gameState) can mean a walk of 10+ s from midfield (`takers_settle` waits 40 pauses). With no list the
+  game's own man is not always slot N in a match (`takers_expect(orig=False)` = None: any man but the pick).
+- `takers_sentoff`'s second window: the cursor is the game's bench list and may stop on the sent-off man; fire there
+  must be refused (TK_WIN stays 1, TK_ONE 0FFh).
 What the harness does, so what the exe must honour:
 - **Bench key** = `bench1Called` (top, PgDn) / `bench2Called` (bottom, PgUp) poked on a pause (`takers_open`, as
   `bench_open`), never a scancode: the window must start from those flags, read before BenchCheckControls clears them
-  in play. TK_WIN 1 within 30 frames; currentGameTick frozen while it is open; the window keeps polling the keys
+  in play. TK_WIN 1 within 30 frames; the game stands still while it is open (gameStatePl unchanged, never 100; g_inSubstitutesMenu 30); the window keeps polling the keys
   (the feeder's waits count input calls: a loop that reads none times the run out).
 - **Rows**: row k = the k-th ordinal on the pitch (keeper = row 0; sent-off players not listed), TK_WSEL = the row
   under the cursor; up / down move it, fire picks, ESC shuts the window without ending the match / the practice.

@@ -162,7 +162,7 @@ def test_styles():
                         if cnt('ST_SH') - h0 != int(bool(live and st.SH_ORIG < v6 <= thr)):
                             errs.append(f'{lang} S{f} SH {pn} {v6}: ST_SH +{cnt("ST_SH") - h0}')
                     # SH share: `and word D0, 3` / jnz
-                    m = row[7] if live and row[7] else st.SHM_ORIG
+                    m = row[7] - 1 if live and row[7] else st.SHM_ORIG
                     for v0 in range(8):
                         case = dict(pa=pa, ca=ca, pb=pb, cb=cb, a6=td.TB, D0_=v0 | 0x12340000)
                         r = site(sites['SHM'], 8, case, sa)

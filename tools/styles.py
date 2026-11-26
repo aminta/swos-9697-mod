@@ -40,7 +40,8 @@ NAMES = ('NEUTRO', 'LANCIO LUNGO', 'PRESSING ALTO', 'CONTROPIEDE', 'FISICO', 'TI
 #   4 k6                K6 AI_resumePlayTimer (original 15)                                 obj1: every dribbling
 #   5 mixoff            1 = bu_opp off (MIX off: the original G1 / H1 / P1; only NUOVO has a MIX)
 #   6 sh                SH shooting range D6 <= sh x 200 (0 = the original 28800)           obj1: every dribbling
-#   7 shm               SH share mask in the outer band, D0 & shm == 0 shoots (0 = the original 3: 1 in 4; 1 = 2 in 4)
+#   7 shm               SH share in the outer band: mask shm - 1, D0 & mask == 0 shoots (0 = the original 3: 1 in 4;
+#                       1 = always, 2 = 2 in 4, 4 = 1 in 4)
 #   8 sl                SL slide (tackle) speed sl x 8 (0 = the original kPlayerTacklingSpeed 1792)   obj1: every dribbling
 #   9 (reserved: F1 / S1, COSTRUZIONE, piece 3)
 # DRIBBLING CLASSICO (Davide 24/11, a hard requirement): the style is live with every dribbling setting; with CLASSICO
@@ -52,12 +53,12 @@ TAB = ((16, 16, 0xFF, 8, 15, 0, 0, 0, 0, 0),
        (22, 13, 2, 8, 10, 1, 0, 0, 0, 0),         # CONTROPIEDE: second chaser held back x22/16, fewer slides x13/16, W1 2 (COPERTURA),
                                                   #  fast restart K6 10, direct balls on regain (MIX off). Untuned (piece 2)
        (16, 21, 0xFF, 16, 15, 0, 0, 0, 240, 0),   # FISICO: slide radius x21/16, slide speed 1920, H2 16. Untuned (piece 2)
-       (16, 16, 0xFF, 8, 15, 0, 196, 1, 0, 0),    # TIRO DA FUORI: range 39200 (198 px), 2 in 4 in the outer band. Untuned (piece 2)
+       (16, 16, 0xFF, 8, 15, 0, 196, 2, 0, 0),    # TIRO DA FUORI: range 39200 (198 px), 2 in 4 in the outer band. Untuned (piece 2)
        (16, 16, 0xFF, 2, 18, 0, 0, 0, 0, 0))      # COSTRUZIONE: placeholder (H2 2, K6 18) until S1 + F1 (piece 3)
 H2_ORIG, K6_ORIG, SH_ORIG, SHM_ORIG, SL_ORIG = 8, 15, 28800, 3, 1792
 assert len(TAB) == len(NAMES) and all(len(r) == NCOL and all(0 <= v <= 255 for v in r) for r in TAB)
 assert TAB[0] == (16, 16, 0xFF, H2_ORIG, K6_ORIG, 0, 0, 0, 0, 0), 'NEUTRO = the original'
-assert all(r[6] * 200 <= 0xFFFF and r[7] in (0, 1, 3) for r in TAB)
+assert all(r[6] * 200 <= 0xFFFF and r[7] in (0, 1, 2, 4) for r in TAB)
 BLK_HOLD, BLK_SLIDE, BLK_WAIT = 12, 16, 20     # difficulty.FIELDS offsets (k 0, lockw 2, lockl 4, turn 6, box 8, hold 12, slide 16, wait 20)
 FLOOR = 512
 
@@ -258,7 +259,7 @@ st_shm:
     movzx eax, byte [eax + 7]
     test eax, eax
     jz .a
-    mov ebx, eax
+    lea ebx, [eax - 1]                  ; (the row keeps mask + 1: 0 = the original)
 .a: and [D0_], bx
     pop ebx
     pop eax

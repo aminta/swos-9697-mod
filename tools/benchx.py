@@ -2538,6 +2538,15 @@ def bench_table(lang):
                 v = norm(x) or top
                 if v != top:
                     FR_TAB.append((cn, i, v[0], used, v[1]))
+        for fk, fv in (pk.get('files') or {}).items():           # (4.3, MC 26/11) a further league file of the pack (S7: Italy's
+            if fk == 'league' or not isinstance(fv, dict) or not fv.get('divisions') or not fv.get('file'):   # league_b = Serie D, file
+                continue                                        # 144): its clubs carry that file's countryNumber and a league byte =
+            vals = [norm(lvals[d]) or top if d < len(lvals) else top for d in fv['divisions']]   # the position in the file's divisions
+            if vals and vals[0] and not any(e[0] == fv['file'] for e in FR_TAB):
+                FR_TAB.append((fv['file'], 0xFF, vals[0][0], used, vals[0][1]))
+                for j, x in enumerate(vals):
+                    if x and x != vals[0]:
+                        FR_TAB.append((fv['file'], j, x[0], used, x[1]))
         for c in pk['competitions']:
             v, raw = ent.get(c['key']), []
             if c.get('type') == 'league':

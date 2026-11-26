@@ -49,14 +49,13 @@
          Q5 = B (Davide 22/11 "1B"): real dates, no clip - windows open across the career's season roll, a country's
          own season end allowed mid-window (MC's C6 ruling); open groups at once 53 on 403c20 (cap 64, MC 22/11);
          one season end per country per career season asserted (oracle check_ends, red twin)
-     [~] item 1 / 7a (MC 26/11): deals with a market club write no entry in the game's list of CPU squad changes
-         (careerForeignMarketPlayers; a sale of a player with cards / injuries still does: +27 kept) - nothing the
-         player sees, no text. The player's own per-season limit (6 purchases + 6 sales; every caller of cseg_53EF9 /
-         cseg_53F13 acts for the human's club) and the weekly offers' cut-off stay as the original: mkt_unration 0.
-         PENDING Davide (via Regia): lift the player's limit + the offers' cut-off with the market on? Yes = flip
-         mkt_unration to 1, then a README + notes line, in one sha. No = the dormant stub (mkt_left, mkt_pl_s /
-         mkt_sl_s) and the byte come OUT before the 4.3 rc: no dead switch ships (MC 26/11). Host twins
-         test_mktmoves; DOSBox 8+8 / 5 / 5 after 43-mktx
+     [x] item 1 / 7a (MC 26/11; Davide 26/11 via Regia "follow the real world"): deals with a market club write no
+         entry in the game's list of CPU squad changes (careerForeignMarketPlayers; a sale of a player with cards /
+         injuries still does: +27 kept) - not visible. The player's own 6 purchases + 6 sales a season and the weekly
+         offers' cut-off are LIFTED with the market on (mkt_unration 1; market OFF / GAMEPLAY ORIGINALE = the
+         original); squad max 30 (cseg_584D7) unchanged; the player's club has no windows (as the original; human
+         windows = an option for Davide, Regia 26/11). README + notes section. Host twins test_mktmoves; DOSBox
+         mkt_moves_lift (buy past the ration, squad 30 refused, DISATTIVATO red twin); 8+8 / 5 / 5 after 43-mktx
      [ ] 1996-97 ages from benefactor_r's table (OpenSWOS Career+ fork; measure only, internal/ages9697): credit in
          README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it -->
 ## English
@@ -81,6 +80,12 @@ windows. A player the computer has bought cannot move again until his new club's
 free agent can sign in any country's window (he belongs to no federation: our choice). Windows follow each country's
 real dates even when one spans your career's season start (e.g. Europe's January window in an Argentine career): it
 stays open across it. With AGEING on YES, contracts can end and players retire while a window is open, as in reality.
+
+#### Your own transfers: no limit of 6 purchases + 6 sales
+With the CPU market on, your club no longer has a limit of 6 purchases and 6 sales a season: the chairman's message
+refusing more purchases or sales no longer comes, and offers for your players, and players offered to you, keep
+coming all season. Real football has no such count. Your squad still holds at most 30 players, and your club, as in
+the original game, has no transfer windows. With CPU MARKET OFF or GAMEPLAY ORIGINAL the original limit stays.
 
 #### A new row when you start a career: CPU MARKET
 When you start a new career, the screen with your name and START CAREER AS has a new row, **CPU MARKET**, with three
@@ -239,6 +244,13 @@ paese del suo nuovo club non apre la finestra successiva; uno svincolato può fi
 quando una scavalca l'inizio della stagione della tua carriera (per esempio la finestra europea di gennaio in una
 carriera argentina): resta aperta a cavallo. Con INVECCHIAMENTO su SI i contratti possono scadere e i giocatori
 ritirarsi mentre una finestra è aperta, come nella realtà.
+
+#### I tuoi trasferimenti: nessun limite di 6 acquisti + 6 cessioni
+Con il mercato CPU attivo la tua squadra non ha più il limite di 6 acquisti e 6 cessioni a stagione: il messaggio
+del presidente che rifiuta altri acquisti o cessioni non arriva più, e le offerte per i tuoi giocatori, e i
+giocatori proposti a te, continuano ad arrivare per tutta la stagione. Nel calcio vero questo limite non esiste. La
+tua rosa resta di massimo 30 giocatori e la tua squadra, come nel gioco originale, non ha finestre di mercato. Con
+MERCATO CPU DISATTIVATO o GAMEPLAY ORIGINALE il limite resta quello originale.
 
 #### Una riga nuova quando inizi una carriera: MERCATO CPU
 Quando inizi una nuova carriera, la schermata con il tuo nome e INIZIA CARRIERA COME ha una riga nuova, **MERCATO

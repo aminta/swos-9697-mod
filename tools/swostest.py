@@ -42994,6 +42994,73 @@ def mkt_offer_rate():
     return not errs, '; '.join(errs + info)
 
 
+
+@scenario
+def mkt_moves_lift():
+    """4.3 item 1 / 7a, Davide 26/11 via Regia ("follow the real world": no count of permanent buys / sells a season):
+    with the CPU market on, mkt_pl_s / mkt_sl_s give the room left instead of the 6 + 6 ration. MKT_BUILD = a market
+    release SWOS dir (IT only). A new World 2026-27 career (MKT_TEAM) REALISTICO: on the career menu the purchases made
+    (dseg_D6E0C) poked = the ration (dseg_D6E08): the original's cseg_53EF9 gives 0 there and BuyPlayerMenu shows the
+    chairman's message. PASS: TRASFERIMENTI > ACQUISTA GIOCATORE opens the buy menu (VISUAL. MERCATO ...), a NATIONAL
+    purchase (market_buy) is accepted, careerNumPlayers + 1. Then careerNumPlayers poked to 30: the next purchase is
+    refused by the game's own squad cap (cseg_584D7, TOO_LARGE_SQUAD), careerNumPlayers stays 30. The red twin, MERCATO
+    CPU DISATTIVATO with the same poke: ACQUISTA GIOCATORE shows no buy menu (the original 6 + 6). Nothing saved."""
+    x = it_only('mkt_moves_lift')
+    if x:
+        return x
+    if not os.environ.get('MKT_BUILD'):
+        return True, 'SKIP: MKT_BUILD (a market release SWOS dir) not set'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import mkthook
+    import xtra
+    mv = mkthook.moves_sites(lepatch.LEPatch(os.path.join(ROOT, 'orig', 'ITALIAN.EXE')))
+    errs, info = [], []
+    b = mkt_build()
+    _, cnp, _, _, _ = xtra.sites(lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE')))
+    w2 = lambda s, o: struct.unpack('<H', bytes(s.result.obj2(o, 2)))[0]
+
+    def gate(s, tag):
+        x_ = w2(s, mv['X'][0])
+        s.poke(s.result.base2 + mv['Y'][0], struct.pack('<H', x_))
+        info.append(f'{tag}: purchases made poked = the ration {x_}')
+        walk(s, 'TRASFERIMENTI', 3)
+        walk(s, 2, 3)                               # ACQUISTA GIOCATORE
+        return any(e[1] and 'VISUAL. MERCATO' in e[1] for e in s.screen().entries)
+
+    def back(s):
+        for _ in range(8):
+            if 'PROSS. PARTITA' in s.screen().texts():
+                return
+            press(s, s.screen(), 'ESCI', 3) or press(s, s.screen(), 'CONTINUA', 3) or s.send('fire dump:2')
+
+    def on(s):
+        if not check(gate(s, 'REALISTICO'), f'REALISTICO: no buy menu with made = ration: {s.screen().texts()[:6]}',
+                     errs):
+            return
+        back(s)
+        n0 = w2(s, cnp)
+        x_ = market_buy(s, 'REALISTICO', 'NAZIONALE', errs, info)
+        if 'fail' in x_:
+            errs.append(x_['fail'][1])
+            return
+        n1 = w2(s, cnp)
+        check(n1 == n0 + 1, f'REALISTICO: the purchase past the ration: careerNumPlayers {n0} -> {n1}', errs)
+        s.poke(s.result.base2 + cnp, struct.pack('<H', 30))
+        x_ = market_buy(s, 'REALISTICO 30', 'NAZIONALE', errs, info)
+        n2 = w2(s, cnp)
+        check(n2 == 30, f'REALISTICO: squad 30, a purchase went through: careerNumPlayers {n2}', errs)
+        info.append(f'squad {n0} -> {n1} (made past the ration), poked 30 -> {n2}')
+
+    def off(s):
+        check(not gate(s, 'DISATTIVATO'), 'DISATTIVATO (red twin): the buy menu opened with made = ration', errs)
+        info.append(f'DISATTIVATO: {s.screen().texts()[:3]}')
+        back(s)
+
+    for prof, fn in ((0, on), (2, off)):
+        mkt_career(f'mkt_moves_lift{prof}', b, mkt_files(b), prof, None, errs, info, timeout=1800, started=fn)
+    return not errs, '; '.join(errs + info)
+
 MKT_XENT, MKT_XNC = 4 + 14 * 38, 4             # (xtra.py's xcache: NC 4 entries of dw team, db players, db valid, 14 x 38 B)
 
 

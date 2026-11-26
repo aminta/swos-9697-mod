@@ -365,7 +365,7 @@ def h3_patch(p, ext, flags, at):
           f'deals: sale obj1+{ds["sale_call"]:#x}, buy obj1+{ds["buy_call"]:#x}; XTRA blocks: xt_block obj1+{xb["xt_block"]:#x}, '
           f'job xtra_load obj1+{xj["call"]:#x}, wage xtra_wage obj1+{xj["wage"]:#x}; moves: counters obj1+{mv["pl"]:#x} / '
           f'{mv["sl"]:#x}, deal tails obj1+{mv["buy"]:#x} / {mv["sale"]:#x}' + (' (GAMEPLAY ORIGINALE: the ration)' if gameplay.on() else '') +
-          f'; mkt_unration {bytes(p.get(*syms["mkt_unration"][:2], 1))[0]} (0: the player\'s own limit as the original, MC 26/11)')
+          f'; mkt_unration {bytes(p.get(*syms["mkt_unration"][:2], 1))[0]} (1: no 6 + 6 count with the market on, Davide 26/11)')
     return end
 
 

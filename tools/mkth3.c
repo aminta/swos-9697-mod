@@ -1740,9 +1740,9 @@ __asm__(".globl mkt_rm_s\nmkt_rm_s:\n\tpushfl\n\tpushal\n\tpushl $1\n\tcall mkt_
    - (b) mkt_pl_s / mkt_sl_s = cseg_53EF9 / cseg_53F13 (purchases / sales left). Every caller acts for the HUMAN's club
      (BuyPlayerMenu, cseg_547AC from RemovePlayerFromTeam, cseg_55F53 OffersCommon, cseg_584D7 PlayerOffersOnSelect12,
      cseg_5A90B / cseg_5AB36 the weekly offers to / from you): the counters are the human's own deals (the two tails'
-     `add`), CPU clubs never pass through them. MC 26/11: the player's own 6 + 6 limit is Davide's call -> mkt_unration
-     0 (the default): the original body everywhere. mkt_unration 1 (Davide's yes, a one-byte flip) with the market on
-     and GAMEPLAY not ORIGINALE -> D2 = the room left, min(99, 352 - 16 x (7 - jobs) - entries); the guard: never past
+     `add`), CPU clubs never pass through them. Davide 26/11 (via Regia, "follow the real world": no count of permanent
+     buys / sells a season) -> mkt_unration 1: with the market on and GAMEPLAY not ORIGINALE -> D2 = the room
+     left, min(99, 352 - 16 x (7 - jobs) - entries); the guard: never past
      the room the job changes keep (each deal appends at most one entry; 0 -> the game's own refusals). Otherwise (c):
      the original body (MKT_PL_BODY / MKT_SL_BODY after the replaced `mov ax, X`). ax and ZF as the original leaves
      them (ax = the deals made, ZF = D2 is 0). */
@@ -1781,7 +1781,7 @@ int mkt_acpp_skip(uint32_t sale)
     return 1;
 }
 
-__attribute__((section(".data"))) uint8_t mkt_unration = 0;   /* (MC 26/11: 0 until Davide rules on the player's limit) */
+__attribute__((section(".data"))) uint8_t mkt_unration = 1;   /* (Davide 26/11: the player's 6 + 6 lifted; 0 = the original) */
 
 int mkt_left(void)                      /* 1: D2 = the room left (no ration); 0: the original */
 {

@@ -224,9 +224,9 @@ def test_mktmoves_counters():
             assert run(which, 0x500000, 6, 6, 0, 0, un=0)[:3] == (0, 0x77770000 | 6, True), \
                 'the 7th deal (ration 6, made 6) with the market on, mkt_unration 0: refused as the original'
         h2_, syms2 = _image(gm)
-        assert h2_.rd(syms2['mkt_unration'], 1) == b'\x00', 'mkt_unration not 0 by default'
-        out.append(('GM' if gm else 'no GM') + ': off / ORIGINALE / mkt_unration 0 (default) = the game\'s body, the 7th '
-                   'deal refused; mkt_unration 1 = min(99, room) jobs 0/7/9')
+        assert h2_.rd(syms2['mkt_unration'], 1) == b'\x01', 'mkt_unration not 1 by default (Davide 26/11)'
+        out.append(('GM' if gm else 'no GM') + ': off / ORIGINALE / mkt_unration 0 = the game\'s body, the 7th deal refused; '
+                   'mkt_unration 1 (default) = min(99, room) jobs 0/7/9')
     return True, '; '.join(out) + '; red twin: ration = made -> the original 0, ours 99'
 
 

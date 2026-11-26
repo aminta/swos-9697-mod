@@ -55,7 +55,7 @@ NAMES = ('NEUTRO', 'LANCIO LUNGO', 'PRESSING ALTO', 'CONTROPIEDE', 'FISICO', 'TI
 NCOL = 13
 TAB = ((16, 16, 0xFF, 8, 15, 0, 0, 0, 0, 0, 0, 0, 0),
        (16, 16, 0xFF, 140, 18, 1, 0, 0, 0, 0, 0, 0, 0),   # LANCIO LUNGO (rounds 1-2, 24/11: H2 140 + K6 18 -> CPU kick share 0.476 -> 0.579)
-       (1, 28, 0, 8, 12, 0, 0, 0, 0, 0, 7, 18, 0),        # PRESSING ALTO (hold x1/16, slide x28/16: slides +77 %); K7 mask 06h radius 1800
+       (1, 28, 0, 8, 12, 0, 0, 0, 0, 0, 1, 30, 0),        # PRESSING ALTO (hold x1/16, slide x28/16); K7 mask 0 (every frame) radius 3000: round 4, CLASSICO CPU goals 0.33 -> 0.67, NUOVO slides +13 %
                                                           #  (26/11: CLASSICO had K6 only, kick share = NEUTRO's)
        (22, 13, 2, 60, 10, 1, 0, 0, 0, 0, 0, 0, 0),       # CONTROPIEDE: x22/16 hold, x13/16 slides, W1 2 (COPERTURA), H2 60, K6 10, MIX off
                                                           #  (round 2 26/11: kick share 0.536 CLASSICO / 0.538 NUOVO vs 0.498 / 0.455)

@@ -155,12 +155,9 @@ def find_bench(p):
     And the obj2 variables + the obj1 routines the window calls (LeaveSubsMenu, SubsBenchOff,
     UpdateSubstitutePlayerIndices, UpdatePlayerToBeSubstitutedPosition)."""
     d = bytes(p.le.obj_bytes(1))
-
-    def t(o):
-        try:
-            return p.target(1, o)
-        except AssertionError:
-            return None
+    if not hasattr(p.le, '_tk_fx1'):            # (the ORIGINAL exe's obj1 fixups: earlier modules' hooks drop some)
+        p.le._tk_fx1 = {so: (to, tf) for sob, so, _, to, tf, *_ in p.le.fixups() if sob == 1}
+    t = p.le._tk_fx1.get
 
     def one(pat, what, ok=lambda o: True):
         m = [x.start() for x in re.finditer(pat, d, re.S) if ok(x.start())]

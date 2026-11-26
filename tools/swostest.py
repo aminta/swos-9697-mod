@@ -14890,10 +14890,9 @@ def takers_expect(t, L, gs):
 def takers_open(s, sy, top, kind, tag, errs, info):
     """The bench key of the top / bottom team as bench_open presses it - bench1Called (PgDn, top) / bench2Called (PgUp)
     poked, MainKeysCheck's own output, never a scancode (a real key lands in play or repeats: bench_open's notes) -
-    then: TK_WIN 1 within 30 frames (4 x dump:0.25), the game paused (currentGameTick, slow.find, the same 15 frames
-    later, the window still open), the title = takers.TW_TEXTS[UI][kind] read at TK_WTXT (both optional: a note when
+    then: TK_WIN 1 within 30 frames (4 x dump:0.25), the game standing still (4.3: the window is the game's bench list -
+    gameStatePl unchanged at 101 / 102, g_inSubstitutesMenu 30, half a second later, the window still open), the title = takers.TW_TEXTS[UI][kind] read at TK_WTXT (both optional: a note when
     not built). True = the window is open."""
-    import slow
     import takers
     v = bench_vars()
     tk = lambda n: s.result.read(s.result.base4 + sy[n], 1)[0]
@@ -14904,12 +14903,14 @@ def takers_open(s, sy, top, kind, tag, errs, info):
     if not check(s.result.outcome == 'dump' and tk('TK_WIN') == 1, f'{tag}: no window 30 frames after the bench key '
                  f'({s.result}, TK_WIN {tk("TK_WIN") if s.result.outcome == "dump" else None})', errs):
         return False
-    cgt = slow.find(lepatch_orig())['CGT'][1]
-    t0 = s.result.obj2(cgt, 2)
+    g = practice_game()                 # (4.3: the window = the game's bench list - the game stands still as for the
+    w16 = lambda o: struct.unpack('<H', s.result.obj2(o, 2))[0]     #  bench: no kick, g_inSubstitutesMenu 30)
+    gsp0 = w16(g['GSP_O'])
     s.shot(f'{tag}_window')
     s.send('dump:0.5')
-    check(s.result.obj2(cgt, 2) == t0 and tk('TK_WIN') == 1, f'{tag}: the window open, currentGameTick {t0.hex()} -> '
-          f'{s.result.obj2(cgt, 2).hex()} (want frozen), TK_WIN {tk("TK_WIN")}', errs)
+    check(w16(g['GSP_O']) == gsp0 in (101, 102) and w16(v['INSUBS']) == 30 and tk('TK_WIN') == 1, f'{tag}: the window '
+          f'open: gameStatePl {gsp0} -> {w16(g["GSP_O"])} (want 101 / 102, unchanged), g_inSubstitutesMenu '
+          f'{w16(v["INSUBS"])} (want 30), TK_WIN {tk("TK_WIN")}', errs)
     T = getattr(takers, 'TW_TEXTS', None)
     if T and 'TK_WTXT' in sy:
         got = s.result.read(s.result.base4 + sy['TK_WTXT'], 48).split(b'\0')[0].decode('latin-1')
@@ -14920,14 +14921,16 @@ def takers_open(s, sy, top, kind, tag, errs, info):
 
 
 def takers_fire(s, sy, L, row, key='fire'):
-    """The window's cursor to `row` (up / down until TK_WSEL reads it, 14 moves at most), then fire (or key). Returns
-    the row's player (file index; row k = the k-th ordinal on the pitch, L['ON']) or None: the row not reached."""
+    """The window's cursor onto row `row`'s player (row k = the k-th ordinal on the pitch, L['ON']; 4.3: TK_WSEL = the
+    cursor's player index, ordinal - 1, 0FFh on the title - the game's bench list keeps its own row order): down 12
+    times, then up 12, until TK_WSEL reads him; then fire (or key). Returns his file index or None: not reached."""
     tk = lambda: s.result.read(s.result.base4 + sy['TK_WSEL'], 1)[0]
-    for _ in range(14):
-        if tk() == row or s.result.outcome != 'dump':
+    want = L['ON'][row] - 1
+    for i in range(26):
+        if tk() == want or s.result.outcome != 'dump':
             break
-        s.send(('down' if tk() < row else 'up') + ':0.15 dump:0.3')
-    if s.result.outcome != 'dump' or tk() != row:
+        s.send(('down' if i < 13 else 'up') + ':0.15 dump:0.3')
+    if s.result.outcome != 'dump' or tk() != want:
         return None
     s.send(f'{key}:0.2 dump:0.4')
     return L['PIDX'][L['ON'][row] - 1]
@@ -14936,7 +14939,8 @@ def takers_fire(s, sy, L, row, key='fire'):
 def takers_target(s, sy, L, avoid):
     """The row 2 down from the cursor (the brief's 'down 2'; wrapped, the next ones when it is taken): an outfielder
     (never row 0, the keeper) whose ordinal is not in `avoid` (the original slots / the default: a pick that swaps)."""
-    n, row = len(L['ON']), s.result.read(s.result.base4 + sy['TK_WSEL'], 1)[0]
+    n, cur = len(L['ON']), s.result.read(s.result.base4 + sy['TK_WSEL'], 1)[0] + 1
+    row = L['ON'].index(cur) if cur in L['ON'] else 0
     return next(k for k in ((row + d) % n for d in range(2, 2 + n)) if k and L['ON'][k] not in avoid)
 
 
@@ -14944,8 +14948,9 @@ def takers_prpick(kind, esc=False):
     """4.2 takers (B): practice_play(kind, 'att', esc_at=4) on TAKERS_BUILD with the window between attempts 1 and 2
     (the first step with PR_WORK NT 1 and no award pending): the bench key (takers_open: TK_WIN 1 in 30 frames, the
     game paused, the title), then
-    - fk / corner: fire on the keeper's row (0) = nothing (TK_WIN still 1, TK_TAB and TK_PRNEXT as they were), then
-      2 down + fire on an outfielder: the window shut, TK_PRNEXT = his file index; pen: the keeper's row IS taken;
+    - the cursor up 12 times never on the keeper (row 0), ending on the title (TK_WSEL 0FFh), nothing changed; then an
+      outfielder not on the default slots + fire: the window shut, TK_PRNEXT = his file index (4.3: the window opens
+      at attempt 2's award, gameStatePl 101 / 102 - the bench works only while play is stopped);
     - esc: ESC = the window shut, TK_TAB byte for byte, TK_PRNEXT 0FFh, the practice goes on.
     Attempts 2, 3 (and 4): the controlled player at the last gameStatePl 102 sample (the taker settled, as
     practice_takers; the first sample is in the notes) = the pick (it sticks) and TK_NSW rose; corners: both sides
@@ -14965,8 +14970,8 @@ def takers_prpick(kind, esc=False):
             seen.setdefault(w['NT'], []).append((gs, L['ORD'], L['PI'], t['NSW'], takers_expect(t, L, gs)))
 
     def step(s, r, g, w, gs):
-        if st or w['NT'] != 1 or w['ST'] == 2:
-            return
+        if st or w['NT'] != 1 or w['ST'] != 2 or struct.unpack('<H', r.obj2(g['GSP_O'], 2))[0] not in (101, 102):
+            return                              # (4.3: attempt 2's award, waiting on its taker - the bench works there)
         st['want'] = None
         tk = lambda n: s.result.read(s.result.base4 + sy[n], 1)[0]
         top = struct.unpack('<H', r.obj2(g['TOPT_O'] + 4, 2))[0] != 0     # (the human team: playerNumber != 0)
@@ -14980,12 +14985,12 @@ def takers_prpick(kind, esc=False):
             check(tk('TK_WIN') == 0 and same(), f'{tag}: after ESC TK_WIN {tk("TK_WIN")}, TK_TAB '
                   f'{takers_state(s.result)["TAB"].hex()} (was {tab.hex()}), TK_PRNEXT {tk("TK_PRNEXT"):#x}', errs)
             return
-        row = 0
-        if kind != 'pen':                       # the keeper: listed, not selectable for free kicks / corners
-            check(takers_fire(s, sy, L, 0) is not None and tk('TK_WIN') == 1 and same(), f'{tag}: fire on the keeper\'s '
-                  f'row: TK_WIN {tk("TK_WIN")}, TK_WSEL {tk("TK_WSEL")}, TK_PRNEXT {tk("TK_PRNEXT"):#x} (want 1, 0, '
-                  f'0xff, TK_TAB unchanged)', errs)
-            row = takers_target(s, sy, L, set(TK_SLOTS[kind]))
+        # the keeper: listed, never reached by the cursor (the game's list: up from the first outfielder = the title);
+        # 4.3: penalties too - a keeper penalty taker needs (A)'s scan from ordinal 1 (MC item, not in this build)
+        cur = [tk('TK_WSEL')] + [tk('TK_WSEL') for _ in range(12) if s.send('up:0.15 dump:0.3').outcome == 'dump']
+        check(0 not in cur and cur[-1] == 0xFF and tk('TK_WIN') == 1 and same(), f'{tag}: up x 12: TK_WSEL {cur} (want '
+              f'never 0, the keeper; the title 0xff at the end), TK_WIN {tk("TK_WIN")}, TK_PRNEXT {tk("TK_PRNEXT"):#x}', errs)
+        row = takers_target(s, sy, L, set(TK_SLOTS[kind]))
         st['want'] = takers_fire(s, sy, L, row)
         check(st['want'] is not None and tk('TK_WIN') == 0 and tk('TK_PRNEXT') == st['want'], f'{tag}: fire on row {row}: '
               f'TK_WIN {tk("TK_WIN")}, TK_PRNEXT {tk("TK_PRNEXT"):#x} (want 0, file index {st["want"]})', errs)
@@ -15225,8 +15230,9 @@ def takers_sentoff():
         if takers_open(s, sy, top, 'match', 'sentoff2', errs, info):
             rows = [tk('TK_WSEL')] + [tk('TK_WSEL') for _ in range(12) if s.send('down:0.15 dump:0.3').outcome == 'dump']
             s.send('esc:0.2 dump:0.4')
-            check(max(rows) < n and tk('TK_WIN') == 0, f'sentoff: second window rows {rows} with {n} on the pitch (want '
-                  f'< {n}), TK_WIN after ESC {tk("TK_WIN")}', errs)
+            check(ordn - 1 not in rows and len(set(rows) - {0xFF}) <= n - 1 and tk('TK_WIN') == 0, f'sentoff: second window '
+                  f'cursor {rows} (want never {ordn - 1}, the sent-off pick; at most {n - 1} outfielders), TK_WIN after ESC '
+                  f'{tk("TK_WIN")}', errs)
     return takers_match('takers_sentoff', body)
 
 

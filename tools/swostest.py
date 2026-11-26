@@ -12427,6 +12427,7 @@ def bench_world():
         return True, 'SKIP: BENCH_BUILD not set'
     KITS_CTX[:] = [*kits_sites(b), int(not os.environ.get('BENCH_BASE'))] if os.environ.get('KITS_CHECK') else []
                                             # (4.2 kits: a 2026-27 career yellow, BENCH_BASE's 1996-97 one black)
+    b = ui_dir(b)                           # (4.3: SWOSTEST_UI=en / fr / de on a release dir: that language's exe)
     b = nop_league_int3('bench_world_' + os.path.basename(RUNS.rstrip('/')), b)   # ('- PARTITA -': the game's own
                                               # int 3 in DIYLeagueTournamentMatch; one copy per run dir)
     club = os.environ.get('BENCH_CLUB', 'CELLE VARAZZE')
@@ -12625,7 +12626,11 @@ def bench_friendly_career():
     checks apply) whose first match is the friendly (a foreign club): place 12 injured (BENCH_INJ 12:40) - the squad screen keeps GIOCA PARTITA, the
     kick-off bench is 15 (named:used 15:5), the injured left out. Red twin = a build without bx_frcar: PLAY MATCH hidden
     (bench 5: the game's own check of 16 places), gameMaxSubstitutes 5. BENCH_BUILD / SWOSTEST_BUILD = a World 2026-27 build;
-    FRBENCH_REAL / FRBENCH_INJ change the case."""
+    FRBENCH_REAL / FRBENCH_INJ change the case. SWOSTEST_UI=en / fr / de on a release dir runs that language's exe (ui_dir; the
+    picker path stays the harness's own); BENCH_SPP=1 with UI en = the SWOS++ smoke. The kick-off 'title' line is empty by
+    design: the friendly's table entry clears bx_lkname (never cached, the opponents change). No league of the World 2026-27
+    has a real bench of 5 (bench2627: confederation defaults 7..12), so 'a 5-bench league stays 5' cannot be built; the
+    non-friendly gameType-4 twins are bench_cup, bench_training, world_gplay_bench."""
     keep = {k: os.environ.get(k) for k in ('BENCH_REAL', 'BENCH_INJ', 'BENCH_CLUB', 'BENCH_PATH')}
     os.environ.update(BENCH_REAL=os.environ.get('FRBENCH_REAL') or '15:5', BENCH_INJ=os.environ.get('FRBENCH_INJ') or '12:40',
                       BENCH_CLUB=os.environ.get('FRBENCH_CLUB') or 'LAZIO',

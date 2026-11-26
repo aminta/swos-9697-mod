@@ -1250,7 +1250,7 @@ def patch_exe(src, dst, remap, lang='it'):
         sw = __import__('swreg')                 # (MC 26/11: swreg.OBJ1FREE_USE walked - each sub-band zero before its owner
         own = {'MRECBYE': lambda a, b: a if os.environ.get('MRECBYE_NOHOOK') else    # links, then exactly its owner's
                mrecbye.patch(p, a, lang, lib97.LABELS['bye_find']),                 # bytes; past the last all zero)
-               'FRVIEW': lambda a, b: frview.patch(p, a, b) if frnd.LABELS and not os.environ.get('FRVIEW_NOHOOK') else a}
+               'FRVIEW': lambda a, b: frview.patch(p, a, b) if frnd.LABELS and not os.environ.get('FRVIEW_NOHOOK') and frview.linkable() else a}
         assert [n for n, _, _ in sw.OBJ1FREE_USE] == list(own), ('OBJ1FREE_USE: an owner without its module', own)
         for name, o, ln in sw.OBJ1FREE_USE:
             a0 = f0 + o

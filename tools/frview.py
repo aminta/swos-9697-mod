@@ -80,6 +80,21 @@ def ltf_vars(p):
     return {'TLOADED': tl, 'LASTEXT': le}
 
 
+def linkable():
+    """MC 26/11: False (frview skipped, logged) only in a TEST build whose gplay has no vc5 FV_GO / VC_VIEW (GPLAY_FORCE
+    and other test switches: tempmark.is_release() False); a release / RC recipe goes on to patch(), whose assert
+    refuses a missing FV_GO."""
+    import gplay
+    import tempmark
+    gl = gplay.LABELS
+    if 'FV_GO' in gl and 'VC_VIEW' in gl:
+        return True
+    if tempmark.is_release():
+        return True                                     # (patch() asserts: never silently in a release)
+    print('exe: frview skipped: a test build whose gplay has no vc5 FV_GO (the friendlies view as 4.2)')
+    return False
+
+
 def patch(p, at, end):
     """frview at obj1 + at (< end); returns the end of its bytes. After frnd.patch (FR_ST / FR_FG / FR_BUF) and
     gplay (vc5's FV_GO)."""

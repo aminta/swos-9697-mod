@@ -18962,6 +18962,153 @@ def record_bye_cup_r1():
     check(isinstance(t, list) and t == t0, f'PETROCUB record {t} != the 4.2 build\'s {t0}', errs)
     out.append(f'PETROCUB record = 4.2\'s ({len(t) if isinstance(t, list) else t} texts)')
     return not errs, '; '.join(errs + out)
+
+
+def wbyte(s):
+    """The running career / season's world byte (cf_slt + 1845 of the exe in the game dir), or None."""
+    try:
+        exe = next(os.path.join(s.result.game, x) for x in ('ITALIAN.EXE', 'ENGLISH.EXE', 'FRENCH.EXE', 'GERMAN.EXE')
+                   if os.path.isfile(os.path.join(s.result.game, x)))
+        return s.result.obj2(cf_slt_exe(exe) + 1845, 1)[0]
+    except Exception:
+        return None
+
+
+def season_cal(s):
+    """The calendar (cal_offsets) of the SEASON / career menu now on screen: {slot: [weeks]} and {slot: contest short
+    name} (D8CAA's slot pointers, as label_check reads a contest's names)."""
+    r = s.result
+    offs = cal_offsets(r)
+    if offs is None:
+        return None, None
+    CAL, _cur, _fin, _over = offs
+    u16 = lambda off: struct.unpack('<H', bytes(r.obj2(off, 2)))[0]
+    cnt, o, wk = u16(CAL - 4), 0, {}
+    for _ in range(min(cnt, 400)):
+        h = bytes(r.obj2(CAL + o, 8))
+        ln = struct.unpack_from('<H', h, 2)[0]
+        wk.setdefault(h[0], []).append(h[1])
+        if ln < 8:
+            break
+        o += ln
+    names = {}
+    lo = label_offsets(r)
+    if lo:
+        ptrs = struct.unpack('<5I', bytes(r.obj2(lo[2], 20)))
+        for k, pt in enumerate(ptrs):
+            try:
+                c = bytes(r.read(pt, 0x80)) if pt else b''
+                if c and c[5]:
+                    rel = struct.unpack_from('<I', c, 5 + c[5] + 4)[0]
+                    names[k] = bytes(r.read(r.base2 + STR_BASE_AT + rel, 40)).split(b'\0')[0].decode('latin-1')
+                elif c:
+                    names[k] = f'(generic, id {c[0]:02X})'
+            except Exception:
+                names[k] = '?'
+    return wk, names
+
+
+@scenario
+def season_cal_2627():
+    """backlog-44 step 1 (verify only, Regia 26/11): SEASON mode with the 1996-97 game (JUVENTUS) and with World
+    2026-27 (the same club): the season menu's calendar by slot (0 league, 1 / 2 the cups, 3 the European cup, 4 the
+    mod's) and each slot's contest. Informational: PASS with both summaries (the 1996-97 one must hold cups)."""
+    out, errs = [], []
+    exe = os.environ.get('SEASON_CAL_BUILD')            # (a release build; else one of world_data(), no test switch)
+    if not exe:
+        src = world_data()
+        if not os.path.isdir(src):
+            return True, f'SKIP: private data {src} missing'
+        order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+        exe = build('season_cal' + ('' if UI == 'it' else '_' + UI), env={
+            'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order])}, lang=UI)
+    for w, lab in ((1, '1996-97'), (0, '2026-27')):
+        with Session(f'season_cal_{w}', exe, {'SETUP.DAT': setup_file(f'season_cal_{w}', 1)}, 'dump:2', 900) as s:
+            if s.wait().outcome != 'dump':
+                return False, f'{lab}: no first pause ({s.result})'
+            set_world(s, w)
+            press(s, s.screen(), 'STAGIONE', 2)
+            if s.screen().find('CONTINUA', exact=True) is not None:
+                press(s, s.screen(), 'CONTINUA', 2)
+            first = [x for x in s.screen().texts() if x][:12]
+            clubs, club = [], os.environ.get('SEASON_CAL_CLUB', 'JUVENTUS')   # (Regia 26/11: Davide's case = INTER)
+            upto = int(os.environ.get('SEASON_CAL_WEEK', '0'))   # (b: play on to that week - every club the computer's:
+            for t in ('EUROPA', 'ITALIA', 'SERIE A', club):     #  the rounds play themselves, no match to play)
+                if t == club:                           # (the club list tells the worlds apart: 18 vs 20 clubs)
+                    clubs = [x for x in s.screen().texts() if x][:24]
+                    if upto:
+                        break
+                if press(s, s.screen(), t, 2) is None:
+                    return False, f'{lab}: {t} not reached ({s.screen().texts()[:8]}; first list {first})'
+            sea_start(s)
+            for _ in range(8):
+                if 'VISUAL. COMPETIZ.' in s.screen().texts():
+                    break
+                s.send('fire dump:2')
+            s.shot(f'menu_{w}')
+            wk, nm = season_cal(s)
+            if wk is None:
+                errs.append(f'{lab}: no calendar offsets')
+                continue
+            menu = [x for x in s.screen().texts() if x][:14]
+            out.append(f'{lab} (world byte {wbyte(s)}; first list {first[:3]}; clubs {clubs}; menu {menu}): ' + '; '.join(f'slot {k} {nm.get(k, "-")!r} {len(v)} days (weeks {v[0]}..{v[-1]})'
+                                              for k, v in sorted(wk.items())))
+            vis = season_vis(s)
+            out[-1] += f'; VISUAL. COMPETIZ. {vis}'
+            if upto:                                            # (every slot seen, the club's fixture screens)
+                seen = {k: nm.get(k, '-') for k in wk}
+                news, ms, cl, ok_, m_ = [], set(), club.split('|')[0], False, ''
+                for step in range(1500):
+                    scr = s.screen()
+                    t = scr.texts()
+                    if 'VISUAL. COMPETIZ.' in t:
+                        wk2, nm2 = season_cal(s)
+                        for k in (wk2 or {}):
+                            if k not in seen:
+                                seen[k] = nm2.get(k, '-')
+                                news.append(f'slot {k} {seen[k]!r} at week {season_week(s)}')
+                        if (season_week(s) or 0) >= upto:
+                            ok_, m_ = True, f'{step} steps'
+                            break
+                    if cl in t and scr.entries:          # (a fixture / result screen with the club: its title)
+                        ms.add(scr.entries[0][1])
+                    if '- PARTITA -' in t:
+                        press(s, scr, '- PARTITA -', 2)
+                    elif 'PARTITA' in t:
+                        press(s, scr, 'PARTITA', 2)
+                    else:
+                        s.send('fire dump:2')
+                else:
+                    m_ = f'week {season_week(s)} after 1500 steps ({t[:8]})'
+                ms = sorted(ms)
+                out[-1] += (f'; played to week {season_week(s)} ({m_}): slots {seen}; new {news}; {cl} result screens '
+                            f'titled {ms}; VISUAL. COMPETIZ. then {season_vis(s)}')
+                if not ok_:
+                    errs.append(f'{lab}: advance {m_}')
+            if w == 1:
+                check(any(k in wk for k in (1, 2, 3)), f'1996-97 SEASON without a cup ({out[-1]})', errs)
+    return not errs, '; '.join(errs + out)
+
+
+def season_week(s):
+    """The season's current calendar week (the entry at CAL_CUR: its byte 1), or None."""
+    try:
+        CAL, CUR, _f, _o = cal_offsets(s.result)
+        cur = struct.unpack('<H', bytes(s.result.obj2(CUR, 2)))[0]
+        return s.result.obj2(CAL + cur, 2)[1]
+    except Exception:
+        return None
+
+
+def season_vis(s):
+    """VISUAL. COMPETIZ.'s list (the season menu on screen): its texts, then back with ESCI."""
+    if press(s, s.screen(), 'VISUAL. COMPETIZ.', 2) is None:
+        return None
+    t = [x for x in s.screen().texts() if x]
+    press(s, s.screen(), 'ESCI', 2)
+    return t
+
+
 @scenario
 def season_world0():
     """4.2 (MC 15/11, Motore): a 1996-97 SEASON after a World 2026-27 career (RADOMIAK RADOM) is world 0 at its start

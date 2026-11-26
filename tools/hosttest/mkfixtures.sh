@@ -96,10 +96,10 @@ if [ -e $FX/MANIFEST.json ]; then echo "fixtures for $SHA exist: $FX"; else
     echo "FX/$d: $(md5 -q $T/$d/SWOS/ITALIAN.EXE)  $(tail -1 $T/$d/build-it.log)"
   done
 
-  python3 - $T <<'E'
+  python3 - $T ${1:-world5tm-s1rank-int3} <<'E'
 import hashlib, json, os, sys
 r = sys.argv[1]
-man = {}
+man = {'_world': sys.argv[2]}   # the world data of the main fixtures (43-int = world5tm-43, 5.0 line = no argument); fixroot prints it in every FAIL
 for d in sorted(os.listdir(r)):
     p = os.path.join(r, d)
     if os.path.isdir(p):

@@ -48,6 +48,14 @@ def md5(p):
     return h.hexdigest()
 
 
+def world(r):
+    """The world data the root's fixtures were built with (MANIFEST '_world'), '?' for an older manifest."""
+    try:
+        return json.load(open(os.path.join(r, 'MANIFEST.json'))).get('_world', '?')
+    except (OSError, ValueError):
+        return '?'
+
+
 def verify(r, name):
     """Raise RuntimeError unless every file listed for `name` in r/MANIFEST.json exists with the listed md5."""
     if (r, name) in _ok:
@@ -56,14 +64,14 @@ def verify(r, name):
     if not os.path.exists(mf):
         raise RuntimeError(f'fixture root {r}: no MANIFEST.json (build it with tools/hosttest/mkfixtures.sh)')
     ent = json.load(open(mf)).get(name)
-    if ent is None:
-        raise RuntimeError(f'fixture {name!r} is not in {mf} (mkfixtures.sh did not build it)')
+    if ent is None or not isinstance(ent, dict):
+        raise RuntimeError(f'fixture {name!r} is not in {mf} (mkfixtures.sh did not build it; root world {world(r)})')
     for rel, want in sorted(ent.items()):
         p = os.path.join(r, name, rel)
         got = md5(p) if os.path.isfile(p) else None
         if got != want:
             raise RuntimeError(f'fixture {name}: manifest mismatch for {rel} in {r} (manifest {want}, file {got}): '
-                               'stale or edited fixture, rebuild with tools/hosttest/mkfixtures.sh')
+                               f'stale or edited fixture (root world {world(r)}), rebuild with tools/hosttest/mkfixtures.sh')
     _ok.add((r, name))
 
 

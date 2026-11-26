@@ -736,6 +736,14 @@ the build key, so a recheck needs TPE_BUILD).
 
 
 ## Takers (B) / (C): the CHI TIRA? windows (42-takers, 2026-11-16)
+**4.3 (27/11, MC-approved design): the window is the game's own bench line-up list** (g_subsState 4, its first row =
+the title TK_WTXT = takers.TW_TEXTS). What changed against the notes below: the game stands still as for the bench -
+`takers_open` checks gameStatePl unchanged (101 / 102) + g_inSubstitutesMenu 30 (currentGameTick keeps running, as in
+the original bench); TK_WSEL = the cursor's player index (ordinal - 1, 0FFh on the title row) and the list keeps the
+bench's row order (`takers_fire` walks down then up until TK_WSEL reads the player); the cursor never reaches the keeper
+(all kinds - MC 26/11: no keeper taker anywhere, the A2 page refuses him too: `takers_button`'s penalty cycle); (B) opens
+at attempt 2's award (gameStatePl 101 / 102), not in live play. `TAKERS_BUILD` = the release dir or its SWOS dir, built
+with HOSTTEST_SYMS=1 from the tree the harness runs in (source stamp).
 Eight scenarios written before the exe code (brief: internal/handoff/takers-scenarios.md). `TAKERS_BUILD` = a release
 dir built with HOSTTEST_SYMS=1; unset, or a label of `TK_ONE / TK_WIN / TK_WSEL / TK_PRNEXT` not in its syms.json
 (`takers` module): `SKIP: <label> not built`, never a FAIL. One run per language (`SWOSTEST_UI=it|en|fr|de`).

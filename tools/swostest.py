@@ -7620,7 +7620,7 @@ def dbsc_menu():
     the game's EDIT CUSTOM TEAMS label, DATABASE, RESET DATABASE (shown only when DBEDIT.EDT holds entries), ESCI.
     (1) with dbedit_fixture's good overlay (3 entries): 5 entries shown, RESET among them; ESCI -> the main menu;
     (2) RESET -> the game's prompt -> the game's ABORT: the file unchanged, the menu again with RESET; (3) RESET -> the
-    reset button: DBEDIT.EDT = the 24-B empty format 3 overlay (n 0, FNV of nothing), the menu again WITHOUT RESET; (4) the game's
+    reset button: DBEDIT.EDT = the 24-B empty format 4 overlay (n 0, FNV of nothing), the menu again WITHOUT RESET; (4) the game's
     EDIT CUSTOM TEAMS label -> the game's team picker (SELECT TEAM TO EDIT). Red twin: no file -> RESET hidden from the
     start (part of (3)'s check)."""
     b = ui_dir(os.environ.get('DBSC_BUILD'))          # (MC 24/11: DBSC=1 needs STARS=1, a world build: no scenario
@@ -7631,7 +7631,7 @@ def dbsc_menu():
     f = os.path.join(WORK, 'saves', 'DBSC_good.EDT')
     os.makedirs(os.path.dirname(f), exist_ok=True)
     open(f, 'wb').write(good)
-    empty = D.pack([])                                # (format 3: 24-B header, n 0, FNV of nothing, lineage 0)
+    empty = D.pack([])                                # (format 4: 24-B header, n 0, FNV of nothing, lineage 0)
     errs, notes = [], []
     lab = et_label('edit')
 
@@ -8090,7 +8090,7 @@ def dbsc_edit():
 def dbsc_ok():
     """4.3 DB editor SCREEN step 4 (dbsc.c dbs_okdiff, dbsc.py dbs_ok; DBSC_BUILD = a DBSC=1 STARS=1 HOSTTEST_SYMS release
     dir): LAZIO with dbedit_fixture's good overlay (slot 2 name, slot 5 skills, slot 7 a guard miss); FIRE once on row 4's
-    face (the next role), OK: (1) DBO_BUF in memory = format 3, n 3, length + FNV right, LAZIO's entries = the page's diff
+    face (the next role), OK: (1) DBO_BUF in memory = format 4, n 3, length + FNV right, LAZIO's entries = the page's diff
     against TEAM.020's record (this model: slot 2 mask 1 name, slot 4 the role (bit 2, + bit 1 when rescaled), slot 5 mask 2;
     guard = dbedit.guard of the pristine player, pid FFFFFFFF, unused fields 0); slot 7's dead entry gone; (2) LAZIO again
     from the picker: the page = the edited one; (3) RESET TEAM + OK: DBO_N 0; (4) DBEDIT.EDT on disk unchanged (no SAVE
@@ -8229,7 +8229,7 @@ def dbsc_ok():
         s.shot('after_ok')
         slots = [want[44 * i + 3] for i in range(len(want) // 44)]
         check(slots == [2, 4, 5], f'(1) model slots {slots} (want 2 4 5)', errs)
-        check(buf[:6] == b'DBOV\3\0' and n == len(want) // 44 and struct.unpack_from('<I', buf, 8)[0] == len(buf) and
+        check(buf[:6] == b'DBOV' + bytes((D.FORMAT, 0)) and n == len(want) // 44 and struct.unpack_from('<I', buf, 8)[0] == len(buf) and
               struct.unpack_from('<I', buf, 12)[0] == fnv(buf[D.HDR:]) and buf[16:D.HDR] == bytes(8),   # (1996-97: no pid, lineage 0)
               f'(1) header {buf[:D.HDR].hex()} n {n}', errs)
         check(buf[D.HDR:] == want, f'(1) entries {buf[D.HDR:].hex()} != {want.hex()}', errs)
@@ -8359,7 +8359,7 @@ def dbsc_ok():
         return ok_fire(s)
 
     # (6) step 5: a refused DBEDIT.EDT (garbage) at the start; edit + ABORT: the file untouched, no DBEDIT.BAD; edit +
-    # SALVA: DBEDIT.BAD = the garbage, DBEDIT.EDT = DBO_BUF (format 3, LAZIO's entry)
+    # SALVA: DBEDIT.BAD = the garbage, DBEDIT.EDT = DBO_BUF (format 4, LAZIO's entry)
     junk = b'NOT A DATABASE FILE'
     fj = os.path.join(WORK, 'saves', 'DBSC_junk.EDT')
     open(fj, 'wb').write(junk)

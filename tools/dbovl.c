@@ -8,6 +8,11 @@
    entry 44 B = world, file, ordinal, slot, u32 pid, u32 guard, mask, name 22 B, pad 0, skills 4 B, price, position, pad 2 x 0.
    Format 2 (section 15, the position): mask bit 2 = +41 holds the outfield position 1..7 (else +41 = 0).
    Entries sorted by (world, file, ordinal, slot), unique; cap 2048 (MC 24/11, was 384).
+   Format 4 (4.3 DB-page redesign, MC 24/11; written as 4, formats 1 / 3 read): player mask 1..31, bit 3 the look (+42 =
+   face +26 bits 3-4 | look +25 bits 0-2 << 2), bit 4 the shirt number (+43 = 0..99 -> player +2); team entries after the
+   team's players: slot 0xFD the coach (mask 1, +13..+35 -> team +36..+58), slot 0xFE the team (bit 0 the name +13..+29 ->
+   team +5..+21, bit 1 the PIN flag +30 -> team +23 bit 7); +4..+6 club id (reserved, ignored), +7 0, guard = FNV-1a over the
+   ORIGINAL team +5..+21; texts font characters + '_' then NULs (dbedit.py's docstring has the byte table).
    Team file (TEAM.nnn / TMW5.nnn as read into teamFileBuffer): u16 count BIG-endian, then 684-B records; record +0 file,
    +1 ordinal; players at +76, 16 x 38 B; player +0 nationality, +3..+24 name, +25 look / age, +28..+31 skills, +32 price.
 
@@ -18,7 +23,9 @@
 #define DBO_HDR12 16u
 #define DBO_ENT 44u
 #define DBO_CAP 2048u
-#define DBO_FORMAT 3u
+#define DBO_FORMAT 4u
+#define DBO_COACH 0xFDu
+#define DBO_TEAMS 0xFEu
 #define DBO_TEAM 684u
 #define DBO_PL0 76u
 #define DBO_PL 38u
@@ -43,6 +50,54 @@ uint32_t dbo_guard(const uint8_t *pl)
     return dbo_fnv(pl + 3, 22, dbo_fnv(pl, 1, 0x811C9DC5u));
 }
 
+/* a team text (n bytes): font characters (complist.FONT) + '_', then NULs only, the last byte NUL; need: >= 1 character */
+static int dbo_txt(const uint8_t *t, uint32_t n, uint32_t need)
+{
+    uint32_t k = 0;
+    const char *ok = " '()-./:,?+_";
+    for (; k < n && t[k]; k++) {
+        const char *q = ok;
+        uint8_t c = t[k];
+        if ((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))
+            continue;
+        while (*q && (uint8_t)*q != c)
+            q++;
+        if (!*q)
+            return 0;
+    }
+    if (k < need || k == n)
+        return 0;
+    for (; k < n; k++)
+        if (t[k])
+            return 0;
+    return 1;
+}
+
+/* format 4's team entry (slot 0xFD / 0xFE): 1 ok */
+static int dbo_teament(const uint8_t *e)
+{
+    uint32_t k, m = e[12];
+    if (e[7])
+        return 0;
+    if (e[3] == DBO_COACH) {
+        for (k = 36; k < DBO_ENT; k++)
+            if (e[k])
+                return 0;
+        return m == 1 && dbo_txt(e + 13, 23, 0);
+    }
+    if (!m || m > 3 || e[30] > 1 || (e[30] && !(m & 2)))
+        return 0;
+    for (k = 31; k < DBO_ENT; k++)
+        if (e[k])
+            return 0;
+    if (m & 1)
+        return dbo_txt(e + 13, 17, 1);
+    for (k = 13; k < 30; k++)
+        if (e[k])
+            return 0;
+    return 1;
+}
+
 /* one entry's checks (dbedit.read's per-entry order): k = its index, *prev = the previous key (set here). -> 0 or the code.
    (4.3 DBSC import streams a file through it: dbsc.c dbs_import) */
 int dbo_entchk(const uint8_t *e, uint32_t fmt, uint32_t k, uint32_t *prev)
@@ -52,10 +107,18 @@ int dbo_entchk(const uint8_t *e, uint32_t fmt, uint32_t k, uint32_t *prev)
         return DBO_E_ORDER;
     if (e[0] > 1)
         return DBO_E_WORLD;
-    if (e[3] >= DBO_NPL)
+    if (e[3] >= DBO_NPL && !(fmt == DBO_FORMAT && (e[3] == DBO_COACH || e[3] == DBO_TEAMS)))
         return DBO_E_SLOT;
+    if (e[3] >= DBO_NPL) {
+        if (!dbo_teament(e))
+            return DBO_E_MASK;
+        *prev = key;
+        return DBO_OK;
+    }
 #ifndef DBO_NOPAD
-    if (!e[12] || e[12] > 7 || e[35] || e[42] || e[43] || (e[12] & 4 ? fmt == 1 || !e[41] || e[41] > 7 : e[41] != 0))
+    if (!e[12] || e[12] > (fmt == 1 ? 3u : fmt < DBO_FORMAT ? 7u : 31u) || e[35] ||
+        (e[12] & 4 ? !e[41] || e[41] > 7 : e[41] != 0) || (e[12] & 8 ? e[42] > 31 : e[42] != 0) ||
+        (e[12] & 16 ? e[43] > 99 : e[43] != 0))
 #else
     if (!e[12] || e[12] > 7)          /* (test_dbovl's red twin only) */
 #endif
@@ -75,10 +138,10 @@ int dbo_read(const uint8_t *d, uint32_t len)
     fmt = u16le(d + 4);                 /* (formats 1 / 2 read too, MC 24/11: 1 = format 2 entries without a position) */
     if (fmt < 1 || fmt > DBO_FORMAT)
         return DBO_E_FORMAT;
-    hdr = fmt == DBO_FORMAT ? DBO_HDR : DBO_HDR12;
+    hdr = fmt >= 3 ? DBO_HDR : DBO_HDR12;
     if (len < hdr)
         return DBO_E_SHORT;
-    if (fmt == DBO_FORMAT && (d[22] || d[23]))
+    if (fmt >= 3 && (d[22] || d[23]))
         return DBO_E_FORMAT;
     if (u32le(d + 8) != len)
         return DBO_E_FLEN;
@@ -97,13 +160,16 @@ int dbo_read(const uint8_t *d, uint32_t len)
     return DBO_OK;
 }
 
-/* a file dbo_read accepted (len bytes at d, room for len + 8) -> the format 3 layout in place: a format 1 / 2 body moves
-   +8, lineage 0, pver 0 (no pid source); the FNV is the body's, so it stays. -> the new length. */
+/* a file dbo_read accepted (len bytes at d, room for len + 8) -> the format 4 layout in place: format 3 = the same bytes
+   (its entries are format 4 entries), a format 1 / 2 body moves +8, lineage 0, pver 0 (no pid source); the FNV is the
+   body's, so it stays. -> the new length. */
 uint32_t dbo_norm(uint8_t *d, uint32_t len)
 {
     uint32_t k;
-    if (u16le(d + 4) == DBO_FORMAT)
+    if (u16le(d + 4) >= 3) {
+        d[4] = DBO_FORMAT;
         return len;
+    }
     for (k = len; k-- > DBO_HDR12;)
         d[k + 8] = d[k];
     for (k = DBO_HDR12; k < DBO_HDR; k++)
@@ -156,6 +222,24 @@ uint32_t dbo_apply_rec(uint8_t *rec, uint32_t world, const uint8_t *ovl)
             continue;
         if (key > want)
             break;
+        if (e[3] >= DBO_NPL) {          /* (format 4: the coach / the team, after the players) */
+            uint32_t i;
+            if (dbo_fnv(rec + 5, 17, 0x811C9DC5u) != u32le(e + 8)) {
+                miss++;
+                continue;
+            }
+            if (e[3] == DBO_COACH)
+                for (i = 0; i < 23; i++)
+                    rec[36 + i] = e[13 + i];
+            else {
+                if (e[12] & 1)
+                    for (i = 0; i < 17; i++)
+                        rec[5 + i] = e[13 + i];
+                if (e[12] & 2)
+                    rec[23] = (uint8_t)((rec[23] & 0x7F) | e[30] << 7);
+            }
+            continue;
+        }
         pl = rec + DBO_PL0 + e[3] * DBO_PL;
         if (dbo_guard(pl) != u32le(e + 8)) {
             miss++;
@@ -176,6 +260,12 @@ uint32_t dbo_apply_rec(uint8_t *rec, uint32_t world, const uint8_t *ovl)
             else
                 miss++;
         }
+        if (e[12] & 8) {                /* (after the name: a 22-letter name zeroes +25 first) */
+            pl[25] = (uint8_t)((pl[25] & 0xF8) | e[42] >> 2);
+            pl[26] = (uint8_t)((pl[26] & 0xE7) | (e[42] & 3) << 3);
+        }
+        if (e[12] & 16)
+            pl[2] = e[43];
     }
     return miss;
 }

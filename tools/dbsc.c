@@ -14,7 +14,7 @@ uint32_t dbo_world(void);               /* dbovl.c: the world of the file just r
 uint32_t dbo_guard(const uint8_t *pl);  /* dbovl.c: FNV-1a over the original nationality + the 22-B name */
 uint32_t dbo_fnv(const uint8_t *p, uint32_t n, uint32_t h);
 
-#define E_HDR 24u                       /* (DBO_BUF holds the format 3 layout: dbovl.c dbo_norm) */
+#define E_HDR 24u                       /* (DBO_BUF holds the format 4 layout: dbovl.c dbo_norm) */
 #define E_SZ 44u
 #define E_CAP 2048u
 
@@ -86,12 +86,12 @@ int32_t dbs_save(void)
     return rc;
 }
 
-/* RESET DATABASE, confirmed: DBEDIT.EDT = the empty overlay (24-B format 3 header, n 0, the FNV of nothing, no lineage),
+/* RESET DATABASE, confirmed: DBEDIT.EDT = the empty overlay (24-B format 4 header, n 0, the FNV of nothing, no lineage),
    written and read back through the reader (section 11 Q6). -> 0 OK, else the read-back's code (the overlay in memory
    is empty anyway). */
 int32_t dbs_reset(void)
 {
-    static const uint8_t empty[E_HDR] = {'D', 'B', 'O', 'V', 3, 0, 0, 0, E_HDR, 0, 0, 0, 0xC5, 0x9D, 0x1C, 0x81};
+    static const uint8_t empty[E_HDR] = {'D', 'B', 'O', 'V', 4, 0, 0, 0, E_HDR, 0, 0, 0, 0xC5, 0x9D, 0x1C, 0x81};
     uint32_t k;
     for (k = 0; k < E_HDR; k++)
         DBO_BUF[k] = empty[k];
@@ -204,7 +204,7 @@ int32_t dbs_okdiff(const uint8_t *page, const uint8_t *raw)
     DBO_BUF[1] = 'B';
     DBO_BUF[2] = 'O';
     DBO_BUF[3] = 'V';
-    DBO_BUF[4] = 3;                         /* (format 3; +16..+23 lineage / pver as loaded, or 0: dbo_norm / reset) */
+    DBO_BUF[4] = 4;                         /* (format 4; +16..+23 lineage / pver as loaded, or 0: dbo_norm / reset) */
     DBO_BUF[5] = 0;
     DBO_BUF[6] = (uint8_t)nn;
     DBO_BUF[7] = (uint8_t)(nn >> 8);
@@ -306,9 +306,9 @@ static int32_t dbs_hdr(int h, uint8_t *hd, uint32_t *fmt, uint32_t *n)
     if (swe_fread(h, hd, 16) != 16 || hd[0] != 'D' || hd[1] != 'B' || hd[2] != 'O' || hd[3] != 'V')
         return -1;
     *fmt = hd[4] | (uint32_t)hd[5] << 8;
-    if (*fmt < 1 || *fmt > 3)
+    if (*fmt < 1 || *fmt > 4)
         return -1;
-    hdr = *fmt == 3 ? E_HDR : 16;
+    hdr = *fmt >= 3 ? E_HDR : 16;
     if (hdr > 16 && (swe_fread(h, hd + 16, hdr - 16) != (int)(hdr - 16) || hd[22] || hd[23]))
         return -1;
     *n = hd[6] | (uint32_t)hd[7] << 8;
@@ -379,11 +379,11 @@ int32_t dbs_import(uint32_t merge)
     } else {
         n1 = 0;
         for (k = 16; k < E_HDR; k++)         /* (REPLACE: the file's lineage / pver; formats 1 / 2: none) */
-            DBO_BUF[k] = fmt == 3 ? hd[k] : 0;
+            DBO_BUF[k] = fmt >= 3 ? hd[k] : 0;
     }
     if (merge && !DBO_N)
         for (k = 16; k < E_HDR; k++)         /* (MERGE into nothing: the file's lineage; else the current one's) */
-            DBO_BUF[k] = fmt == 3 ? hd[k] : 0;
+            DBO_BUF[k] = fmt >= 3 ? hd[k] : 0;
     for (k = 0, i = t, o = 0; k < n; k++) {
         if (swe_fread(f, e, E_SZ) != E_SZ)
             goto lost;
@@ -402,7 +402,7 @@ int32_t dbs_import(uint32_t merge)
     DBO_BUF[1] = 'B';
     DBO_BUF[2] = 'O';
     DBO_BUF[3] = 'V';
-    DBO_BUF[4] = 3;
+    DBO_BUF[4] = 4;
     DBO_BUF[5] = 0;
     DBO_BUF[6] = (uint8_t)o;
     DBO_BUF[7] = (uint8_t)(o >> 8);

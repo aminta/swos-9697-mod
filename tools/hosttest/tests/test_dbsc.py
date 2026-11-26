@@ -299,7 +299,7 @@ def test_dbsc_save():
     if bad:
         return False, '; '.join(bad)
     return True, (f'SAVE: DBEDIT.EDT == DBO_BUF ({nn} entries), dbs_chg 0; a refused file kept as DBEDIT.BAD; a failed '
-                  f'write -> 13, the overlay kept in memory, dbs_chg 1; n 0 -> the 24-B format 3 file')
+                  f'write -> 13, the overlay kept in memory, dbs_chg 1; n 0 -> the 24-B format 4 file')
 
 
 if __name__ == '__main__':
@@ -371,7 +371,7 @@ def test_dbsc_pids():
                 bad.append(f'{tag}: pids {got} != {exp}')
             if lv != ((0xA5A5A5A5, 3) if has else (0, 0)):
                 bad.append(f'{tag}: lineage / pver {lv}')
-            if buf[4] != 3 or struct.unpack_from('<I', buf, 8)[0] != 24 + 44 * nn:
+            if buf[4] != 4 or struct.unpack_from('<I', buf, 8)[0] != 24 + 44 * nn:
                 bad.append(f'{tag}: header fmt {buf[4]} len {struct.unpack_from("<I", buf, 8)[0]}')
     finally:
         os.chdir(cwd)
@@ -430,11 +430,11 @@ def test_dbsc_io():
             cur_e = ents(r.randrange(0, 30), pool)
             cur = D.pack(cur_e, lineage=r.choice([0, 0x11]), pver=r.choice([0, 2]))
             imp_e = [dict(e) for e in ents(r.randrange(0, 30), pool)]
-            fmt = r.choice([1, 2, 3, 3])
+            fmt = r.choice([1, 2, 3, 4, 4])
             if fmt == 1:
                 imp_e = [dict(e, mask=e['mask'] & 3 or 1, pos=0) for e in imp_e]
             imp3 = D.pack(imp_e, lineage=0x22, pver=5)
-            imp = imp3 if fmt == 3 else old(imp3, fmt)
+            imp = imp3 if fmt == 4 else imp3[:4] + b'\3' + imp3[5:] if fmt == 3 else old(imp3, fmt)
             open('MYDB.EDT', 'wb').write(imp)
             merge = it % 2
             setup(cur)
@@ -443,10 +443,10 @@ def test_dbsc_io():
             if merge:
                 m = {D.key(e): e for e in cur_e}
                 m.update({D.key(e): e for e in imp_e})
-                lv = D.lineage(cur) if cur_e else ((0x22, 5) if fmt == 3 else (0, 0))
+                lv = D.lineage(cur) if cur_e else ((0x22, 5) if fmt >= 3 else (0, 0))
                 want = D.pack(list(m.values()), *lv)
             else:
-                want = D.pack(imp_e, *((0x22, 5) if fmt == 3 else (0, 0)))
+                want = D.pack(imp_e, *((0x22, 5) if fmt >= 3 else (0, 0)))
             disk = open('DBEDIT.EDT', 'rb').read()
             if rc != 0 or disk != want or bytes(buf[:len(want)]) != want or N() != (len(want) - D.HDR) // D.ENT:
                 bad.append(f'it {it} merge {merge} fmt {fmt}: rc {rc} disk ok {disk == want} buf ok {bytes(buf[:len(want)]) == want}')
@@ -455,7 +455,7 @@ def test_dbsc_io():
         # refusals: DBO_BUF + DBEDIT.EDT untouched
         cur = D.pack(ents(20, [7, 8]))
         good = D.pack(ents(5, [7, 9]))
-        crafted = {'magic': b'XBOV' + good[4:], 'format 4': good[:4] + b'\4' + good[5:], 'pad': good[:22] + b'\1' + good[23:],
+        crafted = {'magic': b'XBOV' + good[4:], 'format 5': good[:4] + b'\5' + good[5:], 'pad': good[:22] + b'\1' + good[23:],
                    'length': good[:8] + struct.pack('<I', len(good) + 44) + good[12:], 'count': good[:6] + b'\x09' + good[7:],
                    'hash': good[:-1] + bytes([good[-1] ^ 1]), 'too long': good + b'\0',
                    'order': _swap(good), 'mask': _mask0(good)}

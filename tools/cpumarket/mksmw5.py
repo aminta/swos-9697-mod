@@ -8,7 +8,7 @@ bytes (test_mksmw5).
 Layout (little-endian):
     0  'SMW5', u16 format (FMT), u8 world (5), u8 0
     8  u32 FNV-1a of everything after the header
-    12 u32 source files (nf), u32 clubs (nc), u32 the snapshot's bytes (ns), u32 0, u32 0
+    12 u32 source files (nf), u32 clubs (nc), u32 the snapshot's bytes (ns), u32 homes (nh, format 5; 4: 0), u32 0
     32 nf x 20 B: the files it was built from (the club range 101..218 only: the market never reads the others), as shipped: 12-B 8.3 name (0-padded), u32 size, u32 FNV-1a of the file,
        in FIXED slots (format 2: the exe finds a file's entry from its code, no search): slot 0 PIDMAP.W5; 1 + k the
        team file of code k (TMW5.nnn / TEAM.nnn, nnn = 101 + k), 1 + NCODE + k its XTRA block (XTW5.nnn / XTRA.nnn),
@@ -23,6 +23,12 @@ Layout (little-endian):
        entry's clubs = their map keys)
     .. ns B: the snapshot (smw.py's SMW1: countries, divisions, clubs with their players' ids in arrival order,
        players' role / nat / born / q16 / club). Player id = pid v1 (pidmap.py: the oracle's order).
+    .. nh x 4 B (format 5, 4.3 player transfer windows, MC 26/11): WINH - per home (the snapshot's interned clubs.csv
+       countries, SmClub.home order) summer B, E, winter B, E as weeks of the year (cal.winh: one source with the
+       oracle's windows; FFh = no window, never open), then CODEH, 256 x u8: per club-map file code (0..255, as IDX)
+       its clubs' home (mksmw5 asserts one home a file code: World 5 has no mixed file), FFh = no clubs - the exe's
+       lookup without reading SMW5 again (the weekly offers ask it per candidate club). A format 4 file has neither:
+       the exe treats every window as open (the 4.2 behaviour)
 The exe checks a file's size + FNV the first time it reads it in a career start (PIDMAP.W5 at once; a team file when
 the record fetch opens it): a mismatch = a half-applied patcher update -> the market off + a log line (MC 13/11)."""
 import glob
@@ -33,7 +39,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pidmap  # noqa: E402
 
-FMT = 4                                 # (2: the file table in fixed slots; 3: + the pools' XP slots; 4: + IDX)
+FMT = 5                                 # (2: the file table in fixed slots; 3: + the pools' XP slots; 4: + IDX;
+                                        #  5: + WINH after the snapshot, nh at +24)
 WORLD = 5
 HEADER = 32
 FILE_ENTRY = 20
@@ -102,11 +109,40 @@ def build(world_dir, data_dir, world=WORLD):
         tab[k] = n.encode().ljust(12, b'\0') + struct.pack('<II', len(b), pidmap.fnv1a(b))
     ft = b''.join(tab)
     cm = b''.join(struct.pack('<BBH', code, 0, o) for _, code, o in clubs)
-    body = ft + cm + index(clubs) + snap
+    hs = homes(w)
+    wh = winh(world_dir, hs) + codeh(clubs, w, hs)
+    body = ft + cm + index(clubs) + snap + wh
     head = b'SMW5' + struct.pack('<HBB', FMT, world, 0) + struct.pack('<IIIIII', pidmap.fnv1a(body), SLOTS,
-                                                                      len(clubs), len(snap), 0, 0)
+                                                                      len(clubs), len(snap), len(hs), 0)
     assert len(head) == HEADER
-    return head + body, dict(files=len(files), slots=SLOTS, clubs=len(clubs), players=len(w.players), snapshot=len(snap))
+    return head + body, dict(files=len(files), slots=SLOTS, clubs=len(clubs), players=len(w.players), snapshot=len(snap),
+                             homes=len(hs))
+
+
+def homes(w):
+    """the snapshot's homes in their interned order (smw.snapshot's rule: first club of each clubs.csv country)"""
+    out = {}
+    for c in w.clubs:
+        out.setdefault(c.country, len(out))
+    return list(out)
+
+
+def codeh(clubs, w, hs):
+    """format 5's CODEH: per file code its clubs' home index (FFh: no clubs); one home a code, asserted"""
+    hi = {h: k for k, h in enumerate(hs)}
+    assert len(hs) < 0xFF, len(hs)
+    out = [0xFF] * IDX
+    for (_, code, _), c in zip(clubs, w.clubs):
+        assert out[code] in (0xFF, hi[c.country]), f'file code {code}: clubs of two homes - CODEH needs one'
+        out[code] = hi[c.country]
+    return bytes(out)
+
+
+def winh(world_dir, hs):
+    """format 5's WINH (cal.winh, the same windows as the oracle's run_weeks): nh x 4 B"""
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    import cal
+    return cal.winh(cal.world(world_dir), hs)
 
 
 def index(clubs):

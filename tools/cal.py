@@ -176,6 +176,56 @@ def check_open(w, cap=None):
     return n
 
 
+WINH_NONE = 0xFF                                # (a WINH window absent: never open - MC 26/11, a closed market)
+
+
+def winh(w, homes):
+    """4.3 player windows (Davide 26/11, MC's WINH ruling): per home (the SMW's interned clubs.csv countries, in that
+    order: SmClub.home), 4 B - summer B, E, winter B, E as WEEKS OF THE YEAR (career week mod 96, split.week_of's
+    frame: 8 a month from January). The same windows as groups() / the oracle's run_weeks (one source: transfer_windows
+    with Q5 = B, no clip): B' and E' are B and E moved by whole years, so mod 96 they are B and E. A window across the
+    year end (a southern summer, December-February) has B > E. A kind the country lacks, or a home with no pack:
+    WINH_NONE twice = never open (MC 26/11; World 5: every home has both). The exe's rule: winh_open"""
+    out = bytearray()
+    for h in homes:
+        m = w.get(h.lower())
+        ws = {k: (b, e) for k, b, e, _ in (m['transfer'] if m else [])}
+        for kind in ('summer', 'winter'):
+            if kind in ws:
+                b, e = ws[kind]
+                assert 0 <= e - b < 96, (h, kind, b, e)
+                out += bytes((b % 96, e % 96))
+            else:
+                out += bytes((WINH_NONE, WINH_NONE))
+    return bytes(out)
+
+
+def winh_open(ent, week):
+    """the exe's rule (mkth3.c mkt_win_open): a home's 4 WINH bytes, career week `week` (any frame) -> open"""
+    wk = week % 96
+    return any(ent[k] != WINH_NONE and (wk - ent[k]) % 96 <= (ent[k + 1] - ent[k]) % 96 for k in (0, 2))
+
+
+REL_ITA_SUMMER = (47, 64)               # the release gate (MC 26/11): Italy's real 2026-27 summer window, weeks of the year
+CAREER_START_WEEK = 48                  # a new World 2026-27 career's first calendar week (July)
+
+
+def release_gate(w):
+    """MC 26/11, 4.3 player transfer windows: the problems of a release world's windows (world(...) model): any window
+    still 'default', Italy's summer not REL_ITA_SUMMER, Italy closed at CAREER_START_WEEK. [] = shippable (buildrel.sh
+    aborts otherwise: the default windows open the player's market in August, after the career start)"""
+    bad = [f'{cc} {k} default' for cc, m in sorted(w.items()) for k, b, e, s in m['transfer'] if s == 'default']
+    it = w.get('ita')
+    if not it:
+        return bad + ['ita missing']
+    su = [(b % 96, e % 96) for k, b, e, s in it['transfer'] if k == 'summer']
+    if su != [REL_ITA_SUMMER]:
+        bad.append(f'ita summer {su}, want {REL_ITA_SUMMER}')
+    if not winh_open(winh(w, ['ita']), CAREER_START_WEEK):
+        bad.append(f'ita window closed at the career start (week {CAREER_START_WEEK})')
+    return bad
+
+
 def country(pk, exe=None):
     """the whole model of one country: {'S', 'league', 'reserved', 'transfer'}"""
     return {'S': season_start(pk, exe), 'league': league_units(pk, exe), 'reserved': reserved(pk, exe),
@@ -207,6 +257,12 @@ if __name__ == '__main__':
     if '--reserved-json' in sys.argv:            # (= fport.py --json: the cross-check, one source)
         print(json.dumps(fport.canonical({cc: m['reserved'] for cc, m in w.items()}), indent=1, sort_keys=True))
         sys.exit(0)
+    if '--release-gate' in sys.argv:            # (buildrel.sh: MC 26/11)
+        bad = release_gate(w)
+        why = ('; '.join(bad[:12]) + (f' (+{len(bad) - 12})' if len(bad) > 12 else '') if bad else
+               'no default window, ita summer %d..%d, open at week %d' % (REL_ITA_SUMMER + (CAREER_START_WEEK,)))
+        print(f'WINDOWS GATE {"FAIL" if bad else "OK"}: {src}: {why}')
+        sys.exit(1 if bad else 0)
     nd = sum(1 for m in w.values() for t in m['transfer'] if t[3] == 'default')
     for cc, m in w.items():
         print(cc, 'S', m['S'], ' '.join(f'{k}[{b},{e}]{"*" if s == "default" else ""}' for k, b, e, s in m['transfer']),

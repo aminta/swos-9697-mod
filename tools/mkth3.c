@@ -1783,10 +1783,89 @@ int mkt_acpp_skip(uint32_t sale)
 
 __attribute__((section(".data"))) uint8_t mkt_unration = 1;   /* (Davide 26/11: the player's 6 + 6 lifted; 0 = the original) */
 
-int mkt_left(void)                      /* 1: D2 = the room left (no ration); 0: the original */
+/* ---- 4.3 player transfer windows (Davide 26/11; MC 26/11: WINH in SMW5 format 5, code in MKTHOOK, 0 obj3 bytes) --
+   With the CPU market on (not GAMEPLAY ORIGINALE) and mkt_win_on (FINESTRE MERCATO, Shaved's OPZIONI row + MODOPT
+   byte; default 1), the human's club follows its home's transfer windows and the weekly offers come only from clubs
+   whose window is open:
+   - a purchase (cseg_584D7, PlayerOffersOnSelect12's deal: the squad test `cmp D0, 30; jbe` -> mkt_neg_s): outside
+     the human's window it takes the game's refusal path, message 2 (TOO_LARGE_SQUAD, that path's only user) with its
+     two lines swapped for mkt_win_s while it is so - mkt_neg_c puts the game's back at every other deal. ACQUISTA
+     GIOCATORE itself stays open (its PRIMAVERA button: youth signings any week, Davide 26/11), so BuyPlayerMenu's own
+     count (MKT_BUYRET, its call's return) is never shut by a window;
+   - purchases left (cseg_53EF9, mkt_pl_s) = 0 outside the human's window for the other callers: the weekly offers
+     bring no player of theirs (cseg_5AB36's two purchase counts), a pending offer with a player of theirs is dropped
+     at the next removal (cseg_547AC). Sales left are not touched: a sale is the BUYER's registration (FIFA RSTP: a
+     club registers players only in its own association's period), so
+   - the weekly offers' candidate clubs (cseg_5AB36's two `call cseg_5B3B5`, mkt_offp) lose the clubs whose own window
+     is closed (CODEH: the team record's file code -> its home).
+   Trials and youth signings never pass through these counts: any week, as before. Weeks: the current calendar entry's
+   week byte (CAL[CAL_CUR + 1], split.week_of's frame: 8 a month from January), mod 96 = the week of the year; WINH's
+   B / E are weeks of the year (cal.winh), a window across the year end has B > E: open iff (wk - B) mod 96 <= (E - B)
+   mod 96. No WINH (SMW5 format 4) or a home past it: open (the 4.2 behaviour); FFh: no window (never open). */
+extern uint8_t MKT_CAL[];               /* (the career calendar; gplay's CAL) */
+extern volatile uint16_t MKT_CALCUR;    /* (the current entry's offset in it; gplay's CAL_CUR) */
+extern char *MKT_CLUBMSG[];             /* (clubMessagesTable: message n's two lines at 2 (n - 1); 2 = TOO_LARGE_SQUAD,
+                                           cseg_584D7's refusal only) */
+extern uint8_t MKT_BUYRET[];            /* (BuyPlayerMenu's `call cseg_53EF9` + 5: the menu's own count) */
+__attribute__((section(".data"))) uint8_t mkt_win_on = 1;     /* (Shaved's row; 0: any week, as 4.2) */
+__attribute__((section(".data"))) char mkt_win_s[2][52] = { "SPIACENTI %a MA LA FINESTRA DI MERCATO",
+                                                            "E' CHIUSA: NESSUN ACQUISTO FINO ALLA RIAPERTURA" };
+                                                            /* (mkthook: the exe's language) */
+__attribute__((section(".data"))) char *mkt_win_keep[2] = { 0, 0 };   /* (the game's message 2, kept at first use) */
+__attribute__((section(".data"))) uint32_t mkt_win_shut = 0;          /* (the harness: purchases refused by a window) */
+
+static int mkt_win_gate(void)           /* the windows apply: market on, not ORIGINALE, the row on */
 {
+    if (!mkt_ctx || !mkt_win_on)
+        return 0;
+#ifdef MKT_GM
+    if (MKT_GMW == 1)
+        return 0;
+#endif
+    return 1;
+}
+
+int mkt_win_open(uint32_t h)            /* home h's window open this week (WINH); 1 when unknown */
+{
+    const MktCtx *x = mkt_ctx;
+    uint32_t wk = MKT_CAL[MKT_CALCUR + 1u] % 96u, k, b;
+    const uint8_t *e;
+    if (!x || !x->nh || h >= x->nh)
+        return 1;
+    e = x->winh + 4u * h;
+    for (k = 0; k < 4; k += 2)
+        if ((b = e[k]) != 0xFFu && (wk + 96u - b) % 96u <= (e[k + 1] + 96u - b) % 96u)
+            return 1;
+    return 0;
+}
+
+static uint32_t mkt_win_human(void)     /* the human's club's window is closed (the windows apply) */
+{
+    const MktCtx *x = mkt_ctx;
+    return mkt_win_gate() && x->w.human && !mkt_win_open(x->w.cl[x->w.human - 1u].home);
+}
+
+int mkt_neg_c(void)                     /* cseg_584D7's squad test: 1 = refuse (a closed window), message 2 ours */
+{
+    uint32_t shut = mkt_win_human();
+    if (!mkt_win_keep[0])
+        mkt_win_keep[0] = MKT_CLUBMSG[2], mkt_win_keep[1] = MKT_CLUBMSG[3];
+    MKT_CLUBMSG[2] = shut ? mkt_win_s[0] : mkt_win_keep[0];
+    MKT_CLUBMSG[3] = shut ? mkt_win_s[1] : mkt_win_keep[1];
+    mkt_win_shut += shut;
+    return (int)shut;
+}
+
+int mkt_left(uint32_t buy, uint32_t ret)    /* 1: D2 = the room left (no ration) or 0 (a closed window); 0: the
+                                               original. ret: the counter's caller (BuyPlayerMenu: never shut) */
+{
+    const MktCtx *x = mkt_ctx;
     uint32_t j = MKT_JOBS, room, n = MKT_NFM2;
-    if (!mkt_ctx || !mkt_unration)
+    if (buy && ret != (uint32_t)(uintptr_t)MKT_BUYRET && mkt_win_human()) {
+        MKT_D2 = 0;
+        return 1;
+    }
+    if (!x || !mkt_unration)
         return 0;
 #ifdef MKT_GM
     if (MKT_GMW == 1)
@@ -1797,14 +1876,34 @@ int mkt_left(void)                      /* 1: D2 = the room left (no ration); 0:
     return 1;
 }
 
+int mkt_offer_ok(void)                  /* cseg_5B3B5 kept the club at A0: 1 keep, 0 its window is closed */
+{
+    const MktCtx *x = mkt_ctx;
+    const uint8_t *t = (const uint8_t *)(uintptr_t)MKT_REGS[8];
+    uint32_t c;
+    if (!mkt_win_gate() || !x->nh || t[0] < 101u || (c = t[0] - 101u) >= MKT_NCODE || x->codeh[c] == 0xFFu)
+        return 1;
+    return mkt_win_open(x->codeh[c]);
+}
+
 __asm__(".globl mkt_acpp_b\nmkt_acpp_b:\n\tpushal\n\tpushl $0\n\tcall mkt_acpp_skip\n\taddl $4, %esp\n\ttestl %eax, %eax\n"
         "\tpopal\n\tjz MKT_ACPPB_PREV\n\tret\n");
 __asm__(".globl mkt_acpp_s\nmkt_acpp_s:\n\tpushal\n\tpushl $1\n\tcall mkt_acpp_skip\n\taddl $4, %esp\n\ttestl %eax, %eax\n"
         "\tpopal\n\tjz MKT_ACPPS_PREV\n\tret\n");
-__asm__(".globl mkt_pl_s\nmkt_pl_s:\n\tpushal\n\tcall mkt_left\n\ttestl %eax, %eax\n\tpopal\n\tjz 1f\n"
+__asm__(".globl mkt_pl_s\nmkt_pl_s:\n\tpushal\n\tpushl 32(%esp)\n\tpushl $1\n\tcall mkt_left\n\taddl $8, %esp\n\ttestl %eax, %eax\n\tpopal\n\tjz 1f\n"
         "\tmovw MKT_PLY, %ax\n\tcmpw $0, MKT_D2\n\tret\n1:\tmovw MKT_PLX, %ax\n\tjmp MKT_PL_BODY\n");
-__asm__(".globl mkt_sl_s\nmkt_sl_s:\n\tpushal\n\tcall mkt_left\n\ttestl %eax, %eax\n\tpopal\n\tjz 1f\n"
+__asm__(".globl mkt_sl_s\nmkt_sl_s:\n\tpushal\n\tpushl $0\n\tpushl $0\n\tcall mkt_left\n\taddl $8, %esp\n\ttestl %eax, %eax\n\tpopal\n\tjz 1f\n"
         "\tmovw MKT_SLY, %ax\n\tcmpw $0, MKT_D2\n\tret\n1:\tmovw MKT_SLX, %ax\n\tjmp MKT_SL_BODY\n");
+
+/* mkt_neg_s: cseg_584D7's `cmp D0, 30` (8 B, D0's fixup removed) -> `call mkt_neg_s; 3 x nop`, its `jbe` after: a
+   closed window -> "above" (CF = ZF = 0: the game's refusal path, message 2 = ours), else the game's own compare */
+__asm__(".globl mkt_neg_s\nmkt_neg_s:\n\tpushal\n\tcall mkt_neg_c\n\ttestl %eax, %eax\n\tpopal\n\tjz 1f\n"
+        "\ttestl %esp, %esp\n\tret\n1:\tcmpw $30, MKT_REGS\n\tret\n");
+void MKT_OFFP_PREV(void);               /* (cseg_5B3B5, or what a site's call reached before) */
+/* mkt_offp: cseg_5AB36's `call cseg_5B3B5` (two sites, the candidate clubs of a weekly offer): the game's test first
+   (ZF = 1 keep); a kept club whose window is closed -> ZF = 0. Registers as the game's left them */
+__asm__(".globl mkt_offp\nmkt_offp:\n\tcall MKT_OFFP_PREV\n\tjnz 1f\n\tpushal\n\tcall mkt_offer_ok\n\ttestl %eax, %eax\n"
+        "\tpopal\n\tjz 2f\n\tcmpl %eax, %eax\n1:\tret\n2:\tpushl %eax\n\txorl %eax, %eax\n\tincl %eax\n\tpopl %eax\n\tret\n");
 
 /* the age on screen, F1 (backlog-43 row 22, Davide 23/11 option B): the market rows - cseg_54116, one call per row,
    A6 + 4Ch its record (A6 != 0 there), A4 the club's name or 0 (no club column: VIS. SQUADRA's own club).

@@ -265,7 +265,8 @@ H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mk
             'mkt_sold', 'mkt_sale_s', 'mkt_rm_s', 'mkt_pick_s', 'mkt_buy', 'mkt_buy_end', 'mkt_sale', 'mkt_sale_pick',
             'mkt_deal_s', 'mkt_deal_b', 'mkt_xtb_s', 'mkt_xlr_s', 'mkt_xwr_s', 'mkt_age', 'mkt_age_nf',
             'mkt_age_f1', 'mkt_age_px', 'mkt_age_on', 'mkt_opt_row', 'mkt_opt_tog', 'mkt_opt_s', 'mkt_age_load',
-            'mkt_age_new', 'mkt_name_tog', 'mkt_acpp_b', 'mkt_acpp_s', 'mkt_pl_s', 'mkt_sl_s', 'mkt_unration']
+            'mkt_age_new', 'mkt_name_tog', 'mkt_acpp_b', 'mkt_acpp_s', 'mkt_pl_s', 'mkt_sl_s', 'mkt_unration',
+            'mkt_win_on', 'mkt_win_s', 'mkt_win_shut', 'mkt_offp', 'mkt_win_open', 'mkt_neg_s']
 
 
 def h3_patch(p, ext, flags, at):
@@ -314,6 +315,9 @@ def h3_patch(p, ext, flags, at):
                MKT_CFMP=(2, mv['cfmp']), MKT_D2=(2, mv['D2']), MKT_PLX=(2, mv['X'][0]), MKT_SLX=(2, mv['X'][1]),
                MKT_PLY=(2, mv['Y'][0]), MKT_SLY=(2, mv['Y'][1]), MKT_PL_BODY=(1, mv['pl'] + 6), MKT_SL_BODY=(1, mv['sl'] + 6),
                MKT_ACPPB_PREV=p.call_target(1, mv['buy']), MKT_ACPPS_PREV=p.call_target(1, mv['sale']))
+    ws = win_sites(p)                           # (4.3 player windows, Davide 26/11: the calendar week, message 1, the
+    ext.update(MKT_CAL=(2, ws['cal']), MKT_CALCUR=(2, ws['cal_cur']), MKT_CLUBMSG=(2, ws['msg']),   #  offers' test)
+               MKT_OFFP_PREV=p.call_target(1, ws['offp'][0]), MKT_BUYRET=(1, ws['buyret']))
     import gameplay
     if gameplay.on():                           # (GAMEPLAY ORIGINALE keeps the ration: GM_W 1)
         ext['MKT_GMW'] = (4, swreg.GAMEPLAY_AT + gameplay.GM_W_OFF)
@@ -344,12 +348,17 @@ def h3_patch(p, ext, flags, at):
         p.remove(1, o + 2)                                          #  its fixup, then `jmp mkt_pl_s / mkt_sl_s; nop`
         p.branch(1, o, 0xE9, *syms[f][:2], 6)
         assert not fixups_over(p, 1, o, 1) and fixups_over(p, 1, o + 1, 4) == [o + 1], ('moves: the counter site', hex(o))
+    lang = swe.LANG[0]                                              # (the exe's language: COLONNA GIOCATORI, windows)
+    for o in ws['offp']:                                            # cseg_5AB36's two `call cseg_5B3B5` (4.3 windows):
+        p.branch(1, o, 0xE8, *syms['mkt_offp'][:2])                 #  -> mkt_offp: the game's test, then the club's window
+    p.remove(1, ws['neg'] + 3)                                      # cseg_584D7's `cmp D0, 30` (D0's fixup) -> `call
+    p.branch(1, ws['neg'], 0xE8, *syms['mkt_neg_s'][:2], 8)         #  mkt_neg_s; nop x 3`: a closed window refuses
+    p.put(*syms['mkt_win_s'][:2], b''.join(t.encode('ascii').ljust(52, b'\0') for t in WIN_MSG[lang]))
     p.branch(1, ag['nf'], 0xE8, *syms['mkt_age_nf'][:2])            # cseg_54116's ExtractSurname (namefit nf_mk): age room
     p.remove(1, ag['cmp'] + 2)                                      # its `cmp A4, 0` before the club builder (A4's address)
     p.branch(1, ag['cmp'], 0xE8, *syms['mkt_age_f1'][:2], 7)        #  -> mkt_age_f1: "(CLUB) nn", or the game's compare
     for c in ag['px']:                                              # the squad / play-match / tactics price calls
         p.branch(1, c, 0xE8, *syms['mkt_age_px'][:2])               #  -> mkt_age_px: the price, or the age (mkt_age_on)
-    lang = swe.LANG[0]                                              # COLONNA GIOCATORI (MC 24/11): its 3 texts, the
     p.put(*syms['mkt_opt_s'][:2], b''.join(t.encode('ascii').ljust(20, b'\0') for t in (AGE_OPT[lang],) + AGE_VAL[lang]))
     agerow = difficulty.LABELS.get('df_agenop')                     #  OPTIONS row after GAMEPLAY (difficulty's df_add)
     assert bool(agerow) == bool(difficulty.age_row() and difficulty.LABELS.get('df_add')), ('mkth3: the OPTIONS row', agerow)
@@ -557,6 +566,58 @@ def trade_sites(p):
         ('mkth3 trade: the pick site rewritten by another hook', hex(pick[0]), bytes(p.get(1, pick[0], 5)).hex())
     return {'sold': mk['sold'], 'getplayer': gp, 'sale': sale, 'rm': rm, 'rm_call': bytes(p.get(1, rm, 1)) == b'\xe8',
             'D0': D0, 'pick': pick[0]}
+
+
+# 4.3 player windows (Davide 26/11): chairman message 1's two lines while a closed window refuses a purchase, per exe
+# language, in the menu fonts' charset (complist.FONT; German AE / OE / UE as every mod text in the small font,
+# CONVENTIONS). Each line no wider than the widest of the game's own chairman lines in that exe (test_mktmoves_winmsg)
+WIN_MSG = {
+    'it': ("SPIACENTI %a MA LA FINESTRA DI MERCATO", "E' CHIUSA: NESSUN ACQUISTO FINO ALLA RIAPERTURA"),
+    'en': ("SORRY %a BUT THE TRANSFER WINDOW IS CLOSED", "NO PURCHASES UNTIL IT OPENS AGAIN"),
+    'fr': ("DESOLE %a MAIS LE MERCATO EST FERME", "AUCUN ACHAT AVANT SA REOUVERTURE"),
+    'de': ("%a, DAS TRANSFERFENSTER IST GESCHLOSSEN", "KEINE KAEUFE BIS ES WIEDER OEFFNET"),
+}
+
+
+def win_sites(p):
+    """4.3 player windows (Davide 26/11, MC 26/11): {'cal', 'cal_cur'} the career calendar and its current entry
+    (dplay's play sites, as gplay / bteam read the week), 'msg' clubMessagesTable (ChairmanMemosOnReturn's `mov A5,
+    offset clubMessagesTable` after `shl D0, 3`), 'offp' cseg_5AB36's two `call cseg_5B3B5` (cseg_5B3B5 = `mov esi, A0;
+    mov ax, [esi]; mov D2, ax; mov ax, selTeamNumber; cmp D2, ax; jz`: its only callers - chained after sella.py's
+    sl_chk when it holds them), 'neg' cseg_584D7's `cmp D0,
+    30` (then `jbe; mov currentMessage, TOO_LARGE_SQUAD; call ShowChairmanMessage`), 'buyret' BuyPlayerMenu's `call
+    cseg_53EF9` + 5. One match each, every language"""
+    import re
+    import struct
+    import dplay
+    import sacups
+    d1 = bytes(p.le.obj_bytes(1))
+    r = sacups.regs(d1)
+    D0, A0, A5 = r['D7'] - 28, r['D7'] + 4, r['D7'] + 4 + 4 * 5
+    D2 = D0 + 8
+    pk = lambda a: re.escape(struct.pack('<I', a))
+    _, _, _, _, _, _, _, _, rr = dplay._sites(p)
+    ps = dplay._play_sites(p, rr)
+    ms = [struct.unpack('<I', m.group(1))[0] for m in re.finditer(rb'\x66\xc1\x25' + pk(D0) + rb'\x03\xc7\x05' + pk(A5)
+                                                                    + rb'(.{4})', d1, re.S)]
+    assert len(ms) == 1, ('windows: clubMessagesTable', ms)
+    fn = [m.start() for m in re.finditer(rb'\x8b\x35' + pk(A0) + rb'\x66\x8b\x06\x66\xa3' + pk(D2) + rb'\x66\xa1.{4}\x66\x39\x05'
+                                         + pk(D2) + rb'\x0f\x84', d1, re.S)]
+    assert len(fn) == 1, ('windows: cseg_5B3B5', [hex(f) for f in fn])
+    calls = [m.start() for m in re.finditer(rb'\xe8', d1) if m.start() + 5 + struct.unpack_from('<i', d1, m.start() + 1)[0] == fn[0]]
+    assert len(calls) == 2, ('windows: cseg_5B3B5\'s callers', [hex(c) for c in calls])
+    for o in calls:                                 # (chained: sella.py's rule A may hold them - the same target both)
+        assert bytes(p.get(1, o, 1)) == b'\xe8' and fixups_over(p, 1, o, 5) in ([], [o + 1]), ('windows: a caller', hex(o))
+    assert p.call_target(1, calls[0]) == p.call_target(1, calls[1]), ('windows: two targets', calls)
+    neg = [m.start(1) for m in re.finditer(rb'(\x66\x83\x3d' + pk(D0) + rb'\x1e)\x76.\x66\xc7\x05.{4}\x02\x00\xe8', d1, re.S)]
+    assert len(neg) == 1, ('windows: cseg_584D7\'s squad test', [hex(o) for o in neg])
+    assert bytes(p.get(1, neg[0], 8)) == d1[neg[0]:neg[0] + 8] and fixups_over(p, 1, neg[0], 8) == [neg[0] + 3], \
+        ('windows: the squad test rewritten', hex(neg[0]))
+    pl = moves_sites(p)['pl']                                       # (BuyPlayerMenu: `call cseg_53EF9; cmp D2, 2; jnb`
+    buy = [m.start() + 5 for m in re.finditer(rb'\xe8.{4}\x66\x83\x3d' + pk(D2) + rb'\x02\x73.\x66\xc7\x05.{4}\x01\x00',
+                                              d1, re.S) if m.start() + 5 + struct.unpack_from('<i', d1, m.start() + 1)[0] == pl]
+    assert len(buy) == 1, ('windows: BuyPlayerMenu\'s count', [hex(o) for o in buy])
+    return {'cal': ps['cal'], 'cal_cur': ps['cal_cur'], 'msg': ms[0], 'offp': calls, 'neg': neg[0], 'buyret': buy[0]}
 
 
 def moves_sites(p):

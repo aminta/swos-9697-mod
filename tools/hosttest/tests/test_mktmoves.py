@@ -32,10 +32,12 @@ import test_mktbin as M  # noqa: E402
 
 MV = {k: B.MKT_SWEEP_EXT[k] for k in ('MKT_NFM2', 'MKT_NEWN', 'MKT_JOBS', 'MKT_LLEXT', 'MKT_PLX', 'MKT_SLX',
       'MKT_PLY', 'MKT_SLY', 'MKT_GMW', 'MKT_D2', 'MKT_ACPPB_PREV', 'MKT_ACPPS_PREV', 'MKT_PL_BODY', 'MKT_SL_BODY',
-      'MKT_CFMP')}                                       # (sm_run_blob's stand-ins: every MKT_SITES image needs them)
+      'MKT_CFMP', 'MKT_CAL', 'MKT_CALCUR', 'MKT_CLUBMSG', 'MKT_OFFP_PREV', 'MKT_BUYRET')}   # (sm_run_blob's stand-ins: every MKT_SITES
+                                                                              #  image needs them)
 assert MV['MKT_D2'] == B.MKT_SWEEP_EXT['MKT_REGS'] + 8
 E0048 = 0xF4F4                                          # (AddCareerPoolPlayer's dseg_E0048: the entry's +3 byte)
-ROOTS = ['mkt_acpp_b', 'mkt_acpp_s', 'mkt_pl_s', 'mkt_sl_s', 'mkt_unration']
+ROOTS = ['mkt_acpp_b', 'mkt_acpp_s', 'mkt_pl_s', 'mkt_sl_s', 'mkt_unration', 'mkt_win_on', 'mkt_win_s', 'mkt_offp',
+         'mkt_neg_s']
 CFMP_N = 352
 
 
@@ -414,3 +416,146 @@ def test_mktmoves_readers():
     nd = sum(keep[i] != post[i] for i in range(1, n))
     return True, (f'both readers, entries dropped: the {n - 1} cached CPU records = post-sweep; red twin (entries in): '
                   f'{nd} records changed, the buyer\'s swept slot put back to the deal\'s record (the sweep undone)')
+
+
+def test_mktmoves_windows():
+    """4.3 player transfer windows (Davide 26/11, MC 26/11): mkt_neg_s / mkt_pl_s / mkt_sl_s / mkt_offp on a World
+    2026-27 market start, the current calendar week poked (MKT_CAL / MKT_CALCUR stand-ins), WINH / CODEH written in
+    MktCtx for every home alike.
+    - mkt_neg_s (cseg_584D7's squad test, the purchase): inside the window = the game's `cmp D0, 30` (both sides of 30),
+      message 2's lines the game's; outside = "above" (CF = ZF = 0: the refusal) + message 2 = mkt_win_s, back to the
+      game's at the next deal inside. A window across the year end (B 94 > E 8: Italy's winter) open at 94, 95, 0, 8,
+      closed at 9, 93, the same a frame later; FFh = never open; no WINH (nh 0, SMW5 format 4) = open; the row off
+      (mkt_win_on 0), GAMEPLAY ORIGINALE, the market off: never shut.
+    - mkt_pl_s: outside the window 0 + ZF for every caller but BuyPlayerMenu (MKT_BUYRET: ACQUISTA GIOCATORE stays open,
+      its PRIMAVERA button any week); mkt_sl_s: never shut by the human's window.
+    - mkt_offp (cseg_5AB36's candidate test): the game's ZF = 0 passes untouched; ZF = 1 kept only when the candidate
+      club's home window is open; registers as the game's"""
+    if not M._have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    import mkthook
+    h, syms = _image(gm=True)
+    st = _St(h)
+    files = M._w5_all()
+    (hc, hb), (cc, cb) = M._club(files['SMW5.DAT'])[0]
+    key = (hb[0] - 101) | hb[1] << 16
+    r, x = h.start({k: v for k, v in files.items() if k != 'src'}, key=key)
+    assert r == 0 and x, B.MKT_ERR.get(r, r)
+    off = mkthook.ctx_off('nh', 'winh', 'codeh')
+    nh = h.u32(x + off['nh'])
+    assert 0 < nh <= 128, ('SMW5 format 5: the homes read', nh)
+    codeh = bytes(h.rd(x + off['codeh'], 256))
+    assert codeh[cb[0] - 101] < nh and codeh[hb[0] - 101] < nh, ('CODEH of the two clubs', codeh[cb[0] - 101])
+    A = lambda k: B.LOADER_AT + B.MKT_SWEEP_EXT[k]
+    cal, msg, buyret = A('MKT_CAL'), A('MKT_CLUBMSG'), A('MKT_BUYRET')
+    h.uc.mem_write(msg, struct.pack('<4I', 0x1111, 0x2222, 0x3333, 0x4444))   # (the game's messages 1, 2: stand-ins)
+    h.uc.mem_write(A('MKT_CALCUR'), struct.pack('<H', 6))
+    h.uc.mem_write(buyret, b'\x68' + struct.pack('<I', B.RET) + b'\xc3')       # (push RET; ret: back to the host)
+    w16 = lambda k, v: h.uc.mem_write(st.a(k), struct.pack('<H', v & 0xFFFF))
+    ws = syms['mkt_win_s']
+    GAME2, OURS2 = (0x3333, 0x4444), (ws, ws + 52)
+
+    def setw(ent, n=None):
+        h.uc.mem_write(x + off['winh'], bytes(ent) * nh)
+        h.uc.mem_write(x + off['nh'], struct.pack('<I', nh if n is None else n))
+
+    def env(week, on=1, gmw=0, ctx=None):
+        h.uc.mem_write(cal + 6 + 1, bytes([week]))
+        h.uc.mem_write(syms['mkt_win_on'], bytes([on]))
+        h.uc.mem_write(syms['mkt_ctx'], struct.pack('<I', x if ctx is None else ctx))
+        w16('MKT_PLX', 6), w16('MKT_PLY', 2), w16('MKT_SLX', 6), w16('MKT_SLY', 2), w16('MKT_JOBS', 0), w16('MKT_NFM2', 0)
+        w16('MKT_GMW', gmw)
+
+    def neg(week, d0=25, **kw):                         # -> (jbe taken = the deal goes on, message 2's lines)
+        env(week, **kw)
+        R = list(struct.unpack('<15I', h.rd(st.regs, 60)))
+        R[0] = (R[0] & 0xFFFF0000) | d0
+        h.uc.mem_write(st.regs, struct.pack('<15I', *R))
+        h.call(syms['mkt_neg_s'])
+        f = h.reg('eflags')
+        return bool(f & 1 or f & 0x40), struct.unpack('<II', h.rd(msg + 8, 8))
+
+    def cnt(which, week, menu=False, **kw):            # -> (D2, ZF)
+        env(week, **kw)
+        if menu:                                        # (called from BuyPlayerMenu: its return address)
+            sp = B.STACK_AT + 0xF0000
+            h.uc.mem_write(sp, struct.pack('<I', buyret))
+            h.reg('esp', sp)
+            h.uc.emu_start(syms['mkt_' + which + '_s'], B.RET)
+        else:
+            h.call(syms['mkt_' + which + '_s'])
+        return struct.unpack('<H', h.rd(st.a('MKT_D2'), 2))[0], bool(h.reg('eflags') & 0x40)
+
+    out = []
+    setw([40, 60, 94, 8])                               # (summer 40..60, winter 94..8 across the year end)
+    for wk, op in ((40, 1), (60, 1), (61, 0), (39, 0), (94, 1), (95, 1), (0, 1), (8, 1), (9, 0), (93, 0), (96 + 50, 1),
+                   (96 + 30, 0), (96 + 2, 1)):
+        assert neg(wk) == ((True, GAME2) if op else (False, OURS2)), (wk, op, neg(wk))
+        assert neg(wk, d0=31) == (False, GAME2 if op else OURS2), ('31 players', wk)
+        assert cnt('pl', wk) == ((99, False) if op else (0, True)), ('purchases left', wk, cnt('pl', wk))
+        assert cnt('pl', wk, menu=True) == (99, False), ('BuyPlayerMenu: never shut', wk)
+        assert cnt('sl', wk) == (99, False), ('sales left: never shut', wk)
+    out.append('purchase: inside = the game\'s squad test, outside = refused + message 2 ours (13 weeks, the year-end '
+               'wrap, a +96 frame); purchases left 0 outside except BuyPlayerMenu; sales never shut')
+    assert neg(50) == (True, GAME2), 'message 2 back to the game\'s inside the window'
+    for kw, what in (({'on': 0}, 'the row off'), ({'gmw': 1}, 'ORIGINALE'), ({'ctx': 0}, 'market off')):
+        assert neg(30, **kw) == (True, GAME2), what
+        assert cnt('pl', 30, **kw)[1] is False, what
+    out.append('row off / ORIGINALE / market off: never shut')
+    setw([0xFF, 0xFF, 0xFF, 0xFF])
+    assert neg(50) == (False, OURS2), 'FFh: never open'
+    setw([0xFF, 0xFF, 0xFF, 0xFF], n=0)
+    assert neg(50) == (True, GAME2), 'no WINH (nh 0): open'
+    out.append('FFh never open, nh 0 open')
+    setw([40, 60, 0xFF, 0xFF])
+    stub = A('MKT_OFFP_PREV')
+    rec = h.put_str(bytes(684))
+    h.uc.mem_write(rec, bytes(cb) + bytes(682))
+    R = list(struct.unpack('<15I', h.rd(st.regs, 60)))
+    R[8] = rec
+    h.uc.mem_write(st.regs, struct.pack('<15I', *R))
+    flag = stub + 0x20                                  # (the stand-in: cmp byte [flag], 0; ret - ZF = flag == 0)
+    h.uc.mem_write(stub, b'\x80\x3d' + struct.pack('<I', flag) + b'\x00\xc3')
+    rg6 = ('ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp')
+    for zf, wk, on, want in ((1, 50, 1, True), (1, 70, 1, False), (0, 50, 1, False), (0, 70, 1, False), (1, 70, 0, True)):
+        h.uc.mem_write(flag, bytes([0 if zf else 1]))
+        h.uc.mem_write(cal + 6 + 1, bytes([wk]))
+        h.uc.mem_write(syms['mkt_win_on'], bytes([on]))
+        h.reg('eax', 0x5A5A1234)
+        for k, rg in enumerate(rg6):
+            h.reg(rg, 0x01010000 * (k + 1))
+        h.call(syms['mkt_offp'])
+        assert bool(h.reg('eflags') & 0x40) == want, (zf, wk, on, want)
+        assert all(h.reg(rg) == 0x01010000 * (k + 1) for k, rg in enumerate(rg6)), ('mkt_offp: registers', zf, wk)
+        assert h.reg('eax') == 0x5A5A1234, ('mkt_offp: eax as the game left it', zf, wk, hex(h.reg('eax')))
+    out.append('offers: a candidate kept only inside its window; the game\'s refusal untouched; the row off = all kept')
+    return True, '; '.join(out)
+
+
+def test_mktmoves_winmsg():
+    """4.3 player windows: the closed-window message (mkthook.WIN_MSG) in the 4 exe languages - every character in the
+    menu fonts (complist.FONT, '%a' the manager's name as the game's own lines), two lines of at most 51 characters
+    (mkt_win_s' 52-B rows), each no wider (complist.px) than the widest line of the game's own chairman messages
+    (clubMessagesTable, read through its fixups) in that exe"""
+    import complist
+    import mkthook
+    from lepatch import LEPatch
+    out = []
+    for lang, exe in (('it', 'ITALIAN'), ('en', 'ENGLISH'), ('fr', 'FRENCH'), ('de', 'GERMAN')):
+        p = LEPatch(os.path.join(M.ORIG, exe + '.EXE'))
+        ms = mkthook.win_sites(p)['msg']
+        lines = []
+        for k in range(40):                             # (the table: dd line pointers, each with an obj2 fixup)
+            try:
+                tobj, toff = p.target(2, ms + 4 * k)
+            except Exception:
+                break
+            d2 = p.le.obj_bytes(tobj)
+            lines.append(bytes(d2[toff:d2.index(b'\0', toff)]).decode('latin-1').rstrip('*'))
+        assert len(lines) >= 6, (lang, len(lines))
+        wmax = max(complist.px(t) for t in lines)
+        for t in mkthook.WIN_MSG[lang]:
+            assert len(t) <= 51 and not complist.font_odd(t.replace('%a', 'A')), (lang, t, complist.font_odd(t))
+            assert complist.px(t) <= wmax, (lang, t, complist.px(t), wmax)
+        out.append(f'{lang} {max(complist.px(t) for t in mkthook.WIN_MSG[lang])}/{wmax} px ({len(lines)} game lines)')
+    return True, ', '.join(out)

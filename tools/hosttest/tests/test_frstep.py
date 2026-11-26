@@ -60,6 +60,12 @@ static void cal(int first) {            /* the league from week first, every 2 w
     for (int i = 0; i < 20; i++, e += 8) { e[0] = 0; e[1] = (u8)(first + 2 * i); *(u16 *)(e + 2) = 8; e[6] = 1; }
 }
 static u8 *KO(void) { return GP_GST + O_KO; }
+static int fg_get(u32 n, u32 *gf, u32 *ga) {   /* (as the view reads FR_FG: 00 00 = '-') */
+    if (n >= 4 || !FR_FG[n]) return 0;
+    *gf = (FR_FG[n] ^ 0xFF) >> 4; *ga = (FR_FG[n] ^ 0xFF) & 15;
+    return 1;
+}
+
 static void play(int gf, int ga, int home) {   /* a friendly's match: gp_rec -> fr_leg, then decided */
     A1T = home ? GP_MGR : 0x0101; *(u16 *)FR_D1R = (u16)(home ? gf : ga); *(u16 *)(FR_D1R + 4) = (u16)(home ? ga : gf);
     fr_leg(); KO()[O_TW] = 0;
@@ -103,6 +109,10 @@ int main(int argc, char **argv) {
     u32 fl = FR_FLAGS(FR_ST);
     CHECK(FR_NPLAYED(FR_ST) == 4 && (fl >> 4 & 7) == 2 && (fl >> 7 & 7) == 1 && (fl >> 10 & 7) == 1, "wdl_2_1_1",
           "fl %x", fl);
+    { u32 g[4][2], kn = 0; int want[4][2] = {{2, 0}, {1, 1}, {0, 3}, {1, 0}};   /* 4.3 'FG': the 4 scores, ours first */
+      for (int k = 0; k < 4; k++) kn += (u32)fg_get((u32)k, &g[k][0], &g[k][1]) && g[k][0] == (u32)want[k][0] &&
+                                        g[k][1] == (u32)want[k][1];
+      CHECK(kn == 4, "fg_four_scores", "%u right", kn); }
     CHECK(fr_step() == 0 && !(FR_ST[1] & FR_OPEN) && nafter == 1 && nnext == 1, "closed_after4_chain",
           "open %d after %d next %d", FR_ST[1] & FR_OPEN, nafter, nnext);
     fr_step();
@@ -162,6 +172,26 @@ int main(int argc, char **argv) {
             "no_slice_closes", "r %u nko %d open %d trace %x next %d after %d", r, nko, FR_ST[1] & FR_OPEN, FR_TRACE,
             nnext - nn, nafter - na2); }
     FR_CWB = 0;
+    /* 4.3 'FG' (Motore's conditions 26/11): reset = all '-'; a real 0-0 reads back 0-0 (stored FF FF), the rest '-';
+       n >= 4 ignored; an old save (the engine zeroes the item) = all '-'; the season roll resets it */
+    { u32 a, b, d = 0; fg_reset(); for (int k = 0; k < 4; k++) d += (u32)fg_get((u32)k, &a, &b);
+      CHECK(d == 0, "fg_reset_all_dash", "%u known", d);
+      fg_put(1, 0, 0); fg_put(4, 3, 3); fg_put(9, 1, 1); d = 0;
+      for (int k = 0; k < 4; k++) if (k != 1) d += (u32)fg_get((u32)k, &a, &b);
+      int z = fg_get(1, &a, &b);
+      CHECK(z && a == 0 && b == 0 && d == 0 && FR_FG[1] == 0xFF, "fg_zero_zero",
+            "z %d %u-%u others %u", z, a, b, d);
+      memset(FR_FG, 0, 4); d = 0; for (int k = 0; k < 4; k++) d += (u32)fg_get((u32)k, &a, &b);
+      CHECK(d == 0, "fg_old_save_dash", "%u known", d);
+      fg_put(0, 2, 1); GP_SEAS = FR_SEASON = 20; fr_season(GP_MGR); d = 0;
+      for (int k = 0; k < 4; k++) d += (u32)fg_get((u32)k, &a, &b);
+      CHECK(d == 0, "fg_season_roll", "%u known", d);
+      { static const u32 cs[3][4] = {{15, 14, 14, 13}, {20, 3, 14, 0}, {16, 16, 14, 14}}; u32 ok = 0;   /* (4 B: over 14,
+        both down - the outcome kept; MC 26/11) */
+        for (int i = 0; i < 3; i++) { fg_put(2, cs[i][0], cs[i][1]); ok += fg_get(2, &a, &b) && a == cs[i][2] && b == cs[i][3]; }
+        FR_FG[3] = 0; ok += !fg_get(3, &a, &b);                     /* 00 = '-' */
+        FR_FG[3] = 0xFF; ok += fg_get(3, &a, &b) && !a && !b;       /* FF = a real 0-0 */
+        CHECK(ok == 5, "fg_cap_14", "%u of 5", ok); } }
     printf("fails %d\n", fails);
     return fails != 0;
 }
@@ -186,7 +216,7 @@ def test_frstep():
     r = subprocess.run([exe, dat], capture_output=True, text=True)
     bad = [x for x in r.stdout.split('\n') if x.startswith('FAIL')]
     ok = [x for x in r.stdout.split('\n') if x.startswith('ok ')]
-    return r.returncode == 0 and not bad and len(ok) >= 23, '; '.join(bad) if bad else f'{len(ok)} checks PASS'
+    return r.returncode == 0 and not bad and len(ok) >= 28, '; '.join(bad) if bad else f'{len(ok)} checks PASS'
 
 
 

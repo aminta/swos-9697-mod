@@ -71,6 +71,9 @@ extern const u16 FR_D6C4E;              /* the season's expected gates of slots 
 
 /* G = cseg_3CB08 with A1 = A2 = careerTeam (the league gate formula, both sides the career club's wage bill: the
    second term reads D0's low word, as the game) -> fi_gate's D7 << 4 */
+void fg_reset(void);                    /* 4.3 'FG' (below, with FR_SV) */
+void fg_put(u32 n, u32 gf, u32 ga);
+
 static u32 fr_g(void) {
     u32 v = FR_D6BA2, d = FR_D6C4E;
     u32 d7 = v / 4000 * 10000 + (v & 0xFFFF) / 4000 * 2000;
@@ -132,6 +135,7 @@ void fr_season(u32 self) {              /* InitializeNewSeason's tail: self = th
     u32 lvl = FR_FLAGS(FR_ST) & FR_LEVEL_MASK;
     FR_ST[0] = (u8)season; FR_ST[1] = 0;
     for (int k = 0; k < 4; k++) *(u16 *)(FR_ST + 2 + 2 * k) = FR_NONE;
+    fg_reset();                         /* 4.3 (Convergence): the four scores unknown */
     FR_ST[10] = 0; FR_ST[11] = (u8)(lvl >> 8);
     /* a native slot-4 contest this season (play-offs, NSL...: Friendlies 96-97 16/11): only with an FR_AFTER4 to
        reinstall it after the 4th friendly; else no friendlies (no FR_OPEN), the native one keeps slot 4 */
@@ -229,6 +233,26 @@ u32 fr_row(const u8 *row) {             /* GP_PROW (gphooks): ours, else the nex
    again (ko_one + the install), as at its turn. A save without 'FS' (4.1) loads FR_SV zeroed: no friendlies. */
 FR_DATA u8 FR_SV[FR_SZ];
 
+/* 4.3 (Convergence; Enzo 25/11, MC design A 26/11, Motore ok): the four friendlies' scores for the view (frview.py),
+   saved as 'FG' in every world: FR_FG[k] = friendly k's goals for (high nibble) / against (low nibble), ours first,
+   over 14 both shifted down by (max - 14), floor 0, so the outcome stays (15-14 -> 14-13, 20-3 -> 14-0, 16-16 ->
+   14-14; MC 26/11), stored XOR FFh so the 00 a save without the item loads (the engine
+   zeroes it) and fg_reset's 00 read 15 / 15 = 'unknown' = '-'; a real 0-0 is FF. The view (frview.py) reads FR_FG
+   itself: 00 = '-', else gf = ([k] ^ FFh) >> 4, ga = ([k] ^ FFh) & 15. (4 B: MC 26/11, the big cache's save room) */
+FR_DATA u8 FR_FG[4];
+
+void fg_reset(void) {
+    for (int i = 0; i < 4; i++) FR_FG[i] = 0;
+}
+
+void fg_put(u32 n, u32 gf, u32 ga) {   /* (n from FR_ST: clamped; goals < 255 - a match's score) */
+    if (n >= 4) return;
+    u32 m = gf > ga ? gf : ga, s = m > 14 ? m - 14 : 0;   /* (over 14: both down, the outcome kept) */
+    gf = gf > s ? gf - s : 0;
+    ga = ga > s ? ga - s : 0;
+    FR_FG[n] = (u8)~(gf << 4 | ga);
+}
+
 void fr_presave(void) {                 /* engine before_save */
     for (int i = 0; i < FR_SZ; i++) FR_SV[i] = FR_ST[i];
 }
@@ -257,6 +281,7 @@ void fr_leg(void) {                     /* gp_rec, every match of ours */
         u16 d1 = *(const u16 *)FR_D1R, d2 = *(const u16 *)(FR_D1R + 4);
         int mh = *(const u16 *)FR_A1R == GP_MGR;
         u32 n = FR_NPLAYED(FR_ST);
+        fg_put(n, mh ? d1 : d2, mh ? d2 : d1);   /* 4.3 (Convergence): the score for the friendlies' view */
         if (n < 4) fr_result(FR_ST, n, mh ? d1 : d2, mh ? d2 : d1);
         FR_TRACE_SET(0x30 | n);
     }

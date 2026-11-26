@@ -845,8 +845,8 @@ tp_ensure:
     pop eax
     ret
 
-; ---- the 9 pick entries (4 + slot): fire = the next starter of the lineup (places 0..10; the keeper only for penalties;
-;      not one already in this role's list), after place 10 none ('-': the original slot), then from the top
+; ---- the 9 pick entries (4 + slot): fire = the next starter of the lineup (places 1..10, never the keeper - (A)
+;      takes ordinals 2..11 only, MC 26/11; not one already in this role's list), after place 10 none ('-': the original slot), then from the top
 %assign i 0
 %rep 9
 tp_p %+ i: mov al, i
@@ -881,11 +881,9 @@ tp_pick:
     xor edx, edx
 .q1:cmp edx, 11
     je .none
-    test edx, edx
-    jnz .q2
-    cmp ebx, 3                          ; (the keeper: penalties only)
-    jne .qn
-.q2:movzx eax, byte [esi + 60 + edx]
+    test edx, edx                       ; (the keeper: never - (A) takes ordinals 2..11 only; MC 26/11)
+    jz .qn
+    movzx eax, byte [esi + 60 + edx]
     cmp eax, 16
     jae .qn
     inc eax

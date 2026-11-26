@@ -14697,6 +14697,12 @@ def takers_button():
             scr = walk(s, 4, 2)                         # fire on the first free-kick pick: the next starter
             check(scr.entries[4][1] != before, f'pick 4 unchanged {before!r}', errs)
             notes.append(f'pick 4: {before!r} -> {scr.entries[4][1]!r}')
+            pens = [scr.entries[7][1]]                  # (MC 26/11: the keeper never offered - penalties included:
+            for _ in range(12):                         #  the first penalty pick cycled through every starter)
+                pens.append(walk(s, 7, 2).entries[7][1])
+            gk = [x for x in pens if re.match(r'\d\. 1 ', x)]
+            check(not gk and len(set(pens)) <= 11, f'penalty pick cycle offers the keeper (shirt 1): {gk} / {pens}', errs)
+            notes.append(f'penalty cycle: {pens}')
             scr = walk(s, 14, 2)                        # AUTOMATICO
             s.shot('takers_page_auto')
             notes.append('auto: ' + ' | '.join(scr.entries[i][1] for i in range(4, 13)))

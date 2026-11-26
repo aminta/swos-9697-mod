@@ -143,6 +143,74 @@ def find_ctl(p):
     return m[0].start() + 13, dict(A3_O=a3, BOOP=m[0].group(1)[0])
 
 
+
+def find_bench(p):
+    """4.3 takers (B) + (C), the CHI TIRA? window = the game's own bench line-up list (g_subsState 4, the list before
+    the formation menu: DrawSubstitutesMenu, the keeper row never reached by the cursor). Sites (obj1, each pattern
+    unique in the 8 exes, the original bytes - obj_bytes):
+    - OPEN: BenchCheckControls @@set_bench_variables' `mov benchWriteOnly02, 35` (9 B) before its jmp - the bench entered;
+    - MPH: MarkPlayersMenuHandler's `mov eax, benchTeamGame` (5 B) - the list's controls (state 4);
+    - TTL: DrawSubstitutesMenuEntry's `mov A0, offset aFormation` (10 B) - the list's first row (the title);
+    - ESC: MainKeysCheck's `cmp word ptr D0, 1` (8 B) - ESC while the window is open shuts it (not the match).
+    And the obj2 variables + the obj1 routines the window calls (LeaveSubsMenu, SubsBenchOff,
+    UpdateSubstitutePlayerIndices, UpdatePlayerToBeSubstitutedPosition)."""
+    d = bytes(p.le.obj_bytes(1))
+
+    def t(o):
+        try:
+            return p.target(1, o)
+        except AssertionError:
+            return None
+
+    def one(pat, what, ok=lambda o: True):
+        m = [x.start() for x in re.finditer(pat, d, re.S) if ok(x.start())]
+        assert len(m) == 1, ('takers B/C: ' + what, [hex(x) for x in m])
+        return m[0]
+    rel = lambda j: j + 4 + struct.unpack_from('<i', d, j)[0]
+    w = rb'\x66\xc7\x05....'
+    o = one(rb'\xa1....\xa3....' + w + rb'\xff\xff' + w + rb'\x00\x00' + w + rb'\x00\x00' + w + rb'\x01\x00' + w + rb'\x01\x00'
+            + w + rb'\x1e\x00' + w + rb'\x0f\x00', '@@init_bench_vars')
+    g = dict(A0=t(o + 1), BTG=t(o + 6), POS=t(o + 13), SST=t(o + 22), INS=t(o + 58))
+    q = one(w + rb'\x27\x00' + w + rb'\x1a\x00' + w + rb'\x23\x00\xe9', '@@set_bench_variables tail')
+    g['BWO2'] = t(q + 21)
+    f = one(w + rb'\xff\xff' + w + rb'\x04\x00' + w + rb'\x01\x00' + w + rb'\x01\x00' + w + rb'\xff\xff' + w + rb'\xff\xff',
+            '@@go_to_formation_menu')
+    assert t(f + 12) == g['SST'] and t(f + 48) == g['POS'], 'takers B/C: @@go_to_formation_menu vars'
+    g['SEL'], g['ORD'] = t(f + 3), t(f + 39)
+    mph = [j + 14 + struct.unpack_from('<i', d, j + 10)[0] for j in
+           (x.start() for x in re.finditer(rb'\x66\x83\x3d....\x04\x0f\x84', d, re.S)) if t(j + 3) == g['SST']]
+    mph = sorted({x for x in mph if d[x] == 0xA1 and t(x + 1) == g['BTG'] and d[x + 10:x + 12] == b'\xc7\x05'
+                  and d[x + 20:x + 22] == b'\x66\xa1' and t(x + 22) == g['POS']})
+    assert len(mph) == 1, ('takers B/C: MarkPlayersMenuHandler', mph)
+    u = one(rb'\x66\xa1....\x66\xa3....\x66\x83\x3d....\x02\x0f\x84....\x66\x83\x3d....\x06\x0f\x84....\x66\x83\x3d....\x04',
+            'UpdateSubstitutePlayerIndices')
+    sbo = rel(u + 22)
+    assert rel(u + 36) == sbo, 'takers B/C: SubsBenchOff'
+    k = one(w + rb'\x01\x00\xe8....\xe9', 'UpdatePlayerToBeSubstitutedPosition',
+            lambda x: u < x < u + 0x200 and t(x + 3) == g['ORD'])
+    upt = rel(k + 10)
+    lv = one(rb'\xe8....' + w + rb'\x01\x00' + w + rb'\x37\x00' + w + rb'\x01\x00\xe8....' + w + rb'\x00\x00' + w + rb'\x00\x00'
+             + w + rb'\x00\x00', 'LeaveSubsMenu')
+    assert t(lv + 58) == g['INS'], 'takers B/C: LeaveSubsMenu'
+    g['B1'], g['B2'] = t(lv + 40), t(lv + 49)
+    sf = one(rb'\xa0....\x0a\xc0\x74.\x66\xa1....\x66\xa3....\x66\x83\x05....\x01\x66\xa1....\x66\xa3', 'subsFire')
+    g['SFIRE'], g['SFT'] = t(sf + 1), t(sf + 11)
+    a = one(rb'\x66\x83\x3d....\x04\x0f\x85....\x66\x83\x3d....\xff\x0f\x85....\xc7\x05........', 'aFormation',
+            lambda x: t(x + 3) == g['SST'] and t(x + 30) == g['A0'])
+    g['AFORM'] = t(a + 34)
+    import difficulty as df
+    d0 = df.SYMS['D0_']
+    e = one(rb'\x66\x83\x3d....\x01\x0f\x85....\x66\xa1....\x66\x0b\xc0\x0f\x85....\x66\xa1(....)\x66\x0b\xc0\x0f\x84....'
+            rb'\x66\xc7\x05\1\x00\x00', 'MainKeysCheck ESC', lambda x: t(x + 3) == d0)
+    assert g['A0'] == (2, d0[1] + 32) and all(v and v[0] == 2 for v in g.values()), g
+    sites = dict(OPEN=(q + 18, 9), MPH=(mph[0], 5), TTL=(a + 28, 10), ESC=(e, 8))
+    for n, (at, ln) in sites.items():           # (another module's hook there first: refuse)
+        assert p.get(1, at, ln) == d[at:at + ln], ('takers B/C: site already patched', n, hex(at))
+    c = {n + '_O': v[1] for n, v in g.items()}
+    c.update(LEAVE=lv, SBO=sbo, UPD=u, UPT=upt, **{n + '_RET': at + 5 for n, (at, ln) in sites.items()})
+    return sites, c
+
+
 ASM = r"""
     jmp tk_kick                         ; (TAKERS_AT + 0: setpieces' sp_set calls it at every kick-off)
 align 4
@@ -548,6 +616,7 @@ tk_ctl:
 .n: pop ebp
     sub ebp, .n - TKB
     mov ecx, [dword ebp + SPB - TKB]
+    call tk_tick                        ; (4.3 B / C: the window's per-pass upkeep)
     mov esi, [ecx + A6_O]
     mov ax, [esi + BOOP]
     test ax, ax
@@ -1070,6 +1139,310 @@ tk_load:
 """
 
 
+ASM_BC = r"""
+; ---- 4.3 (B) + (C): CHI TIRA? - the bench key while the human team waits on its own set piece (gameState 4..14 but
+;      13, the kicking team = the bench team, takers on: tk_gate) opens the game's own bench line-up list (g_subsState 4:
+;      DrawSubstitutesMenu, its first row = the title TK_WTXT) instead of the bench; the game stands still as for the
+;      bench (controls, CPU, clock). Up / down = the game's own cursor (outfielders: the keeper row is never reached);
+;      fire on a player = he takes it: (C) a match - THIS kick only (the role's 3 picks kept aside in TK_OSV, written
+;      back by tk_tick once the ball is in play), (B) a practice - from now on (TK_PRNEXT, written again after a
+;      kick-off's refill). Fire on the title = the game's bench (substitutions / formation); left / right, the bench
+;      key or ESC = shut, nothing changed.
+align 4
+TK_O1: dd 0                             ; obj1's base (from the hook's return address)
+TK_WT: dd 0                             ; the window's team (TeamGeneralInfo)
+TK_WG: dd 0                             ; its in-match team (inGameTeamPtr): TK_SIDE's key
+TK_WIN: db 0                            ; 1 = the window open
+TK_WSEL: db 0FFh                        ; the cursor: in-match player index (ordinal - 1), 0FFh = the title row
+TK_ONE: db 0FFh                         ; (C) this kick's taker (file index), 0FFh none
+TK_PRNEXT: db 0FFh                      ; (B) the practice's taker (file index), 0FFh none
+TK_WI: db 0                             ; TK_TAB index of the window's role (side * 9 + role * 3)
+TK_WR: db 0                             ; its role
+TK_ESC: db 0                            ; (ESC seen while open: tk_esc)
+TK_OSI: db 0                            ; (C) the kept picks' TK_TAB index
+TK_OSV: db 0, 0, 0                      ; (C) the kept picks
+TK_WTXT: times TW_LEN db 0              ; the title shown
+TK_WTX: @TWX@                           ; the 3 titles (free kick / penalty / corner), TW_LEN each
+
+; ---- OPEN: BenchCheckControls' `mov benchWriteOnly02, 35` (the bench entered, A6 = the team that asked)
+tk_bopen:
+    pushad
+    call .n
+.n: pop ebp
+    sub ebp, .n - TKB
+    mov ecx, [dword ebp + SPB - TKB]
+    mov word [ecx + BWO2_O], 35
+    mov eax, [esp + 32]
+    sub eax, OPEN_RET
+    mov [ebp + TK_O1 - TKB], eax
+    mov byte [ebp + TK_WIN - TKB], 0
+    call tk_gate
+    jz .x
+    mov esi, [ecx + A6_O]
+    cmp esi, [ecx + LTP_O]              ; (its own set piece)
+    jne .x
+    movzx ebx, word [ecx + GS_O]
+    sub ebx, 4
+    cmp ebx, 10
+    ja .x
+    movzx edx, byte [ebp + TK_NEAR - TKB + ebx]
+    test edx, edx
+    jz .x                               ; (ST_FOUL: no taker)
+    movzx ebx, byte [ebp + TK_ROLE - TKB + ebx]
+    mov edi, [esi + IGT]
+    xor eax, eax
+    cmp edi, [ebp + TK_SIDE - TKB]
+    je .sd
+    inc eax
+    cmp edi, [ebp + TK_SIDE + 4 - TKB]
+    je .sd
+    call tk_fill                        ; (the team's first set piece: its side now)
+    test eax, eax
+    js .x
+.sd:mov [ebp + TK_WT - TKB], esi
+    mov [ebp + TK_WG - TKB], edi
+    imul eax, eax, 9
+    lea eax, [eax + ebx * 2]
+    add eax, ebx
+    mov [ebp + TK_WI - TKB], al
+    mov [ebp + TK_WR - TKB], bl
+    imul ebx, ebx, TW_LEN
+    xor eax, eax
+.t: mov al, [ebp + TK_WTX - TKB + ebx]
+    mov [ebp + TK_WTXT - TKB + eax], al
+    inc ebx
+    inc eax
+    cmp eax, TW_LEN
+    jb .t
+    mov word [ecx + SST_O], 4           ; the list (FirePressedInSubsMenu's coach row, without its formation row)
+    mov word [ecx + SEL_O], -1
+    mov byte [ebp + TK_WIN - TKB], 1
+    mov byte [ebp + TK_ESC - TKB], 0
+    cmp esi, [ebp + TK_CTT - TKB]       ; the cursor on today's taker: tk_ord's T, else the original slot N
+    jne .c0
+    movzx eax, byte [ebp + TK_CT - TKB]
+    test eax, eax
+    jz .c0
+    mov edx, eax
+.c0:dec edx
+    mov ebx, 1
+.c: mov [ecx + ORD_O], bx
+    call tk_upt
+    cmp [ecx + POS_O], dx
+    je .cx
+    inc ebx
+    cmp ebx, 11
+    jb .c
+    mov word [ecx + ORD_O], 1
+    call tk_upt
+.cx:call tk_wsel
+.x: popad
+    ret
+
+tk_upt:                                 ; UpdatePlayerToBeSubstitutedPosition (ORD -> POS); every register kept
+    pushad
+    mov eax, [ebp + TK_O1 - TKB]
+    add eax, UPT
+    call eax
+    popad
+    ret
+
+tk_wsel:                                ; TK_WSEL = the cursor's player index (0FFh on the title)
+    push eax
+    mov ax, [ecx + POS_O]
+    cmp word [ecx + ORD_O], 0
+    jge .s
+    mov al, 0FFh
+.s: mov [ebp + TK_WSEL - TKB], al
+    pop eax
+    ret
+
+; ---- MPH: MarkPlayersMenuHandler's `mov eax, benchTeamGame`; the window open: its controls instead of the game's
+tk_mph:
+    push ebp
+    push ecx
+    call .n
+.n: pop ebp
+    sub ebp, .n - TKB
+    mov ecx, [dword ebp + SPB - TKB]
+    cmp byte [ebp + TK_WIN - TKB], 0
+    jne .w
+    mov eax, [ecx + BTG_O]
+    pop ecx
+    pop ebp
+    ret
+.w: pushad
+    mov eax, [esp + 40]
+    sub eax, MPH_RET
+    mov [ebp + TK_O1 - TKB], eax
+    call tk_wact
+    popad
+    pop ecx
+    pop ebp
+    add esp, 4                          ; (back to MarkPlayersMenuHandler's caller)
+    ret
+
+tk_wact:
+    mov ax, [ecx + B1_O]
+    or ax, [ecx + B2_O]
+    jnz .cl                             ; (the bench key again)
+    cmp byte [ebp + TK_ESC - TKB], 0
+    jne .cl
+    cmp byte [ecx + SFIRE_O], 0
+    je .mv
+    cmp word [ecx + SFT_O], 1           ; (the press, once)
+    jne .r
+    cmp word [ecx + ORD_O], 0
+    jl .bn
+    movzx eax, word [ecx + POS_O]
+    cmp eax, 10
+    ja .r
+    mov edx, [ebp + TK_WT - TKB]
+    mov edx, [edx + SPRT]
+    mov edx, [edx + eax * 4]
+    cmp word [edx + SENT], 0
+    jne .r                              ; (sent off)
+    imul eax, eax, 61
+    add eax, [ecx + BTG_O]
+    mov al, [eax + 43]                  ; PlayerInfo.playerIndex: the file index
+    movzx edx, byte [ebp + TK_WI - TKB]
+    lea edx, [ebp + TK_TAB - TKB + edx]
+    cmp word [ecx + TRG_O], 0
+    jne .pr
+    cmp byte [ebp + TK_ONE - TKB], 0FFh ; (C) the list aside once (a second window in this break keeps it)
+    jne .on
+    mov bx, [edx]
+    mov [ebp + TK_OSV - TKB], bx
+    mov bl, [edx + 2]
+    mov [ebp + TK_OSV + 2 - TKB], bl
+    mov bl, [ebp + TK_WI - TKB]
+    mov [ebp + TK_OSI - TKB], bl
+.on:mov [ebp + TK_ONE - TKB], al
+    jmp .set
+.pr:mov [ebp + TK_PRNEXT - TKB], al     ; (B)
+.set:
+    mov [edx], al
+    mov word [edx + 1], 0FFFFh
+.cl:mov byte [ebp + TK_WIN - TKB], 0
+    mov eax, LEAVE
+    jmp .o1
+.bn:mov byte [ebp + TK_WIN - TKB], 0    ; (the title: the game's bench)
+    mov eax, SBO
+.o1:add eax, [ebp + TK_O1 - TKB]
+    call eax
+    ret
+.mv:mov eax, [ebp + TK_O1 - TKB]
+    add eax, UPD
+    call eax
+    call .m                             ; (ebp, ecx again: the game's code)
+.m: pop ebp
+    sub ebp, .m - TKB
+    mov ecx, [dword ebp + SPB - TKB]
+    cmp word [ecx + SST_O], 4
+    jne .cl                             ; (left / right: SubsBenchOff - shut, nothing changed)
+.r: call tk_wsel
+    ret
+
+; ---- TTL: DrawSubstitutesMenuEntry's `mov A0, offset aFormation`: the window's title instead
+tk_ttl:
+    push ebp
+    push ecx
+    push eax
+    call .n
+.n: pop ebp
+    sub ebp, .n - TKB
+    mov ecx, [dword ebp + SPB - TKB]
+    lea eax, [ecx + AFORM_O]
+    cmp byte [ebp + TK_WIN - TKB], 0
+    je .s
+    lea eax, [ebp + TK_WTXT - TKB]
+.s: mov [ecx + A0_O], eax
+    pop eax
+    pop ecx
+    pop ebp
+    ret
+
+; ---- ESC: MainKeysCheck's `cmp word ptr D0, 1`; ESC with the window open = shut it (tk_wact), not the match's ESC
+tk_esc:
+    push ebp
+    push ecx
+    call .n
+.n: pop ebp
+    sub ebp, .n - TKB
+    mov ecx, [dword ebp + SPB - TKB]
+    cmp byte [ebp + TK_WIN - TKB], 0
+    je .o
+    cmp word [ecx + D0_O], 1
+    jne .o
+    mov byte [ebp + TK_ESC - TKB], 1
+    test esp, esp                       ; (ZF clear: "not ESC")
+    jmp .x
+.o: cmp word [ecx + D0_O], 1
+.x: pop ecx
+    pop ebp
+    ret
+
+; ---- from tk_ctl (each UpdateControlledPlayer pass): ebp = TKB, ecx = obj2; every register kept, flags not
+tk_tick:
+    push eax
+    push edx
+    cmp word [ecx + INS_O], 0
+    jne .a
+    mov byte [ebp + TK_WIN - TKB], 0    ; (the bench left another way: no window)
+.a: cmp word [ecx + TRG_O], 0
+    jne .p
+    mov byte [ebp + TK_PRNEXT - TKB], 0FFh
+    cmp byte [ebp + TK_ONE - TKB], 0FFh
+    je .x
+    cmp word [ecx + GSP_O], 100         ; (C) the kick taken (live play): the list back
+    jne .x
+    movzx edx, byte [ebp + TK_OSI - TKB]
+    mov ax, [ebp + TK_OSV - TKB]
+    mov [ebp + TK_TAB - TKB + edx], ax
+    mov al, [ebp + TK_OSV + 2 - TKB]
+    mov [ebp + TK_TAB - TKB + edx + 2], al
+    mov byte [ebp + TK_ONE - TKB], 0FFh
+    jmp .x
+.p: mov al, [ebp + TK_PRNEXT - TKB]     ; (B) the pick, on the team's side (a kick-off refills TK_TAB)
+    cmp al, 0FFh
+    je .x
+    mov edx, [ebp + TK_WG - TKB]
+    cmp edx, [ebp + TK_SIDE - TKB]
+    mov edx, 0
+    je .ps
+    mov edx, [ebp + TK_WG - TKB]
+    cmp edx, [ebp + TK_SIDE + 4 - TKB]
+    jne .x
+    mov edx, 9
+.ps:push eax
+    movzx eax, byte [ebp + TK_WR - TKB]
+    lea edx, [edx + eax * 2]
+    add edx, eax
+    pop eax
+    mov [ebp + TK_TAB - TKB + edx], al
+    mov word [ebp + TK_TAB - TKB + edx + 1], 0FFFFh
+.x: pop edx
+    pop eax
+    ret
+"""
+TW_LEN = 24
+TW_TEXTS = {        # the CHI TIRA? window's title (the list's first row, 124 px box: the small font, <= 116 px)
+    'it': dict(fk='PUNIZIONE: CHI TIRA?', pen='RIGORE: CHI TIRA?', cor='ANGOLO: CHI TIRA?'),
+    'en': dict(fk='FREE KICK: WHO TAKES?', pen='PENALTY: WHO TAKES?', cor='CORNER: WHO TAKES?'),
+    'fr': dict(fk='COUP FRANC: QUI TIRE?', pen='PENALTY: QUI TIRE?', cor='CORNER: QUI TIRE?'),
+    'de': dict(fk='FREISTOSS: SCHUETZE?', pen='ELFMETER: SCHUETZE?', cor='ECKE: SCHUETZE?')}
+
+
+def tw_src(lang):
+    import complist
+    out = []
+    for k in ROLES:
+        t = TW_TEXTS[lang][k]
+        assert len(t) < TW_LEN and sum(complist.SMALL_W.get(c, 6) for c in t) <= 116, ('takers: window title', t)
+        out.append(t.encode('latin-1').ljust(TW_LEN, b'\0'))
+    return 'db ' + ', '.join(map(str, b''.join(out)))
+
+
 TP_TEXTS = {        # the TIRATORI page (Davide's mockup A2), per exe language
     'it': dict(title='TIRATORI - ', fk='PUNIZIONI', pen='RIGORI', cor='ANGOLI', info='TIRA IL PRIMO IN CAMPO DELLA LISTA',
                auto='AUTOMATICO (MIGLIOR TIRO)', back='INDIETRO'),
@@ -1187,8 +1560,11 @@ def patch(p, lang):
                 TP_LBN=(0, TP_LBN), TP_MAXW=(0, TP_COL[0][1] - 8))
     tpl = kt['tpl']
     assert len(tpl) == 0x70
+    bsites, bc = find_bench(p)                          # (4.3 B / C: the CHI TIRA? window's sites)
+    usym.update({n: (0, v) for n, v in bc.items()}, TW_LEN=(0, TW_LEN), GSP_O=(0, df.SYMS['GSPL'][1]))
     usrc = (ASM_UI.replace('@TPW@', tp_widths()).replace('@TKTPL@', 'db ' + ', '.join(map(str, tpl)))
-            .replace('@TKT69@', 'db ' + ', '.join(map(str, kitcolors.TK_TEXTS[lang] + b'\0'))) + tp_menu(lang))
+            .replace('@TKT69@', 'db ' + ', '.join(map(str, kitcolors.TK_TEXTS[lang] + b'\0'))) + tp_menu(lang)
+            + ASM_BC.replace('@TWX@', tw_src(lang)))
     ucode, ufix, urel = nasmcave.assemble_obj(usrc, uat, usym, 4)
     assert not ufix and not urel, ('TKUI: no fixups', ufix, urel)
     uleft = swreg.TKUI_END - uat - len(ucode)
@@ -1207,12 +1583,16 @@ def patch(p, lang):
     UNP.update(us, tk_unp=ulab['tk_unp'], used=len(ucode), left=uleft)
     lab = {**lab, **{n: v for n, v in nasmcave.labels(usrc, uat, usym).items() if n not in lab}}
     df._hook(p, csite, 10, 10, lab['tk_ctl'])
+    SITES.clear()
+    for n, fn in (('OPEN', 'tk_bopen'), ('MPH', 'tk_mph'), ('TTL', 'tk_ttl'), ('ESC', 'tk_esc')):
+        bat, ln = bsites[n]
+        df._hook(p, bat, ln, ln, lab[fn])
+        SITES[n] = bat
     import engine
     engine.ITEM_AT['TK'] = (4, lab['TK_SV'])
     engine.CALL_AT['tk_save'] = (4, lab['tk_save'])
     LABELS.clear()
     LABELS.update({k: v for k, v in lab.items() if '.' not in k})
-    SITES.clear()
     SITES['ORD'] = site
     SITES['CTL'] = csite
     print(f'exe: takers (TK_W {test_start()}): code obj4+{at:#x} ({len(code)} B, {left} B left), TKUI obj4+{uat:#x} '

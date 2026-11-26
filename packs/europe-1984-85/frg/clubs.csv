@@ -2,7 +2,7 @@ key,name,coach,country,file,division,tactic,kit1,kit2,lineup,source
 vfbstuttgart,VFB STUTTGART,,FRG,league,0,4,0 1 1 1 1,0 4 4 4 4,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,VfB Stuttgart
 hamburg,HAMBURG,Ernst Happel,FRG,league,0,4,0 1 1 4 5,1 1 5 2 5,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Hamburger SV
 bmgladbach,B. M'GLADBACH,Jupp Heynckes,FRG,league,0,4,0 5 5 2 5,0 1 1 5 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Borussia M'gladbach
-bayernmunchen,BAYERN MUNCHEN,Udo Lattek,FRG,league,0,4,2 4 5 5 1,0 1 1 1 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,FC Bayern München
+bayernmunchen,BAYERN MUNCHEN,Udo Lattek,FRG,league,0,4,0 4 4 4 4,0 1 1 1 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,FC Bayern München
 werderbremen,WERDER BREMEN,Otto Rehhagel,FRG,league,0,4,0 1 1 8 1,0 5 5 5 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,SV Werder Bremen
 1fckoln,KOLN,Hannes Löhr,FRG,league,0,4,0 9 9 7 9,0 1 1 1 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,1.FC Köln
 bayerleverkusen,BAYER LEVERKUSEN,Dettmar Cramer,FRG,league,0,4,0 4 4 4 4,0 1 1 1 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Bayer 04 Leverkusen

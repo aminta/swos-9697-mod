@@ -2283,9 +2283,12 @@ def patch(p, lang):
         #  when AIL says the last one stopped - audio time, not frames: muted in trace builds, 13/11 hunt)            # (lastGameTick: pinned with currentGameTick, 13/11 hunt)
         gt = [m.start() for m in re.finditer(rb'\xa1....\xa3....\xa1....\xa3', d[s['KICK'] - 0x600:s['KICK']], re.S)]
         gt = [s['KICK'] - 0x600 + o for o in gt]
-        gt = [o for o in gt if p.target(1, o + 1) == sym['A1_'] and p.target(1, o + 11) == sym['A2_']]
+        import lp36                                     # (world builds: lp36 hooks `mov eax, [A1]; mov [gameTeam1], eax`
+        lpg = lp36.LABELS.get('GAMET1')                 #  - its +1 / +6 fixups removed, d = the original bytes - and
+        gt = [o for o in gt if _t(p, o + 11) == sym['A2_'] and (_t(p, o + 1) == sym['A1_'] or   # keeps gameTeam1 in
+              lpg and p.get(1, o, 1) == b'\xe8' and _t(p, o + 1) is None)]                       # its GAMET1)
         assert len(gt) == 1, ('gameTeam1 / gameTeam2', gt)
-        sym['GT1'], sym['GT2'] = p.target(1, gt[0] + 6), p.target(1, gt[0] + 16)
+        sym['GT1'], sym['GT2'] = _t(p, gt[0] + 6) or lpg, p.target(1, gt[0] + 16)
         bs = [m.start() for m in re.finditer(rb'\xc7\x05', d[s['PS'] + 10:s['PS'] + 0x80])]
         bs = [s['PS'] + 10 + o for o in bs if _t(p, s['PS'] + 12 + o) == sym['A1_']]
         assert bs, 'mov A1, offset ballSprite'

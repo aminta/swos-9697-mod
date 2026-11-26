@@ -75,7 +75,23 @@ HEADERS_V = {'it': ('NORMALI', 'DOPPIO TOCCO'), 'en': ('NORMAL', 'DOUBLE TAP'), 
 OPENER = {'it': 'ALTRE OPZIONI', 'en': 'MORE OPTIONS', 'fr': 'AUTRES OPTIONS', 'de': 'MEHR OPTIONEN'}
 OPENER_V = {'it': 'APRI', 'en': 'OPEN', 'fr': 'OUVRIR', 'de': 'OEFFNEN'}
 TITLE2 = OPENER                         # (page 2's title = the opener's label)
+# 4.3 CPU PLAYING STYLES (Davide 24/11: page 2's row, NO / PER CLUB / each style forced; styles.py): value 0 = NO (the default)
+STYLE_L = {'it': 'STILE AVVERSARI', 'en': 'OPPONENT STYLE', 'fr': 'STYLE ADVERSE', 'de': 'GEGNERSTIL'}
+STYLE_V = {'it': ('NO', 'PER CLUB', 'LANCIO LUNGO', 'PRESSING ALTO', 'CONTROPIEDE', 'FISICO', 'TIRO DA FUORI', 'COSTRUZIONE'),
+           'en': ('NO', 'BY CLUB', 'LONG BALL', 'HIGH PRESS', 'COUNTER', 'PHYSICAL', 'LONG SHOTS', 'POSSESSION'),
+           'fr': ('NON', 'PAR CLUB', 'JEU LONG', 'PRESSING HAUT', 'CONTRE', 'PHYSIQUE', 'TIRS DE LOIN', 'CONSTRUCTION'),
+           'de': ('NEIN', 'NACH VEREIN', 'LANGE BAELLE', 'PRESSING', 'KONTER', 'KOERPERBETONT', 'FERNSCHUESSE', 'SPIELAUFBAU')}
+STYLE_NV = 8                            # (the row's values: 0 NO, 1 PER CLUB, 2.. = styles.NAMES[1..6] forced)
 ROLES = {'it': 'RUOLI', 'en': 'ROLES', 'fr': 'APTITUDES PAR POSTE', 'de': 'SPIELERTYPEN'}      # (Marco's position traits; fr / de: Regia's audit 19/11)
+
+class _Env:
+    """A row's present flag read from the environment when used (not at import: a build switch set after it, as STYLE=1)."""
+    def __init__(self, f):
+        self.f = f
+
+    def __bool__(self):
+        return bool(self.f())
+
 
 # the page's rows in order: (key, present, label, values, module whose mask hook reads GM_W at kick-off)
 ROWS = (
@@ -89,8 +105,9 @@ ROWS = (
     ('roles', not os.environ.get('GM_NOROLES'), ROLES, YESNO, 'traits'),   # (no mask hook: GP_RUOLI, see the module's text)
     ('keepers', os.environ.get('GKSK') == '1' and not os.environ.get('GM_NOROLES'), KEEPERS, KEEPERS_V, 'gkengine'),  # (GP_GKSK)
     ('headers', not os.environ.get('GM_NOROLES') and not os.environ.get('GM_NOHEAD'), HEADERS, HEADERS_V, 'hdtap'),  # (GP_HDTAP)
+    ('oppstyle', _Env(lambda: os.environ.get('STYLE') == '1' and not os.environ.get('GM_NOROLES')), STYLE_L, STYLE_V, 'styles'),  # (GM_S: styles' st_kick)
 )
-PAGE2 = ('headers', 'keepers')          # page 2's rows, in this order (4.3: a 9th row on page 1 does not fit; STILE AVVERSARI next)
+PAGE2 = ('headers', 'keepers', 'oppstyle')   # page 2's rows, in this order (4.3: a 9th row on page 1 does not fit)
 PAGE_MAX_ROWS = len(difficulty.DP_ROWS)  # the dribbling page's 8 rows: the same page code (title, rows, legend, PREDEFINITI / INDIETRO)
 
 
@@ -116,11 +133,12 @@ def page(lang, n=1):
 
 
 difficulty._font_guard(LABEL, VALUES, TITLE, YESNO, PRACTICE, LEG, TAKERS, TAKERS_V, ROLES, KEEPERS, KEEPERS_V, HEADERS, HEADERS_V,
-                       OPENER, OPENER_V)
+                       OPENER, OPENER_V, STYLE_L, STYLE_V)
 assert len(page('it')) <= PAGE_MAX_ROWS and len(present2()) <= PAGE_MAX_ROWS, 'gameplay: no room on a page (8 rows each)'
 assert len({r[0] for r in ROWS}) == len(ROWS)
 assert all(set(r[2]) == set(r[3]) == {'it', 'en', 'fr', 'de'} for r in ROWS), 'gameplay: a row misses a language'
 assert all(len(VALUES[k]) == 2 and VALUES[k][GM_PERSONALIZZATO] and VALUES[k][GM_ORIGINALE] for k in LABEL)
+assert all(len(v) == STYLE_NV for v in STYLE_V.values())
 
 
 def on():
@@ -175,6 +193,22 @@ GM_K_OFF, GP_GKSK_OFF = 0x23, 0x25      # KEEPERS: the row's word (0 BY PRICE / 
 GM_K_BIT = 0x80                         # (the save: bit 7 of the item's byte 4 = GM_U[2]; set = BY SKILLS, absolute; none = BY PRICE)
 
 
+GM_S_OFF = 0x29                         # STILE AVVERSARI (STYLE=1 builds): the row's word 0..7, which styles' st_kick reads (its own GM_CHK
+                                        #  gate gives ORIGINALE = NO: no GP byte, band room - MC 26/11 floor 256)
+GM_S_SHIFT = 4                          # (the save: bits 4..6 of the item's byte 2 = GM_U[0]; 0 = NO, absolute: an older save = NO)
+
+
+def oppstyle():
+    return any(r[0] == 'oppstyle' for r in present())
+
+
+def gm_style():
+    """(obj, offset) of GM_S, the row's word: 0 NO, 1 PER CLUB, 2..7 a style forced (the reader gates ORIGINALE itself)."""
+    import swreg
+    assert oppstyle(), 'gameplay: GM_S needs the STILE AVVERSARI row (STYLE=1)'
+    return 4, swreg.GAMEPLAY_AT + GM_S_OFF
+
+
 def gp_gksk():
     """(obj, offset) of GP_GKSK: 1 = KEEPERS BY SKILLS and GAMEPLAY PERSONALIZZATO, else 0 (as GP_RUOLI)."""
     import swreg
@@ -198,7 +232,8 @@ def _rows(sdf, ssp, scc, sgk, own=None, tab_ru=0, o3=None):
     d, s = sdf, ssp
     o = lambda k: own[k] if own else 0
     one = {'roles': lambda: ((0, o3['S_RUL'] if own else 0), (1, tab_ru)), 'keepers': lambda: ((0, o3['S_KL'] if own else 0), (0, o3['TAB_K'] if own else 0)),
-           'headers': lambda: ((0, o3['S_HL'] if own else 0), (0, o3['TAB_H'] if own else 0))}
+           'headers': lambda: ((0, o3['S_HL'] if own else 0), (0, o3['TAB_H'] if own else 0)),
+           'oppstyle': lambda: ((0, o3['S_SL'] if own else 0), (0, o3['TAB_S'] if own else 0))}
     p1 = [((0, d['S_LBL']), (0, d['TAB_D'])), ((0, d['S_RLBL']), (0, d['TAB_R'])), ((0, s['S_PLBL']), (0, s['TAB_P'])),
           ((1, scc['S_LR']), (1, scc['TAB_R'])), ((1, scc['S_LI']), (1, scc['TAB_I'])), ((1, sgk['S_LG']), (1, sgk['TAB_G']))]
     p1 += [one[r[0]]() for r in present1() if r[0] in one]
@@ -282,6 +317,10 @@ GM_K: dw 0                              ; +23h  KEEPERS, the row's word: 0 BY PR
 GP_GKSK: db 0                           ; +25h  THE keeper-skills switch: 1 = BY SKILLS and PERSONALIZZATO, else 0 (gm_rs keeps it)
 GM_H: dw HD_START                       ; +26h  HEADERS (4.3, page 2), the row's word: 0 NORMAL (default) / 1 DOUBLE TAP (GM_U[1] bit 7)
 GP_HDTAP: db HD_START                   ; +28h  THE tap-tap switch: 1 = DOUBLE TAP and PERSONALIZZATO, else 0 (gm_rs keeps it)
+%if STY
+GM_S: dw 0                              ; +29h  STILE AVVERSARI (4.3, page 2), the row's word 0..7 (0 NO; GM_U[0] bits 4..6;
+                                        ;       styles' st_kick reads it, its GM_CHK gate = ORIGINALE)
+%endif
 
 gm_dri:                                 ; (one rel32 fixup each into the game: every call / jump goes through these)
     jmp DRAWITEM
@@ -345,6 +384,12 @@ gm_ru:                                  ; ebp = the band: the item's RUOLI bit -
     shr eax, 7
     mov [ebp + GMO_H], ax
 %endif
+%if STY
+    movzx eax, byte [ebp + GMO_U]       ; STILE AVVERSARI: the item's byte 2 bits 4..6 (absolute: 0 = NO)
+    shr eax, 4
+    and eax, 7
+    mov [ebp + GMO_S], ax
+%endif
 gm_rs:                                  ; ebp = the band: GM_R -> the item's bit (set = SI; and the session copy's);
     mov al, [ebp + GMO_R]               ;  GP_RUOLI = 1 when GM_W = 0 (PERSONALIZZATO) and GM_R = 0 (SI), else 0. eax used
     xor al, 1
@@ -379,6 +424,14 @@ gm_rs:                                  ; ebp = the band: GM_R -> the item's bit
     setz al
     and al, [ebp + GMO_H]
     mov [ebp + GMO_HD], al
+%endif
+%if STY
+    mov al, [ebp + GMO_S]               ; STILE AVVERSARI: GM_S -> the item's byte 2 bits 4..6 (and the session copy's), after
+    shl al, 4                           ;  RUOLI's bit and ORIGINALE's parking (gm_apply writes the whole byte; GM_S <= 7)
+    and byte [ebp + GMO_U], 8Fh
+    or al, [ebp + GMO_U]
+    mov [ebp + GMO_U], al
+    mov [ebp + GMO_SH + 2], al
 %endif
 %endif
     ret
@@ -629,8 +682,14 @@ TAB_GM: dd 0
 """
 
 
-GPX_NAMES = ('TAB_H', 'TAB_K', 'S_HL', 'S_H0', 'S_H1', 'S_KL', 'S_K0', 'S_K1', 'S_OPL', 'S_OPV', 'S_GT2', 'S_RUL', 'S_GT', 'S_GLG')
-ROW_WORD = {'headers': ('GM_H', 'TAB_H', 'S_H0', 'S_H1'), 'keepers': ('GM_K', 'TAB_K', 'S_K0', 'S_K1')}
+GPX_NAMES = ('TAB_H', 'TAB_K', 'S_HL', 'S_H0', 'S_H1', 'S_KL', 'S_K0', 'S_K1', 'S_OPL', 'S_OPV', 'S_GT2', 'S_RUL', 'S_GT', 'S_GLG',
+             'TAB_S', 'S_SL') + tuple(f'S_S{i}' for i in range(STYLE_NV))
+ROW_WORD = {'headers': ('GM_H', 'TAB_H', ('S_H0', 'S_H1')), 'keepers': ('GM_K', 'TAB_K', ('S_K0', 'S_K1')),
+            'oppstyle': ('GM_S', 'TAB_S', tuple(f'S_S{i}' for i in range(STYLE_NV)))}
+
+
+FIXED_TABS = ('oppstyle',)              # page-2 rows whose string table is built at patch time with LE fixups (patch: add_ptr in
+                                        #  obj4 GPX) instead of GM_FT2 entries: 8 strings = 54 B of fill entries the band has no room for
 
 
 def page2_fill(h02, stride2, at2, o3, lab=None):
@@ -639,9 +698,11 @@ def page2_fill(h02, stride2, at2, o3, lab=None):
     t = lambda n: lab[n] if lab else 0
     out = [(h02 + i * stride2, 0, t('gm_pg2')) for i in range(len(present2()))]
     for r in present2():
-        w, tb, s0, s1 = ROW_WORD[r[0]]
+        if r[0] in FIXED_TABS:                          # (its table: LE fixups in obj3, no fill entries - band room)
+            continue
+        w, tb, ss = ROW_WORD[r[0]]
         b = o3[tb] - at2
-        out += [(b, 0, t(w)), (b + 6, 0, o3[s0]), (b + 10, 0, o3[s1])]
+        out += [(b, 0, t(w))] + [(b + 6 + 4 * i, 0, o3[x]) for i, x in enumerate(ss)]
     return out
 
 
@@ -651,11 +712,13 @@ def page2_gpx(lang, at):
     tables (HEADERS, KEEPERS: GM_FT2 fills them), then the strings only the pages' fill entries read (the band has no room).
     (bytes, {name: obj4 offset})."""
     z = lambda x: x.encode('latin-1') + b'\0'
-    parts = [('TAB_H', bytes(14))] * headers() + [('TAB_K', bytes(14))] * keepers()
+    parts = [('TAB_H', bytes(14))] * headers() + [('TAB_K', bytes(14))] * keepers() + [('TAB_S', bytes(6 + 4 * STYLE_NV))] * oppstyle()
     if headers():
         parts += [('S_HL', z(HEADERS[lang])), ('S_H0', z(HEADERS_V[lang][0])), ('S_H1', z(HEADERS_V[lang][1]))]
     if keepers():
         parts += [('S_KL', z(KEEPERS[lang])), ('S_K0', z(KEEPERS_V[lang][0])), ('S_K1', z(KEEPERS_V[lang][1]))]
+    if oppstyle():
+        parts += [('S_SL', z(STYLE_L[lang]))] + [(f'S_S{i}', z(v)) for i, v in enumerate(STYLE_V[lang])]
     if present2():
         parts += [('S_OPL', z(OPENER[lang])), ('S_OPV', z(OPENER_V[lang])), ('S_GT2', z(TITLE2[lang]))]
     parts += [('S_RUL', z(ROLES[lang])), ('S_GT', z(TITLE[lang])), ('S_GLG', z(LEG[lang]))]   # (page 1's own: only fill entries read them)
@@ -673,16 +736,16 @@ def _src(lang, n1, ft, h0, stride, n2=0, ft2=(), h02=0, stride2=0, o3=None):
     p2 = int(n2 > 0)
     d = dict(GM_H0=h0, GM_VSTRIDE=stride, GMO_W=GM_W_OFF, GMO_U=GM_U_OFF, GMO_SH=GM_SH_OFF, GMO_3=GM3_OFF, ROLES=int(roles()),
              RU_DEF=RUOLI_DEFAULT, RU_START=RUOLI_START, GMO_R=GM_R_OFF, GMO_GP=GP_RUOLI_OFF, KEEP=int(keepers()), GMO_K=GM_K_OFF,
-             GMO_GK=GP_GKSK_OFF, HEAD=int(headers()), HD_START=HD_START, GMO_H=GM_H_OFF, GMO_HD=GP_HDTAP_OFF, GM_NFT=len(ft), GM_N1=n1,
+             GMO_GK=GP_GKSK_OFF, HEAD=int(headers()), HD_START=HD_START, GMO_H=GM_H_OFF, GMO_HD=GP_HDTAP_OFF, STY=int(oppstyle()), GMO_S=GM_S_OFF, GM_NFT=len(ft), GM_N1=n1,
              GM_V0=n1 + p2 + 1, P2=p2, GM_N2=n2, GM_V02=n2 + 1, GM_NFT2=len(ft2), GM_H02=h02, GM_VSTRIDE2=stride2)
     src = ''.join(f'%define {k} {v}\n' for k, v in d.items()) + ASM
     src += f'S_GLBL: db {db(LABEL[lang])}\nS_GV0: db {db(VALUES[lang][0])}\nS_GV1: db {db(VALUES[lang][1])}\n'
     src += ('GM_RT:\n    dd DF_W - GMB0\n    db 2, 0\n    dd DF_DR - GMB0\n    db 2, 0\n    dd SP_W - GMB0\n    db 2, 0\n'
             '    dd CC_W_O\n    db 1, 1\n    dd CC_I_O\n    db 1, 1\n    dd GI_W_O\n    db 1, 1\n')
-    word = {'roles': 'GM_R', 'keepers': 'GM_K', 'headers': 'GM_H'}
-    for r in present1() + present2():                   # (page 1's rows, then page 2's: GM_RT index = gm_pg / gm_pg2's row)
+    word = {'roles': 'GM_R', 'keepers': 'GM_K', 'headers': 'GM_H', 'oppstyle': 'GM_S'}
+    for r in present1() + present2():                   # (page 1's rows, then page 2's: GM_RT index = gm_pg / gm_pg2's row; db the max value)
         if r[0] in word:
-            src += f'    dd {word[r[0]]} - GMB0\n    db 1, 0\n'
+            src += f'    dd {word[r[0]]} - GMB0\n    db {len(r[3]["it"]) - 1}, 0\n'
     if not roles():                                     # (with the RUOLI row they live in GPX: page2_gpx)
         src += f'S_GT: db {db(TITLE[lang])}\nS_GLG: db {db(LEG[lang])}\n'
     src += 'GM_FT:\n'
@@ -711,12 +774,13 @@ def patch(p, lang, at3=None):
     rows, rows2 = _rows(dfl, spl, cc.LABELS, gk.LABELS)
     p2 = bool(rows2)
     assert [r[0] for r in present()] == ['difficulty', 'dribbling', 'setpieces', 'cpucards', 'cpuinj', 'gkinj'] + ['roles'] * roles() + \
-        [k for k in PAGE2 if k == 'headers' and headers() or k == 'keepers' and keepers()]
+        [k for k in PAGE2 if k == 'headers' and headers() or k == 'keepers' and keepers() or k == 'oppstyle' and oppstyle()]
     assert not keepers() or roles(), 'gameplay: KEEPERS lives in the RUOLI code (gm_ru / gm_rs)'
     assert not headers() or roles(), 'gameplay: HEADERS lives in the RUOLI code (gm_ru / gm_rs) and page 2 in GPX'
+    assert not oppstyle() or roles(), 'gameplay: STILE AVVERSARI lives in the RUOLI code (gm_ru / gm_rs) and page 2 in GPX'
     from complist import px
     chk = [('KEEPERS', KEEPERS[lang], KEEPERS_V[lang])] * keepers() + [('HEADERS', HEADERS[lang], HEADERS_V[lang])] * headers() + \
-        [('OPENER', OPENER[lang], (OPENER_V[lang],))] * p2
+        [('OPENER', OPENER[lang], (OPENER_V[lang],))] * p2 + [('STILE AVVERSARI', STYLE_L[lang], STYLE_V[lang])] * oppstyle()
     for nm, lb, vs in chk:
         assert all(px(x) <= 138 and re.fullmatch(r'[A-Z ]+', x) for x in (lb,) + tuple(vs)), \
             ('gameplay: the row label / values (the row boxes, 140 px)', nm, lb, vs)
@@ -794,6 +858,9 @@ def patch(p, lang, at3=None):
             import modver
             assert modver.is_test(), 'gameplay: GM_HDTAP_SI is a TEST build switch'
             print('exe: TEST build: GM_HDTAP_SI - the program starts with HEADERS DOUBLE TAP (GP_HDTAP 1); the default stays NORMAL')
+        if oppstyle():
+            assert lab['GM_S'] - at == GM_S_OFF and (4, lab['GM_S']) == gm_style() and code[GM_S_OFF:GM_S_OFF + 2] == bytes(2), \
+                ('gameplay: GM_S offset + start (NO)', hex(lab['GM_S'] - at))
         if RUOLI_START != RUOLI_DEFAULT:
             import modver
             assert modver.is_test(), 'gameplay: GM_RUOLI_SI is a TEST build switch'
@@ -817,6 +884,12 @@ def patch(p, lang, at3=None):
         assert p.le.obj(4).npages * 0x1000 >= swreg.GPX_END, 'gameplay: obj4 pages (GPX)'
         assert not any(p.get(4, gx, swreg.GPX_END - gx)), 'gameplay: GPX band not free'
         p.put(4, gx, xb)
+        for r in present2():                            # (FIXED_TABS: the word -> the GAMEPLAY band, the strings -> GPX; first index 0)
+            if r[0] in FIXED_TABS:
+                w, tb, ss = ROW_WORD[r[0]]
+                p.add_ptr(4, o3[tb], 4, lab[w])
+                for i, x in enumerate(ss):
+                    p.add_ptr(4, o3[tb] + 6 + 4 * i, 4, o3[x])
     for o, t_obj, t_off in fix:
         p.add_ptr(4, at + o, t_obj, t_off)
     for o, t_obj, t_off in rel:

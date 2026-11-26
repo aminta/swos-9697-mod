@@ -22,6 +22,9 @@ Sites (all the code in the STYLE band; page 15 and DIFF2 untouched):
   K6 x5  UpdateCpuPlayerControls `mov AI_resumePlayTimer, 15` (9 B each) -> call st_k6
   SH     cseg_84A53 `cmp D6, 28800` (10 B, `ja` kept) -> st_sh; 40 B on `and word D0, 3` (8 B, `jnz` kept) -> st_shm
   SL     PlayerBeginTackling `mov ax, kPlayerTacklingSpeed` (6 B; A6 = the tackler's team) -> st_sl
+  SHT    10 B after the share: `mov byte D1, 0Fh` (7 B, the facing tolerance) -> st_sht
+  K7     swos.asm 118583: `cmp dword [esi + 4Ah], 800` (7 B, `jb` kept) -> st_k7r; 21 B on `and word D1, 0Eh` (8 B,
+         `jz` kept) -> st_k7m
 Build switch STYLE=1 (4.3, like GKSK=1; unset = nothing linked, the exe byte for byte as before). Test switches
 STYLE_FORCE=1..6 (a *_FORCE: modver.is_test) and STYLE_TAB (the forced style's row, tuning rounds).
 """
@@ -43,22 +46,28 @@ NAMES = ('NEUTRO', 'LANCIO LUNGO', 'PRESSING ALTO', 'CONTROPIEDE', 'FISICO', 'TI
 #   7 shm               SH share in the outer band: mask shm - 1, D0 & mask == 0 shoots (0 = the original 3: 1 in 4;
 #                       1 = always, 2 = 2 in 4, 4 = 1 in 4)
 #   8 sl                SL slide (tackle) speed sl x 8 (0 = the original kPlayerTacklingSpeed 1792)   obj1: every dribbling
-#   9 (reserved: F1 / S1, COSTRUZIONE, piece 3)
+#   9 sht               SH facing tolerance in the outer band (0 = the original 0Fh)        obj1: every dribbling
+#  10 k7m               K7 the chaser's re-aim mask + 1 (0 = the original 0Eh; 7 = 06h: re-aims twice as often)  obj1
+#  11 k7r               K7 its radius x 100 (0 = the original 800)                         obj1: every dribbling
+#  12 (reserved: F1 / S1, COSTRUZIONE, piece 3)
 # DRIBBLING CLASSICO (Davide 24/11, a hard requirement): the style is live with every dribbling setting; with CLASSICO
-# only the obj1 knobs act (3, 4, 6, 7, 8), BLK_O / MIX ones need NUOVO / PERSONALIZZATO (styles-43-all.md (c)).
-NCOL = 10
-TAB = ((16, 16, 0xFF, 8, 15, 0, 0, 0, 0, 0),
-       (16, 16, 0xFF, 140, 18, 1, 0, 0, 0, 0),    # LANCIO LUNGO (rounds 1-2, 24/11: H2 140 + K6 18 -> CPU kick share 0.476 -> 0.579, passes -32 %)
-       (1, 28, 0, 8, 12, 0, 0, 0, 0, 0),          # PRESSING ALTO (hold x1/16, slide x28/16: CPU slides +77 %, passes +9 %, kick share 0.432)
-       (22, 13, 2, 8, 10, 1, 0, 0, 0, 0),         # CONTROPIEDE: second chaser held back x22/16, fewer slides x13/16, W1 2 (COPERTURA),
-                                                  #  fast restart K6 10, direct balls on regain (MIX off). Untuned (piece 2)
-       (16, 21, 0xFF, 16, 15, 0, 0, 0, 240, 0),   # FISICO: slide radius x21/16, slide speed 1920, H2 16. Untuned (piece 2)
-       (16, 16, 0xFF, 8, 15, 0, 196, 2, 0, 0),    # TIRO DA FUORI: range 39200 (198 px), 2 in 4 in the outer band. Untuned (piece 2)
-       (16, 16, 0xFF, 2, 18, 0, 0, 0, 0, 0))      # COSTRUZIONE: placeholder (H2 2, K6 18) until S1 + F1 (piece 3)
-H2_ORIG, K6_ORIG, SH_ORIG, SHM_ORIG, SL_ORIG = 8, 15, 28800, 3, 1792
+# only the obj1 knobs act (3, 4, 6..11), BLK_O / MIX ones need NUOVO / PERSONALIZZATO (styles-43-all.md (c)).
+NCOL = 13
+TAB = ((16, 16, 0xFF, 8, 15, 0, 0, 0, 0, 0, 0, 0, 0),
+       (16, 16, 0xFF, 140, 18, 1, 0, 0, 0, 0, 0, 0, 0),   # LANCIO LUNGO (rounds 1-2, 24/11: H2 140 + K6 18 -> CPU kick share 0.476 -> 0.579)
+       (1, 28, 0, 8, 12, 0, 0, 0, 0, 0, 7, 18, 0),        # PRESSING ALTO (hold x1/16, slide x28/16: slides +77 %); K7 mask 06h radius 1800
+                                                          #  (26/11: CLASSICO had K6 only, kick share = NEUTRO's)
+       (22, 13, 2, 60, 10, 1, 0, 0, 0, 0, 0, 0, 0),       # CONTROPIEDE: x22/16 hold, x13/16 slides, W1 2 (COPERTURA), H2 60, K6 10, MIX off
+                                                          #  (round 2 26/11: kick share 0.536 CLASSICO / 0.538 NUOVO vs 0.498 / 0.455)
+       (16, 24, 0xFF, 24, 15, 0, 0, 0, 255, 0, 0, 0, 0),  # FISICO: slide radius x24/16, slide speed 2040, H2 24 (round 2: mild, tuning)
+       (16, 16, 0xFF, 8, 15, 0, 220, 1, 0, 30, 0, 0, 0),  # TIRO DA FUORI: range 44000, always in the outer band, facing +-1Eh (round 3)
+       (16, 16, 0xFF, 2, 18, 0, 0, 0, 0, 0, 0, 0, 0))     # COSTRUZIONE: placeholder (H2 2, K6 18) until S1 + F1 (piece 3)
+H2_ORIG, K6_ORIG, SH_ORIG, SHM_ORIG, SL_ORIG, SHT_ORIG, K7M_ORIG, K7R_ORIG = 8, 15, 28800, 3, 1792, 0x0F, 0x0E, 800
 assert len(TAB) == len(NAMES) and all(len(r) == NCOL and all(0 <= v <= 255 for v in r) for r in TAB)
-assert TAB[0] == (16, 16, 0xFF, H2_ORIG, K6_ORIG, 0, 0, 0, 0, 0), 'NEUTRO = the original'
+assert TAB[0] == (16, 16, 0xFF, H2_ORIG, K6_ORIG) + (0,) * (NCOL - 5), 'NEUTRO = the original'
+assert all(r[10] <= 0x10 and r[9] < 0x80 for r in TAB)
 assert all(r[6] * 200 <= 0xFFFF and r[7] in (0, 1, 2, 4) for r in TAB)
+assert NCOL <= 16
 BLK_HOLD, BLK_SLIDE, BLK_WAIT = 12, 16, 20     # difficulty.FIELDS offsets (k 0, lockw 2, lockl 4, turn 6, box 8, hold 12, slide 16, wait 20)
 FLOOR = 512
 
@@ -120,7 +129,16 @@ st_kick:
     call GM_CHK                         ; GAMEPLAY ORIGINALE: the original game
     jne .s
 %endif
-    mov al, FORCE
+%if FORCE
+    mov al, FORCE                       ; (STYLE_FORCE test builds: the forced style, whatever the row)
+%elif SROW
+    mov al, [GMSTY]                     ; the GAMEPLAY row STILE AVVERSARI (GM_S; ORIGINALE left above): 0 NO, 1 PER CLUB,
+                                        ;  2..7 a style forced (1..6)
+    sub al, 1                           ; (PER CLUB: NEUTRO until the per-club loader, piece 6)
+    jbe .z
+%endif
+    jmp .s
+.z: xor eax, eax
 .s: mov [ST_ACT], al
     inc dword [ST_KICKS]
     test eax, eax
@@ -265,6 +283,56 @@ st_shm:
     pop eax
     ret
 
+; ---- SH facing tolerance (replaces `mov byte D1, 0Fh` after the share; the angle test reads D1): flags kept
+st_sht:
+    pushfd
+    push eax
+    push ebx
+    mov bl, SHT_ORIG
+    call st_row
+    jz .w
+    mov al, [eax + 9]
+    test al, al
+    jz .w
+    mov bl, al
+.w: mov [D1_], bl
+    pop ebx
+    pop eax
+    popfd
+    ret
+
+; ---- K7 the chaser's re-aim mask (replaces `and word D1, 0Eh`; the `jz` after it reads these flags)
+st_k7m:
+    push eax
+    push ebx
+    call st_row
+    mov ebx, K7M_ORIG
+    jz .a
+    movzx eax, byte [eax + 10]
+    test eax, eax
+    jz .a
+    lea ebx, [eax - 1]
+.a: and [D1_], bx
+    pop ebx
+    pop eax
+    ret
+
+; ---- K7 its radius (replaces `cmp dword [esi + 4Ah], 800`, esi = A5; the `jb` after it reads these flags)
+st_k7r:
+    push eax
+    push ebx
+    call st_row
+    mov ebx, K7R_ORIG
+    jz .c
+    movzx eax, byte [eax + 11]
+    test eax, eax
+    jz .c
+    imul ebx, eax, 100
+.c: cmp [esi + 4Ah], ebx
+    pop ebx
+    pop eax
+    ret
+
 ; ---- SL (replaces PlayerBeginTackling's `mov ax, kPlayerTacklingSpeed`; A6 = the tackler's team): flags kept
 st_sl:
     pushfd
@@ -309,7 +377,13 @@ def find(p):
     assert len(sl) == 1, ('styles: SL PlayerBeginTackling mov ax, kPlayerTacklingSpeed (swos.asm 106397)', [hex(x) for x in sl])
     kts = t(sl[0] + 2)
     assert p.get(*kts, 2) == struct.pack('<H', SL_ORIG), 'styles: kPlayerTacklingSpeed 1792'
-    return dict(H2=h2[0], K6=k6, SH=sh[0], SHM=shm, SL=sl[0], KTS=kts, D0=d0)
+    sht = shm + 10                      # (`mov byte D1, 0Fh` right after the share's jnz short)
+    d1 = t(sht + 2)
+    assert d[sht:sht + 2] == b'\xc6\x05' and d[sht + 6] == SHT_ORIG and d1, ('styles: SH mov D1, 0Fh', d[sht:sht + 7].hex())
+    k7 = [m.start() for m in re.finditer(rb'\x81\x7e\x4a\x20\x03\x00\x00\x72.\x66\xa1....\x66\xa3....\x66\x83\x25....\x0e\x74',
+                                         d, re.S) if t(m.start() + 17) == d1 and t(m.start() + 24) == d1]
+    assert len(k7) == 1, ('styles: K7 cmp ballDistance, 800 / jb / currentGameTick & 0Eh (swos.asm 118583)', [hex(x) for x in k7])
+    return dict(H2=h2[0], K6=k6, SH=sh[0], SHM=shm, SL=sl[0], KTS=kts, D0=d0, SHT=sht, D1=d1, K7R=k7[0], K7M=k7[0] + 21)
 
 
 def table(force):
@@ -326,11 +400,18 @@ def table(force):
     return t
 
 
+def _row():
+    """The GAMEPLAY page's STILE AVVERSARI row is in this build (page 2: STYLE=1 with the RUOLI row)."""
+    import gameplay
+    return gameplay.on() and gameplay.oppstyle()
+
+
 def asm_src(force):
     import difficulty
     return (f'%define FORCE {force}\n%define TABW {", ".join(str(v) for r in table(force) for v in r + [0] * (16 - NCOL))}\n'
             f'%define H2_ORIG {H2_ORIG}\n%define K6_ORIG {K6_ORIG}\n%define SH_ORIG {SH_ORIG}\n%define SHM_ORIG {SHM_ORIG}\n'
-            f'%define GMODE {int(bool(difficulty.GMODE))}\n%define BLK_HOLD {BLK_HOLD}\n'
+            f'%define SHT_ORIG {SHT_ORIG}\n%define K7M_ORIG {K7M_ORIG}\n%define K7R_ORIG {K7R_ORIG}\n'
+            f'%define GMODE {int(bool(difficulty.GMODE))}\n%define SROW {int(_row())}\n%define BLK_HOLD {BLK_HOLD}\n'
             f'%define BLK_SLIDE {BLK_SLIDE}\n%define BLK_WAIT {BLK_WAIT}\n' + ASM)
 
 
@@ -355,9 +436,12 @@ def patch(p, lang):
     sites = find(p)
     sym = {k: (4, L[k]) for k in ('BLK_O', 'BLK_CO', 'DF_DACT', 'df_who')}
     sym.update(KPREV=kprev, AIRAND=buildup.SYMS['AIRAND'], AIRPT=buildup.SYMS['AIRPT'], A6_=df.SYMS['A6_'],
-               D0_=sites['D0'], D6_=buildup.SYMS['D6_'], KTS=sites['KTS'], SWOSPP=df.SYMS['SWOSPP'], TRG=df.SYMS['TRG'])
+               D0_=sites['D0'], D1_=sites['D1'], D6_=buildup.SYMS['D6_'], KTS=sites['KTS'], SWOSPP=df.SYMS['SWOSPP'], TRG=df.SYMS['TRG'])
     if df.GMODE:
         sym['GM_CHK'] = df.SYMS['GM_CHK']
+    if _row():
+        import gameplay
+        sym['GMSTY'] = gameplay.gm_style()
     src = asm_src(force)
     code, fix, rel = nasmcave.assemble_obj(src, at, sym, 4)
     lab = nasmcave.labels(src, at, sym)
@@ -384,14 +468,19 @@ def patch(p, lang):
     df._hook(p, sites['SH'], 10, 10, lab['st_sh'])
     df._hook(p, sites['SHM'], 8, 8, lab['st_shm'])
     df._hook(p, sites['SL'], 6, 6, lab['st_sl'])
+    assert p.get(1, sites['K7R'] + 7, 1) == b'\x72' and p.get(1, sites['K7M'] + 8, 1) == b'\x74', 'styles: K7 jb / jz'
+    df._hook(p, sites['SHT'], 7, 7, lab['st_sht'])
+    df._hook(p, sites['K7R'], 7, 7, lab['st_k7r'])
+    df._hook(p, sites['K7M'], 8, 8, lab['st_k7m'])
     LABELS.clear()
     LABELS.update(lab)
     SITES.clear()
-    SITES.update(H2=(1, sites['H2']), SH=(1, sites['SH']), SHM=(1, sites['SHM']), SL=(1, sites['SL']),
+    SITES.update(H2=(1, sites['H2']), SH=(1, sites['SH']), SHM=(1, sites['SHM']), SL=(1, sites['SL']), SHT=(1, sites['SHT']),
+                 K7R=(1, sites['K7R']), K7M=(1, sites['K7M']),
                  **{f'K6_{i}': (1, o) for i, o in enumerate(sites['K6'])})
     print(f'exe: CPU STYLES ({NAMES[force]}{", STYLE_FORCE" if force else ""}): obj4+{at:#x} '
           f'({len(code)} B, {left} B left of {swreg.STYLE_END - at:#x}); obj1 KICK -> st_kick, H2 {sites["H2"]:#x}, '
-          f'K6 x5, SH {sites["SH"]:#x} + share, SL {sites["SL"]:#x}; bu_opp -> st_bu')
+          f'K6 x5, SH {sites["SH"]:#x} + share + facing, SL {sites["SL"]:#x}, K7 {sites["K7R"]:#x}; bu_opp -> st_bu')
     return at + len(code)
 
 

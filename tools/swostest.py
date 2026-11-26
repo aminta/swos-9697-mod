@@ -13004,6 +13004,8 @@ def fr_tactics(s, fs, case, n, errs, info):
 NATS = ('NAZIONALI', 'NATIONAL', 'EQUIPES NAT', 'NATIONALM')   # (bench_friendly: the picker's national teams)
 FR_CASES = {        # (4.0.6 bench_friendly) case: (world, home path, away path, named, used): the picker's labels (IT;
                     # a tuple: the first one on the screen - the World 2026-27's national teams show English names)
+    'nzl': (0, ('SQUADRE CLUB', 'OCEANIA', 'NUOVA ZELANDA', 'NORTHERN LGE', 'AUCKLAND CITY'),   # (4.3 Enzo: NZ has no bench2627 entry,
+            ('SQUADRE CLUB', 'OCEANIA', 'NUOVA ZELANDA', 'NORTHERN LGE', 'AUCKLAND UNITED'), 7, 5),   # the Oceania default 7)
     'mixed': (0, ('SQUADRE CLUB', 'EUROPA', 'ITALIA', 'SERIE D', 'SERIE D GIRONE A', 'CELLE VARAZZE'),
               ('SQUADRE CLUB', 'EUROPA', 'SPAGNA', 'LALIGA', 'REAL MADRID'), 12, 5),
     'same': (0, ('SQUADRE CLUB', 'EUROPA', 'ITALIA', 'SERIE D', 'SERIE D GIRONE A', 'CELLE VARAZZE'),

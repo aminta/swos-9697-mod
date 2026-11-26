@@ -182,6 +182,9 @@ the TRIAL button has a tenth value, NONE (AUCUN / KEINE in the French and German
 #### Contrasts
 the 4.2 notes said that CPU defenders tackling more often would come in 4.3. That promise is withdrawn: the defenders keep pressing as in 4.2.
 
+#### 1984-85 world: real kits for 18 clubs
+The 1984-85 world: real kits for 18 clubs from their 1984-85 season (some details provisional). KITFIX.DAT: KITFIXCOUNT clubs changed against 4.2.
+
 ### Good to know
 - A career save now writes a second file next to the .CAR with the same name and the extension .MKT: it holds the
   CPU market. Keep the two files together when you copy a save.
@@ -342,6 +345,9 @@ il pulsante PROVA ha un decimo valore, NESSUNO: finché è scelto nessun giocato
 
 #### Contrasti
 le note della 4.2 dicevano che i difensori CPU sarebbero entrati in contrasto più spesso con la 4.3. La promessa è ritirata: i difensori continuano a pressare come nella 4.2.
+
+#### Mondo 1984-85: maglie vere per 18 club
+Mondo 1984-85: maglie vere per 18 club della stagione 1984-85 (alcuni dettagli provvisori). KITFIX.DAT: KITFIXCOUNT club cambiati rispetto alla 4.2.
 
 ### Da sapere
 - Il salvataggio di una carriera ora scrive accanto al .CAR un secondo file con lo stesso nome e l'estensione .MKT:

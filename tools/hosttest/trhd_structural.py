@@ -42,7 +42,7 @@ B1, B2, B3, B4 = ds.B1, ds.B2, ds.B3, ds.B4
 SPR_ROOM = (swreg.SETPIECE_AT, swreg.SETPIECE_END)
 TR_ROOM = (swreg.TRHD_AT, swreg.TRHD_END)
 PLAIN = [h for h in sp.HOOKS if h[0] not in ('FB', 'FT', 'AF')]     # (those three leave through their own branches)
-MUST = ('JZ', 'FZ', 'HD', 'KD', 'HK', 'DIST0', 'DIST1')   # (KD: tr_kick writes the band's own record only)
+MUST = ('JZ', 'HD', 'KD', 'HK', 'DIST0', 'DIST1')   # (4.3: FZ out - sp_fz = the original's deltaZ whatever RUOLI says, Davide 26/11)   # (KD: tr_kick writes the band's own record only)
 
 
 def name_of(off, lab):
@@ -129,7 +129,7 @@ def main():
                      f'{len(bytes(ni[4][TR_ROOM[0]:TR_ROOM[1]]).rstrip(bytes(1)))} B in NEW')
             ur, un = (len(bytes(z[SPR_ROOM[0]:SPR_ROOM[1]]).rstrip(bytes(1))) for z in (x, y))
             calls = {}
-            for st_ in ('sp_jz', 'sp_fz', 'sp_head'):   # (push ebp / call <the verdict>)
+            for st_ in ('sp_jz', 'sp_head'):   # (push ebp / call <the verdict>; 4.3: sp_fz calls no verdict - the original deltaZ)
                 o = ns[st_]
                 calls[st_] = y[o] == 0x55 and y[o + 1] == 0xE8 and \
                     o + 6 + struct.unpack_from('<i', y, o + 2)[0] == tl['tr_hdownj'] and \
@@ -146,7 +146,7 @@ def main():
             L.append(f'- obj4 SPX band (setpieces\' overflow: its displacements from SPB to the moved labels): same '
                      f'length {len(xr.rstrip(bytes(1)))} B, {xd} bytes differ')
             ok_b &= g
-            L.append(f'- obj4 SETPIECE band: {ur} -> {un} B used (+{un - ur}); sp_jz / sp_fz / sp_head call tr_hdown '
+            L.append(f'- obj4 SETPIECE band: {ur} -> {un} B used (+{un - ur}); sp_jz / sp_head call tr_hdown (sp_fz none, 4.3) '
                      f'(sp_on in REF): {calls}; `call tr_head` in sp_head: {len(hd)}; `call tr_kick` in sp_kick: {len(kk)}; labels moved by 0 / 5 / 10 only: '
                      f'{not moved} ({"ok" if g else "WRONG"})')
         stray = ds.ranges([i for i in diff if i not in cover])
@@ -290,7 +290,7 @@ def main():
         L.append(f'| {k} | {o:#x} | {n} | {l} | ' + ' | '.join(cells) + ' |')
     v = ok_b and ok_e and ok_c
     L += ['', f'- byte diff: {"ok" if ok_b else "FAIL"}; RUOLI NO: {"every site equal in every trial" if ok_e else "FAIL"}; '
-          f'control: {"only the seven traits sites differ" if ok_c else "UNEXPECTED"}.', '',
+          f'control: {"only the traits sites differ (4.3: FZ not one)" if ok_c else "UNEXPECTED"}.', '',
           f'Verdict: **{"PASS" if v else "FAIL"}**', '']
     d = os.path.expanduser('~/swos-mod/internal/swostest/outcome-gate')
     open(os.path.join(d, a.out + '.md'), 'w').write('\n'.join(L))

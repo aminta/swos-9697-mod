@@ -182,6 +182,9 @@ the TRIAL button has a tenth value, NONE (AUCUN / KEINE in the French and German
 #### Contrasts
 the 4.2 notes said that CPU defenders tackling more often would come in 4.3. That promise is withdrawn: the defenders keep pressing as in 4.2.
 
+#### Diving headers as in the original game (Marco's report)
+A diving header (the header with the stick held to the side, or with no direction) flies as in the original game again, whatever SET PIECES and ROLES say. In 4.2 SET PIECES REALISTIC / ARCADE, and ROLES YES in the opponents' penalty area, flattened it like the other headers; they now change only the ordinary jumping header.
+
 #### "+N" next to the last reserve
 When a club has more players than fit on the squad screen, a yellow "+N" (for example "+9") shows next to the last reserve: N more players are in the squad (it is not a graphics glitch). Press FIRE on that row to scroll through them. (This has been in the game since 4.2; it was missing from the notes.)
 
@@ -345,6 +348,9 @@ il pulsante PROVA ha un decimo valore, NESSUNO: finché è scelto nessun giocato
 
 #### Contrasti
 le note della 4.2 dicevano che i difensori CPU sarebbero entrati in contrasto più spesso con la 4.3. La promessa è ritirata: i difensori continuano a pressare come nella 4.2.
+
+#### Colpi di testa in tuffo come nel gioco originale (segnalazione di Marco)
+Il colpo di testa in tuffo (quello con la leva tenuta di lato, o senza direzione) vola di nuovo come nel gioco originale, qualunque cosa dicano CALCI PIAZZATI e RUOLI. Nella 4.2 CALCI PIAZZATI REALISTICI / ARCADE, e RUOLI SI nell'area avversaria, lo appiattivano come gli altri colpi di testa; ora cambiano solo il normale colpo di testa in salto.
 
 #### Il "+N" accanto all'ultima riserva
 Quando una squadra ha più giocatori di quanti ne entrino nello schermo della rosa, un "+N" giallo (per esempio "+9") compare accanto all'ultima riserva: ci sono altri N giocatori in rosa (non è un difetto grafico). Premi FUOCO su quella riga per scorrerli. (C'è nel gioco dalla 4.2; mancava nelle note.)

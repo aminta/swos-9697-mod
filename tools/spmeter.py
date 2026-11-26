@@ -668,10 +668,19 @@ spm_hdr:
     xor eax, eax
 .d: mov [esi + 2Ah], ax
     mov word [esi + 2Ch], 1024
+%if SM_H5FLY
+    test cl, 2                          ; 4.3 SP_METER_H5FLY (trhd_dive): both kinds reach the game's DoFlyingHeader -
+    jz .fs                              ;  bit 1 = 1: no stick (currentAllowedDirection -1, the static header's path)
+    or eax, -1
+    jmp .s
+.fs:add eax, 2                          ;  bit 1 = 0: the stick 90 degrees off his facing (D0 = 6, @@right_held)
+    and eax, 7
+%else
     test cl, 2
     jz .s
     add eax, 4                          ; the lob header: the stick back
     and eax, 7
+%endif
 .s: mov [edx + 2Ch], ax                 ; currentAllowedDirection
     mov al, [esi + 2]
     mov [dword ebp + WK + 3 - SPB], al
@@ -1216,7 +1225,7 @@ def patch(p, lang):
     c = find(p)
     iv = lambda k, v: int(os.environ.get(k) or str(v), 0)
     sym = {**{k: (0, v) for k, v in c.items() if k != 'TESTFOUL'}, 'TESTFOUL': (1, c['TESTFOUL']), 'O2BASE': (2, 0),
-           'SM_MODE': (0, iv('SP_METER_MODE', 0)), 'DF_FRAMES': (4, df.LABELS['DF_FRAMES']),
+           'SM_MODE': (0, iv('SP_METER_MODE', 0)), 'SM_H5FLY': (0, iv('SP_METER_H5FLY', 0)), 'DF_FRAMES': (4, df.LABELS['DF_FRAMES']),
            'LOG_AT': (0, LOG_AT), 'LOGMAX': (0, LOGMAX), 'SM_GAP': (0, iv('SP_METER_GAP', 120)),
            'SM_WIN': (0, iv('SP_METER_WIN', 420)), 'SM_MAXC': (0, iv('SP_METER_MAXC', 200)),
            'SM_SH': (0, iv('SP_METER_SH', 0xFF)), 'SHO': (0, _sho(p)),

@@ -5,7 +5,7 @@ rules, both sides; SWOS++ keeps the original).
 NUOVI:
 - headers go down: the jump header's ball deltaZ (kBallJumpHeaderDeltaZ 0xA000, up) -> SP_JZ minus HEADING x SP_JST
   (HEADING = placement: a good header keeps the ball under the bar from further out); the flying header's
-  (kFlyingHeaderBallDeltaZ 0x20000) -> SP_FZ;
+  (kFlyingHeaderBallDeltaZ 0x20000) -> SP_FZ in 4.2 only: 4.3 (Davide 26/11) = the original's 0x20000 in every mode;
 - the header contact window's ceiling (ball z <= 15, the jump and the static header) -> SP_CEIL;
 - the keeper: catch band ballDefensiveZ 13..27 -> 13..SP_BAND; no 6-yard-box bypass of the word29 gate (he comes for a
   ball in his 6-yard box only with rand16 < word29, as elsewhere in the box; both sites: the run to the landing spot and
@@ -391,15 +391,17 @@ sp_jz:
     mov byte [ebp + FK_ST - SPB], 0     ; (a header: the free kick's dip ends)
 .x: pop ebp
     ret
+; 4.3 (Davide 26/11 via Regia, Marco's email): the DIVING / flying header (DoFlyingHeader: a jump-header contact with the
+; stick to the side or no stick) is the ORIGINAL game's in every mode - eax = kFlyingHeaderBallDeltaZ, as the replaced
+; `mov eax, kFlyingHeaderBallDeltaZ` (4.2 flattened it to FZ_NEW 0x8000 when slot 0 said "down": CALCI PIAZZATI NUOVI /
+; RUOLI SI in the attacking box). Nothing else: the free kick's dip (FK_ST) is ended where 4.2 ended it, by sp_jz a few
+; instructions before in the same PlayerHittingJumpHeader with the same verdict (4.2's clear here repeated it)
 sp_fz:
     push ebp
-    call sp_hon                        ; (ebp = SPB, ZF; only mov / push / pop until the jz)
+    call sp_base
     mov eax, [ebp]
     mov eax, [eax + KFZ_O]
-    jz .x
-    mov eax, FZ_NEW
-    mov byte [ebp + FK_ST - SPB], 0     ; (a header: the free kick's dip ends)
-.x: pop ebp
+    pop ebp
     ret
 
 ; ---- HEADING = placement (replaces `mov esi, A4` / `mov al, [esi + heading]` in PlayerHittingJumpHeader, after the

@@ -4,6 +4,7 @@
 
   python3 tools/tr_gate.py headers RUNS/trhd_headers.jsonl
   python3 tools/tr_gate.py reach RUNS/trhd_reach.jsonl
+  python3 tools/tr_gate.py dive RUNS/trhd_dive.jsonl
 
 Headers, case k: bit 0 the team, bit 1 the header (0 straight, 1 lob), bits 2-3 the forced file position (A D M RW),
 k >> 4 = spot + 5 x HEADING index (spots: the attacking box, its corner edge, 1 px outside by depth, 1 px outside by
@@ -15,6 +16,11 @@ Reach, case k: bit 0 the team, bits 1-2 the forced file position (D A RB M), bit
 index + 3 x spot (the ball 7 / 10 / 12 px away; the man inside / outside his own box). Result 1 = he headed it:
   7 px always, 12 px never; 10 px only with RUOLI SI for a file D with HEADING 7 inside his own box (limit 64 + 8 x 7
   = 120 >= 100; HEADING 0: 64). Result 2 (another player touched the pinned ball first) = a case not measured: FAIL.
+Diving headers (4.3, `trhd_dive`: MODE 5 built with SP_METER_H5FLY=1; Davide 26/11 via Regia, Marco's email): the
+same 240 cases, bit 1 = the path into the game's DoFlyingHeader (0 the stick 90 degrees off his facing, 1 no stick);
+the ball's deltaZ is the ORIGINAL kFlyingHeaderBallDeltaZ 0x20000 and its speed the game's own (624 / 768 / 960 by
+HEADING 0 / 3 / 7) in every case of every arm - RUOLI
+and CALCI PIAZZATI never touch it (4.2 flattened it to 0x8000 with NUOVI / RUOLI: the red twin on a 4.2-rule exe).
 """
 import json
 import struct
@@ -25,6 +31,10 @@ H5X, H5A = (336, 193, 336, 192, 336), (40, 87, 88, 40, 600)
 R6P, R6R, R6A = (3, 7, 1, 6), (7, 10, 12), (60, 100)
 NH, NR = 240, 96
 JUMP, LOB = 0xA000, 0x24000
+FLY = 0x20000                                   # (4.3 trhd_dive: kFlyingHeaderBallDeltaZ)
+FLYW = {0: 624, 3: 768, 7: 960}                 # (the ball speed after the game's PlayerHittingJumpHeader by HEADING - its
+                                                #  own speed rule after DoFlyingHeader; measured on the original path, RUOLI NO
+                                                #  + CLASSICI, 26/11: no rule of the mod touches it)
 
 
 def hcase(k):
@@ -56,6 +66,27 @@ def entries(raw, typ):
         f, t, k, a, b, c, d, v, w = struct.unpack_from('<HBBBBBBII', raw, i)
         if t == typ:
             yield dict(f=f, k=k, a=a, b=b, c=c, d=d, v=v, w=w)
+
+
+def classify_dive(rows):
+    errs, summ = [], {}
+    for arm in sorted({(r['ruoli'], r['sp']) for r in rows}):
+        seen = {}
+        for r in (x for x in rows if (x['ruoli'], x['sp']) == arm and 'log' in x):
+            for e in entries(bytes.fromhex(r['log']), 19):
+                c = hcase(e['k'])
+                if e['k'] in seen:
+                    errs.append(f'RUOLI {arm[0]} CP {arm[1]} case {e["k"]}: logged twice')
+                seen[e['k']] = (e['v'], e['w'])
+                if (e['a'], e['b'], e['d']) != (c['pos'], c['heading'], c['team']):
+                    errs.append(f'RUOLI {arm[0]} CP {arm[1]} case {e["k"]}: forced position / HEADING / team {e["a"], e["b"], e["d"]}')
+                if (e['v'], e['w']) != (FLY, FLYW[c['heading']]):
+                    errs.append(f'RUOLI {arm[0]} CP {arm[1]} case {e["k"]} {c}: deltaZ {e["v"]:#x} speed {e["w"]} (want {FLY:#x} {FLYW[c["heading"]]})')
+        miss = [k for k in range(NH) if k not in seen]
+        if miss:
+            errs.append(f'RUOLI {arm[0]} CP {arm[1]}: {len(miss)} of {NH} cases not played (first {miss[:8]})')
+        summ[f'ruoli{arm[0]}_cp{arm[1]}'] = dict(cases=len(seen), original=sum(1 for k, v in seen.items() if v == (FLY, FLYW[hcase(k)['heading']])))
+    return errs, summ
 
 
 def classify_headers(rows, jz=-0x800, jst=0x400):
@@ -111,7 +142,7 @@ def classify_reach(rows, rst=8):
 def main():
     kind, files = sys.argv[1], sys.argv[2:]
     rows = [json.loads(l) for p in files for l in open(p)]
-    errs, summ = (classify_headers if kind == 'headers' else classify_reach)(rows)
+    errs, summ = {'headers': classify_headers, 'dive': classify_dive}.get(kind, classify_reach)(rows)
     print(json.dumps(summ, indent=1))
     print(f'{len(errs)} errors')
     for e in errs[:40]:

@@ -45545,6 +45545,41 @@ def trhd_headers():
 
 
 @scenario
+def trhd_dive():
+    """4.3 diving header back to the original (Davide 26/11 via Regia, Marco's email; setpieces.py sp_fz): the trhd_headers
+    meter built with SP_METER_H5FLY=1 - the same 240 forced cases (team x position x 5 spots x HEADING), but both kinds
+    go through the game's own DoFlyingHeader (bit 1: the stick 90 degrees off his facing / no stick, the static path);
+    four arms RUOLI SI / NO x CALCI PIAZZATI CLASSICI / NUOVI (TV_ARMS as TH_ARMS). tools/tr_gate.py classify_dive: the
+    ball's deltaZ right after = kFlyingHeaderBallDeltaZ 0x20000 and its speed the original's (624 / 768 / 960 by HEADING)
+    in EVERY case of every arm. Red twin: the same scenario in a tree with 4.2's sp_fz (this harness, setpieces.py of 43-int b4396dd) FAILS in
+    the NUOVI cases and the RUOLI SI attacking-box ones (0x8000). Rows in TV_OUT (default the run dir's trhd_dive.jsonl)."""
+    lang = os.environ.get('SWOSTEST_UI', 'it')
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import tr_gate
+    assert (tr_gate.H5P, tr_gate.H5V, tr_gate.H5X, tr_gate.H5A) == tuple(trhd_asm_table(n, k) for n, k in
+                                                                         (('H5P', 4), ('H5V', 3), ('H5X', 5), ('H5A', 5))), 'tr_gate: MODE 5 tables'
+    frames = int(os.environ.get('TV_FRAMES', '16000'))     # (13000: one 4.2-rule arm logged 228 of 240, 26/11)
+    out = os.environ.get('TV_OUT') or os.path.join(RUNS, 'trhd_dive.jsonl')
+    home, away = DIFF_PAIRINGS[os.environ.get('TV_PAIRING', 'eq')]
+    errs, info, rows = [], [], []
+    for ru, sp in [tuple(int(v) for v in x.split(':')) for x in os.environ.get('TV_ARMS', '1:0,1:1,0:0,0:1').split(',')]:
+        env = {'DIFF_TEST': '3', 'DIFF_TRACE': '1', 'DIFF_DELAY': '', 'SP_TEST': str(sp), 'SP_METER': '1', 'SP_METER_MODE': '5',
+               'SP_METER_H5FLY': '1', 'SP_METER_GAP': '20', 'SP_METER_MAXC': str(tr_gate.NH), **trhd_ruoli_env(bool(ru))}
+        tag = f'trhd_dive_r{ru}s{sp}'
+        b = build(tag, env, lang=lang)
+        res = dict(ruoli=ru, sp=sp, **trhd_meter_match(tag, b, hashlib.md5(b'trhd_dive').digest()[:6], frames,
+                                                         lambda m: struct.unpack_from('<H', m, 6)[0] >= tr_gate.NH, home, away))
+        open(out, 'a').write(json.dumps(res) + '\n')
+        rows.append(res)
+        check('error' not in res and res.get('nc') == tr_gate.NH and not res.get('nfail') and not res.get('drop')
+              and res.get('ruoli_read') == ru, f'{tag}: ' + json.dumps({k: v for k, v in res.items() if k != 'log'}), errs)
+        info.append(f"r{ru}/cp{sp}: {res.get('nc')} diving headers")
+    cerr, summ = tr_gate.classify_dive(rows)
+    errs += cerr
+    return not errs, '; '.join(errs[:8] + info + [json.dumps(summ), f'rows in {out}'])
+
+
+@scenario
 def trhd_reach():
     """4.2 POSITION TRAITS (3) gate D6 + D10 (trhead-design.md): the header reach. DIFF_TEST=3 + DIFF_TRACE + SP_METER
     MODE 6 builds (spmeter.py: 96 cases = team x the man's forced FILE position D / A / RB / M - whatever slot the

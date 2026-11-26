@@ -1,10 +1,10 @@
 key,name,coach,country,file,division,tactic,kit1,kit2,lineup,source
-juventus,JUVENTUS,Giovanni Trapattoni,ITA,league,0,5,2 1 2 1 1,0 5 5 5 5,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Juventus
+juventus,JUVENTUS,Giovanni Trapattoni,ITA,league,0,5,2 1 2 2 2,1 5 9 5 9,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Juventus
 roma,ROMA,Roberto Clagluna,ITA,league,0,8,0 6 6 6 6,0 8 8 8 8,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,AS Roma
 fiorentina,FIORENTINA,Giancarlo De Sisti,ITA,league,0,0,0 6 6 6 6,0 1 1 1 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Fiorentina
 internazionale,INTERNAZIONALE,Ilario Castagner,ITA,league,0,8,2 2 5 2 2,0 1 1 1 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Internazionale
 torino,TORINO,Luigi Radice,ITA,league,0,3,0 6 6 1 6,0 1 1 1 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Torino
-acmilan,AC MILAN,Nils Liedholm,ITA,league,0,0,2 4 2 1 1,0 1 1 1 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,AC Milan
+acmilan,AC MILAN,Nils Liedholm,ITA,league,0,0,2 4 2 1 2,0 1 1 1 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,AC Milan
 sampdoria,SAMPDORIA,Eugenio Bersellini,ITA,league,0,8,0 5 5 1 1,0 2 2 2 2,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Sampdoria
 verona,VERONA,Osvaldo Bagnoli,ITA,league,0,8,0 9 9 9 9,0 5 5 5 5,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Hellas Verona
 udinese,UDINESE,Luís Vinício,ITA,league,0,0,2 2 1 2 1,0 5 5 5 5,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Udinese

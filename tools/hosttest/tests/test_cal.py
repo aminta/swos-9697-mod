@@ -167,7 +167,7 @@ def test_cal_window_groups_cap():
 
 
 MISSING_TW = set()                        # (fro found 20/11: the FSF player regulation 2024, sources CSV)
-PARTIAL_TW = {'kos': ('winter',)}         # Kosovo: only the winter window (FIFA has none; 2025-26 pattern)
+PARTIAL_TW = {}                           # (kos summer: PROVISIONAL assumption 01/07-31/08, 27/11, sources CSV status)
 
 
 def test_cal_real_transfer_windows():

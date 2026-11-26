@@ -52,3 +52,26 @@ Source: the kit box of each club's 1984-85 season article on en.wikipedia (raw w
 Provisional: Bayern's away shirt (the article gives red details on white: kept plain white), Real's lilac (nearest game colour).
 
 Gate: `tools/hosttest/tests/test_kits8485.py` (sample clubs = their 1996-97 kits, red twin = the 4.2 random pairs).
+
+## Plan B (a): 12 more clubs, 27/11/2026 (Davide confirmed the PNG download in chat)
+
+Source: the kit box of each club's 1984-85 season article on en.wikipedia (raw wikitext, CC BY-SA) AND its `Kit body` pattern PNG from Wikimedia Commons (39 files, one per directory under `internal/kitsb_png/`, never in the repo): the pattern art decides the displayed shirt colour where it is opaque (Arsenal away, Roma, Manchester United), the hex values decide the rest. Only the body patterns were downloaded; shorts / socks come from the hex values.
+Clubs without a 1984-85 season article or without kit parameters stay as they were: 21 of the 39 searched (Tottenham, Manchester City and Aston Villa have the article but no kit box).
+
+| club | article (revid) | home | away |
+|---|---|---|---|
+| Liverpool | 1984–85 Liverpool F.C. season (1382008819) | red, red shorts + socks | yellow (shorts + socks yellow) |
+| Everton | 1984–85 Everton F.C. season (1374300465) | blue, white shorts + socks | unchanged (box has no away kit) |
+| Manchester United | 1984–85 Manchester United F.C. season (1303861162) | red, white shorts, black socks | white, black shorts, white socks |
+| Arsenal | 1984–85 Arsenal F.C. season (1368665003) | red, white sleeves, white shorts, red socks | yellow (pattern art), white shorts + socks per box |
+| Nottingham Forest | 1984–85 Nottingham Forest F.C. season (1349379683) | all red | all yellow |
+| AS Roma | 1984–85 AS Roma season (1278044376) | maroon, red shorts, maroon socks | white, white shorts + socks (box has no hex) |
+| SSC Napoli | 1984–85 SSC Napoli season (1352682953) | light blue, white shorts (box has none), light-blue socks (unchanged) | white, white shorts + socks (cream e8e8d2) |
+| Hellas Verona | 1984–85 Hellas Verona season (1375116675) | blue, blue shorts + socks (yellow shoulder stripes ignored) | yellow, yellow shorts + socks |
+| Torino | 1984–85 Torino Calcio season (1387512258) | maroon, white shorts, maroon socks (unchanged) | white, maroon shorts, white socks |
+| Sampdoria | 1984–85 UC Sampdoria season (1357253939) | blue, white shorts (box has none), blue socks | white, white shorts (box has none), blue socks |
+| Atletico Madrid | 1984–85 Atlético Madrid season (1363695210) | red-white stripes, blue shorts, red socks | red (blue/white band ignored), red shorts + socks |
+| Paris Saint-Germain | 1984–85 Paris Saint-Germain FC season (1378178852) | white (central red-blue band not representable), white shorts + socks | navy, red shorts, white socks |
+
+Provisional (the box is incomplete or the game cannot draw the pattern; marked in the commit): Everton away, Arsenal away shorts / socks, Roma away, Napoli home shorts, Sampdoria shorts and away shirt, Atletico away, PSG home (central band) and away.
+Gate: `tools/hosttest/tests/test_kits8485.py` PLAN_B now lists 18 clubs.

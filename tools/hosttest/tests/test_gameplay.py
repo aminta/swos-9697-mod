@@ -41,25 +41,33 @@ B1, B2, B3, B4 = 0x100000, 0x400000, 0x1800000, 0x2000000
 STACK, RET, MEM = 0x3F0000, 0x3E0000, 0x3000000
 
 
+P2 = ['headers'] * gameplay.headers() + ['keepers'] * gameplay.keepers()     # (4.3 page 2, gameplay.PAGE2 order)
+
+
 def test_present_rows_are_the_switches_in_order():
-    assert [r[0] for r in gameplay.present()] == SIX + ['roles'] * gameplay.roles() + ['keepers'] * gameplay.keepers()
+    assert [r[0] for r in gameplay.present1()] == SIX + ['roles'] * gameplay.roles()
+    assert [r[0] for r in gameplay.present2()] == P2 and gameplay.present() == gameplay.present1() + gameplay.present2()
     assert gameplay.roles() == (not os.environ.get('GM_NOROLES'))
     assert gameplay.keepers() == (os.environ.get('GKSK') == '1' and gameplay.roles())     # (KEEPERS: GKSK=1, 4.3 keeper skills)
+    assert gameplay.headers() == (gameplay.roles() and not os.environ.get('GM_NOHEAD'))    # (HEADERS: 4.3 tap-tap, GP_HDTAP)
 
 
 def test_absent_rows_leave_no_line():
     for lang in ('it', 'en', 'fr', 'de'):
         labels = [x[0] for x in gameplay.page(lang)]
-        assert len(labels) == 6 + gameplay.roles() + gameplay.keepers() and gameplay.TAKERS[lang] not in labels
+        labels2 = [x[0] for x in gameplay.page(lang, 2)]
+        assert len(labels) == 6 + gameplay.roles() + bool(P2) and gameplay.TAKERS[lang] not in labels
         assert (gameplay.ROLES[lang] in labels) == gameplay.roles()
-        assert (gameplay.KEEPERS[lang] in labels) == gameplay.keepers()
+        assert (labels[-1] == gameplay.OPENER[lang]) == bool(P2) and len(labels2) == len(P2)       # (the opener: page 1's last row)
+        assert (gameplay.KEEPERS[lang] in labels2) == gameplay.keepers()
+        assert (gameplay.HEADERS[lang] in labels2) == gameplay.headers()
 
 
 def test_roles_row_is_last_yes_no():
     if not gameplay.roles():
         return True, 'SKIP: GM_NOROLES'
     for lang in ('it', 'en', 'fr', 'de'):
-        lab, vals = gameplay.page(lang)[-1 - gameplay.keepers()]        # (RUOLI: the last row, KEEPERS after it when linked)
+        lab, vals = gameplay.page(lang)[-1 - bool(P2)]                  # (RUOLI: page 1's last switch, the opener after it)
         assert lab == gameplay.ROLES[lang] and vals == gameplay.YESNO[lang] and len(vals) == 2      # (value 0 = SI, 1 = NO)
     assert D == 1, 'RUOLI_DEFAULT: NO in 4.2 (Davide 16/11) - a deliberate change edits this line, the notes and the README'
     import swreg
@@ -69,8 +77,9 @@ def test_roles_row_is_last_yes_no():
 
 
 def test_room_for_every_row_on_the_page():
-    assert len(gameplay.ROWS) <= gameplay.PAGE_MAX_ROWS
-    assert gameplay.GM_Y + gameplay.GM_DY * (len(gameplay.ROWS) - 1) + 11 <= gameplay.GM_BACK_Y     # (the last row above the buttons)
+    for n in (len(gameplay.page('it')), len(gameplay.page('it', 2))):
+        assert n <= gameplay.PAGE_MAX_ROWS
+        assert gameplay.GM_Y + gameplay.GM_DY * (n - 1) + 11 <= gameplay.GM_BACK_Y     # (the last row above the buttons)
 
 
 def test_gm_item_default_is_personalizzato():
@@ -87,8 +96,10 @@ def test_texts_fit_a_row():
         assert len(gameplay.TITLE[lang]) <= 34
         assert px(gameplay.ROLES[lang]) <= 138 and not font_odd(gameplay.ROLES[lang]), (lang, gameplay.ROLES[lang])
         assert all(not font_odd(v) for v in gameplay.YESNO[lang])
-        for x in (gameplay.KEEPERS[lang],) + gameplay.KEEPERS_V[lang]:         # (KEEPERS: label and values, 140-px boxes)
+        for x in (gameplay.KEEPERS[lang],) + gameplay.KEEPERS_V[lang] + (gameplay.HEADERS[lang],) + gameplay.HEADERS_V[lang] + \
+                (gameplay.OPENER[lang], gameplay.OPENER_V[lang]):              # (page 2's rows + the opener: 140-px boxes)
             assert px(x) <= 138 and not font_odd(x), (lang, x)
+        assert px(gameplay.TITLE2[lang]) <= 278 and not font_odd(gameplay.TITLE2[lang])
 
 
 # ---- Unicorn: the built band (RUOLI / GP_RUOLI)
@@ -151,22 +162,22 @@ def _machine(exe=None):
 
 
 def _rows_of(m):
-    """(rows on the exe's page, RUOLI's row index): KEEPERS (GM_K in the band) is the 8th row, after RUOLI"""
-    kp = 'GM_K' in m.g
-    assert gameplay.keepers() == kp, 'test_gameplay: run with the env the exe was built with (GKSK=1 for a KEEPERS exe)'
-    n = len(gameplay.present())
-    return n, n - 1 - kp
+    """(page 1's value rows incl. the opener, RUOLI's row index, page 2's rows): page 2 = HEADERS (GM_H), KEEPERS (GM_K)"""
+    assert gameplay.keepers() == ('TAB_K3' in m.g), 'test_gameplay: run with the env the exe was built with (GKSK=1 for a KEEPERS exe)'
+    assert gameplay.headers() == ('TAB_H3' in m.g), 'test_gameplay: run with the env the exe was built with (GM_NOHEAD)'
+    n1 = len(gameplay.present1())
+    return n1 + bool(P2), n1 - 1, len(P2)
 
 
-def _reset(m):
-    """gm_reset (PREDEFINITI) with the game's DrawMenuItem a bare ret and a fake selected entry (the RESET button)."""
+def _reset(m, page=1):
+    """gm_reset / gm_reset2 (a page's PREDEFINITI) with the game's DrawMenuItem a bare ret and a fake selected entry (RESET)."""
     d = m.syms['difficulty']
-    n = len(gameplay.present())
+    n = _rows_of(m)[0] if page == 1 else len(P2)
     m.wr(B1 + d['SYMS.DRAWITEM'][1], b'\xc3')
     entry = 0x3D0000
     m.wr(entry, struct.pack('<HH', 0, 2 * n + 2))
     m.wr(B2 + d['SYMS.MENU_'][1] + 0xC, struct.pack('<I', entry))
-    m.call('gm_reset')
+    m.call('gm_reset' if page == 1 else 'gm_reset2')
 
 
 def test_gp_ruoli_start():
@@ -248,7 +259,7 @@ def test_roles_row_keys():
     d = m.syms['difficulty']
     assert d['SYMS.D7_'][0] == 2 and d['SYMS.MENU_'][0] == 2 and d['SYMS.DRAWITEM'][0] == 1
     d7, menu, draw = B2 + d['SYMS.D7_'][1], B2 + d['SYMS.MENU_'][1], B1 + d['SYMS.DRAWITEM'][1]
-    n, ru = _rows_of(m)
+    n, ru, _ = _rows_of(m)
     entry = 0x3D0000
     m.wr(entry, struct.pack('<HH', 0, n + 1 + ru))         # (the selected entry: its ordinal at +2 = GM_V0 + RUOLI's row)
     m.wr(menu + 0xC, struct.pack('<I', entry))
@@ -273,7 +284,7 @@ def test_roles_row_from_the_start():
     if not m:
         return True, why
     d = m.syms['difficulty']
-    n, ru = _rows_of(m)
+    n, ru, _ = _rows_of(m)
     m.wr(0x3D0000, struct.pack('<HH', 0, n + 1 + ru))
     m.wr(B2 + d['SYMS.MENU_'][1] + 0xC, struct.pack('<I', 0x3D0000))
     seq = [(m.state()['r'], m.state()['gp'])]
@@ -385,152 +396,198 @@ def test_options_row_fire_opens_the_obj3_page():
     m.call('gm_tog', until=B1 + d['SYMS.SHOW_MENU'][1])
     a6 = struct.unpack('<I', m.rd(B2 + d['SYMS.A6_'][1], 4))[0]
     title = struct.unpack('<I', m.rd(a6 + 32, 4))[0]            # (the header 16 B + the title entry's 8 words)
-    assert a6 == B3 + m.g['GM_IMG3'] and title == B4 + m.g['S_GT'] and m.state()['w'] == 0, (hex(a6), hex(title))
-    return True, f'A6 = obj3+{m.g["GM_IMG3"]:#x}, the title -> S_GT'
+    assert a6 == B3 + m.g['GM_IMG3'] and title == B3 + m.g['S_GT3'] and m.state()['w'] == 0, (hex(a6), hex(title))
+    return True, f'A6 = obj3+{m.g["GM_IMG3"]:#x}, the title -> S_GT (obj3)'
+
+
+def _filled(img, ft, h0, stride, n, handler):
+    want = bytearray(img)
+    for o, k, t in ft:
+        struct.pack_into('<I', want, o, (B3 if k else B4) + t)
+    for i in range(n):
+        struct.pack_into('<I', want, h0 + i * stride, B4 + handler)
+    return bytes(want)
 
 
 def test_page_image_built_in_obj3():
-    """gm_fill on the exe: the page image in obj3 = menu_image() of the build's own labels with every pointer filled (band /
-    obj3 targets), gm_pg on every value row, RUOLI's string table = its word + the CPU rows' two strings."""
+    """gm_fill on the exe: page 1's image in obj3 = menu_image() of the build's own labels with every pointer filled (band /
+    obj3 targets), gm_pg on every value row (not the opener), RUOLI's string table = its word + the CPU rows' two strings;
+    4.3: gm_open (the opener's FIRE) -> A6 = page 2's image (after RUOLI's table), filled likewise with gm_pg2 on its rows,
+    HEADERS' string table (obj3, after page 2) = GM_H + its two strings, KEEPERS' (band) = GM_K + its two."""
     m, why = _machine()
     if not m:
         return True, why
     lab = lambda mod: {k: v[1] for k, v in m.syms[mod].items()}
     dfl, spl, ccl, gkl, g = lab('difficulty'), lab('setpieces'), lab('cpucards'), lab('gkinj'), m.g
-    rows = gameplay._rows(dfl, spl, ccl, gkl, g, g['GM_TABRU3'])
-    kp = _rows_of(m)[0] - 7
-    assert len(rows) == 7 + kp
-    own = {'S_GT': g['S_GT'], 'S_GLG': g['S_GLG'], 'S_BK': dfl['S_BK'], 'S_RS': dfl['S_RS'], 'dp_back': dfl['dp_back'], 'gm_reset': g['gm_reset']}
-    img, ft, h0, stride = gameplay.menu_image(rows, lambda n: (0, own[n]))
+    o3 = {k: g[k + '3'] for k in gameplay.O3_NAMES if k + '3' in g}
+    rows, rows2 = gameplay._rows(dfl, spl, ccl, gkl, g, g['GM_TABRU3'], o3)
+    n1, _, n2 = _rows_of(m)
+    assert len(rows) == 7 and len(rows2) == n2
+    own = {'S_BK': dfl['S_BK'], 'S_RS': dfl['S_RS'], 'dp_back': dfl['dp_back'],
+           'gm_reset': g['gm_reset'], 'gm_open': g.get('gm_open'), 'gm_reset2': g.get('gm_reset2')}
+    ff = lambda n: (1, o3[n]) if n in o3 else (0, own[n])
+    img, ft, h0, stride = gameplay.menu_image(rows, ff, opener=bool(n2))
     assert g['GM_TABRU3'] == g['GM_IMG3'] + len(img)
-    want = bytearray(img)
-    for o, k, t in ft:
-        struct.pack_into('<I', want, o, (B3 if k else B4) + t)
-    for i in range(len(rows)):
-        struct.pack_into('<I', want, h0 + i * stride, B4 + g['gm_pg'])
+    want = _filled(img, ft, h0, stride, len(rows), g['gm_pg'])
     assert m.rd(B3 + g['GM_IMG3'], len(img) + gameplay.TAB_RU_SIZE) == img + bytes(gameplay.TAB_RU_SIZE), 'the image in the exe: pointers zero'
     m.call('gm_fill', ebp=m.band)
     got = m.rd(B3 + g['GM_IMG3'], len(img))
-    assert got == bytes(want), [hex(i) for i in range(len(img)) if got[i] != want[i]][:8]
+    assert got == want, [hex(i) for i in range(len(img)) if got[i] != want[i]][:8]
     tab = m.rd(B3 + g['GM_TABRU3'], gameplay.TAB_RU_SIZE)
     cct = m.rd(B3 + ccl['TAB_R'], 14)
     assert tab == struct.pack('<IH', B4 + g['GM_R'], 0) + cct[6:] and struct.unpack('<I', cct[6:10])[0], tab.hex()
-    if kp:                                                 # KEEPERS' string table (in the band): its word + its two strings
-        tk = m.rd(B4 + g['TAB_K'], 14)
-        assert tk == struct.pack('<IHII', B4 + g['GM_K'], 0, B4 + g['S_K0'], B4 + g['S_K1']), tk.hex()
-    return True, f'{len(rows)} rows, image {len(img)} B at obj3+{g["GM_IMG3"]:#x}, {len(ft)} pointers + {len(rows)} handlers, RUOLI table filled'
+    if not n2:
+        return True, f'{len(rows)} rows, image {len(img)} B at obj3+{g["GM_IMG3"]:#x}, no page 2'
+    img2, ft2, h02, stride2 = gameplay.menu_image(rows2, ff, 'S_GT2', 'gm_reset2')
+    assert g['GM_IMG23'] == g['GM_TABRU3'] + gameplay.TAB_RU_SIZE and o3['TAB_H'] == g['GM_IMG23'] + len(img2)
+    assert m.rd(B3 + g['GM_IMG23'], len(img2)) == img2, 'page 2 in the exe: pointers zero'
+    d = m.syms['difficulty']
+    m.call('gm_open', until=B1 + d['SYMS.SHOW_MENU'][1])
+    a6 = struct.unpack('<I', m.rd(B2 + d['SYMS.A6_'][1], 4))[0]
+    got2, want2 = m.rd(B3 + g['GM_IMG23'], len(img2)), _filled(img2, ft2, h02, stride2, n2, g['gm_pg2'])
+    assert a6 == B3 + g['GM_IMG23'] and got2 == want2, (hex(a6), [hex(i) for i in range(len(img2)) if got2[i] != want2[i]][:8])
+    for r, (w, tb, s0, s1) in gameplay.ROW_WORD.items():   # page 2's rows' string tables (obj3): the word + its two strings
+        if r in P2:
+            tk = m.rd(B3 + o3[tb], 14)
+            assert tk == struct.pack('<IHII', B4 + g[w], 0, B3 + o3[s0], B3 + o3[s1]), (r, tk.hex())
+    return True, (f'page 1: {len(rows)} rows + opener, image {len(img)} B at obj3+{g["GM_IMG3"]:#x}, {len(ft)} pointers; page 2: '
+                  f'{n2} rows, image {len(img2)} B at obj3+{g["GM_IMG23"]:#x}, A6 after gm_open')
 
 
 # ---- KEEPERS (4.3 keeper skills, gkengine.py): GM_K / GP_GKSK, the item's byte 4 bit 7 (MC 23/11)
-def _km():
+# page 2's rows: (word, GP byte, item byte with the bit (GM_U + i - 2 / GM_SH + i), its index on page 2)
+ROW2 = {'keepers': (gameplay.GM_K_OFF, gameplay.GP_GKSK_OFF, 4), 'headers': (gameplay.GM_H_OFF, gameplay.GP_HDTAP_OFF, 3)}
+K = {'k': 'keepers'}                                       # (the row the _km / _ks helpers read: each test runs over P2)
+
+
+def _km(row='keepers'):
     m, why = _machine()
     if not m:
         return None, why
-    if 'GM_K' not in m.g:
-        return None, 'SKIP: no KEEPERS row (a GKSK=1 exe: HT_GAMEPLAY_EXE)'
+    if row not in P2:
+        return None, f'SKIP: no {row.upper()} row (KEEPERS: a GKSK=1 exe; HEADERS: not GM_NOHEAD)'
     return m, ''
 
 
-def _ks(m):
+def _ks(m, row='keepers'):
     b, o = m.band, gameplay
-    return dict(w=struct.unpack('<H', m.rd(b + o.GM_W_OFF, 2))[0], k=struct.unpack('<H', m.rd(b + o.GM_K_OFF, 2))[0],
-                gk=m.rd(b + o.GP_GKSK_OFF, 1)[0], bit=m.rd(b + o.GM_U_OFF + 2, 1)[0] >> 7,
-                shbit=m.rd(b + o.GM_SH_OFF + 4, 1)[0] >> 7, ru=m.state())
+    w_, gp_, ib = ROW2[row]
+    return dict(w=struct.unpack('<H', m.rd(b + o.GM_W_OFF, 2))[0], k=struct.unpack('<H', m.rd(b + w_, 2))[0],
+                gk=m.rd(b + gp_, 1)[0], bit=m.rd(b + o.GM_U_OFF + ib - 2, 1)[0] >> 7,
+                shbit=m.rd(b + o.GM_SH_OFF + ib, 1)[0] >> 7, ru=m.state())
 
 
-def test_keepers_start_and_four_combinations():
-    """Start: BY PRICE (GM_K 0, GP_GKSK 0, no bit). KEEPERS x GAMEPLAY (gm_sync / gm_apply as the page and the OPTIONS row do):
-    GP_GKSK = 1 only for BY SKILLS + PERSONALIZZATO; the bit and the session copy's follow GM_K; RUOLI untouched; back to
-    PERSONALIZZATO the choice comes back."""
-    m, why = _km()
-    if not m:
-        return True, why
-    import swreg
-    assert (4, m.g['GP_GKSK']) == gameplay.gp_gksk() and m.g['GM_K'] == swreg.GAMEPLAY_AT + gameplay.GM_K_OFF
-    s = _ks(m)
-    assert (s['w'], s['k'], s['gk'], s['bit'], s['shbit']) == (0, 0, 0, 0, 0), s
+def _p2(fn):
+    """run fn(row) for every page-2 row of the exe (HEADERS, KEEPERS); SKIP when there is none"""
     out = []
-    for k in (0, 1):
-        for w in (0, 1):
-            m = _M()
-            ru0 = m.state()
-            m.wr(m.band + gameplay.GM_K_OFF, struct.pack('<H', k))
-            m.call('gm_sync', ebp=m.band)
-            m.call('gm_apply', ebp=m.band, eax=w)
-            s = _ks(m)
-            assert s['gk'] == int(k == 1 and w == 0) and s['k'] == k and s['bit'] == k and s['shbit'] == k, (k, w, s)
-            assert (s['ru']['r'], s['ru']['bit']) == (ru0['r'], ru0['bit']), (k, w, s['ru'], ru0)
-            out.append(f'{"BY SKILLS" if k else "BY PRICE"} x {"ORIGINALE" if w else "PERSONALIZZATO"} -> {s["gk"]}')
-            if w:
-                m.call('gm_apply', ebp=m.band, eax=0)
-                s = _ks(m)
-                assert s['gk'] == k and s['k'] == k and s['bit'] == k, (k, s)
-    return True, '; '.join(out)
+    for row in ('headers', 'keepers'):
+        m, why = _km(row)
+        if m:
+            out.append(f'{row.upper()}: {fn(row)}')
+    return True, '; '.join(out) or 'SKIP: no page-2 row'
 
 
-def test_keepers_row_keys():
-    """gm_pg with KEEPERS' entry selected (the last row): RIGHT (BY SKILLS), RIGHT (stays), LEFT (BY PRICE), FIRE, FIRE (wraps):
-    GM_K, GP_GKSK and the bit in step; ORIGINALE poked: GP_GKSK never 1."""
-    m, why = _km()
-    if not m:
-        return True, why
-    d = m.syms['difficulty']
-    d7, menu, draw = B2 + d['SYMS.D7_'][1], B2 + d['SYMS.MENU_'][1], B1 + d['SYMS.DRAWITEM'][1]
-    n, _ = _rows_of(m)
-    m.wr(0x3D0000, struct.pack('<HH', 0, n + 1 + n - 1))
-    m.wr(menu + 0xC, struct.pack('<I', 0x3D0000))
-    seq = []
-    for w in (0, 1):
-        m.wr(m.band + gameplay.GM_W_OFF, struct.pack('<H', w))
-        m.wr(m.band + gameplay.GM_K_OFF, struct.pack('<H', 0))
-        for key, bit in (('right', 0x80), ('right', 0x80), ('left', 0x40), ('fire', 0x20), ('fire', 0x20)):
-            m.wr(d7, bytes([bit]))
-            m.call('gm_pg', until=draw)
-            s = _ks(m)
-            seq.append((w, key, s['k'], s['gk'], s['bit']))
-    want = [(0, 'right', 1, 1, 1), (0, 'right', 1, 1, 1), (0, 'left', 0, 0, 0), (0, 'fire', 1, 1, 1), (0, 'fire', 0, 0, 0),
-            (1, 'right', 1, 0, 1), (1, 'right', 1, 0, 1), (1, 'left', 0, 0, 0), (1, 'fire', 1, 0, 1), (1, 'fire', 0, 0, 0)]
-    assert seq == want, seq
-    return True, 'RIGHT / LEFT clamp, FIRE wraps; GM_K, GP_GKSK, the save bit (item byte 4 bit 7) in step'
+def test_page2_rows_start_and_four_combinations():
+    """Start: 0 (HEADERS NORMALI / KEEPERS BY PRICE: the word 0, the GP byte 0, no bit). Row x GAMEPLAY (gm_sync / gm_apply as
+    the page and the OPTIONS row do): the GP byte (GP_HDTAP / GP_GKSK) = 1 only for 1 + PERSONALIZZATO; the bit and the session
+    copy's follow the word; RUOLI untouched; back to PERSONALIZZATO the choice comes back."""
+    import swreg
 
-
-def test_keepers_load_new_career_and_reset():
-    """The bit is absolute: an item with byte 4 bit 7 set loads BY SKILLS, clear (or a zeroed item: 4.2 / 4.3 saves before
-    the row) BY PRICE, whatever the session had (gm_load; gm_new from the session copy). PREDEFINITI -> BY PRICE (both GAMEPLAY
-    modes), RUOLI as its own test says."""
-    m, why = _km()
-    if not m:
-        return True, why
-    n = 0
-    for k in (0, 1):
-        for w in (0, 1):
-            for path in ('gm_load', 'gm_new'):
+    def one(row):
+        w_, gp_, _ = ROW2[row]
+        m = _M()
+        gpf = gameplay.gp_hdtap if row == 'headers' else gameplay.gp_gksk
+        gl, wl = ('GP_HDTAP', 'GM_H') if row == 'headers' else ('GP_GKSK', 'GM_K')
+        assert (4, m.g[gl]) == gpf() and m.g[wl] == swreg.GAMEPLAY_AT + w_
+        s = _ks(m, row)
+        assert (s['w'], s['k'], s['gk'], s['bit'], s['shbit']) == (0, 0, 0, 0, 0), s
+        out = []
+        for k in (0, 1):
+            for w in (0, 1):
                 m = _M()
-                item = struct.pack('<H3B', w, 0x81, 0, (k << 7) | 1)
-                m.wr(m.band + gameplay.GM_K_OFF, struct.pack('<H', 1 - k))
-                m.wr(m.band + (gameplay.GM_W_OFF if path == 'gm_load' else gameplay.GM_SH_OFF), item)
-                m.call(path)
-                s = _ks(m)
-                assert s['k'] == k and s['gk'] == int(k == 1 and w == 0) and s['bit'] == k and s['shbit'] == k, (path, k, w, s)
-                assert m.rd(m.band + gameplay.GM_W_OFF, 5) == item, (path, k, w)
-                n += 1
-    for was in (0, 1):
+                ru0 = m.state()
+                m.wr(m.band + w_, struct.pack('<H', k))
+                m.call('gm_sync', ebp=m.band)
+                m.call('gm_apply', ebp=m.band, eax=w)
+                s = _ks(m, row)
+                assert s['gk'] == int(k == 1 and w == 0) and s['k'] == k and s['bit'] == k and s['shbit'] == k, (row, k, w, s)
+                assert (s['ru']['r'], s['ru']['bit']) == (ru0['r'], ru0['bit']), (row, k, w, s['ru'], ru0)
+                out.append(f'{k}x{"O" if w else "P"}->{s["gk"]}')
+                if w:
+                    m.call('gm_apply', ebp=m.band, eax=0)
+                    s = _ks(m, row)
+                    assert s['gk'] == k and s['k'] == k and s['bit'] == k, (row, k, s)
+        return ' '.join(out)
+    return _p2(one)
+
+
+def test_page2_rows_keys():
+    """gm_pg2 with the row's entry selected on page 2: RIGHT (1), RIGHT (stays), LEFT (0), FIRE, FIRE (wraps): the word, the
+    GP byte and the bit in step; ORIGINALE poked: the GP byte never 1."""
+    def one(row):
         m = _M()
-        m.wr(m.band + gameplay.GM_K_OFF, struct.pack('<H', was))
-        m.call('gm_sync', ebp=m.band)
-        m.wr(m.band + gameplay.GM_W_OFF, bytes(5))
-        m.call('gm_load')
-        s = _ks(m)
-        assert (s['k'], s['gk'], s['bit']) == (0, 0, 0), (was, s)
-    for w in (0, 1):
-        m = _M()
-        m.wr(m.band + gameplay.GM_K_OFF, struct.pack('<H', 1))
-        m.call('gm_sync', ebp=m.band)
-        m.call('gm_apply', ebp=m.band, eax=w)
-        _reset(m)
-        s = _ks(m)
-        assert (s['k'], s['gk'], s['bit'], s['shbit']) == (0, 0, 0, 0), (w, s)
-    return True, f'{n} load / new-career cases, zeroed item -> BY PRICE, PREDEFINITI -> BY PRICE (PERSONALIZZATO and ORIGINALE)'
+        d = m.syms['difficulty']
+        d7, menu, draw = B2 + d['SYMS.D7_'][1], B2 + d['SYMS.MENU_'][1], B1 + d['SYMS.DRAWITEM'][1]
+        n2 = len(P2)
+        m.wr(0x3D0000, struct.pack('<HH', 0, n2 + 1 + P2.index(row)))
+        m.wr(menu + 0xC, struct.pack('<I', 0x3D0000))
+        seq = []
+        for w in (0, 1):
+            m.wr(m.band + gameplay.GM_W_OFF, struct.pack('<H', w))
+            m.wr(m.band + ROW2[row][0], struct.pack('<H', 0))
+            for key, bit in (('right', 0x80), ('right', 0x80), ('left', 0x40), ('fire', 0x20), ('fire', 0x20)):
+                m.wr(d7, bytes([bit]))
+                m.call('gm_pg2', until=draw)
+                s = _ks(m, row)
+                seq.append((w, key, s['k'], s['gk'], s['bit']))
+        want = [(0, 'right', 1, 1, 1), (0, 'right', 1, 1, 1), (0, 'left', 0, 0, 0), (0, 'fire', 1, 1, 1), (0, 'fire', 0, 0, 0),
+                (1, 'right', 1, 0, 1), (1, 'right', 1, 0, 1), (1, 'left', 0, 0, 0), (1, 'fire', 1, 0, 1), (1, 'fire', 0, 0, 0)]
+        assert seq == want, (row, seq)
+        return 'RIGHT / LEFT clamp, FIRE wraps, in step'
+    return _p2(one)
+
+
+def test_page2_rows_load_new_career_and_reset():
+    """The bit is absolute: an item with the row's bit set (HEADERS byte 3, KEEPERS byte 4, bit 7) loads 1, clear (or a zeroed
+    item: older saves) 0, whatever the session had (gm_load; gm_new from the session copy). Page 2's PREDEFINITI (gm_reset2)
+    -> 0 (both GAMEPLAY modes); page 1's PREDEFINITI (gm_reset) keeps page 2's rows."""
+    def one(row):
+        w_, _, ib = ROW2[row]
+        n = 0
+        for k in (0, 1):
+            for w in (0, 1):
+                for path in ('gm_load', 'gm_new'):
+                    m = _M()
+                    it = [w & 0xFF, w >> 8, 0x81, 0, 1]
+                    it[ib] |= k << 7
+                    item = bytes(it)
+                    m.wr(m.band + w_, struct.pack('<H', 1 - k))
+                    m.wr(m.band + (gameplay.GM_W_OFF if path == 'gm_load' else gameplay.GM_SH_OFF), item)
+                    m.call(path)
+                    s = _ks(m, row)
+                    assert s['k'] == k and s['gk'] == int(k == 1 and w == 0) and s['bit'] == k and s['shbit'] == k, (row, path, k, w, s)
+                    assert m.rd(m.band + gameplay.GM_W_OFF, 5) == item, (row, path, k, w)
+                    n += 1
+        for was in (0, 1):
+            m = _M()
+            m.wr(m.band + w_, struct.pack('<H', was))
+            m.call('gm_sync', ebp=m.band)
+            m.wr(m.band + gameplay.GM_W_OFF, bytes(5))
+            m.call('gm_load')
+            s = _ks(m, row)
+            assert (s['k'], s['gk'], s['bit']) == (0, 0, 0), (row, was, s)
+        for w in (0, 1):
+            for page in (1, 2):
+                m = _M()
+                m.wr(m.band + w_, struct.pack('<H', 1))
+                m.call('gm_sync', ebp=m.band)
+                m.call('gm_apply', ebp=m.band, eax=w)
+                _reset(m, page)
+                s = _ks(m, row)
+                want = (0, 0, 0, 0) if page == 2 else (1, int(w == 0), 1, 1)
+                assert (s['k'], s['gk'], s['bit'], s['shbit']) == want, (row, w, page, s)
+        return f'{n} load / new cases, zeroed item -> 0, page 2 PREDEFINITI -> 0, page 1 PREDEFINITI keeps it'
+    return _p2(one)
 
 
 if __name__ == '__main__':

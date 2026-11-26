@@ -9,6 +9,9 @@ An arcade letter picker inside that loop, at its `call FilterKeys` (jn_filt chai
   last one (as BACKSPACE: no chord, for touch overlays and arrows-only pads; 4.2 row 153); held: repeats after JN_REP1
   loops, then every JN_REP2;
 - LEFT / RIGHT: the cursor (the game's own 21 / 22);
+- 4.3: the stick's axes are read (ReadGamePort) before Joy1SetStatus at every pass: InputTextKeyLoop never calls it
+  (only MenuProc / Flip do), so on a real gameport (MiSTer z486 / ao486, DOSBox with a stick) the directions were the
+  menu's last reading - dead in 4.2 (JOYNAME_FAKE builds poke the flags, the harness never saw it: test_joyname RAW);
 - FIRE: released = the name confirmed (as ENTER), trailing spaces trimmed; held JN_LONG loops = cancelled (as ESC);
   FIRE held + LEFT = delete left of the cursor (as BACKSPACE); a direction held with FIRE restarts the long count
   (row 153: several deletes with FIRE held never end in a cancel). The FIRE that opened the field counts only once
@@ -58,7 +61,12 @@ jn_b:
 FAKE_
     cmp word [CTL], 1                   ; KEYBOARD ONLY: no stick
     je .out
-    call JOY1
+    pushad                              ; 4.3 (Davide's MiSTer 24/11, z486 / ao486, any USB stick): the axes are read
+    call RGP                            ;  only by ReadGamePort (MenuProc, Flip), never in InputTextKeyLoop: without
+    popad                               ;  this the stick's directions were the menu's last (centred) reading. RGP
+    call JOY1                           ;  clobbers eax ecx edx ebx ebp esi edi (xor / bx bp di si counts, dx 201h);
+                                        ;  its loop = g_numLoopsJoy1 port reads, as MenuProc's every menu frame (the
+                                        ;  name loop is frame-paced too: DrawMenu + CallToWaitRetrace)
 JCLR_
     movzx eax, word [PL1CF]
 .have:
@@ -253,7 +261,7 @@ def sites(p):
     sym = controls.locate(p)
     v = {'D1': fx[k + 12], 'DEAD': fx[k - 6], 'A0': fx[k + cl[0] + 2], 'BUF': fx[k + cl[0] + 6],
          'D7': fx[k + ic[0] + 2], 'LASTKEY': fx[lk[0] + 2], 'CTL': fx[ps + 3], 'KCF': fx[ps + 13],
-         'PL1CF': fx[ps + 20], 'JOY1': (1, joy), 'SWOSPP': sym['SWOSPP']}
+         'PL1CF': fx[ps + 20], 'JOY1': (1, joy), 'SWOSPP': sym['SWOSPP'], 'RGP': sym['RGP']}
     assert v['KCF'] == sym['KCF'], (v['KCF'], sym['KCF'])
     return k + 5, v
 
@@ -272,6 +280,9 @@ def patch(p, at, lang):
     db = lambda t: ', '.join(str(ord(ch)) for ch in t)
     src = nasmcave.sub(nasmcave.sub(ASM, 'FAKE_', FAKE if fake else ''), 'JNMARK_', '    db "JNFAKE"' if fake else '')
     clr = '' if os.environ.get('JOYNAME_NOCLR') else JCLR        # (JOYNAME_NOCLR: test builds only, the red twin)
+    if os.environ.get('JOYNAME_NORGP'):                          # (JOYNAME_NORGP: test builds only, 4.2's stale axes)
+        src, n = re.subn(r'    pushad +; 4\.3 .*\n    call RGP .*\n    popad .*\n', '', src)
+        assert n == 1, 'JOYNAME_NORGP'
     src = nasmcave.sub(src, 'JCLR_', clr, 2 if fake else 1) + f'jn_names: db {db(names)}\njn_save: db {db(SAVE)}\n'
     sym = dict(v, FILT=filt, REP1_=(0, JN_REP1), REP2_=(0, JN_REP2), LONG_=(0, JN_LONG), NNAMES_=(0, len(names)),
                NSAVE_=(0, len(SAVE)))

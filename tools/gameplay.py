@@ -66,6 +66,14 @@ TAKERS_V = {'it': ('AUTOMATICI', 'SCELTI'), 'en': ('AUTO', 'CHOSEN'), 'fr': ('AU
 KEEPERS = {'it': 'PORTIERI', 'en': 'KEEPERS', 'fr': 'GARDIENS', 'de': 'TORHUETER'}
 KEEPERS_V = {'it': ('DA PREZZO', 'DA ABILITA'), 'en': ('BY PRICE', 'BY SKILLS'), 'fr': ('PAR PRIX', 'PAR APTITUDES'),
              'de': ('NACH PREIS', 'NACH WERTEN')}
+# 4.3 HEADER TAP-TAP (backlog-43 row 61; Motore, design header-hold-43-design.md (c)): page 2's row, value 0 = NORMAL (= 4.2, the default)
+HEADERS = {'it': 'COLPI DI TESTA', 'en': 'HEADERS', 'fr': 'JEU DE TETE', 'de': 'KOPFBAELLE'}
+HEADERS_V = {'it': ('NORMALI', 'DOPPIO TOCCO'), 'en': ('NORMAL', 'DOUBLE TAP'), 'fr': ('NORMAL', 'DOUBLE APPUI'),
+             'de': ('NORMAL', 'DOPPELTIPP')}
+# 4.3 page 2 (Motore 26/11, Difficolta + Regia: page 2 first, STILE AVVERSARI on top): page 1's last row opens it (FIRE)
+OPENER = {'it': 'ALTRE OPZIONI', 'en': 'MORE OPTIONS', 'fr': 'AUTRES OPTIONS', 'de': 'MEHR OPTIONEN'}
+OPENER_V = {'it': 'APRI', 'en': 'OPEN', 'fr': 'OUVRIR', 'de': 'OEFFNEN'}
+TITLE2 = OPENER                         # (page 2's title = the opener's label)
 ROLES = {'it': 'RUOLI', 'en': 'ROLES', 'fr': 'APTITUDES PAR POSTE', 'de': 'SPIELERTYPEN'}      # (Marco's position traits; fr / de: Regia's audit 19/11)
 
 # the page's rows in order: (key, present, label, values, module whose mask hook reads GM_W at kick-off)
@@ -79,21 +87,36 @@ ROWS = (
     ('gkinj', True, gkinj.LABEL, YESNO, 'gkinj'),
     ('roles', not os.environ.get('GM_NOROLES'), ROLES, YESNO, 'traits'),   # (no mask hook: GP_RUOLI, see the module's text)
     ('keepers', os.environ.get('GKSK') == '1' and not os.environ.get('GM_NOROLES'), KEEPERS, KEEPERS_V, 'gkengine'),  # (GP_GKSK)
+    ('headers', not os.environ.get('GM_NOROLES') and not os.environ.get('GM_NOHEAD'), HEADERS, HEADERS_V, 'hdtap'),  # (GP_HDTAP)
 )
+PAGE2 = ('headers', 'keepers')          # page 2's rows, in this order (4.3: a 9th row on page 1 does not fit; STILE AVVERSARI next)
 PAGE_MAX_ROWS = len(difficulty.DP_ROWS)  # the dribbling page's 8 rows: the same page code (title, rows, legend, PREDEFINITI / INDIETRO)
 
 
 def present():
-    return [r for r in ROWS if r[1]]
+    """The present rows: page 1's (ROWS order), then page 2's (PAGE2 order)."""
+    p = [r for r in ROWS if r[1]]
+    return [r for r in p if r[0] not in PAGE2] + sorted((r for r in p if r[0] in PAGE2), key=lambda r: PAGE2.index(r[0]))
 
 
-def page(lang):
-    """[(label, values)] of the present rows, in order, for a language."""
-    return [(r[2][lang], tuple(r[3][lang])) for r in present()]
+def present1():
+    return [r for r in present() if r[0] not in PAGE2]
 
 
-difficulty._font_guard(LABEL, VALUES, TITLE, YESNO, PRACTICE, LEG, TAKERS, TAKERS_V, ROLES, KEEPERS, KEEPERS_V)
-assert len(present()) <= PAGE_MAX_ROWS, 'gameplay: no room on the page (8 rows: a 9th needs the second page, MC 23/11)'
+def present2():
+    return [r for r in present() if r[0] in PAGE2]
+
+
+def page(lang, n=1):
+    """[(label, values)] of a page's rows, in order, for a language; page 1 ends with the opener row when page 2 has rows."""
+    if n == 2:
+        return [(r[2][lang], tuple(r[3][lang])) for r in present2()]
+    return [(r[2][lang], tuple(r[3][lang])) for r in present1()] + ([(OPENER[lang], (OPENER_V[lang],))] if present2() else [])
+
+
+difficulty._font_guard(LABEL, VALUES, TITLE, YESNO, PRACTICE, LEG, TAKERS, TAKERS_V, ROLES, KEEPERS, KEEPERS_V, HEADERS, HEADERS_V,
+                       OPENER, OPENER_V)
+assert len(page('it')) <= PAGE_MAX_ROWS and len(present2()) <= PAGE_MAX_ROWS, 'gameplay: no room on a page (8 rows each)'
 assert len({r[0] for r in ROWS}) == len(ROWS)
 assert all(set(r[2]) == set(r[3]) == {'it', 'en', 'fr', 'de'} for r in ROWS), 'gameplay: a row misses a language'
 assert all(len(VALUES[k]) == 2 and VALUES[k][GM_PERSONALIZZATO] and VALUES[k][GM_ORIGINALE] for k in LABEL)
@@ -131,6 +154,21 @@ def keepers():
     return any(r[0] == 'keepers' for r in present())
 
 
+def headers():
+    return any(r[0] == 'headers' for r in present())
+
+
+GM_H_OFF, GP_HDTAP_OFF = 0x26, 0x28     # HEADERS: the row's word (0 NORMAL / 1 DOUBLE TAP) and THE byte hdtap reads
+GM_H_BIT = 0x80                         # (the save: bit 7 of the item's byte 3 = GM_U[1]; set = DOUBLE TAP, absolute; none = NORMAL)
+
+
+def gp_hdtap():
+    """(obj, offset) of GP_HDTAP: 1 = HEADERS DOUBLE TAP and GAMEPLAY PERSONALIZZATO, else 0 (as GP_RUOLI)."""
+    import swreg
+    assert headers(), 'gameplay: GP_HDTAP needs the HEADERS row'
+    return 4, swreg.GAMEPLAY_AT + GP_HDTAP_OFF
+
+
 GM_K_OFF, GP_GKSK_OFF = 0x23, 0x25      # KEEPERS: the row's word (0 BY PRICE / 1 BY SKILLS) and THE byte gkengine reads
 GM_K_BIT = 0x80                         # (the save: bit 7 of the item's byte 4 = GM_U[2]; set = BY SKILLS, absolute; none = BY PRICE)
 
@@ -151,19 +189,25 @@ GM_Y, GM_DY, GM_BACK_X, GM_RESET_X, GM_BACK_Y, GM_LEG_Y = difficulty.DP_Y, diffi
     difficulty.DP_RESET_X, difficulty.DP_BACK_Y, difficulty.DP_LEG_Y
 
 
-def _rows(sdf, ssp, scc, sgk, own=None, tab_ru=0):
-    """the page's rows: (label, table) as (kind, offset): kind 0 = obj4 offset, 1 = obj3 offset. Their handler is gm_pg.
-    own: the band's own labels (RUOLI's label; None = the probe pass, its place not known yet); tab_ru: RUOLI's string table (obj3)."""
+def _rows(sdf, ssp, scc, sgk, own=None, tab_ru=0, o3=None):
+    """(page 1's rows, page 2's rows): (label, table) as (kind, offset): kind 0 = obj4 offset, 1 = obj3 offset. Their handlers
+    are gm_pg / gm_pg2. own: the band's own labels (None = the probe pass, their places not known yet); tab_ru: RUOLI's string
+    table (obj3). Page 1's opener row is not in the list (menu_image adds it)."""
     d, s = sdf, ssp
-    ru = [((0, own['S_RUL'] if own else 0), (1, tab_ru))] if roles() else []
-    ru += [((0, own['S_KL'] if own else 0), (0, own['TAB_K'] if own else 0))] if keepers() else []
-    return [((0, d['S_LBL']), (0, d['TAB_D'])), ((0, d['S_RLBL']), (0, d['TAB_R'])), ((0, s['S_PLBL']), (0, s['TAB_P'])),
-            ((1, scc['S_LR']), (1, scc['TAB_R'])), ((1, scc['S_LI']), (1, scc['TAB_I'])), ((1, sgk['S_LG']), (1, sgk['TAB_G']))] + ru
+    o = lambda k: own[k] if own else 0
+    one = {'roles': lambda: ((1, o3['S_RUL'] if own else 0), (1, tab_ru)), 'keepers': lambda: ((1, o3['S_KL'] if own else 0), (1, o3['TAB_K'] if own else 0)),
+           'headers': lambda: ((1, o3['S_HL'] if own else 0), (1, o3['TAB_H'] if own else 0))}
+    p1 = [((0, d['S_LBL']), (0, d['TAB_D'])), ((0, d['S_RLBL']), (0, d['TAB_R'])), ((0, s['S_PLBL']), (0, s['TAB_P'])),
+          ((1, scc['S_LR']), (1, scc['TAB_R'])), ((1, scc['S_LI']), (1, scc['TAB_I'])), ((1, sgk['S_LG']), (1, sgk['TAB_G']))]
+    p1 += [one[r[0]]() for r in present1() if r[0] in one]
+    return p1, [one[r[0]]() for r in present2()]
 
 
-def menu_image(rows, fill_for):
-    """The packed page (bytes, pointers 0) and its fill table [(menu offset, kind, target)]. fill_for(name) -> (kind, offset)
-    for the band's own strings."""
+def menu_image(rows, fill_for, title='S_GT', reset='gm_reset', opener=False):
+    """A packed page (bytes, pointers 0) and its fill table [(menu offset, kind, target)]. fill_for(name) -> (kind, offset)
+    for the band's own strings / handlers. opener: one more row at the end (label S_OPL, value S_OPV, FIRE = gm_open).
+    Entries: 0 title, 1..n labels, n+1..2n values, 2n+1 INDIETRO, 2n+2 PREDEFINITI, 2n+3 the legend (n with the opener)."""
+    rows = list(rows) + ([(fill_for('S_OPL'), fill_for('S_OPV'))] if opener else [])
     n = len(rows)
     v0 = n + 1
     out, fill = bytearray(), []
@@ -173,7 +217,7 @@ def menu_image(rows, fill_for):
         out.extend(b'\0\0\0\0')
     out += struct.pack('<4I', 0, 0, 0, v0)
     out += struct.pack('<8H', 12, 0, 280, 15, 4, 0x17, 8, 0)
-    ptr(fill_for('S_GT'))
+    ptr(fill_for(title))
     out += struct.pack('<H', 0)
     for i in range(n):
         out += struct.pack('<8H', 10, GM_Y + GM_DY * i, 140, 11, 4, 9, 8, 0)
@@ -185,6 +229,13 @@ def menu_image(rows, fill_for):
             vstart = len(out)
         up = v0 + i - 1 if i else 255
         dn = v0 + i + 1 if i < n - 1 else 2 * n + 1
+        if opener and i == n - 1:                       # the opener: a plain string, FIRE only (as INDIETRO)
+            out += struct.pack('<5H4B4H', 154, GM_Y + GM_DY * i, 140, 11, 2, 255, 255, up, dn, 4, 13, 8, 0)
+            ptr(rows[i][1])
+            out += struct.pack('<H', 13)
+            ptr(fill_for('gm_open'))
+            out += struct.pack('<H', 0)
+            continue
         out += struct.pack('<5H4B4H', 154, GM_Y + GM_DY * i, 140, 11, 2, 255, 255, up, dn, 4, 13, 10, 0)
         ptr(rows[i][1])
         out += struct.pack('<2H', 14, 0xE0)
@@ -192,7 +243,7 @@ def menu_image(rows, fill_for):
         stride = len(out) + 4 + 2 - vstart if i == 0 else stride
         out += b'\0\0\0\0' + struct.pack('<H', 0)
     for x, quad, strn, hn in ((GM_BACK_X, (2 * n + 2, 255, v0 + n - 1, 255), 'S_BK', 'dp_back'),
-                              (GM_RESET_X, (255, 2 * n + 1, v0 + n - 1, 255), 'S_RS', 'gm_reset')):
+                              (GM_RESET_X, (255, 2 * n + 1, v0 + n - 1, 255), 'S_RS', reset)):
         out += struct.pack('<5H4B4H', x, GM_BACK_Y, 120, 15, 2, *quad, 4, 0x0E, 8, 0)
         ptr(fill_for(strn))
         out += struct.pack('<H', 13)
@@ -225,10 +276,10 @@ GM_U: db 0, 0, 0
 GM_SH: dd (ROLES * (1 - RU_START)) << 23 ; the session's copy (a new career zeroes the item); its RUOLI bit as GM_U's
     db 0
 GM3: dd GM3S                            ; obj3's base (cpucards / gkinj: CC_W, CC_I, GI_W, their session copies)
-%if KEEP
 GM_K: dw 0                              ; +23h  KEEPERS, the row's word: 0 BY PRICE (default) / 1 BY SKILLS (saved: GM_U[2] bit 7)
 GP_GKSK: db 0                           ; +25h  THE keeper-skills switch: 1 = BY SKILLS and PERSONALIZZATO, else 0 (gm_rs keeps it)
-%endif
+GM_H: dw 0                              ; +26h  HEADERS (4.3, page 2), the row's word: 0 NORMAL (default) / 1 DOUBLE TAP (GM_U[1] bit 7)
+GP_HDTAP: db 0                          ; +28h  THE tap-tap switch: 1 = DOUBLE TAP and PERSONALIZZATO, else 0 (gm_rs keeps it)
 
 gm_dri:                                 ; (one rel32 fixup each into the game: every call / jump goes through these)
     jmp DRAWITEM
@@ -287,6 +338,11 @@ gm_ru:                                  ; ebp = the band: the item's RUOLI bit -
     shr eax, 7
     mov [ebp + GMO_K], ax
 %endif
+%if HEAD
+    movzx eax, byte [ebp + GMO_U + 1]   ; HEADERS: the item's byte 3 bit 7 (absolute: set = DOUBLE TAP; none = NORMAL)
+    shr eax, 7
+    mov [ebp + GMO_H], ax
+%endif
 gm_rs:                                  ; ebp = the band: GM_R -> the item's bit (set = SI; and the session copy's);
     mov al, [ebp + GMO_R]               ;  GP_RUOLI = 1 when GM_W = 0 (PERSONALIZZATO) and GM_R = 0 (SI), else 0. eax used
     xor al, 1
@@ -309,6 +365,18 @@ gm_rs:                                  ; ebp = the band: GM_R -> the item's bit
     setz al
     and al, [ebp + GMO_K]
     mov [ebp + GMO_GK], al
+%endif
+%if HEAD
+    mov al, [ebp + GMO_H]               ; HEADERS: GM_H -> the item's byte 3 bit 7 (and the session copy's);
+    shl al, 7                           ;  GP_HDTAP = 1 when GM_W = 0 (PERSONALIZZATO) and GM_H = 1 (DOUBLE TAP), else 0
+    and byte [ebp + GMO_U + 1], 7Fh
+    or al, [ebp + GMO_U + 1]
+    mov [ebp + GMO_U + 1], al
+    mov [ebp + GMO_SH + 3], al
+    cmp word [ebp + GMO_W], 0
+    setz al
+    and al, [ebp + GMO_H]
+    mov [ebp + GMO_HD], al
 %endif
 %endif
     ret
@@ -388,11 +456,19 @@ gm_tog:                                 ; the OPTIONS row: LEFT / RIGHT toggle P
 
 gm_pg:                                  ; the page's value rows (mask 0E0h, as the DRIBBLING page's dp_tog): LEFT / RIGHT = the row's
     call gm_base                        ;  previous / next value, clamped; FIRE = the next, wrapping (D7: 40h / 80h / 20h)
+    mov edi, -GM_V0                     ; (page 1: the row = the ordinal - GM_V0)
+%if P2
+    jmp short gm_pgc
+gm_pg2:                                 ; page 2's value rows: GM_RT's rows GM_N1.. (the ordinal - GM_V02 + GM_N1)
+    call gm_base
+    mov edi, GM_N1 - GM_V02
+gm_pgc:
+%endif
     mov ecx, [ebp + GMO_2 - GMB0]
     mov dl, [ecx + D7_O]
-    mov eax, [ecx + MENU_O + 0Ch]       ; the selected entry: its ordinal - GM_V0 = the row
-    movzx edi, word [eax + 2]
-    sub edi, GM_V0
+    mov eax, [ecx + MENU_O + 0Ch]       ; the selected entry's ordinal
+    movzx eax, word [eax + 2]
+    add edi, eax
     lea esi, [edi * 2 + edi]
     lea esi, [ebp + esi * 2 + GM_RT - GMB0]
     call gm_var
@@ -433,6 +509,9 @@ gm_fill:                                ; the page's pointers (ebp = the band)
 %endif
     lea esi, [ebp + GM_FT - GMB0]
     mov ecx, GM_NFT
+    call gm_fc
+    jmp gm_f1
+gm_fc:                                  ; a fill table: esi = it, ecx = its count, edi = the image, edx = obj3's base
 .l: movzx eax, word [esi]
     mov ebx, [esi + 2]
     test ah, 80h
@@ -444,13 +523,15 @@ gm_fill:                                ; the page's pointers (ebp = the band)
 .s: mov [edi + eax], ebx
     add esi, 6
     loop .l
+    ret
+gm_f1:
 %if ROLES
     lea edi, [edx + GM_IMG_O + GM_H0]
 %else
     lea edi, [ebp + GM_MENU - GMB0 + GM_H0] ; the value rows' fire / LEFT / RIGHT handler: gm_pg
 %endif
     lea eax, [ebp + gm_pg - GMB0]
-    mov ecx, GM_N
+    mov ecx, GM_N1
 .h: mov [edi], eax
     add edi, GM_VSTRIDE
     loop .h
@@ -460,15 +541,35 @@ gm_fill:                                ; the page's pointers (ebp = the band)
     mov eax, [edx + CC_TABR_O + 10]
     mov [edx + GM_IMG_O + GM_TABRU + 10], eax
 %endif
-%if KEEP
-    lea eax, [ebp + GMO_K]              ; KEEPERS' string table (in the band): its word and its two strings
-    mov [ebp + TAB_K - GMB0], eax
-    lea eax, [ebp + S_K0 - GMB0]
-    mov [ebp + TAB_K - GMB0 + 6], eax
-    lea eax, [ebp + S_K1 - GMB0]
-    mov [ebp + TAB_K - GMB0 + 10], eax
-%endif
     ret
+%if P2
+
+gm_open:                                ; page 1's last row ALTRE OPZIONI (FIRE): page 2 (INDIETRO = dp_back: back to page 1, which the
+    push ebp                            ;  game unpacks again from its image, its pointers still filled)
+    call gm_base
+    mov edx, [ebp + GMO_3]
+    lea edi, [edx + GM_IMG2_O]
+    mov ecx, [ebp + GMO_2 - GMB0]
+    mov [ecx + A6_O], edi
+    lea esi, [ebp + GM_FT2 - GMB0]      ; (GM_FT2 also fills page 2's handlers (gm_pg2) and its rows' string tables: obj3, after
+    mov ecx, GM_NFT2                    ;  the image)
+    call gm_fc
+    pop ebp
+    jmp gm_shm
+
+gm_reset2:                              ; page 2's PREDEFINITI: its rows back to their defaults (0), the rows redrawn
+    pushad
+    call gm_base
+    lea esi, [ebp + GM_RT - GMB0 + 6 * GM_N1]
+    mov ecx, GM_N2
+.l: call gm_var
+    mov word [ebx], 0
+    add esi, 6
+    loop .l
+    mov ecx, GM_N2
+    mov ebx, GM_V02
+    jmp gm_rsd
+%endif
 
 gm_reset:                               ; PREDEFINITI: every switch back to its default (while ORIGINALE: the parked values)
     pushad
@@ -476,7 +577,7 @@ gm_reset:                               ; PREDEFINITI: every switch back to its 
     cmp word [ebp + GMO_W], 0
     jne .p
     lea esi, [ebp + GM_RT - GMB0]
-    mov ecx, GM_N
+    mov ecx, GM_N1
 .l: call gm_var
     mov word [ebx], 0
     add esi, 6
@@ -484,23 +585,28 @@ gm_reset:                               ; PREDEFINITI: every switch back to its 
     jmp .k
 .p: xor eax, eax
     mov [ebp + GMO_U], eax
-%if KEEP
-    mov [ebp + GMO_K], ax               ; (KEEPERS' default BY PRICE = 0)
-%endif
 .k:
 %if ROLES && RU_DEF
     mov word [ebp + GMO_R], RU_DEF      ; (RUOLI's default is not 0: both paths above left it 0; gm_sync sets the bit)
 %endif
+    mov ecx, GM_N1
+    mov ebx, GM_V0
+gm_rsd:                                 ; ecx = the page's value rows, ebx = its first value entry: synced, redrawn
+    push ecx
+    push ebx
     call gm_sync
     call gm_keep
+    pop ebx
+    pop ecx
     mov edx, [ebp + GMO_2 - GMB0]       ; the rows redrawn (as dp_reset: A5 = the entry, DrawMenuItem)
     mov eax, [edx + MENU_O + 0Ch]
     push eax
+    push ecx
     movzx ecx, word [eax + 2]
+    sub ecx, ebx
     imul ecx, ecx, 38h
     sub eax, ecx
-    add eax, GM_V0 * 38h
-    mov ecx, GM_N
+    pop ecx
 .m: mov [edx + A5_O], eax
     push eax
     push ecx
@@ -522,19 +628,62 @@ TAB_GM: dd 0
 """
 
 
-def _src(lang, rows, ft, h0, stride):
+O3_NAMES = ('TAB_H', 'TAB_K', 'S_HL', 'S_H0', 'S_H1', 'S_KL', 'S_K0', 'S_K1', 'S_OPL', 'S_OPV', 'S_GT2', 'S_RUL', 'S_GT', 'S_GLG')
+ROW_WORD = {'headers': ('GM_H', 'TAB_H', 'S_H0', 'S_H1'), 'keepers': ('GM_K', 'TAB_K', 'S_K0', 'S_K1')}
+
+
+def page2_fill(h02, stride2, at2, o3, lab=None):
+    """GM_FT2's entries after the image's: page 2's handlers (gm_pg2) and its rows' string tables (word: the band; strings:
+    obj3), as (page-2 offset, kind, target); lab None = the probe pass (targets 0)."""
+    t = lambda n: lab[n] if lab else 0
+    out = [(h02 + i * stride2, 0, t('gm_pg2')) for i in range(len(present2()))]
+    for r in present2():
+        w, tb, s0, s1 = ROW_WORD[r[0]]
+        b = o3[tb] - at2
+        out += [(b, 0, t(w)), (b + 6, 1, o3[s0]), (b + 10, 1, o3[s1])]
+    return out
+
+
+def page2_obj3(lang, at):
+    """The pages' obj3 tail (with the RUOLI row: after page 2's image, or RUOLI's table without page 2): page 2's rows' string
+    tables (HEADERS, KEEPERS: GM_FT2 fills them), then the strings only the pages' fill entries read (the band has no room).
+    (bytes, {name: obj3 offset})."""
+    z = lambda x: x.encode('latin-1') + b'\0'
+    parts = [('TAB_H', bytes(14))] * headers() + [('TAB_K', bytes(14))] * keepers()
+    if headers():
+        parts += [('S_HL', z(HEADERS[lang])), ('S_H0', z(HEADERS_V[lang][0])), ('S_H1', z(HEADERS_V[lang][1]))]
+    if keepers():
+        parts += [('S_KL', z(KEEPERS[lang])), ('S_K0', z(KEEPERS_V[lang][0])), ('S_K1', z(KEEPERS_V[lang][1]))]
+    if present2():
+        parts += [('S_OPL', z(OPENER[lang])), ('S_OPV', z(OPENER_V[lang])), ('S_GT2', z(TITLE2[lang]))]
+    parts += [('S_RUL', z(ROLES[lang])), ('S_GT', z(TITLE[lang])), ('S_GLG', z(LEG[lang]))]   # (page 1's own: only fill entries read them)
+    out, o = b'', {}
+    for k, b in parts:
+        o[k] = at + len(out)
+        out += b
+    return out, o
+
+
+def _src(lang, n1, ft, h0, stride, n2=0, ft2=(), h02=0, stride2=0, o3=None):
+    """The band's source up to page 1's fill table label GM_FT (patch appends the tables: GM_FT, then GM_FT2 with page 2).
+    n1 = page 1's value rows (gm_pg), n2 = page 2's (gm_pg2; 0 = no page 2, no opener)."""
     db = lambda x: ', '.join(str(c) for c in x.encode('latin-1') + b'\0')
-    src = f'%define GM_H0 {h0}\n%define GM_VSTRIDE {stride}\n%define GMO_W {GM_W_OFF}\n%define GMO_U {GM_U_OFF}\n%define GMO_SH {GM_SH_OFF}\n%define GMO_3 {GM3_OFF}\n%define ROLES {int(roles())}\n%define RU_DEF {RUOLI_DEFAULT}\n%define RU_START {RUOLI_START}\n%define GMO_R {GM_R_OFF}\n%define GMO_GP {GP_RUOLI_OFF}\n%define KEEP {int(keepers())}\n%define GMO_K {GM_K_OFF}\n%define GMO_GK {GP_GKSK_OFF}\n%define GM_NFT {len(ft)}\n%define GM_N {len(rows)}\n%define GM_V0 {len(rows) + 1}\n' + ASM
+    p2 = int(n2 > 0)
+    d = dict(GM_H0=h0, GM_VSTRIDE=stride, GMO_W=GM_W_OFF, GMO_U=GM_U_OFF, GMO_SH=GM_SH_OFF, GMO_3=GM3_OFF, ROLES=int(roles()),
+             RU_DEF=RUOLI_DEFAULT, RU_START=RUOLI_START, GMO_R=GM_R_OFF, GMO_GP=GP_RUOLI_OFF, KEEP=int(keepers()), GMO_K=GM_K_OFF,
+             GMO_GK=GP_GKSK_OFF, HEAD=int(headers()), GMO_H=GM_H_OFF, GMO_HD=GP_HDTAP_OFF, GM_NFT=len(ft), GM_N1=n1,
+             GM_V0=n1 + p2 + 1, P2=p2, GM_N2=n2, GM_V02=n2 + 1, GM_NFT2=len(ft2), GM_H02=h02, GM_VSTRIDE2=stride2)
+    src = ''.join(f'%define {k} {v}\n' for k, v in d.items()) + ASM
     src += f'S_GLBL: db {db(LABEL[lang])}\nS_GV0: db {db(VALUES[lang][0])}\nS_GV1: db {db(VALUES[lang][1])}\n'
     src += ('GM_RT:\n    dd DF_W - GMB0\n    db 2, 0\n    dd DF_DR - GMB0\n    db 2, 0\n    dd SP_W - GMB0\n    db 2, 0\n'
             '    dd CC_W_O\n    db 1, 1\n    dd CC_I_O\n    db 1, 1\n    dd GI_W_O\n    db 1, 1\n')
-    if roles():
-        src += f'    dd GM_R - GMB0\n    db 1, 0\nS_RUL: db {db(ROLES[lang])}\n'
-    if keepers():
-        src = src.replace('S_RUL: db', f'    dd GM_K - GMB0\n    db 1, 0\nS_RUL: db', 1)
-        src += (f'S_KL: db {db(KEEPERS[lang])}\nS_K0: db {db(KEEPERS_V[lang][0])}\nS_K1: db {db(KEEPERS_V[lang][1])}\n'
-                'TAB_K: dd 0\n    dw 0\n    dd 0, 0\n')
-    src += f'S_GT: db {db(TITLE[lang])}\nS_GLG: db {db(LEG[lang])}\nGM_FT:\n'
+    word = {'roles': 'GM_R', 'keepers': 'GM_K', 'headers': 'GM_H'}
+    for r in present1() + present2():                   # (page 1's rows, then page 2's: GM_RT index = gm_pg / gm_pg2's row)
+        if r[0] in word:
+            src += f'    dd {word[r[0]]} - GMB0\n    db 1, 0\n'
+    if not roles():                                     # (with the RUOLI row they live in obj3: page2_obj3)
+        src += f'S_GT: db {db(TITLE[lang])}\nS_GLG: db {db(LEG[lang])}\n'
+    src += 'GM_FT:\n'
     return src, db
 
 
@@ -557,49 +706,72 @@ def patch(p, lang, at3=None):
                                                  #  never reached - a traced match never opens OPTIONS)
     assert dfl.get('df_add') and spl.get('sp_tabg'), 'gameplay: after difficulty + setpieces'
     at = swreg.GAMEPLAY_AT
-    rows = _rows(dfl, spl, cc.LABELS, gk.LABELS)
+    rows, rows2 = _rows(dfl, spl, cc.LABELS, gk.LABELS)
+    p2 = bool(rows2)
     assert [r[0] for r in present()] == ['difficulty', 'dribbling', 'setpieces', 'cpucards', 'cpuinj', 'gkinj'] + ['roles'] * roles() + \
-        ['keepers'] * keepers()
+        [k for k in PAGE2 if k == 'headers' and headers() or k == 'keepers' and keepers()]
     assert not keepers() or roles(), 'gameplay: KEEPERS lives in the RUOLI code (gm_ru / gm_rs)'
-    if keepers():
-        from complist import px
-        assert all(px(x) <= 138 and re.fullmatch(r'[A-Z ]+', x) for x in (KEEPERS[lang],) + KEEPERS_V[lang]), \
-            ('gameplay: the KEEPERS label / values (the row boxes, 140 px)', KEEPERS[lang], KEEPERS_V[lang])
+    assert not headers() or roles(), 'gameplay: HEADERS lives in the RUOLI code (gm_ru / gm_rs) and page 2 in obj3'
+    from complist import px
+    chk = [('KEEPERS', KEEPERS[lang], KEEPERS_V[lang])] * keepers() + [('HEADERS', HEADERS[lang], HEADERS_V[lang])] * headers() + \
+        [('OPENER', OPENER[lang], (OPENER_V[lang],))] * p2
+    for nm, lb, vs in chk:
+        assert all(px(x) <= 138 and re.fullmatch(r'[A-Z ]+', x) for x in (lb,) + tuple(vs)), \
+            ('gameplay: the row label / values (the row boxes, 140 px)', nm, lb, vs)
+    if p2:
+        assert px(TITLE2[lang]) <= 278, ('gameplay: page 2 title', TITLE2[lang])
     if roles():
-        from complist import px
         assert px(ROLES[lang]) <= 138 and re.fullmatch(r'[A-Z ]+', ROLES[lang]), ('gameplay: the RUOLI label (the row box, as cpucards)', ROLES[lang])
     syms = df.SYMS
     for k in ('A6_', 'A5_', 'MENU_', 'D7_'):
         assert syms[k][0] == 2, ('gameplay: obj2 variable', k, syms[k])
-    # pass 1: the label offsets (the page image's own strings: the band's labels), then the image
+    # pass 1: the label offsets (the page images' own strings: the band's labels), then the images
     base = {'GM3S': (3, 0), 'GMO_2': (4, spl['SPB']), 'DRAWITEM': syms['DRAWITEM'], 'SHOW_MENU': syms['SHOW_MENU'],
             'A6_O': (0, syms['A6_'][1]), 'A5_O': (0, syms['A5_'][1]), 'D7_O': (0, syms['D7_'][1]), 'MENU_O': (0, syms['MENU_'][1]),
             'CC_W_O': (0, cc.LABELS['CC_W']), 'CC_I_O': (0, cc.LABELS['CC_I']), 'CC_SH_O': (0, cc.LABELS['CC_SH']), 'CC_TABR_O': (0, cc.LABELS['TAB_R']),
             'GI_W_O': (0, gk.LABELS['GI_W']), 'GI_SH_O': (0, gk.LABELS['GI_SH']),
             'DF_W': (4, dfl['DF_W']), 'DF_DR': (4, dfl['DF_DR']), 'SP_W': (4, spl['SP_W']), 'DF_PACK': (4, spl['df_pack']),
             'SP_TABG': (4, spl['sp_tabg']), 'DP_FALL': (4, dfl['dp_fall']), 'DP_MENU': (4, dfl['DP_MENU'])}
-    img_probe, ft_probe, h0, stride = menu_image(rows, lambda n: (0, 0))
-    ext = roles()                       # (the image + RUOLI's table in obj3, their fill entries after the image's)
+    z = lambda n: (int(roles() and n in O3_NAMES), 0)           # (the obj3 tail: kind 1)
+    img_probe, ft_probe, h0, stride = menu_image(rows, z, opener=p2)
+    img2_probe, ft2_probe, h02, stride2 = menu_image(rows2, z, 'S_GT2', 'gm_reset2') if p2 else (b'', [], 0, 0)
+    ext = roles()                       # (the images + RUOLI's table in obj3, their fill entries after the images')
     if ext:
         assert at3 is not None and at3 % 16 == 0, 'gameplay: the RUOLI row needs its obj3 place (patch.py: the chain after gkinj)'
         base['GM_IMG_O'] = (0, at3)
         ft_x = [(len(img_probe), 0, 0)]
     else:
+        assert not p2, 'gameplay: page 2 needs obj3 (the RUOLI row)'
         ft_x = []
-    src0, db = _src(lang, rows, ft_probe + ft_x, h0, stride)
+    at3_2 = (at3 or 0) + len(img_probe) + TAB_RU_SIZE           # (page 2's image: after page 1's and RUOLI's table)
+    blob3, o3 = page2_obj3(lang, at3_2 + len(img2_probe)) if ext else (b'', {})
+    if p2:
+        base['GM_IMG2_O'] = (0, at3_2)
+    ft2_x = page2_fill(h02, stride2, at3_2, o3) if p2 else []
+    src0, db = _src(lang, len(rows), ft_probe + ft_x, h0, stride, len(rows2), ft2_probe + ft2_x, h02, stride2, o3)
     src0 = f'%define GM_TABRU {len(img_probe)}\n' + src0
-    ftsrc = ''.join(f'    dw {o | (k << 15)}\n    dd 0\n' for o, k, _ in ft_probe + ft_x)
+    fts = lambda ft: ''.join(f'    dw {o | (k << 15)}\n    dd {(t - at) if k == 0 else t}\n' for o, k, t in ft)
+    ft2l = lambda ft2: ('GM_FT2:\n' + fts(ft2)) if p2 else ''
     tail = lambda im: '' if ext else 'GM_MENU:\n    ' + im + '\n'
-    lab0 = nasmcave.labels(src0 + ftsrc + tail('times %d db 0' % len(img_probe)), at, base)
-    own = {'S_GT': lab0['S_GT'], 'S_GLG': lab0['S_GLG'], 'S_BK': dfl['S_BK'], 'S_RS': dfl['S_RS'], 'dp_back': dfl['dp_back'],
+    zt = lambda ft: [(o, k, at if k == 0 else 0) for o, k, _ in ft]
+    lab0 = nasmcave.labels(src0 + fts(zt(ft_probe + ft_x)) + ft2l(zt(ft2_probe + ft2_x)) + tail('times %d db 0' % len(img_probe)), at, base)
+    own = {'S_GT': lab0.get('S_GT'), 'S_GLG': lab0.get('S_GLG'), 'S_BK': dfl['S_BK'], 'S_RS': dfl['S_RS'], 'dp_back': dfl['dp_back'],
            'gm_reset': lab0['gm_reset'], 'gm_pg': lab0['gm_pg']}
-    rows = _rows(dfl, spl, cc.LABELS, gk.LABELS, lab0, (at3 or 0) + len(img_probe))
-    img, ft, h0, stride = menu_image(rows, lambda n: (0, own[n]))
-    assert len(img) == len(img_probe) and [(o, k) for o, k, _ in ft] == [(o, k) for o, k, _ in ft_probe]
+    if p2:
+        own.update({k: lab0[k] for k in ('gm_open', 'gm_reset2')})
+    ff = lambda n: (1, o3[n]) if n in o3 else (0, own[n])
+    rows, rows2 = _rows(dfl, spl, cc.LABELS, gk.LABELS, lab0, (at3 or 0) + len(img_probe), o3)
+    img, ft, h0_, stride_ = menu_image(rows, ff, opener=p2)
+    assert len(img) == len(img_probe) and [(o, k) for o, k, _ in ft] == [(o, k) for o, k, _ in ft_probe] and (h0_, stride_) == (h0, stride)
+    ft2 = []
+    if p2:
+        img2, ft2, h02_, stride2_ = menu_image(rows2, ff, 'S_GT2', 'gm_reset2')
+        assert len(img2) == len(img2_probe) and [(o, k) for o, k, _ in ft2] == [(o, k) for o, k, _ in ft2_probe] and \
+            (h02_, stride2_) == (h02, stride2)
+        ft2 = ft2 + page2_fill(h02, stride2, at3_2, o3, lab0)
     if ext:
         ft = ft + [(len(img), 0, lab0['GM_R'])]                # (RUOLI's table: its word; the two strings: gm_fill)
-    ftsrc = ''.join(f'    dw {o | (k << 15)}\n    dd {(t - at) if k == 0 else t}\n' for o, k, t in ft)
-    src = src0 + ftsrc + tail('db ' + ', '.join(map(str, img)))
+    src = src0 + fts(ft) + ft2l(ft2) + tail('db ' + ', '.join(map(str, img)))
     code, fix, rel = nasmcave.assemble_obj(src, at, base, 4)
     lab = nasmcave.labels(src, at, base)
     assert all(lab[k] == v for k, v in lab0.items() if k in lab and k != 'GM_MENU'), 'gameplay: labels moved between passes'
@@ -613,6 +785,9 @@ def patch(p, lang, at3=None):
         if keepers():
             assert (lab['GM_K'] - at, lab['GP_GKSK'] - at) == (GM_K_OFF, GP_GKSK_OFF) and (4, lab['GP_GKSK']) == gp_gksk() and \
                 code[GM_K_OFF:GM_K_OFF + 3] == bytes(3), ('gameplay: GM_K / GP_GKSK offsets + start (BY PRICE)', hex(lab['GM_K'] - at))
+        if headers():
+            assert (lab['GM_H'] - at, lab['GP_HDTAP'] - at) == (GM_H_OFF, GP_HDTAP_OFF) and (4, lab['GP_HDTAP']) == gp_hdtap() and \
+                code[GM_H_OFF:GM_H_OFF + 3] == bytes(3), ('gameplay: GM_H / GP_HDTAP offsets + start (NORMALI)', hex(lab['GM_H'] - at))
         if RUOLI_START != RUOLI_DEFAULT:
             import modver
             assert modver.is_test(), 'gameplay: GM_RUOLI_SI is a TEST build switch'
@@ -626,9 +801,9 @@ def patch(p, lang, at3=None):
     p.put(4, at, code)
     end3 = None
     if ext:
-        end3 = at3 + len(img) + TAB_RU_SIZE
+        end3 = at3_2 + (len(img2) if p2 else 0) + len(blob3)
         assert not any(p.get(3, at3, end3 - at3)), 'gameplay: obj3 place not free'
-        p.put(3, at3, img + bytes(TAB_RU_SIZE))
+        p.put(3, at3, img + bytes(TAB_RU_SIZE) + (img2 if p2 else b'') + blob3)
     for o, t_obj, t_off in fix:
         p.add_ptr(4, at + o, t_obj, t_off)
     for o, t_obj, t_off in rel:
@@ -640,8 +815,11 @@ def patch(p, lang, at3=None):
     LABELS.update(lab)
     if ext:
         LABELS.update(GM_IMG3=at3, GM_TABRU3=at3 + len(img))        # (obj3 offsets: the hosttest reads them)
+    LABELS.update({k + '3': v for k, v in o3.items()})                  # (the obj3 tail's tables + strings: obj3 offsets)
+    if p2:
+        LABELS.update(GM_IMG23=at3_2)
     print(f'exe: GAMEPLAY band obj4+{at:#x}: {len(code)} B, {left} B left (page image {len(img)} B' +
-          (f' + RUOLI table in obj3+{at3:#x}..{end3:#x}; GP_RUOLI obj4+{lab["GP_RUOLI"]:#x})' if ext else ')'))
+          (f' + RUOLI table' + (f' + page 2 ({len(img2)} B)' if p2 else '') + f' in obj3+{at3:#x}..{end3:#x}; GP_RUOLI obj4+{lab["GP_RUOLI"]:#x})' if ext else ')'))
     return end3
 
 

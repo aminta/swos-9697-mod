@@ -338,6 +338,7 @@ dbs_db:                                 ; step 2 - DATABASE: EditCustomTeam's pi
     mov byte [dbs_ed], 1                ; by the main menu's setting: dbs_d0), the game's EditTeamsCallback; every
     mov word [NUMSEL], 0                ; exit clears ed_db, DBO_SRC 0 (the overlay read again at the next team read),
     mov word [SAVECT], 0                ; lastLoadedExtNumber 255 (the game's team cache: no edit stays in memory;
+DBS_PK1
 .again:                                 ; step 5: the SAVE / ABORT prompt before these). Step 4: the picker again after
     mov byte [dbs_rt], 0                ; each team (IMPORT's picker returns after one pick, EDIT CUSTOM TEAMS' list
     mov dword [A0], DB_HDR              ; stays) until it is left (D0 = -1)
@@ -371,6 +372,7 @@ dbs_db:                                 ; step 2 - DATABASE: EditCustomTeam's pi
     mov dword [A6R], CONTMENU
     call SHOWMENU
 .done:
+DBS_PK0
     mov byte [DBS_CHG], 0
     mov byte [dbs_ed], 0
     mov byte [DBO_SRC], 0
@@ -649,6 +651,11 @@ def patch(p, lang):
     import mainbtn
     ch = mainbtn.CHOOSE[0]                              # (no world in the build: no mainbtn, the game's picker as it is)
     src = nasmcave.sub(ASM, 'DBS_D0\n', D0_ASM if ch else '')
+    pk = ch and 'DB_PICK' in swe.LABELS                 # (Davide's MiSTer 25/11: World 2026-27's list needs swe's world
+    src = nasmcave.sub(src, 'DBS_PK1\n', '    mov byte [DB_PICK], 1\n' if pk else '')   # selector - namespace - as
+    src = nasmcave.sub(src, 'DBS_PK0\n', '    call SWE_DBDONE\n' if pk else '')         # IMPORT: swe_car_pre)
+    if pk:
+        sym.update(DB_PICK=swe.LABELS['DB_PICK'][:2], SWE_DBDONE=swe.LABELS['swe_db_done'][:2])
     if ch:
         sym.update(HDR=ch['HDR'], MB_D0=ch['d0'], TTYPE=ch['TTYPE'], SETTING=mainbtn.SETTING[0], MAXW_=(0, ch['MAXW']),
                    WID_=(0, ch['WID']))

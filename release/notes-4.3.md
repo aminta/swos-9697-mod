@@ -182,6 +182,9 @@ the TRIAL button has a tenth value, NONE (AUCUN / KEINE in the French and German
 #### Contrasts
 the 4.2 notes said that CPU defenders tackling more often would come in 4.3. That promise is withdrawn: the defenders keep pressing as in 4.2.
 
+#### "+N" next to the last reserve
+When a club has more players than fit on the squad screen, a yellow "+N" (for example "+9") shows next to the last reserve: N more players are in the squad (it is not a graphics glitch). Press FIRE on that row to scroll through them. (This has been in the game since 4.2; it was missing from the notes.)
+
 ### Good to know
 - A career save now writes a second file next to the .CAR with the same name and the extension .MKT: it holds the
   CPU market. Keep the two files together when you copy a save.
@@ -199,6 +202,10 @@ the 4.2 notes said that CPU defenders tackling more often would come in 4.3. Tha
 - When you take a job at another club, the club you leave keeps the players you had (the ones you sold are gone),
   and from then on the computer's market runs it like any other club. A job at a club outside the World 2026-27
   clubs keeps the market going for everybody else. A B team is a normal computer club for the market in 4.3.
+
+#### Names with a real joystick
+in 4.2 the stick's directions did nothing while typing a name with a real joystick or pad (MiSTer z486 / ao486, DOSBox with a joystick): only FIRE worked. Now UP / DOWN / LEFT / RIGHT work there too, as on the keyboard arrows.
+
 
 ## Italiano
 
@@ -339,6 +346,9 @@ il pulsante PROVA ha un decimo valore, NESSUNO: finché è scelto nessun giocato
 #### Contrasti
 le note della 4.2 dicevano che i difensori CPU sarebbero entrati in contrasto più spesso con la 4.3. La promessa è ritirata: i difensori continuano a pressare come nella 4.2.
 
+#### Il "+N" accanto all'ultima riserva
+Quando una squadra ha più giocatori di quanti ne entrino nello schermo della rosa, un "+N" giallo (per esempio "+9") compare accanto all'ultima riserva: ci sono altri N giocatori in rosa (non è un difetto grafico). Premi FUOCO su quella riga per scorrerli. (C'è nel gioco dalla 4.2; mancava nelle note.)
+
 ### Da sapere
 - Il salvataggio di una carriera ora scrive accanto al .CAR un secondo file con lo stesso nome e l'estensione .MKT:
   contiene il mercato CPU. Quando copi un salvataggio, tieni insieme i due file.
@@ -358,3 +368,7 @@ le note della 4.2 dicevano che i difensori CPU sarebbero entrati in contrasto pi
   non ci sono più), e da lì in poi il mercato del computer la gestisce come tutte le altre. Se vai in una squadra
   fuori dal Mondo 2026-27 il mercato continua per tutte le altre. Una squadra B, nella 4.3, per il mercato è una
   squadra del computer come le altre.
+
+#### Nomi con un joystick vero
+nella 4.2 le direzioni dello stick non facevano nulla mentre si scriveva un nome con un joystick o un pad vero (MiSTer z486 / ao486, DOSBox con un joystick): funzionava solo FUOCO. Ora SU / GIÙ / SINISTRA / DESTRA funzionano anche lì, come le frecce della tastiera.
+

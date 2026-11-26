@@ -6415,8 +6415,27 @@ def joy_names():
         n8 = name()
         clean(et_team(s)[1][k], '(8)')
         check(n8 == n7 + 'X', f'(8) keyboard X + ENTER: {n7!r} -> {n8!r} (want {n7 + "X"!r})', errs)
+        nx = lambda c: joyname.NAMES[(joyname.NAMES.index(c) + 1) % len(joyname.NAMES)]
+        open_()                                         # (9) 4.3 (Davide's MiSTer 24/11): LEFT / RIGHT alone move the
+        for f in (JN_LEFT, 0, JN_LEFT, 0, JN_UP, 0, JN_FIRE, 0):   # cursor ((1) passes with RIGHT ignored: UP C, DOWN B)
+            stick(f)
+        stick(0, 2)
+        off()
+        n9 = name()
+        clean(et_team(s)[1][k], '(9)')
+        w9 = n8[:-2] + nx(n8[-2]) + n8[-1]
+        check(n9 == w9, f'(9) LEFT, LEFT, UP, FIRE: {n8!r} -> {n9!r} (want {w9!r})', errs)
+        open_()                                         # (10) LEFT, LEFT, RIGHT, UP: the last letter
+        for f in (JN_LEFT, 0, JN_LEFT, 0, JN_RIGHT, 0, JN_UP, 0, JN_FIRE, 0):
+            stick(f)
+        stick(0, 2)
+        off()
+        n10 = name()
+        clean(et_team(s)[1][k], '(10)')
+        w10 = n9[:-1] + nx(n9[-1])
+        check(n10 == w10, f'(10) LEFT, LEFT, RIGHT, UP, FIRE: {n9!r} -> {n10!r} (want {w10!r})', errs)
         notes.append(f'{n0!r} -> {n1!r} (1) -> {n2!r} (2) -> {n3!r} (3) -> {n5!r} (5) -> {n6!r} (6) -> {n7!r} (7) -> '
-                     f'{n8!r} (8); held UP shown {[t for t in buf.texts() if t.startswith(n3)][:1]}')
+                     f'{n8!r} (8) -> {n9!r} (9) -> {n10!r} (10); held UP shown {[t for t in buf.texts() if t.startswith(n3)][:1]}')
         final = bytes(et_team(s)[0])
         et_off_face(s)
         se_goto(s, 21)
@@ -6443,8 +6462,8 @@ def joy_names():
           f'slot {slot})', errs)
     if slot is not None:
         sv = d[slot:slot + 684]
-        check(sv[76 + 38 * k + 3:76 + 38 * k + 26].split(b'\0')[0] == n8.encode(), f'CUSTOMS.EDT row {k} name '
-              f'{sv[76 + 38 * k + 3:76 + 38 * k + 26]!r} != {n8!r}', errs)
+        check(sv[76 + 38 * k + 3:76 + 38 * k + 26].split(b'\0')[0] == n10.encode(), f'CUSTOMS.EDT row {k} name '
+              f'{sv[76 + 38 * k + 3:76 + 38 * k + 26]!r} != {n10!r}', errs)
         for i in range(16):
             clean(sv[76 + 38 * i:76 + 38 * i + 38], f'CUSTOMS.EDT row {i}')
         notes.append(f'CUSTOMS.EDT row {k}: {sv[76 + 38 * k + 3:76 + 38 * k + 26]!r}')
@@ -6579,8 +6598,9 @@ def stars_editor():
         im = Image.open(os.path.join(s.run, 'shots', 'lit.png')).convert('RGB')
         y0 = 22 + 10 * k
         G = lambda c: c[2] == 0 and c[1] > 0x90 and c[1] > c[0] + 0x30   # (HL 0x0E: (109, 182, 0) here)
-        green = sum(G(im.getpixel((x, y))) for x in range(128, 168) for y in range(y0, y0 + 8))
-        check(green >= 40, f'the lit box: {green} green pixels at x 128..167 y {y0}', errs)
+        bx = stars.SX
+        green = sum(G(im.getpixel((x, y))) for x in range(bx, bx + stars.SW) for y in range(y0, y0 + 8))
+        check(green >= 40, f'the lit box: {green} green pixels at x {bx}..{bx + stars.SW - 1} y {y0}', errs)
         want = r0
         trail = [r0[32]]
         for key, d in (('up', 1), ('up', 1), ('down', -1)):
@@ -6774,6 +6794,119 @@ def stars_editor():
         errs.append(msg)
     else:
         notes.append(msg)
+    return not errs, '; '.join(errs + notes)
+
+
+@scenario
+def joy_names_raw():
+    """4.3 (Davide's MiSTer 24/11: z486 / ao486, a USB stick, the stick dead in name entry since 4.2) the REAL gameport
+    path on JOYRAW_BUILD (a release-recipe dir; SKIP without): DOSBox-X joysticktype none (the port reads all ones:
+    ReadGamePort counts g_numLoopsJoy1 on both axes, kbfirst's trick), EDIT CUSTOM TEAMS -> 90 MINUTES XI, row 4's
+    name opened with the keyboard's FIRE (KEYBOARD ONLY: no port read in the menus), then the stick set up as held UP
+    (numLoops L, centre x = L, centre y above L + min y above L: full up; the raw reading left CENTRED, as a menu's last
+    one) and the device poked 3 (P1 joypad): (1) L 166: held UP changes the name (UP appends 'A', the repeat
+    cycles it); (2) L 2000 (a slow stick's calibration, 12x the port reads per pass): the same. The pass rate is read
+    from the repeat (JN_REP1 + JN_REP2 per letter) over the BIOS tick count (here ~2 passes per tick-second, the same for
+    both L: the name loop's pace, not RGP's port reads): L 2000 must keep >= 50% of L 166's (no lag; RGP is the cost
+    MenuProc pays every menu frame). Red twin: JOYRAW_BUILD = a JOYNAME_NORGP
+    build (4.2's code) FAILs: the name unchanged (the axes never read)."""
+    import controls
+    import joyname
+    b = ui_dir(os.environ.get('JOYRAW_BUILD'))
+    if not b:
+        return True, 'SKIP: JOYRAW_BUILD (a release-recipe dir) not set'
+    buf = controls.locate(lepatch_orig())['BUF'][1]
+    team, k = '90 MINUTES XI', 4
+    errs, notes, rates = [], [], []
+    keep = os.environ.get('SWOSTEST_JOY')
+    os.environ['SWOSTEST_JOY'] = 'none'
+    try:
+        with Session('joy_names_raw', b, {}, 'dump:3', 300) as s:
+            if s.wait().outcome != 'dump':
+                return False, f'START: no first pause ({s.result})'
+            s.poke(s.result.base2 + buf + 6, struct.pack('<H', 1))      # (KEYBOARD ONLY until the field is open)
+            if not et_open(s, team, errs):
+                return False, '; '.join(errs)
+            name = lambda: bytes(et_team(s)[1][k][3:25]).split(bytes(1))[0].decode('latin-1')
+            tick = lambda: struct.unpack('<I', s.result.read(0x46C, 4))[0]
+            for L in (166, 2000):
+                n0 = name()
+                se_goto(s, 39 + k)
+                s.send('fire dump:1')
+                cy = L + 300
+                s.poke(s.result.base2 + buf + 22, struct.pack('<HH', L, cy))        # raw x / y: centred (stale)
+                s.poke(s.result.base2 + buf + 92, struct.pack('<H', L))             # g_numLoopsJoy1
+                s.poke(s.result.base2 + buf + 30, struct.pack('<HH', L, cy))        # centre x, y
+                s.poke(s.result.base2 + buf + 38, struct.pack('<HH', L + 100, 0))   # min y (above L: full up), min x
+                t0 = tick()
+                s.poke(s.result.base2 + buf + 6, struct.pack('<H', 3))              # P1 joypad
+                s.send('dump:1')                            # (~16 s of BIOS ticks: the name loop's passes are slow
+                s.poke(s.result.base2 + buf + 6, struct.pack('<H', 1))
+                t1 = tick()
+                s.send('enter dump:1')
+                n1 = name()
+                ok = n1 != n0 and n1[:len(n0)] == n0 and len(n1) == len(n0) + 1
+                check(ok, f'L {L}: held UP for {t1 - t0} ticks: {n0!r} -> {n1!r} (want {n0!r} + one letter)', errs)
+                if ok and t1 > t0:
+                    r = (joyname.NAMES.index(n1[-1]) - joyname.NAMES.index('A')) % len(joyname.NAMES)
+                    rate = (joyname.JN_REP1 + joyname.JN_REP2 * r + 1) / ((t1 - t0) / 18.2065)
+                    rates.append(rate)
+                    notes.append(f'L {L}: {n0!r} -> {n1!r}, {r} repeats in {t1 - t0} ticks = ~{rate:.0f} passes/s')
+                else:
+                    notes.append(f'L {L}: {n0!r} -> {n1!r} ({t1 - t0} ticks)')
+            if len(rates) == 2:
+                check(rates[1] >= 0.5 * rates[0], f'L 2000 slows the name loop: {rates[1]:.0f} vs {rates[0]:.0f} passes/s', errs)
+    finally:
+        if keep is None:
+            os.environ.pop('SWOSTEST_JOY', None)
+        else:
+            os.environ['SWOSTEST_JOY'] = keep
+    return not errs, '; '.join(errs + notes)
+
+
+@scenario
+def stars_longname():
+    """4.3 (Davide's MiSTer 24/11, 'Mod 4.3 TEST'): the stars over long names. EDIT CUSTOM TEAMS -> 90 MINUTES XI, the 16
+    records poked: even rows long names (EVARISTO BECCALOSSI, KARL-HEINZ RUMMENIGGE, ALESSANDRO ALTOBELLI, 22 letters),
+    odd rows 'ROSSI', each pair one price (8 different star levels); the cursor off the names. Every row's star box (x SX..SX+SW-1,
+    the bar's shaded red as one colour) is the same for the same level, long name or short (the box is opaque
+    on the bar's own background: the name is clipped at a fixed column), and different across levels; nothing of the
+    name shows through. Red twin: STARS_BUILD = 'Mod 4.3 TEST' (f4dddd5, transparent box) FAILs (long rows
+    differ: the letters under / around the stars)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import stars
+    b = ui_dir(os.environ.get('STARS_BUILD')) or build('stars', env={'STARS': '1'})
+    errs, notes = [], []
+    longs = [b'EVARISTO BECCALOSSI', b'KARL-HEINZ RUMMENIGGE', b'ALESSANDRO ALTOBELLI', b'ABCDEFGHIJKLMNOPQRSTUV']
+    prices, seen = [], set()
+    for pr in range(50):
+        if stars.level(pr) not in seen and len(prices) < 8:
+            seen.add(stars.level(pr))
+            prices.append(pr)
+    with Session('stars_longname', b, {}, 'dump:3', 300) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        if not et_open(s, '90 MINUTES XI', errs):
+            return False, '; '.join(errs)
+        base = s.result.base2 + et_vars()['ETT'][1]
+        for i in range(16):
+            nm = longs[(i // 2) % 4] if i % 2 == 0 else b'ROSSI'
+            s.poke(base + 76 + 38 * i + 3, nm.ljust(22, b'\0')[:22])
+            s.poke(base + 76 + 38 * i + 32, bytes([prices[i // 2]]))
+        se_goto(s, 21)                                  # (the cursor off the names: no lit bar)
+        s.send('dump:2')
+        s.shot('long')
+        scr = s.screen()
+        from PIL import Image
+        im = Image.open(os.path.join(s.run, 'shots', 'long.png')).convert('RGB')
+        rows = [scr.geom[39 + i] for i in range(16)]
+        x2 = stars.SX + stars.SW
+        bar = lambda c: 'R' if c[0] >= 200 and c[1] < 100 and c[1] == c[2] else c   # (the bar's red is shaded by
+        strips = [tuple(bar(im.getpixel((x, y + dy))) for x in range(x2 - stars.SW, x2) for dy in range(8))  # row)
+                  for (_, y, _, _) in rows]
+        lv = [stars.level(prices[i // 2]) for i in range(16)]
+        errs += stars_rows_check(strips, lv)
+        notes.append(f'16 rows, levels {lv}, box x {x2 - stars.SW}..{x2 - 1}')
     return not errs, '; '.join(errs + notes)
 
 
@@ -7659,6 +7792,86 @@ def dbsc_pick_world():
         s.shot('end')
     return not errs, '; '.join(errs + [n for n in notes if n])
 
+
+
+@scenario
+def dbsc_pick_teams():
+    """4.3 DB editor, the picker's TEAMS per world (Davide's MiSTer 25/11: World 2026-27 default, DATABASE listed the
+    2026-27 continents but Europe 1984-85's countries and clubs - dbs_d0 opened the world's list without swe's world
+    selector, so the team files stayed in the base namespace). Fix: dbs_db sets swe's DB_PICK, swe_car_pre runs the
+    selector for it (CAR_ON 3) as for IMPORT, swe_db_done gives the base namespace back at the exit.
+    Start as the 4.2 disk did: SETUP.DAT with Europe 1984-85 as the default world; switched to MONDO 2026-27 on the main
+    menu (Davide's steps). (1) DATABASE > CLUB > EUROPA: 2026-27's countries (GERMANIA, no URSS / GERMANIA OVEST);
+    ITALIA > SERIE A: no ASCOLI / AVELLINO (1984-85), INTER there; INTER's page = TMW5's INTER (16 names); out by
+    ABBANDONA / ESCI. (2) MONDO 1996-97 on the main menu, DATABASE again: INTER's page = TEAM.0*'s 1996-97 INTER (the
+    namespace back; red twin of (1): the 1996-97 names != the 2026-27 ones)."""
+    b = ui_dir(os.environ.get('DBSC_BUILD'))
+    if not b or not os.path.isdir(b):
+        return True, 'SKIP: DBSC_BUILD not set'
+    data = os.path.join(b, 'DATA')
+    f27, r27 = imp_rec(data, 'TMW5.*', 'INTER')
+    f97, r97 = imp_rec(data, 'TEAM.0*', 'INTER')
+    if not r27 or not r97:
+        return False, f'SETUP-ERROR: INTER not in {data}'
+    n27, n97 = imp_names(r27), imp_names(r97)
+    if n27 == n97:
+        return False, 'red twin: 2026-27 INTER == 1996-97 INTER'
+    errs, notes = [], []
+    lab = et_label('edit')
+
+    def to(s, name):
+        sc = s.screen()
+        if press(s, sc, name, 3) is None:
+            errs.append(f'no {name} ({sc.texts()[:20]})')
+            return None
+        return s.screen().texts()
+
+    def leave(s):
+        for _ in range(10):
+            sc = s.screen()
+            if lab in sc.texts() and 'DATABASE' not in sc.texts() and not any('DATABASE' in x for x in sc.texts()):
+                return
+            x = next((x for x in ('ABBANDONA', 'ESCI') if sc.find(x) is not None), None)
+            if 'DB' in sc.texts() and sc.find('OK') is not None:   # (the edit page: OK, no change -> the picker)
+                press(s, sc, 'OK', 2)
+            elif x:
+                press(s, sc, x, 2)
+            else:
+                s.send('esc dump:2')
+
+    def inter(s, tag, want, w27):
+        press(s, s.screen(), lab, 2, exact=False)
+        for _ in range(4):
+            if 'DATABASE' in s.screen().texts():
+                break
+            s.send('dump:1')
+        to(s, 'DATABASE')
+        sc = s.screen()
+        ce = next((i for i, t, inv, _ in sc.entries if t and 'CLUB' in t and not inv), None)
+        press(s, sc, ce, 3)
+        if w27:
+            t = to(s, 'EUROPA') or []
+            check('GERMANIA' in t and 'URSS' not in t and 'GERMANIA OVEST' not in t, f'{tag} countries {t[:24]}', errs)
+        elif 'EUROPA' in s.screen().texts():
+            to(s, 'EUROPA')
+        to(s, 'ITALIA')
+        t = to(s, 'SERIE A') or []
+        if w27:
+            check('INTER' in t and 'ASCOLI' not in t and 'AVELLINO' not in t, f'{tag} Serie A {t}', errs)
+        if to(s, 'INTER') is not None:
+            got = imp_names(et_team(s)[0])
+            s.shot(tag.strip('()'))
+            check(got == want, f'{tag} INTER page {got[:3]}.. want {want[:3]}..', errs)
+            notes.append(f'{tag} INTER {got[:2]}')
+        leave(s)
+
+    with Session('dbsc_pick_teams', b, {'SETUP.DAT': setup_file('dbsc_pick_teams', 2)}, 'dump:3', 500) as s:
+        s.wait()
+        set_world(s, 0)
+        inter(s, '(1)', n27, True)
+        set_world(s, 1)
+        inter(s, '(2)', n97, False)
+    return not errs, '; '.join(errs + notes)
 
 
 @scenario
@@ -44015,10 +44228,20 @@ def gp_open(s):
     return s.screen()
 
 
-def gp_val(key):
-    """Entry index of a GAMEPLAY page row's value (labels 1..NR, values NR + 1 + row; gameplay.present() order)."""
+def gp_nr(page=1):
+    """A GAMEPLAY page's value rows (page 1: its switches + the opener row ALTRE OPZIONI when page 2 has rows)."""
     import gameplay as gm
-    return len(gm.present()) + 1 + [r[0] for r in gm.present()].index(key)
+    return len(gm.present1()) + bool(gm.present2()) if page == 1 else len(gm.present2())
+
+
+def gp_val(key):
+    """Entry index of a GAMEPLAY page row's value (labels 1..NR, values NR + 1 + row; gameplay.present1() / present2() order,
+    on the page that has the row; 'opener' = page 1's last row)."""
+    import gameplay as gm
+    p1, p2 = [r[0] for r in gm.present1()], [r[0] for r in gm.present2()]
+    if key == 'opener':
+        return gp_nr(1) + 1 + len(p1)
+    return gp_nr(1) + 1 + p1.index(key) if key in p1 else gp_nr(2) + 1 + p2.index(key)
 
 
 @scenario
@@ -44034,17 +44257,18 @@ def gameplay_menu():
     GM_R 1, GP_RUOLI 0), its keys move GM_R 0 / 1 and GP_RUOLI 1 / 0 with it, it is left on SI: ORIGINALE gives GP_RUOLI 0 and
     PERSONALIZZATO gives it back, PREDEFINITI = the default again (the same logic in Unicorn: hosttest test_gameplay; the RUOLI
     part of this scenario was written under the DOSBox hold of 16/11, first run pending).
-    KEEPERS (4.3 keeper skills, GKSK=1 builds: the 8th row, after RUOLI): BY PRICE (GM_K 0, GP_GKSK 0, item byte 4 bit 7 clear)
-    at the start; RIGHT / LEFT / FIRE move GM_K, GP_GKSK and the bit together; its label and both values inside their 140-px
-    boxes (MC 23/11: the 8th row only if it fits in all 4 languages - run with SWOSTEST_UI it / en / fr / de); left on BY SKILLS:
-    ORIGINALE gives GP_GKSK 0 (GM_K and the bit kept), PERSONALIZZATO gives it back; PREDEFINITI = BY PRICE."""
+    4.3 page 2 (gameplay.PAGE2): page 1's last row ALTRE OPZIONI (FIRE) opens it; its INDIETRO comes back to page 1. Its rows
+    HEADERS (COLPI DI TESTA, GP_HDTAP: NORMALI 0 / DOPPIO TOCCO 1, item byte 3 bit 7) and KEEPERS (GKSK=1 builds: BY PRICE 0 /
+    BY SKILLS 1, GP_GKSK, item byte 4 bit 7) start at 0; RIGHT / LEFT / FIRE move the word, the GP byte and the bit together;
+    labels and values inside their 140-px boxes (run with SWOSTEST_UI it / en / fr / de); left on 1: ORIGINALE gives the GP
+    byte 0 (word and bit kept), PERSONALIZZATO gives it back; page 1's PREDEFINITI keeps them, page 2's PREDEFINITI = 0."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import difficulty as dfm
     import gameplay as gm
     import swreg
     from complist import px, SMALL_W
     NB = dfm.NB
-    NR = len(gm.present())
+    NR, N2 = gp_nr(1), gp_nr(2)
     V0 = NR + 1
     errs, notes = [], []
     b = build(f'gameplay_menu_{UI}', {}, lang=UI)
@@ -44107,8 +44331,6 @@ def gameplay_menu():
         key('left')
         gpr = lambda: (struct.unpack('<H', s.result.read(gmw - gm.GM_W_OFF + gm.GM_R_OFF, 2))[0],
                        s.result.read(gmw - gm.GM_W_OFF + gm.GP_RUOLI_OFF, 1)[0])                # (GM_R, GP_RUOLI)
-        gpk = lambda: (struct.unpack('<H', s.result.read(gmw - gm.GM_W_OFF + gm.GM_K_OFF, 2))[0],
-                       s.result.read(gmw - gm.GM_W_OFF + gm.GP_GKSK_OFF, 1)[0], s.result.read(gmu + 2, 1)[0] >> 7)   # (GM_K, GP_GKSK, bit)
         if gm.roles():                                                         # RUOLI, the last row (KEEPERS after it): SI (0) / NO (1)
             gm_select(s, gp_val('roles'))
             ru = [gpr()]
@@ -44121,25 +44343,49 @@ def gameplay_menu():
             check(sc.find(gm.ROLES[UI], exact=True) is not None, f'the page has no {gm.ROLES[UI]!r} row', errs)
             key('left')                                                        # (left on SI: the swap trips below must keep it)
             check(gpr() == (0, 1), f'RUOLI SI: (GM_R, GP_RUOLI) {gpr()}', errs)
-        if gm.keepers():                                                       # KEEPERS, the 8th row: BY PRICE (0) / BY SKILLS (1)
-            gm_select(s, gp_val('keepers'))
-            kp = [gpk()]
-            for k in ('right', 'right', 'left', 'fire', 'fire'):
-                key(k)
-                kp.append(gpk())
-            check(kp == [(0, 0, 0), (1, 1, 1), (1, 1, 1), (0, 0, 0), (1, 1, 1), (0, 0, 0)], f'KEEPERS keys (GM_K, GP_GKSK, bit) {kp}', errs)
+        p2rows = [r[0] for r in gm.present2()]
+        p2spec = {'headers': (gm.HEADERS[UI], gm.HEADERS_V[UI], gm.GM_H_OFF, gm.GP_HDTAP_OFF, 1),
+                  'keepers': (gm.KEEPERS[UI], gm.KEEPERS_V[UI], gm.GM_K_OFF, gm.GP_GKSK_OFF, 2)}
+        gp2 = lambda k: (struct.unpack('<H', s.result.read(gmw - gm.GM_W_OFF + p2spec[k][2], 2))[0],
+                         s.result.read(gmw - gm.GM_W_OFF + p2spec[k][3], 1)[0], s.result.read(gmu + p2spec[k][4], 1)[0] >> 7)  # (word, GP, bit)
+        def page2():                                                           # page 1's ALTRE OPZIONI (FIRE): page 2
+            gm_select(s, gp_val('opener'))
+            key('fire')
+            return s.screen()
+
+        def page1():                                                           # page 2's INDIETRO: page 1
+            gm_select(s, 2 * N2 + 1)
+            key('fire')
+            return s.screen()
+        if p2rows:
             sc = s.screen()
-            li = sc.find(gm.KEEPERS[UI], exact=True)
-            check(li is not None, f'the page has no {gm.KEEPERS[UI]!r} row', errs)
-            if li is not None:
-                vi = gp_val('keepers')
-                wl, wv = sc.geom[li][2], sc.geom[vi][2]
-                for t, w in ((gm.KEEPERS[UI], wl),) + tuple((v, wv) for v in gm.KEEPERS_V[UI]):
-                    check(px(t) <= w - 2 and set(t) <= set(SMALL_W) | {' '}, f'KEEPERS {t!r}: {px(t)} px in a {w}-px box', errs)
-                notes.append(f'KEEPERS row {gm.KEEPERS[UI]!r} {px(gm.KEEPERS[UI])}/{wl - 2} px, values '
-                             + ', '.join(f'{v!r} {px(v)}/{wv - 2}' for v in gm.KEEPERS_V[UI]))
-            key('right')                                                       # (left on BY SKILLS for the swap trips)
-            s.shot('gameplay_keepers')
+            oi = sc.find(gm.OPENER[UI], exact=True)
+            check(oi == NR and sc.find(gm.OPENER_V[UI], exact=True) == gp_val('opener'),
+                  f'page 1: the opener {gm.OPENER[UI]!r} at {oi}, its value at {sc.find(gm.OPENER_V[UI], exact=True)} (want {NR}, {gp_val("opener")})', errs)
+            sc = page2()
+            check(sc.n == 2 * N2 + 4 and sc.find(gm.TITLE2[UI], exact=True) is not None,
+                  f'page 2: {sc.n} entries (want {2 * N2 + 4}), title {gm.TITLE2[UI]!r} {"found" if sc.find(gm.TITLE2[UI], exact=True) is not None else "missing"}', errs)
+            s.shot('gameplay_page2')
+            for k in p2rows:                                                   # each page-2 row: 0 / 1, the GP byte with it
+                lb, vs = p2spec[k][:2]
+                gm_select(s, gp_val(k))
+                kp = [gp2(k)]
+                for kk in ('right', 'right', 'left', 'fire', 'fire'):
+                    key(kk)
+                    kp.append(gp2(k))
+                check(kp == [(0, 0, 0), (1, 1, 1), (1, 1, 1), (0, 0, 0), (1, 1, 1), (0, 0, 0)], f'{k.upper()} keys (word, GP, bit) {kp}', errs)
+                sc = s.screen()
+                li = sc.find(lb, exact=True)
+                check(li is not None, f'page 2 has no {lb!r} row', errs)
+                if li is not None:
+                    wl, wv = sc.geom[li][2], sc.geom[gp_val(k)][2]
+                    for t, w in ((lb, wl),) + tuple((v, wv) for v in vs):
+                        check(px(t) <= w - 2 and set(t) <= set(SMALL_W) | {' '}, f'{k.upper()} {t!r}: {px(t)} px in a {w}-px box', errs)
+                    notes.append(f'{k} row {lb!r} {px(lb)}/{wl - 2} px, values ' + ', '.join(f'{v!r} {px(v)}/{wv - 2}' for v in vs))
+                key('right')                                                   # (left on 1 for the swap trips)
+            s.shot('gameplay_page2_set')
+            sc = page1()
+            check(sc.n == 2 * NR + 4, f'page 2 INDIETRO: {sc.n} entries (want page 1: {2 * NR + 4})', errs)
         # DRIBBLING: RIGHT, RIGHT reaches PERSONALIZZATO: its page opens, ESC = INDIETRO comes back to this page
         gm_select(s, V0 + 1)
         key('right')
@@ -44172,13 +44418,13 @@ def gameplay_menu():
                 s.shot('gameplay_orig')
             if gm.roles():
                 check(gpr() == (0, 0), f'ORIGINALE: (GM_R, GP_RUOLI) {gpr()} (want RUOLI kept SI, GP_RUOLI 0)', errs)
-            if gm.keepers():
-                check(gpk() == (1, 0, 1), f'ORIGINALE: (GM_K, GP_GKSK, bit) {gpk()} (want BY SKILLS kept, GP_GKSK 0)', errs)
+            for k in p2rows:
+                check(gp2(k) == (1, 0, 1), f'ORIGINALE: {k.upper()} (word, GP, bit) {gp2(k)} (want 1 kept, GP 0)', errs)
             key('left')                                                        # -> PERSONALIZZATO
             if gm.roles():
                 check(gpr() == (0, 1), f'PERSONALIZZATO again: (GM_R, GP_RUOLI) {gpr()}', errs)
-            if gm.keepers():
-                check(gpk() == (1, 1, 1), f'PERSONALIZZATO again: (GM_K, GP_GKSK, bit) {gpk()}', errs)
+            for k in p2rows:
+                check(gp2(k) == (1, 1, 1), f'PERSONALIZZATO again: {k.upper()} (word, GP, bit) {gp2(k)}', errs)
             key('fire')                                                        # the page
             sc = s.screen()
             trips.append(('pers', gv(), rw()[:2], sc.n))
@@ -44186,7 +44432,8 @@ def gameplay_menu():
             if s.screen().n != NB + 2:
                 gm_select(s, 2 * NR + 1)
                 key('fire')
-        want = [('orig', 1, (1, 1), bytes((gm.GM_R_BIT if gm.roles() else 0, 1))), ('pers', 0, (0, 1), 2 * NR + 4)] * 3   # (RUOLI SI: bit 7 of the first parked byte)
+        hb = gm.GM_H_BIT if 'headers' in p2rows else 0                        # (DOPPIO TOCCO: bit 7 of the second parked byte)
+        want = [('orig', 1, (1, 1), bytes((gm.GM_R_BIT if gm.roles() else 0, 1 | hb))), ('pers', 0, (0, 1), 2 * NR + 4)] * 3   # (RUOLI SI: bit 7 of the first parked byte)
         check(trips == want, f'swap round trips {trips} (want {want})', errs)
         # PREDEFINITI zeroes the switches
         gm_select(s, NB + 1)
@@ -44197,9 +44444,17 @@ def gameplay_menu():
         if gm.roles():
             check(gpr() == (gm.RUOLI_DEFAULT, 1 - gm.RUOLI_DEFAULT),
                   f'PREDEFINITI: (GM_R, GP_RUOLI) {gpr()} (want the default {(gm.RUOLI_DEFAULT, 1 - gm.RUOLI_DEFAULT)}; it was SI)', errs)
-        if gm.keepers():
-            check(gpk() == (0, 0, 0), f'PREDEFINITI: (GM_K, GP_GKSK, bit) {gpk()} (want BY PRICE; it was BY SKILLS)', errs)
+        for k in p2rows:
+            check(gp2(k) == (1, 1, 1), f'page 1 PREDEFINITI: {k.upper()} (word, GP, bit) {gp2(k)} (want kept: page 2 has its own)', errs)
         s.shot('gameplay_page_reset')
+        if p2rows:
+            page2()
+            gm_select(s, 2 * N2 + 2)
+            key('fire')
+            for k in p2rows:
+                check(gp2(k) == (0, 0, 0), f'page 2 PREDEFINITI: {k.upper()} (word, GP, bit) {gp2(k)} (want 0)', errs)
+            s.shot('gameplay_page2_reset')
+            page1()
         gm_select(s, 2 * NR + 1)
         key('fire')
         check(s.screen().n == NB + 2, f'INDIETRO: {s.screen().n} entries', errs)
@@ -44578,7 +44833,7 @@ def diff_menu():
         s.wait()
         scr = walk(s, 'OPZIONI', 2)
         import gameplay as gm                           # (4.2 GMODE: OPTIONS = the GAMEPLAY row; the rows' geometry is gameplay_menu's)
-        NR = len(gm.present())
+        NR = gp_nr(1)
         blk = diff_block(s.result)
         rdw = lambda: struct.unpack('<H', s.result.read(blk + DIFF_OFF['W'], 2))[0]
         rdr = lambda: struct.unpack('<H', s.result.read(blk + DIFF_OFF['DR'], 2))[0]
@@ -44665,14 +44920,14 @@ def sp_menu():
         rsv = lambda: s.result.read(blk + DIFF_OFF['SV'], 1)[0]
         rdw = lambda: struct.unpack('<H', s.result.read(blk + DIFF_OFF['W'], 2))[0]
         import gameplay as gm                           # (4.2 GMODE: the row is on the GAMEPLAY page, the geometry is gameplay_menu's)
-        NR = len(gm.present())
+        NR = gp_nr(1)
         check(scr.find(gm.LABEL[UI], exact=True) == NB and scr.n == NB + 2 and rsp() == 0
               and scr.find(spm.LABEL[UI], exact=True) is None and scr.find(dfm.DRLABEL[UI], exact=True) is None,
               f'OPTIONS: {gm.LABEL[UI]} at {scr.find(gm.LABEL[UI], exact=True)}, {scr.n} entries, SP_W {rsp()}, '
               f'old rows {scr.find(spm.LABEL[UI], exact=True)} / {scr.find(dfm.DRLABEL[UI], exact=True)}', errs)
         pg = gp_open(s)
         lab = pg.find(spm.LABEL[UI], exact=True)
-        check(pg.n == 2 * NR + 4 and lab == 1 + [r[0] for r in gm.present()].index('setpieces'),
+        check(pg.n == 2 * NR + 4 and lab == 1 + [r[0] for r in gm.present1()].index('setpieces'),
               f'GAMEPLAY page: {spm.LABEL[UI]} at {lab}, {pg.n} entries', errs)
         for t_ in (spm.LABEL[UI],) + spm.VALUES[UI]:
             check(px(t_) <= pg.geom[gp_val('setpieces')][2] - 2 and set(t_) <= set(SMALL_W) | {' '}, f'{t_!r}: {px(t_)} px', errs)
@@ -49812,8 +50067,8 @@ def cpu_cards():
                 s.wait()
                 if mode == 'red' and on:
                     import gameplay as gm, difficulty as dfm      # (4.2: the CPU rows are on the GAMEPLAY page, not on OPTIONS)
-                    NB, NR = dfm.NB, len(gm.present())
-                    keys = [r[0] for r in gm.present()]
+                    NB, NR = dfm.NB, gp_nr(1)
+                    keys = [r[0] for r in gm.present1()]
                     scr = walk(s, 'OPZIONI', 2)
                     check(scr.find(label, exact=True) is None and scr.n == NB + 2 and scr.find(gm.LABEL[UI], exact=True) == NB,
                           f'OPTIONS: {label} still on it or no {gm.LABEL[UI]} at {NB} ({scr.n} entries)', errs)
@@ -50866,7 +51121,7 @@ def gk_inj():
             s.rng_at, s.rng_pin = rng_sites(os.path.join(b, 'ITALIAN.EXE')), f'gk_inj:{mode}'   # (MC 05/11: the career's
             if mode == '1m':                            # draw pinned - the roll count depends on the day's other ties)
                 import gameplay as gm, difficulty as dfm          # (4.2: the row is on the GAMEPLAY page, not on OPTIONS)
-                NB, NR = dfm.NB, len(gm.present())
+                NB, NR = dfm.NB, gp_nr(1)
                 scr = walk(s, 'OPZIONI', 2)
                 check(scr.find(label, exact=True) is None and scr.n == NB + 2 and scr.find(gm.LABEL[UI], exact=True) == NB,
                       f'OPTIONS: {label} still on it or no {gm.LABEL[UI]} at {NB} ({scr.n} entries)', errs)
@@ -50874,7 +51129,7 @@ def gk_inj():
                 s.send('fire dump:1')                   # (GM_W 0 = PERSONALIZZATO: FIRE opens the page)
                 pg = s.screen()
                 lab = pg.find(label, exact=True)
-                gi_row = [r[0] for r in gm.present()].index('gkinj')
+                gi_row = [r[0] for r in gm.present1()].index('gkinj')
                 want_i = NR + 1 + gi_row                 # (the value entry; the label is entry 1 + row)
                 check(pg.n == 2 * NR + 4 and lab == 1 + gi_row, f'GAMEPLAY page: {label} at {lab} (want {1 + gi_row}), '
                       f'{pg.n} entries', errs)

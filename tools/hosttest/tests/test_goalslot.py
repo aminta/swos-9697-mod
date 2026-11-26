@@ -58,3 +58,9 @@ def test_friendly_names_apart():
         for f in goalslot.friendly_names(lang):
             assert not _find(f, s + cd), (lang, f)
             assert not any(f in x for x in s + cd), (lang, f)
+
+
+def test_nz_label():
+    for lang in LANGS:
+        x = complist.fit_short('NL CHAMPIONSHIP', lang)
+        assert x == 'NATIONAL LGE' and complist.px(x) <= complist.CAL_PX and 'CHAMPIONS' not in x

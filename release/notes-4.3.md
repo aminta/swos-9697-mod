@@ -179,6 +179,9 @@ a career saved with another version, or in another language of the game, could s
 #### Friendly goals no longer count as league goals (reported by Jacopo, Gianmarco and Pietro)
 the goals of the preseason friendlies were added to the league's top scorers, so the opponents' players could show up in your league's scorer list. Friendlies now count in no scorer list, as in the original game.
 
+#### The New Zealand National League final: a clearer name (reported by Enzo)
+on the fixture list the final of New Zealand's National League read "NL CHAMPIONS.", easy to take for the OFC Champions League. It now reads NATIONAL LGE.
+
 #### No trial players (career; TRANSFERS > BUY PLAYER)
 the TRIAL button has a tenth value, NONE (AUCUN / KEINE in the French and German games): while it is set no player joins your club on trial; players already on trial stay or leave as before. Saved with the career; a career saved with an older version starts with ANY, as before. The README now also describes the 4.2 TRIAL and QUALITY+ buttons and the YOUTH page (six boys of your club's youth team, one signing a month, no fee), which the 4.2 notes left out.
 
@@ -345,6 +348,9 @@ una carriera salvata con un'altra versione, o in un'altra lingua del gioco, pote
 
 #### I gol delle amichevoli non contano più come gol di campionato (segnalato da Jacopo, Gianmarco e Pietro)
 i gol delle amichevoli estive finivano nella classifica marcatori del campionato, così i giocatori delle avversarie potevano comparire tra i marcatori del tuo campionato. Ora le amichevoli non contano in nessuna classifica marcatori, come nel gioco originale.
+
+#### La finale della National League neozelandese: un nome più chiaro (segnalato da Enzo)
+nel calendario la finale della National League neozelandese si leggeva "NL CHAMPIONS.", facile da scambiare per la OFC Champions League. Ora si legge NATIONAL LGE.
 
 #### Nessun giocatore in prova (carriera; TRASFERIMENTI > ACQUISTA GIOCATORE)
 il pulsante PROVA ha un decimo valore, NESSUNO: finché è scelto nessun giocatore arriva in prova nella tua squadra; quelli già in prova restano o se ne vanno come prima. Si salva con la carriera; una carriera salvata con una versione precedente parte con QUALSIASI, come prima. Il README ora descrive anche i pulsanti PROVA e QUALITA'+ e la pagina PRIMAVERA della 4.2 (sei ragazzi delle giovanili della tua squadra, uno al mese, senza costo di cartellino), che le note della 4.2 non citavano.

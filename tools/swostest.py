@@ -2458,7 +2458,7 @@ def nat_callups(s, limit=120):
 # build's data gives THAT contest (by its id byte: its pack competition's names, long / short / fit_short; id FEh =
 # slot 4: the country's play-offs, the supercups, the Coppa D), else -- an id the data does not know (the continental
 # cups, the original game's contests) -- one of every known name (logged as a fallback). Errors FAIL the scenario.
-LABEL_ERRS, LABEL_STATS = [], {'rows': 0, 'keyed': 0, 'fallback': set()}
+LABEL_ERRS, LABEL_STATS = [], {'rows': 0, 'keyed': 0, 'fallback': set(), 'menus': 0}
 CTSD_ERRS, CTSD_STATS = [], {'sessions': 0, 'n': 0, 'nosyms': 0}
 CTSD_NEED = {'world_conti_q1q2', 'world_conti_drop_lib', 'world_conti_drop_acl', 'world_conti_drop_acl_add'}
 # (MC 17/11) scenarios whose verdict needs ctdraw's counters (CT_SDRAW_ERR / HIT): on a build without them (no
@@ -2695,8 +2695,9 @@ def ctsd_dump(s, r, sy, v):
         s.log.append(f'ctdraw: state dumped to {d}')
     except Exception as e:                      # (a dump never turns a FAIL into a crash)
         s.log.append(f'ctdraw: dump failed: {e!r}')
-CAL_CUR_AT, D8CAA_AT, D6CDC_AT, STR_BASE_AT = 0x1B52A, 0x18DF4, 0x16E26, 0x16F8   # (obj2, every language's exe)
-GLA_AT, ARR_AT = 0xB440C, 0x18E40                 # gameListArray, arrayOfPointers (CareerGameListCommon; every exe)
+CAL_CUR_AT, D8CAA_AT, D6CDC_AT, STR_BASE_AT = 0x1B52A, 0x18DF4, 0x16E26, 0x16F8   # (the Italian exe's obj2; other
+GLA_AT, ARR_AT = 0xB440C, 0x18E40                 # languages: obj2_xlat - EN / FR / DE differ; STR_BASE the same in all)
+                                                  # gameListArray, arrayOfPointers (CareerGameListCommon)
 _WORLD_AT = {}                                    # (game dir, exe, mtime, size) -> someLeaguesTable[1845] (cf_slt)
 _LABEL_DATA = {}
 
@@ -2799,7 +2800,8 @@ def obj2_xlat(exe, offs):
     -14Ah, FR -470h, DE -650h around the career calendar). By the code: every obj1 site whose fixup targets an offset in
     orig/ITALIAN.EXE, its bytes (10 before, the dword, 10 after; other fixup dwords wildcards) found once in exe's obj1 -
     that site's fixup target is a vote. An offset maps only when its votes agree; else None (the caller FAILs, never
-    guesses). Cached by the exe's file state."""
+    guesses). An offset no site targets exactly (an array's inside: gameListArray) maps by the sites targeting within
+    100h of it: their targets' shift, when every vote agrees. Cached by the exe's file state."""
     from le import LE
     def load(p):
         le = LE(open(p, 'rb').read())
@@ -2809,11 +2811,10 @@ def obj2_xlat(exe, offs):
         if 'it' not in _OBJ2_XLAT:
             _OBJ2_XLAT['it'] = load(os.path.join(ROOT, 'orig', 'ITALIAN.EXE'))
         (d1, fx), (e1, ex) = _OBJ2_XLAT['it'], load(exe)
-        out = []
-        for T in offs:
+        def shifts(T, win):
             votes = set()
             for at, t in fx.items():
-                if t != T or at < 10 or at + 14 > len(d1):
+                if abs(t - T) > win or at < 10 or at + 14 > len(d1):
                     continue
                 pat, i = b'', at - 10
                 while i < at + 14:
@@ -2823,8 +2824,12 @@ def obj2_xlat(exe, offs):
                         pat, i = pat + re.escape(d1[i:i + 1]), i + 1
                 ms = [m.start() + 10 for m in re.finditer(pat, e1, re.S)]
                 if len(ms) == 1 and ms[0] in ex:
-                    votes.add(ex[ms[0]])
-            out.append(votes.pop() if len(votes) == 1 else None)
+                    votes.add(ex[ms[0]] - t)
+            return votes
+        out = []
+        for T in offs:
+            v = shifts(T, 0) or shifts(T, 0x100)
+            out.append(T + v.pop() if len(v) == 1 else None)
         _OBJ2_XLAT[key] = out
     return _OBJ2_XLAT[key]
 
@@ -2918,16 +2923,40 @@ def cal_check(s, step, scr=None):
             CAL_ERRS.append(e)
 
 
+def label_offsets(r):
+    """(D6CDC_AT, GLA_AT, D8CAA_AT, ARR_AT, CAL_CUR_AT, CAL_AT) in the exe under test, or None (STR_BASE_AT: the same in
+    every language - patch.py asserts it). LABELXLAT_TWIN=1 (the red twin): another language's, as cal_offsets'."""
+    exe = next((os.path.join(r.game, x) for x in (UI_ORIG, 'ITALIAN.EXE', 'ENGLISH.EXE', 'FRENCH.EXE', 'GERMAN.EXE')
+                if os.path.isfile(os.path.join(r.game, x))), '')
+    if os.environ.get('LABELXLAT_TWIN'):
+        exe = os.path.join(ROOT, 'orig', 'ENGLISH.EXE' if UI == 'it' else 'ITALIAN.EXE')
+    if not os.path.isfile(exe):
+        return None
+    got = obj2_xlat(exe, (D6CDC_AT, GLA_AT, D8CAA_AT, ARR_AT, CAL_CUR_AT, CAL_AT))
+    return None if None in got else got
+
+
 def label_check(s, step):
     """The fixture list's competition labels of this career-menu screen (see LABEL_ERRS); errors go to LABEL_ERRS.
     The rows are the ones CareerGameListCommon draws: gameListArray (obj2 GLA_AT, 14 x (calendar entry, game) pointers, filled
     by cseg_3563E), not every calendar entry (rc7 gate: entries past the drawn rows hold contests not set up yet). The
     contest ids are World 2026-27's only in its careers (world byte 5); other worlds check the label offset only."""
-    try:
+    lo = label_offsets(s.result)                        # (backlog-43: each exe's own obj2 offsets - the Italian ones
+    if lo is None:                                      #  on EN / FR / DE read another block: a silent no-check)
+        e = f'label_check: the fixture-list offsets not found in {UI_ORIG} (obj2_xlat): no label check'
+        if e not in LABEL_ERRS:
+            LABEL_ERRS.append(e)
+        return
+    D6CDC_AT, GLA_AT, D8CAA_AT, ARR_AT, CAL_CUR_AT, CAL_AT = lo
+    LABEL_STATS['menus'] = LABEL_STATS.get('menus', 0) + 1   # (menus seen with no row read: the run loop FAILs it -
+    try:                                                #  wrong offsets read an empty gameListArray, the labelx twin)
         r = s.result
         b2 = r.base2
         div = struct.unpack('<H', bytes(r.obj2(D6CDC_AT, 2)))[0]
-        if div > 15:
+        if div > 15:                                    # (the fixture list shown with no division 0..15: wrong offsets -
+            e = f'label_check: division {div} at the fixture list (wrong obj2 offsets?)'   # another exe's skipped
+            if e not in LABEL_ERRS:                     #  silently: the labelx twin)
+                LABEL_ERRS.append(e)
             return
         gla = struct.unpack('<28I', bytes(r.obj2(GLA_AT, 112)))
         ptrs = struct.unpack('<5I', bytes(r.obj2(D8CAA_AT, 20)))
@@ -30000,6 +30029,9 @@ def frtext_label():
 
 @probe.red_twin(env={'CALPOKE_TWIN': '1'}, id='calpoke', why="fixture: a wrong calendar entry poked in the game (the "
                 "last entry's week -> 0) - the lane's own cal_check offsets must see it in every language", expect=r'C1 weeks out of order')
+@probe.red_twin(env={'LABELXLAT_TWIN': '1'}, id='labelx', why="fixture: label_check reads another language's fixture-list "
+                "offsets (EN / FR / DE read the Italian exe's: a silent no-check) - backlog-43 label_check per language",
+                expect=r'contest names: ')
 @probe.red_twin(env={'CALXLAT_TWIN': '1'}, id='calx', why="fixture: cal_check reads another language's calendar offsets "
                 "(the rc6 FR lane read the Italian exe's: garbage entries) - backlog-43 row 88", expect=r'calendar: ')
 @probe.red_twin(env={'FRDRAW_TWIN': '1'}, why="fixture: gplay.c's K_FR guard in gp_draw_c compiled out "
@@ -45860,7 +45892,7 @@ def main(argv):
                 del LABEL_ERRS[:]
                 del CAL_ERRS[:]
                 CAL_STATS.update(checks=0, c4=0, c2l=0, c2b=0, c2b_last=None)
-                LABEL_STATS.update(rows=0, keyed=0, fallback=set())
+                LABEL_STATS.update(rows=0, keyed=0, fallback=set(), menus=0)
                 del CTSD_ERRS[:]
                 del X3_ERRS[:]
                 del STAMP_WARNS[:]
@@ -45871,6 +45903,10 @@ def main(argv):
                 FIELD_STATS.update(checks=0, notes=[])
                 CTSD_STATS.update(sessions=0, n=0, nosyms=0)
                 ok, msg = SCENARIOS[n]()
+                if LABEL_STATS['menus'] and not LABEL_STATS['rows']:   # (backlog-43: a check that read nothing)
+                    LABEL_ERRS.append(f"label_check: {LABEL_STATS['menus']} career menu(s), no fixture-list row read")
+                elif LABEL_STATS['menus']:
+                    msg += f" [labels: {LABEL_STATS['rows']} rows on {LABEL_STATS['menus']} menus]"
                 if ok and LABEL_ERRS:                       # (4.0.5: a wrong competition name FAILs the scenario)
                     ok, msg = False, f'contest names: {LABEL_ERRS[:3]}; ' + msg
                 if ok and CAL_ERRS:                         # (4.2 C3: a broken calendar invariant FAILs it)

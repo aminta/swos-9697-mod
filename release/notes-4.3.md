@@ -179,6 +179,9 @@ a career saved with another version, or in another language of the game, could s
 #### No trial players (career; TRANSFERS > BUY PLAYER)
 the TRIAL button has a tenth value, NONE (AUCUN / KEINE in the French and German games): while it is set no player joins your club on trial; players already on trial stay or leave as before. Saved with the career; a career saved with an older version starts with ANY, as before. The README now also describes the 4.2 TRIAL and QUALITY+ buttons and the YOUTH page (six boys of your club's youth team, one signing a month, no fee), which the 4.2 notes left out.
 
+#### ROLES: a full back on his own wing (asked by Marco)
+With ROLES YES a right back fielded as right winger, or a left back as left winger, loses exactly half of the skills he would lose out of position (on the other wing, in the middle or up front he loses as before); you can already see it in the player's price on the squad screen. Prices move in whole steps: the screen shows the nearest step, the match uses the exact value. It works the same on the right and on the left and for both teams, with edited tactics too (when the wing has its mirror slot on the other side).
+
 #### Contrasts
 the 4.2 notes said that CPU defenders tackling more often would come in 4.3. That promise is withdrawn: the defenders keep pressing as in 4.2.
 
@@ -342,6 +345,9 @@ una carriera salvata con un'altra versione, o in un'altra lingua del gioco, pote
 
 #### Nessun giocatore in prova (carriera; TRASFERIMENTI > ACQUISTA GIOCATORE)
 il pulsante PROVA ha un decimo valore, NESSUNO: finché è scelto nessun giocatore arriva in prova nella tua squadra; quelli già in prova restano o se ne vanno come prima. Si salva con la carriera; una carriera salvata con una versione precedente parte con QUALSIASI, come prima. Il README ora descrive anche i pulsanti PROVA e QUALITA'+ e la pagina PRIMAVERA della 4.2 (sei ragazzi delle giovanili della tua squadra, uno al mese, senza costo di cartellino), che le note della 4.2 non citavano.
+
+#### RUOLI: il terzino sulla sua fascia (chiesto da Marco)
+Con RUOLI SI un terzino destro schierato da ala destra, o un terzino sinistro da ala sinistra, perde esattamente metà delle abilità che perderebbe fuori ruolo (sull'altra fascia, in mezzo al campo o da punta perde come prima); lo vedi già nel prezzo del giocatore nella schermata della squadra. Il prezzo va a scatti interi: la schermata mostra lo scatto più vicino, la partita usa il valore esatto. Vale allo stesso modo a destra e a sinistra e per tutte e due le squadre, anche con i moduli modificati (se l'ala ha il suo posto speculare sull'altro lato).
 
 #### Contrasti
 le note della 4.2 dicevano che i difensori CPU sarebbero entrati in contrasto più spesso con la 4.3. La promessa è ritirata: i difensori continuano a pressare come nella 4.2.

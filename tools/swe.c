@@ -611,7 +611,8 @@ void swe_sel_post(void)
    picked: ImportTeamsMenu copies its bytes and keeps the custom team's own country and league). */
 #ifdef MB                               /* (a build with mainbtn's world switch: else no career picker hook) */
 extern u8 MB_HDR[], MB_STR[], MB_ISTR[];
-u32 CAR_ON DATA = 0;                    /* 1 = the career's team choice, 2 = the editor's import */
+u32 CAR_ON DATA = 0;                    /* 1 = the career's team choice, 2 = the editor's import, 3 = the DB editor */
+u32 DB_PICK DATA = 0;                   /* 4.3 dbsc: 1 while EDIT CUSTOM TEAMS > DATABASE's picker loop runs (dbs_db) */
 #endif
 
 /* M3 (Davide 04/11): the coach's nationality list follows the career's world, chosen with the team (careerworld nat_init
@@ -652,7 +653,11 @@ const u32 NAT_X[6] = {(u32)swe_nat_fix, (u32)CW_PLNAT, (u32)NATMAP27, (u32)NATMA
 void swe_car_pre(void)
 {
     u32 h = rd32(MB_HDR);
-    CAR_ON = h == (u32)MB_STR ? 1 : h == (u32)MB_ISTR && *(u16 *)SWE_TTYPE == CLUB_TEAMS ? 2 : 0;
+    u32 s = set_w();                    /* (4.3 DATABASE: dbsc's dbs_d0 opens World 2026-27's list for setting 0 or one the
+                                           build lacks - the same test - so its namespace must follow the path, as IMPORT's;
+                                           1996-97 / Europe 1984-85: the game's list and namespace, MC Q1) */
+    CAR_ON = h == (u32)MB_STR ? 1 : *(u16 *)SWE_TTYPE != CLUB_TEAMS ? 0 : h == (u32)MB_ISTR ? 2
+           : DB_PICK && (s == 0 || s >= sizeof SET_W) ? 3 : 0;
     if (!CAR_ON)
         return;
     NS_LEFT = 0;                        /* (the career's picker owns the namespace: no guard after it) */
@@ -666,6 +671,8 @@ void swe_car_post(void)
     sel_restore();
     if (CAR_ON == 2)
         ns_left(0);                     /* (the import: the base namespace back, the editor's own) */
+                                        /* (3, DATABASE: the namespace stays for the edit page - RESET TEAM / OK read the
+                                           team file again - until dbs_db leaves: swe_db_done) */
 #ifdef NAT
     u8 *wcur = (u8 *)rd32(SWE_REG + 8);
     if (wcur && CAR_ON == 1)
@@ -674,6 +681,12 @@ void swe_car_post(void)
     SEL_ON = 0;
     SEL_MODE = 0xFFFFFFFF;
     CAR_ON = 0;
+}
+
+void swe_db_done(void)                  /* 4.3 dbsc: DATABASE left (dbs_db's exit) - the base namespace back */
+{
+    DB_PICK = 0;
+    ns_left(0);
 }
 
 __attribute__((naked)) void swe_car_tramp(void)

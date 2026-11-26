@@ -200,6 +200,10 @@ the 4.2 notes said that CPU defenders tackling more often would come in 4.3. Tha
   and from then on the computer's market runs it like any other club. A job at a club outside the World 2026-27
   clubs keeps the market going for everybody else. A B team is a normal computer club for the market in 4.3.
 
+#### Names with a real joystick
+in 4.2 the stick's directions did nothing while typing a name with a real joystick or pad (MiSTer z486 / ao486, DOSBox with a joystick): only FIRE worked. Now UP / DOWN / LEFT / RIGHT work there too, as on the keyboard arrows.
+
+
 ## Italiano
 
 **SWOS 96/97 Mod 4.3 (bozza)**
@@ -358,3 +362,7 @@ le note della 4.2 dicevano che i difensori CPU sarebbero entrati in contrasto pi
   non ci sono più), e da lì in poi il mercato del computer la gestisce come tutte le altre. Se vai in una squadra
   fuori dal Mondo 2026-27 il mercato continua per tutte le altre. Una squadra B, nella 4.3, per il mercato è una
   squadra del computer come le altre.
+
+#### Nomi con un joystick vero
+nella 4.2 le direzioni dello stick non facevano nulla mentre si scriveva un nome con un joystick o un pad vero (MiSTer z486 / ao486, DOSBox con un joystick): funzionava solo FUOCO. Ora SU / GIÙ / SINISTRA / DESTRA funzionano anche lì, come le frecce della tastiera.
+

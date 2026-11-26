@@ -14573,7 +14573,7 @@ def takers_inplace():
         os.environ['SWOSTEST_SPP_NOLATCH'] = '1'
         SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP = 3, SPP_CONTI_HOLD, SPP_PM_HOLD, True
     try:
-        raw = {}
+        raw, txt = {}, {}
         for tag, exe in (('new', b), ('ref', None if timer else (os.environ.get('TAKERS_REF') or
                                                                build('takers_copyref', branch='42-takers')))):
             if exe is None:
@@ -14590,6 +14590,7 @@ def takers_inplace():
                 s.shot(f'tk_inplace_{tag}_open')
                 raw[tag] = tk_inplace_check(s, f'{tag} open', errs, notes) if tag == 'new' else \
                     s.result.read(s.result.base2 + s.info['menu'] + 0x16, 70 * 0x38)
+                txt[tag] = [e[1] for e in s.screen().entries]
                 if tag == 'ref':
                     break
                 if raw['new'] is None:
@@ -14639,8 +14640,14 @@ def takers_inplace():
             for k in range(2, 0x38):
                 if i in (68, 69) and (0x26 <= k < 0x2A or 0x2A <= k < 0x2E):
                     continue
+                if 31 <= i <= 37 and 0x26 <= k < 0x2A:      # (the player-row template, playMatchMenu entries 31..37: the
+                    continue                                #  squad's after-draw rewrites their content for every row it
+                                                            #  draws - the last row's at the snapshot, a frame earlier or
+                                                            #  later under load: entry 36 0x75 / 0x76, GOG flake 26/11)
                 if a[0x38 * i + k] != c[0x38 * i + k]:
-                    diff.append((i, hex(k)))
+                    tn, tr = txt.get('new') or [], txt.get('ref') or []
+                    diff.append((i, hex(k), a[0x38 * i + k - 2:0x38 * i + k + 6].hex(), c[0x38 * i + k - 2:0x38 * i + k + 6].hex(),
+                                 tn[i] if i < len(tn) else '?', tr[i] if i < len(tr) else '?'))
                     break
         check(not diff, f'unpacked entries differ from the copy build\'s: {diff[:8]}', errs)
         notes.append(f'70 entries = the copy build\'s (but 68 / 69 pointers)' if not diff else 'entries differ')

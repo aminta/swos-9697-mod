@@ -44,7 +44,7 @@ def _blob_max():
     return int(m.group(1)) * 1024
 
 
-BLOB_MAX = _blob_max()          # swosmarket.h SM_BLOB_MAX (the vendored header: 52 KB at ABI 8)
+BLOB_MAX = _blob_max()          # swosmarket.h SM_BLOB_MAX (the vendored header: 62 KB at ABI 11)
 ABI_AT = 0                      # the entry table: the image's first bytes
 
 SCRIPT = """

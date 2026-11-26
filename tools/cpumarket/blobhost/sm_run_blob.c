@@ -41,4 +41,22 @@ const SmAbi *sm_abi_p;
 #define sm_note_gone        (sm_abi_p->note_gone)
 #define sm_game_rec         (sm_abi_p->game_rec)
 
+/* (ABI 11, loans 2b: sm_run's loanrec_test - SM_RUN_LOANREC_TEST=1 only - asks the engine's host-test-only
+   sm_loan_lend_open, SM_CHECKS, which is not in MARKET.BIN's table: here it refuses, so the twin can never pass on the
+   blob; the blob runs never set that variable) */
+int sm_loan_lend_open(const SmWorld *w, const SmWin *s, uint32_t club, SwcArena *a);
+int sm_loan_lend_open(const SmWorld *w, const SmWin *s, uint32_t club, SwcArena *a)
+{
+    (void)w, (void)s, (void)club, (void)a;
+    return -100;
+}
+
+/* (swc_reset: loanrec_test's arena marks - not in the table either; the format library's one line, on the driver's
+   own SwcArena) */
+void swc_reset(SwcArena *a, uint32_t mark)
+{
+    if (mark <= a->used)
+        a->used = mark;
+}
+
 #include "sm_run.c"

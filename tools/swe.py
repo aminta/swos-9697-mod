@@ -58,7 +58,7 @@ CODE_AT = 0x40
 ARENA = 0x8000                 # (swe.c SWE_ARENA)
 SWC1_BASE = SWC1_SIZE = 32     # engine P: the career state item (swe.c SWC1: header 20 B + sections; grows by version)
 SWEFILE = False                # 4.2: the engine's file layer linked (swefile.py, obj4+swreg.SWEFILE_AT): a consumer sets it
-MARKET = False                 # 4.3: the CPU market linked (mkthook.py, obj4+swreg.MKTHOOK_AT): World 2026-27 release builds
+MARKET = True                  # 4.3: the CPU market linked (mkthook.py, obj4+swreg.MKTHOOK_AT): every build since 26/11 (ABI 11 vendoring; it runs in World 2026-27 careers only)
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'swe.c')
 LABELS = {}
 

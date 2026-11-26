@@ -8,7 +8,7 @@ Host: a read-only DOS for int 21h).
   a byte too many, a bad tag / format, another ABI version, a corrupt byte (FNV), relocations out of order or past
   the image (with a valid FNV), a table of another size / version (valid FNV), too little room;
 - one market-check run through the blob is exact against the engine's golden (the full set: blobcheck.sh).
-Needs the engine checkout (SCE_DIR, default ~/sce-wt/market-abi8, the vendored ABI 8): SKIP without it."""
+Needs the engine checkout (SCE_DIR, default ~/sce-wt/market-abi11, the vendored ABI 11): SKIP without it."""
 import gzip
 import os
 import re
@@ -31,6 +31,7 @@ ABI = int(re.search(r'#define SM_ABI_VERSION (\d+)u', _H).group(1))           # 
 NSZ = re.search(r'#define SM_ABI_SIZES \{(.*?)\}', _H, re.S).group(1).count('sizeof')
 ABI_HASH = 8 + 2 * NSZ + 4 * 14                 # SmAbi.hash: abi, size, sz[NSZ], then init .. compact (14 pointers)
 SEASON_AT = 84                                  # SmWorld.season (i486 offset; MktCtx.w at +4)
+NWIN_AT = 140                                   # SmWorld.nwin (ABI 9; i486 offset)
 HUMAN_AT = 118                                  # SmWorld.human (i486; a keyed start sets it to the club + 1)
 
 
@@ -163,12 +164,12 @@ def test_mktbin_loader_refusals():
 
 
 def test_mktbin_blob_max():
-    """SM_BLOB_MAX 52 KB (MC 22/11 (b)): the vendored header, mkmarketbin and the loader agree; a blob whose image +
-    .bss is exactly SM_BLOB_MAX loads (53,248 B used), one byte more is refused (MKT_E_HEAD, the "market off" code)"""
+    """SM_BLOB_MAX 62 KB (MC 24/11 (a), ABI 11; 52 KB MC 22/11 (b)): the vendored header, mkmarketbin and the loader agree; a blob whose image +
+    .bss is exactly SM_BLOB_MAX loads (63,488 B used), one byte more is refused (MKT_E_HEAD, the "market off" code)"""
     if not _have():
         return True, 'SKIP: no engine checkout (SCE_DIR)'
     hm = int(re.search(r'#define SM_BLOB_MAX\s+\((\d+)u \* 1024u\)', _H).group(1)) * 1024
-    assert hm == mkmarketbin.BLOB_MAX == 52 * 1024, (hm, mkmarketbin.BLOB_MAX)
+    assert hm == mkmarketbin.BLOB_MAX == 62 * 1024, (hm, mkmarketbin.BLOB_MAX)
     good = open(B.market_bin(), 'rb').read()
     img = struct.unpack_from('<I', good, 8)[0]
     r, _, used = _host().load(data=good[:12] + struct.pack('<I', hm - img) + good[16:])
@@ -278,15 +279,20 @@ def test_mktbin_start_season():
     nrv = sum(1 for x in brd if x != -32768)
     assert nrv > 0, 'BRD0 with no club from revenue'
     out = [f'BRD0 {nrv} clubs from revenue']
-    for season in (1, 3):
-        h = _host()
+    for season, ageing in ((1, 0), (3, 0), (3, 1)):    # (MKT0's ageing byte: 0 NO - the row's default -, 1 SI; since
+        h = _host()                                     #  engine 8986b80 NO freezes the ages' year: a restart's money too)
+        h.uc.mem_write(h.lsyms['mkt_item'] + 6, bytes([ageing]))
         r, x = h.start(_w5(), seed=1, profile=1, season=season)
         assert r == 0 and x, (season, B.MKT_ERR.get(r, r))
         got = _hash(h, x)
-        want = O.World(1, 'calm', WORLD, start=season).hashes()
-        assert got == tuple(want), (season, [f'{v:08x}' for v in got], [f'{v:08x}' for v in want])
+        w = O.World(1, 'calm', WORLD, start=season)
+        if not ageing:
+            w.frozen = True                             # (oracle_i: the option after the build, its money again - as
+            w.init_money()                              #  sm_init with SM_AGEING_NO from the start)
+        want = w.hashes()
+        assert got == tuple(want), (season, ageing, [f'{v:08x}' for v in got], [f'{v:08x}' for v in want])
         assert h.u32(x + 4 + SEASON_AT) == season, h.u32(x + 4 + SEASON_AT)
-        out.append(f'season {season} {got[0]:08x} {got[1]:08x}')
+        out.append(f'season {season} ageing {"SI" if ageing else "NO"} {got[0]:08x} {got[1]:08x}')
     h = _host()
     r, _ = h.start(_w5(), seed=1, profile=1, season=0)
     assert r == E['MKT_E_NOMKT'], B.MKT_ERR.get(r, r)    # (season 0 = a loaded career's NAME.MKT: none named here)
@@ -692,7 +698,7 @@ def _host_sm_run():
     out = os.path.join(B.CACHE, f'sm_run_host-{B._key(src + hdr)}')     # (by contents: the blob runner's rule, 15/11)
     if not os.path.exists(out):
         tmp = out + f'.{os.getpid()}'
-        subprocess.run(['cc', '-std=c99', '-O1', '-w', '-I' + os.path.join(B.SCE, 'market'),
+        subprocess.run(['cc', '-std=c99', '-O1', '-w', '-DSM_CHECKS', '-I' + os.path.join(B.SCE, 'market'),   # (as market.mk)
                         '-I' + os.path.join(B.SCE, 'format'), '-o', tmp, *src], check=True)
         os.replace(tmp, out)
     return out
@@ -704,8 +710,10 @@ def test_mktbin_mkt_format():
     build and by MARKET.BIN in Unicorn: the same bytes; mkt.py: encode(parse(file)) == file, its hashes = the golden
     trace's season-end 5 line; refused by mkt.py too: another world (nc / nkeys / start year), a byte flipped, a
     truncated file; ABI 7 (format 2): a format-1 file, ageing 0 / 3, nnew past np, open 4. ABI 8 (format 3, MC 20/11):
-    a format-2 file still read (encode(parse) == file), a game-origin entry round trip; refused: format 4, a format-2
-    file with a game section, a SM_F_GAME player without his entry, an entry twice"""
+    a format-2 file still read (encode(parse) == file), a game-origin entry round trip; refused: format 6, a format-2
+    file with a game section, a SM_F_GAME player without his entry, an entry twice. ABI 11 (format 5: row 13's open
+    records + the loans): written as format 5; the same state as format 4 and 3 still read; a loan round trip; refused:
+    a loan with the switch off, a live loan whose player is not on loan, nwin 1 with no window open"""
     if not _have():
         return True, 'SKIP: no engine checkout (SCE_DIR)'
     import mkt
@@ -753,11 +761,30 @@ def test_mktbin_mkt_format():
                 except mkt.Bad:
                     bad += 1
             fix = lambda x: bytes(x[:-4]) + struct.pack('<I', mkt.fnv1a(bytes(x[:-4])))
-            assert d['head']['format'] == 3 and not d['game'], (tag, 'format 3, no game entries')
+            h5 = d['head']
+            assert h5['format'] == 5 and not d['game'] and not h5['nwin'] and not d['loans'], \
+                (tag, 'format 5, no game entries, no open record, no loans (SM_RUN_LOANS off)')
             x = bytearray(b)
+            x[4] = 4
+            f4 = fix(x)
+            assert mkt.encode(mkt.parse(f4)) == f4, (tag, 'a format-4 file')
+            f3 = mkt.encode(dict(d, head=dict(h5, format=3), win=bytes(mkt.WIN_HEAD + 2 * h5['nc']) + d['win']))
+            assert mkt.encode(mkt.parse(f3)) == f3, (tag, 'a format-3 file (one every-club record, closed)')
+            x = bytearray(f3)
             x[4] = 2
             f2 = fix(x)
             assert mkt.encode(mkt.parse(f2)) == f2, (tag, 'a format-2 file')
+            pl = list(d['players'])
+            i = next(i for i, p in enumerate(pl) if p[4] >= 0)
+            par = (pl[i][4] + 1) % h5['nc']
+            pl[i] = pl[i][:5] + (mkt.FA_LOAN,) + pl[i][6:]
+            ln = dict(d, players=pl, head=dict(h5, loans=1), loans=[(pl[i][0], par, pl[i][4], 1, 0, 100)])
+            lb = mkt.encode(ln)
+            ld = mkt.parse(lb)
+            assert mkt.encode(ld) == lb and ld['loans'] == ln['loans'] and lb[124] == 1, (tag, 'a loan round trip')
+            lrefuse = [mkt.encode(dict(ln, head=dict(h5, loans=0))),                       # a loan, the switch off
+                       mkt.encode(dict(ln, players=d['players'])),                          # live, his player not on loan
+                       mkt.encode(dict(d, head=dict(h5, nwin=1)))]                         # nwin 1, no window open
             pl = list(d['players'])
             i = next(i for i, p in enumerate(pl) if p[4] >= 0)
             pl[i] = pl[i][:7] + (pl[i][7] | mkt.F_GAME,)
@@ -766,19 +793,20 @@ def test_mktbin_mkt_format():
             gd = mkt.parse(gb)
             assert mkt.encode(gd) == gb and gd['game'] == g['game'] and gb[116] == 1, (tag, 'a game entry round trip')
             x = bytearray(b)
-            x[4] = 4
-            y = bytearray(gb)
+            x[4] = 6
+            y = bytearray(mkt.encode(dict(g, head=dict(h5, format=3), win=bytes(mkt.WIN_HEAD + 2 * h5['nc']) + d['win'])))
             y[4] = 2
-            for z in (fix(x), fix(y), mkt.encode(dict(g, game=[])), mkt.encode(dict(g, game=g['game'] * 2))):
+            for z in [fix(x), fix(y), mkt.encode(dict(g, game=[])), mkt.encode(dict(g, game=g['game'] * 2))] + lrefuse:
                 try:
                     mkt.parse(z)
                 except mkt.Bad:
                     bad += 1
-            assert bad == 14, (tag, bad)
+            assert bad == 17, (tag, bad)
             out.append(f'{tag} {len(b)} B')
     return True, ', '.join(out) + ': host = blob bytes, mkt.py round trip, hashes = the golden; format 2 read, a game entry ' \
-        'round trip; 14 refusals each (ABI 7: format 1, ageing 0 / 3, nnew past np, open 4; ABI 8: format 4, format 2 + ' \
-        'game, a game player without his entry, an entry twice)'
+        'round trip; formats 4 / 3 read, a loan round trip; 17 refusals each (ABI 7: format 1, ageing 0 / 3, nnew past np, ' \
+        'open 4; ABI 8: format 6, format 2 + game, a game player without his entry, an entry twice; ABI 11: a loan with ' \
+        'the switch off, a live loan of a player not on loan, nwin 1 closed)'
 
 
 def _canon(d):
@@ -1221,8 +1249,14 @@ def test_mktbin_load_half():
         raise AssertionError('mkt.py read a v3 .MKT')
     except mkt.Bad:
         pass
+    rec = bytes([1]) + bytes(mkt.WIN_HEAD4 - 1)            # (ABI 9: an open window record, phase 1, no buyers - a file
+    h5 = d['head']                                          #  the engine reads; the exe keeps MKT_NWIN = 1 records)
+    win1 = mkt.encode(dict(d, head=dict(h5, open=1, nwin=1), win=rec + d['win']))
+    win2 = mkt.encode(dict(d, head=dict(h5, open=1, nwin=2), win=rec + rec + d['win']))
+    assert mkt.parse(win2)['head']['nwin'] == 2             # (valid for the engine: only the exe's guard refuses it)
     pm = bytes(files['PIDMAP.W5'])
     cases = [('a missing .MKT', 'SAVE2.CAR', {'SAVE2.CAR': car}, {}, 'MKT_E_NOMKT'),
+             ('2 open window records (MKT_NWIN 1)', 'SAVE1.CAR', {'SAVE1.MKT': win2}, {}, 'MKT_E_MKT'),
              ('a .CAR changed by a byte', 'SAVE1.CAR', {'SAVE1.CAR': car[:-1] + b'\0'}, {}, 'MKT_E_PAIR'),
              ('the .MKT cut by a byte', 'SAVE1.CAR', {'SAVE1.MKT': mk[:-1]}, {}, 'MKT_E_MKT'),
              ('the .MKT a byte more', 'SAVE1.CAR', {'SAVE1.MKT': mk + b'\0'}, {}, 'MKT_E_MKT'),
@@ -1260,6 +1294,13 @@ def test_mktbin_load_half():
                 h.dos_files[k] = v
         out.append(tag)
         ok_load(tag)
+    h.dos_files['SAVE1.MKT'] = win1                       # (the guard's control: 1 open record = MKT_NWIN loads)
+    r, x, nb = load(b'SAVE1.CAR')
+    assert r == 0 and x and h.u32(x + 4 + SEASON_AT) and h.rd(x + 4 + NWIN_AT, 1)[0] == 1, ('1 open record', B.MKT_ERR.get(r, r))
+    h.call(S['mkt_stop'])
+    h.dos_files['SAVE1.MKT'] = mk
+    out.append('1 open record loads (MKT_NWIN), 2 refused')
+    ok_load('after the open records')
     # MC 14/11 C: the .CAR's FNV from LoadFile's buffer (mkt_car_hash), no read back: the file gone from the disk loads
     # the same; a buffer not the saved .CAR's bytes = MKT_E_PAIR; the flag is the next load's only (consumed)
     pcar = h.put_str(car)
@@ -2036,7 +2077,8 @@ def test_mktbin_h3_sweep():
     # (B) a window + the human's own signing
     sz = struct.unpack(f'<{NSZ}H', h.rd(abi + 8, 2 * NSZ))
     A, MV = x + 4 + sz[0], x + 4 + sz[0] + sz[10]
-    assert h.call(h.u32(abi + 8 + 2 * NSZ + 4 * 2), x + 4, 0, 1, MV, A) == 0, 'window'
+    r = h.call(h.u32(abi + 8 + 2 * NSZ + 4 * 2), x + 4, 0, 1, MV, A)
+    assert r == 0, ('window', r - (1 << 32) if r >= 1 << 31 else r)
     cur = [bytearray(t) for t in a]
     for k, t in enumerate(cur):                         # (the game's own bytes: cards / injuries, goals, form)
         for s in range(16):

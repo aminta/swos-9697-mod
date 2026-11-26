@@ -136,6 +136,19 @@ CT_READS = {   # S6a (c), MC 15/11: GP_MGR / GP_IN.mgr and split's 'SH' block + 
     # MC / Nazionali 22/11 (4.2 rc4 verdict from the code): the imm32 ADDRESS of CAREERTEAM (mov eax, 0x17256; sub; mov [esi], eax),
     # never a dereference; the label is only the nearest one before w_loadcopy's .ct loop.
     ('careerworld', 'sites.nt'): (1, 'W: address immediate only, w_loadcopy .ct pointer relocation (4.2 rc3 MC 21/11), no load of CAREERTEAM'),
+    # 4.3 CPU market linked (43-abi11, Mercato CPU 26/11): 10 NEW reads, all in the market's own bands (obj4 MKTHOOK /
+    # MKTLOAD / MKTAGE): the career club at a new career / load / restart (mkt_new, mkt_loaded, mkt_restart), the job
+    # change (mkt_h1, mkt_h3job), the XTRA rows (mkt_xlr_s, mkt_xwr_s), the team-cache sweep (mkt_h3_sweep) and the
+    # human's own transfers into SmWorld (mkt_buy_site, mkt_sale_site). The market runs only in a World 2026-27 CAREER
+    # (MKT0 is a career item, mkt_saved needs MKT_WORLD 5): C. Re-attributed OLD reads (the market exports more labels;
+    # the same addresses' code): MKT_SAVE_PREV = w_save_tail's read (the label is w_save_tail's address, SAVE_TAIL's
+    # previous target), difficulty GM_CHK = R17's read (was gplay csyms.cup_rule), gkinj GK_TAG = the 3 B-team runtime
+    # reads (bteam obj3; was fpmlv FV_TF), usmenu SCR = the 4 obj3 reads listed as ('?obj3', '').
+    ('mkthook', 'mkt_new'): (1, 'C'), ('mkthook', 'mkt_loaded'): (1, 'C'), ('mkthook', 'mkt_restart'): (1, 'C'),
+    ('mkthook', 'mkt_h1'): (1, 'C'), ('mkthook', 'mkt_h3job'): (1, 'C'), ('mkthook', 'mkt_xlr_s'): (1, 'C'),
+    ('mkthook', 'mkt_xwr_s'): (1, 'C'), ('mkthook', 'mkt_h3_sweep'): (1, 'C'), ('mkthook', 'mkt_buy_site'): (1, 'C'),
+    ('mkthook', 'mkt_sale_site'): (1, 'C'), ('mkthook', 'MKT_SAVE_PREV'): (1, 'C'),
+    ('difficulty', 'SYMS.GM_CHK'): (1, 'C'), ('gkinj', 'SYMS.GK_TAG'): (3, 'C'), ('usmenu', 'SCR'): (4, 'C'),
 }
 
 

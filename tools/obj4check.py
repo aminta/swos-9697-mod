@@ -40,28 +40,8 @@ FLOOR = 256
 FLOOR_128 = {'DIFF2', 'SPX'}                        # obj1-room.md obj4 map: '>= 128 B left' (SETPIECE 256 since MC 15/11)
 MAP_DEFAULT = os.path.join(os.path.dirname(TOOLS), 'internal', 'handoff', 'obj1-room.md')
 # (MC 15/11: a band's class comes from the obj4 map alone - obj1-room.md, MC's file - never from what a build linked)
-_MAP = {'path': MAP_DEFAULT, 'rows': None, 'temp': None}
-# [TEMP-MKT MC 22/11] (MC ruling 22/11): a map row carrying this marker (COS4) lets a 4.3-line build have the zero pages
-# obj4+0x26000..0x2D000 (MKT's reservations, unlinked) and that band's bytes although it is tagged (4.3). The allowance
-# expires by itself: the marker still in the map once MKT is linked (bytes in an MKT band) or on a 4.3 rc build (the
-# build.log's version line 'MOD 4.3... RCnn') is a FAIL (d). When MKT links, the band is a normal linked one, the marker goes.
-TEMP_MKT = '[TEMP-MKT'
-TEMP_MKT_PAGES = (0x26000, 0x2D000)
-TEMP_MKT_BANDS = ('MKTHOOK', 'MKTLOAD', 'MKTAGE')
-
-
-def read_marked(text):
-    """[band] of the obj4 map rows carrying the [TEMP-MKT ...] marker (anywhere in the row)."""
-    out, on = [], False
-    for ln in text.splitlines():
-        if ln.startswith('## '):
-            on = 'obj4 map' in ln
-            continue
-        if on and ln.startswith('|') and TEMP_MKT in ln:
-            words = re.findall(r'\b[A-Z][A-Z0-9_]+\b', ln.split('|')[1])
-            if words:
-                out.append(words[0])
-    return out
+_MAP = {'path': MAP_DEFAULT, 'rows': None}
+# (MC 22/11's marker allowance for the unlinked MKT pages went when MKT linked, 26/11: COS4 is a normal linked band)
 
 
 def read_map(text, names=None):
@@ -87,7 +67,6 @@ def read_map(text, names=None):
 def set_map(path=None, text=None):
     """Use another map (a path, or its text - the host tests' synthetic maps); None, None = obj1-room.md again."""
     _MAP['path'], _MAP['rows'] = path or MAP_DEFAULT, (read_map(text) if text is not None else None)
-    _MAP['temp'] = read_marked(text) if text is not None else None
 
 
 def map_rows():
@@ -96,26 +75,6 @@ def map_rows():
             raise SystemExit(f'obj4check: the obj4 map {_MAP["path"]} is missing (band classes come from it only)')
         _MAP['rows'] = read_map(open(_MAP['path']).read())
     return _MAP['rows']
-
-
-def map_marked():
-    if _MAP['temp'] is None:
-        map_rows()
-        _MAP['temp'] = read_marked(open(_MAP['path']).read())
-    return _MAP['temp']
-
-
-def temp_mkt(o4, bl, version=''):
-    """-> (allowed bands, allowed page range or None, fail or None) for one exe under the [TEMP-MKT] marker."""
-    marked = map_marked()
-    if not marked:
-        return (), None, None
-    mkt = [n for n, a, e in bl if n in TEMP_MKT_BANDS and a < len(o4) and any(o4[a:min(e, len(o4))])]
-    rc = re.search(r'\bMOD 4\.3\S*\s+RC\d*\b', version or '')
-    if mkt or rc:
-        why = f'MKT linked ({", ".join(mkt)})' if mkt else f'a 4.3 rc build ({rc.group(0)})'
-        return (), None, f'(d) [TEMP-MKT] marker still in the obj4 map ({", ".join(marked)}) on {why}: remove it (MC 22/11)'
-    return tuple(marked), TEMP_MKT_PAGES, None
 
 
 def map_bands():
@@ -207,7 +166,7 @@ def release_on_linked(log_text):
     return tuple(modver.RELEASE_ON_BAND[v] for v in on if re.search(modver.RELEASE_ON_LOG[v], log_text))
 
 
-def check_obj4(o4, bl, extents=(), allow=(), items=(), temp=((), None), linked43=()):
+def check_obj4(o4, bl, extents=(), allow=(), items=(), linked43=()):
     """o4: obj4's file bytes; bl: bands(); extents: [(start, end)] of the log; items: the log's 'engine item' extents
     (log_items: live items, counted even when one spans a whole band, e.g. ST). -> (fails, infos, rows):
     rows = [(name, kind, at, end, used_end or None, free or None)]."""
@@ -225,9 +184,7 @@ def check_obj4(o4, bl, extents=(), allow=(), items=(), temp=((), None), linked43
             continue
         inb = [n for n, a, e in bl if a < (p + 1) * PAGE and e > p * PAGE]
         msg = f'zero page obj4+{p * PAGE:#x} ({", ".join(inb) if inb else "no band"})'
-        if temp[1] and temp[1][0] <= p * PAGE <= temp[1][1]:
-            infos.append(msg + ' [TEMP-MKT allowed, MC 22/11]')
-        elif inb and all(n in allow for n in inb):
+        if inb and all(n in allow for n in inb):
             infos.append(msg + ' [allowed]')
         else:
             fails.append('(a) ' + msg)
@@ -243,9 +200,7 @@ def check_obj4(o4, bl, extents=(), allow=(), items=(), temp=((), None), linked43
         free = (e - used) if used is not None else None
         rows.append((n, k, a, e, used, free))
         if k != 'release':
-            if nz and n in temp[0]:
-                infos.append(f'(c) {k} band {n} {a:#x}..{e:#x}: {len(nz)} B linked [TEMP-MKT allowed, MC 22/11]')
-            elif nz:
+            if nz:
                 fails.append(f'(c) {k} band {n} {a:#x}..{e:#x} has bytes in a release exe '
                              f'({len(nz)} non-zero, {nz[0]:#x}..{nz[-1]:#x})')
             continue
@@ -270,7 +225,6 @@ def check_release(rel, mod=None, allow=()):
     logp = os.path.join(rel, 'build.log')
     lt = open(logp, errors='replace').read() if os.path.exists(logp) else ''
     ext, its = log_extents(lt), log_items(lt)
-    vm = re.search(r"main menu version line '([^']*)'", lt)
     if mod is None:
         import swreg as mod
     l43 = tuple(getattr(mod, 'MKT_RELEASE', ())) if market_linked(lt) else ()
@@ -291,10 +245,7 @@ def check_release(rel, mod=None, allow=()):
             continue
         L = le.LE(p)
         o4 = L.obj_bytes(4)
-        tb, tp, tf = temp_mkt(o4, bl, vm.group(1) if vm else '')
-        f, i, rows = check_obj4(o4, bl, ext.get(x, []), allow, its.get(x, ()), (tb, tp), l43)
-        if tf:
-            f = [tf] + f
+        f, i, rows = check_obj4(o4, bl, ext.get(x, []), allow, its.get(x, ()), l43)
         bad += bool(f)
         out.append(f'{x}: OBJ4_PAGES {L.obj(4).npages:#x} (file {len(o4):#x}), {"FAIL" if f else "OK"}'
                    + (f' - {len(f)} finding(s)' if f else '') + ('' if x in ext else ' (no build.log section)'))

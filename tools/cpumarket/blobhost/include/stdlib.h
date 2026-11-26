@@ -12,4 +12,5 @@ int atoi(const char *s);
 unsigned long strtoul(const char *s, char **end, int base);
 unsigned long long strtoull(const char *s, char **end, int base);
 long strtol(const char *s, char **end, int base);
+void qsort(void *base, size_t n, size_t sz, int (*cmp)(const void *, const void *));   /* (ABI 11: sm_run's loan checks) */
 #endif

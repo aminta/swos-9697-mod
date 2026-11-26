@@ -1,2 +1,1 @@
-11fbcd1 (engine branch market)
-sm_pidmap_fmt.h: 14a0a09 (engine branch market; the PIDMAP constants header, vendored alone - the ABI 8 swosmarket.h is 11fbcd1)
+1aa428f (engine branch market, ABI 11: loans 2b; swosmarket.h, sm_rules.h, sm_pidmap_fmt.h, swc_format.h vendored together; MARKET.BIN from the detached worktree ~/sce-wt/market-abi11)

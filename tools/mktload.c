@@ -87,11 +87,24 @@ int mkt_from_mkt(MktCtx *x)
         return MKT_E_MKT;               /*  NAME.MKT - before any open; swefile.h) */
     if ((h = swe_fopen_r(mkt_mk)) < 0)
         return MKT_E_NOMKT;
-    if (!abi->mkt_begin(&s, &x->w, &x->wn, &x->se, &x->lg, &x->mv, &x->h, &x->a)) {
-        while ((n = swe_fread(h, x->win, MKT_WIN)) > 0 && !abi->mkt_feed(&s, x->win, n))
-            ;
-        if (!n && !abi->mkt_end(&s))   /* (a read error or a refused chunk: n != 0; the end checks size + FNV) */
-            e = 0;
+    if (!abi->mkt_begin(&s, &x->w, x->wn, &x->se, &x->lg, &x->mv, &x->h, &x->a)) {
+        uint32_t fed = 0, k;            /* (ABI 9: the 128-B head alone first - its nwin checked against the host's
+                                           MKT_NWIN records before the engine writes any open record past wn[]) */
+        while ((n = swe_fread(h, x->win, MKT_WIN)) > 0) {
+            k = fed < MKT_MKT_HEAD && (uint32_t)n > MKT_MKT_HEAD - fed ? MKT_MKT_HEAD - fed : (uint32_t)n;
+            if (abi->mkt_feed(&s, x->win, k))
+                break;
+            fed += k;
+            if (fed >= MKT_MKT_HEAD && x->w.nwin > MKT_NWIN) {
+                n = -1;
+                break;
+            }
+            if (k < (uint32_t)n && abi->mkt_feed(&s, x->win + k, n - k))
+                break;
+            fed += n - k;
+        }
+        if (!n && !abi->mkt_end(&s))   /* (a read error, a refused chunk or too many open records: n != 0; the end */
+            e = 0;                      /*  checks size + FNV) */
     }
     swe_fclose(h);
     if (e)

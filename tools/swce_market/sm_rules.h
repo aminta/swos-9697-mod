@@ -54,6 +54,19 @@
 #define SM_LG_BMAX               128
 #define SM_LG_KMAX               24
 #define SM_SE_FILL_MAX           256
+#define SM_LOAN_OUT_MAX          6
+#define SM_LOAN_IN_MAX           6
+#define SM_LOAN_PAIR_MAX         3
+#define SM_LOAN_AGE_FREE         21
+#define SM_LOAN_FEE256           26
+#define SM_LOAN_BUY256           256
+#define SM_LOAN_OC16             16384
+#define SM_LOAN_RIGHT16          9830
+#define SM_LOAN_DEV_YOUNG        2
+#define SM_LOAN_LEND_WIN         3
+#define SM_LOAN_KEEP_BEST        16
+#define SM_LOAN_ROLE_KEEP        2
+#define SM_LOAN_CASH_K16         96
 
 /* per role G D M A */
 #define SM_XI_INIT          {1, 4, 4, 2}

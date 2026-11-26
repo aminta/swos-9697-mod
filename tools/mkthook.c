@@ -281,9 +281,9 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
         FAIL;                           /* checks its header only, MC 14/11 D; mkt_records reads it whole at use) */
     e = MKT_E_ROOM;
     side = at;
-    if (!MKT_TAKE(x->w.lst, 4 * SM_CAP_MAX) || !MKT_TAKE(x->mv.m, 16 * SM_MOVES_MAX)
-        || (side = at, !MKT_TAKE(x->wn.order, 2 * x->nc)) || !MKT_TAKE(x->wn.cap, 4 * x->w.nkeys)
-        || !MKT_TAKE(x->wn.need, 4 * SM_NEED_MAX) || !MKT_TAKE(x->w.game, SM_GAME_MEM)
+    if (!MKT_TAKE(x->w.lst, 4 * SM_CAP_MAX) || !MKT_TAKE(x->mv.m, 16 * SM_MOVES_MAX) || !MKT_TAKE(x->w.ln, SM_LOAN_MEM)
+        || (side = at, !MKT_TAKE(x->wn[0].order, 2 * x->nc)) || !MKT_TAKE(x->wn[0].cap, 4 * x->w.nkeys)
+        || !MKT_TAKE(x->wn[0].need, 4 * SM_NEED_MAX) || !MKT_TAKE(x->w.game, SM_GAME_MEM)
         || !MKT_TAKE(x->se.smed, 4 * x->w.nkeys) || !MKT_TAKE(x->lg.row, 8 * x->nc) || !MKT_TAKE(x->lg.str, 2 * x->nc)
         || at + SM_ARENA_MAX > SM_MEM_BUDGET)
         FAIL;
@@ -293,6 +293,11 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
         x->h.hpid[i] = SM_PID_NONE;
     x->h.world = 5;
     x->w.game_cap = SM_GAME_MAX;        /* (ABI 8: the game-origin store, empty; a load: NAME.MKT's entries) */
+    x->w.ln_cap = SM_LOAN_MAX;          /* (ABI 10/11: the loans table, SM_LOAN_MEM, empty - sm_init keeps it; a load: NAME.MKT's
+                                           records. Not zeroed: the engine reads only the nln it wrote) */
+    x->w.loans = 0;                     /* (4.3 loans: OFF here - the market of before exactly, as the oracle the host tests
+                                           compare with; the per-country loan rules item turns it on with its CPUM_LOANS=1
+                                           twins (mercato-loans-design.md 13). A load: NAME.MKT's switch) */
     x->mv.max = SM_MOVES_MAX;
     e = MKT_E_INIT;
     MKT_TICK(4);
@@ -431,7 +436,7 @@ static int mkt_fill(int h, void *ctx)
     int r;
     x->fh = h;
     x->bn = 0;
-    r = x->abi->mkt_save(&x->w, &x->wn, &x->se, &x->lg, &x->mv, &x->h, mkt_put, x);
+    r = x->abi->mkt_save(&x->w, x->wn, &x->se, &x->lg, &x->mv, &x->h, mkt_put, x);
     return r < 0 ? r : mkt_flush(x);
 }
 

@@ -2,8 +2,9 @@
 for every new market DATA file"): written deterministically into a release DATA (the same bytes twice), SMW5.DAT's file
 table records the PIDMAP.W5 / NAMES.W5 it was built with (size + FNV, the exe's half-applied-update check), and
 mkpatcher.world_entries ships all four or refuses a DATA with only some of them (red twin).
-Needs a release DATA (HT_MKTDATA_DATA, default c/MKT43rel3/SWOS/DATA), its world (HT_MKTDATA_WORLD, default
-internal/world2526/world5tm-h3s7rl3-supc) and the engine checkout (MARKET.BIN): SKIP without them."""
+Needs a release DATA (HT_MKTDATA_DATA, default the tip's fixture HTW/SWOS/DATA - fixroot, mkfixtures.sh: the release
+recipe, the market linked since 26/11), its world (HT_MKTDATA_WORLD, default the world that fixture was built from - its
+build-it.log 'data <world>' line) and the engine checkout (MARKET.BIN): SKIP without them."""
 import os
 import shutil
 import struct
@@ -14,11 +15,23 @@ TOOLS = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__
 ROOT = os.path.dirname(TOOLS)
 sys.path.insert(0, TOOLS)
 sys.path.insert(0, os.path.join(TOOLS, 'cpumarket'))
+sys.path.insert(0, os.path.join(TOOLS, 'hosttest'))
+import fixroot  # noqa: E402
 import mktdata  # noqa: E402
 import mksmw5  # noqa: E402
 
-DATA = os.environ.get('HT_MKTDATA_DATA', os.path.join(ROOT, 'c', 'MKT43rel3', 'SWOS', 'DATA'))
-WORLD = os.environ.get('HT_MKTDATA_WORLD', os.path.expanduser('~/swos-mod/internal/world2526/world5tm-h3s7rl3-supc'))
+def _fixture_world():
+    """the world the HTW fixture was built from (mkfixtures.sh's build-it.log: '<sha>, data <world>, ...')"""
+    import re
+    try:
+        m = re.search(r', data (world[\w.-]+)', open(fixroot.fx('HTW', 'build-it.log'), errors='replace').read())
+    except (OSError, RuntimeError):
+        m = None
+    return os.path.expanduser('~/swos-mod/internal/world2526/' + (m.group(1) if m else 'world5tm-s1rank-int3'))
+
+
+DATA = os.environ.get('HT_MKTDATA_DATA') or fixroot.fx('HTW', 'SWOS', 'DATA')
+WORLD = os.environ.get('HT_MKTDATA_WORLD') or _fixture_world()
 
 
 def _have():

@@ -162,3 +162,37 @@ int64_t __moddi3(int64_t n, int64_t d)
     __udivmoddi4(n < 0 ? -(uint64_t)n : (uint64_t)n, d < 0 ? -(uint64_t)d : (uint64_t)d, &r);
     return n < 0 ? -(int64_t)r : (int64_t)r;
 }
+
+/* qsort (ABI 11: sm_run's loan invariants sort their keys / the live counts): a heap sort - no recursion, no extra
+   memory; the order of equal elements is not kept (no caller needs it) */
+static void bh_swap(unsigned char *a, unsigned char *b, size_t sz)
+{
+    while (sz--) {
+        unsigned char t = *a;
+        *a++ = *b, *b++ = t;
+    }
+}
+
+static void bh_sift(unsigned char *v, size_t i, size_t n, size_t sz, int (*cmp)(const void *, const void *))
+{
+    for (;;) {
+        size_t c = 2 * i + 1, m = i;
+        if (c < n && cmp(v + c * sz, v + m * sz) > 0) m = c;
+        if (c + 1 < n && cmp(v + (c + 1) * sz, v + m * sz) > 0) m = c + 1;
+        if (m == i) return;
+        bh_swap(v + i * sz, v + m * sz, sz);
+        i = m;
+    }
+}
+
+void qsort(void *base, size_t n, size_t sz, int (*cmp)(const void *, const void *))
+{
+    unsigned char *v = base;
+    size_t i;
+    if (n < 2) return;
+    for (i = n / 2; i-- > 0;) bh_sift(v, i, n, sz, cmp);
+    for (i = n - 1; i > 0; i--) {
+        bh_swap(v, v + i * sz, sz);
+        bh_sift(v, 0, i, sz, cmp);
+    }
+}

@@ -25,10 +25,8 @@ MAP_ROWS = [('DRIB1V1', ''), ('DIFF', ''), ('KITS', ''), ('SWEFILE', ''), ('S7SW
             ('MKTAGE', ' (4.3)'), ('DRP8D', ' (4.3)'), ('S6', ' (4.3)'), ('SP_METER', ' (test)'), ('DIFF_TC', ' (test)'),
             ('STARS', ' (4.3)'),                                                                # (43-stars: 4.3, below COS4)
             ('GKSK', ' (4.3)'), ('KC50', ' (4.3)'), ('DBED', ' (4.3)'), ('STYLE', ' (4.3)'),       # (MC 23/11: A1K, A1S)
-            ('COS4', ' (4.3)'), ('SWST', ' (4.3)'), ('NTPORT', ' (4.3)'), ('E2', ' (4.3)'),    # (A1 22/11: COS4 4.3, the
-            ('DRP8D_TC', ' (test)'), ('PRESS2_TC', ' (test)')]                                  #  5.0 bands unlinked too)
-# (COS4 as '(4.3)' here: TEMP until MKT links (MC 22/11) - the empty obj4 pages 0x27..0x2D while MKT is unlinked are
-#  accepted for the 4.3 LINE only; at the 4.3 rc obj4check rule (a) runs strict again)
+            ('COS4', ''), ('SWST', ' (4.3)'), ('NTPORT', ' (4.3)'), ('E2', ' (4.3)'),          # (26/11: MKT linked, COS4
+            ('DRP8D_TC', ' (test)'), ('PRESS2_TC', ' (test)')]                                  #  a release band; 5.0 unlinked)
 MAP = '## obj4 map (synthetic)\n\n| band | range | owner | linked |\n|---|---|---|---|\n' + ''.join(
     f'| {n}{c} | x | x | x |\n' for n, c in MAP_ROWS)
 oc.set_map(text=MAP)
@@ -51,13 +49,19 @@ def shape(pages, fill=()):
     return o
 
 
+import modver  # noqa: E402
+MKT = tuple(getattr(swreg, 'MKT_RELEASE', ())) + tuple(modver.RELEASE_ON_BAND[v] for v in modver.RELEASE_ON)
+#   (26/11: a 4.3 release links the market and the RELEASE_ON switches - their bands are release ones then)
+
+
 def clean(BL=BLF):
     """A release shape (the freeze's bands, BLF): every release band below OBJ4_PAGES linked with 1 KB (or less)
-    used, every page non-zero."""
-    pages = -(-max(e for n, a, e in BL if oc.kind(n) == 'release' and e < 0x30000) // 0x1000)   # (4.2 freeze: SREG2 last)
+    used, every page non-zero. 26/11: the market linked (MKT_RELEASE bands as release ones; check with linked43=MKT)."""
+    kind = lambda n: oc.kind(n, MKT)
+    pages = -(-max(e for n, a, e in BL if kind(n) == 'release' and e < 0x30000) // 0x1000)   # (4.2 freeze: SREG2 last)
     fill = []
     for n, a, e in BL:
-        if oc.kind(n) != 'release' or e > pages * 0x1000:
+        if kind(n) != 'release' or e > pages * 0x1000:
             continue
         inner = [a2 for n2, a2, e2 in BL if n2 != n and a < a2 and e2 <= e]
         top = min(inner) if inner else e
@@ -71,7 +75,7 @@ def clean(BL=BLF):
     for p in range(pages):                              # (a zero page inside an unlinked band: link it lightly)
         if not any(o[p * 0x1000:(p + 1) * 0x1000]):
             for n, a, e in BL:
-                if oc.kind(n) == 'release' and a <= p * 0x1000 < e:
+                if kind(n) == 'release' and a <= p * 0x1000 < e:
                     o[p * 0x1000] = 1
                     break
     return o
@@ -79,7 +83,7 @@ def clean(BL=BLF):
 
 def test_obj4check_clean():
     o = clean()
-    f, i, rows = oc.check_obj4(o, BLF)
+    f, i, rows = oc.check_obj4(o, BLF, linked43=MKT)
     assert not f, f
     return True, f'{len(rows)} bands, {len(o) // 0x1000:#x} pages, 0 findings'
 
@@ -255,51 +259,14 @@ def test_obj4check_live_item_page():
     return True, 'ST page used via its logged extent; without the log line it FAILs (a); a whole-band log range FAILs (a)'
 
 
-def test_obj4check_temp_mkt():
-    """[TEMP-MKT MC 22/11] (MC ruling 22/11): COS4's map row carries the marker -> a 4.3-line exe may have the zero pages
-    obj4+0x26000..0x2D000 (MKT unlinked) and COS4's bytes (tagged (4.3)). It expires by itself: the marker still there
-    with MKT linked (a byte in an MKT band) or on a 4.3 rc build ('MOD 4.3 RCnn') is a FAIL (d). Control: no marker ->
-    the same image FAILs (a) + (c)."""
-    pages = 0x30
-    o = shape(pages)
-    for p in range(pages):
-        if not (0x26000 <= p * 0x1000 <= 0x2D000):
-            o[p * 0x1000] = 0x90                                    # (every page but MKT's range non-zero)
-    a, e = B['COS4']
-    o[a:a + 0x400] = b'\x90' * 0x400                                # (COS4 linked)
-    marked = MAP.replace('| COS4 (4.3) | x |', '| COS4 (4.3) | x [TEMP-MKT MC 22/11] |')
-    assert marked != MAP
-    try:
-        oc.set_map(text=marked)
-        assert oc.map_marked() == ['COS4'], oc.map_marked()
-        tb, tp, tf = oc.temp_mkt(o, BL, 'MOD 4.3')
-        assert tf is None and tb == ('COS4',) and tp == (0x26000, 0x2D000), (tb, tp, tf)
-        f, i, _ = oc.check_obj4(o, BL, temp=(tb, tp))
-        assert not any(x.startswith('(a)') or 'COS4' in x for x in f), f
-        assert sum('TEMP-MKT allowed' in x for x in i) == 9, i       # (8 pages + COS4)
-        m = bytearray(o)
-        m[B['MKTAGE'][0] + 0x10] = 0xC3                             # MKT linked: the marker must go
-        tb2, tp2, tf2 = oc.temp_mkt(m, BL, 'MOD 4.3')
-        assert tf2 and tf2.startswith('(d)') and 'MKT linked (MKTAGE)' in tf2 and not tb2 and tp2 is None, tf2
-        tb3, tp3, tf3 = oc.temp_mkt(o, BL, 'MOD 4.3 RC1')           # a 4.3 rc build: the marker must go
-        assert tf3 and tf3.startswith('(d)') and 'rc build' in tf3, tf3
-        assert oc.temp_mkt(o, BL, 'MOD 4.2 RC4')[2] is None         # (a 4.2 rc is not the 4.3 line's rc)
-    finally:
-        oc.set_map(text=MAP)
-    assert oc.map_marked() == []
-    f, i, _ = oc.check_obj4(o, BL, temp=oc.temp_mkt(o, BL, 'MOD 4.3')[:2])   # control: no marker
-    assert any(x.startswith('(a) zero page obj4+0x27000') for x in f) and any(x.startswith('(c)') and 'COS4' in x for x in f), f
-    return True, 'allowed with the marker (8 zero pages + COS4 bytes); (d) once MKT links or on a 4.3 rc; control FAILs (a)+(c)'
-
-
 def test_obj4check_market_linked():
     """43-mktbin-rb (MC 16/11): in a build whose log links the market (mkt_loaded), swreg.MKT_RELEASE bands are release
     bands - bytes allowed, the 256 B floor checked; without that log line they stay 4.3 ((c) on any byte); a 4.3 band
     outside MKT_RELEASE stays 4.3 either way (20/11: since 42-bssat the MKT bands are obj4's last, DRP8D a 4.2 band
     before them - the 'stays 4.3' witness is the map's first other 4.3 band)."""
-    rel = tuple(getattr(swreg, 'MKT_RELEASE', ()))
-    if not rel:
+    if not getattr(swreg, 'MKT_RELEASE', ()):
         return True, 'SKIP: no swreg.MKT_RELEASE on this branch'
+    rel = MKT                                                   # (+ the RELEASE_ON bands: clean() links them, 26/11)
     on = 'exe: .CAR trailer C7 (...; after load / new: st_ovr, mkt_loaded, tr_new; before save: tk_save)\n'
     assert oc.market_linked(on) and not oc.market_linked('exe: .CAR trailer C7 (after load / new: st_ovr, tr_new)\n')
     BF = {n: (a, e) for n, a, e in BLF}                        # (clean() is the freeze's shape: test bands at 0x30000+)

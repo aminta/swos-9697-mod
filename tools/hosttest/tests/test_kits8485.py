@@ -49,8 +49,14 @@ def test_kits8485():
     assert not miss, miss
     old = dict(have, **OLD42)
     assert bad(old, rec), 'red twin: the 4.2 (random) pairs must FAIL'
-    # no club of a pack has an empty / malformed pair
+    # every kit well formed and in the game's range: type 0..3 (plain / sleeves / stripes / hoops), five fields, colours 0..10 (purple 10 is the mod's, none is used here),
+    # and no club's home and away SHIRTS are purple v maroon (3.3.1: the game's automatic choice would not tell them apart)
+    n = 0
     for p in glob.glob(os.path.join(PACKS, '*', 'clubs.csv')):
         for r in csv.DictReader(open(p, newline='', encoding='utf-8')):
-            assert len(r['kit1'].split()) == 5 and len(r['kit2'].split()) == 5, (p, r['key'])
-    return True, f'{len(SAMPLE)} sample clubs = their 1996-97 kits; red twin (4.2 random pairs of {len(OLD42)} of them) FAILs; {len(have)} clubs well formed'
+            k1, k2 = [list(map(int, r[k].split())) for k in ('kit1', 'kit2')]
+            assert len(k1) == 5 and len(k2) == 5, (p, r['key'])
+            assert all(0 <= k[0] <= 3 and all(0 <= c <= 10 for c in k[1:]) for k in (k1, k2)), (p, r['key'], k1, k2)
+            assert {k1[1], k2[1]} != {6, 10}, (p, r['key'], 'home / away shirts purple v maroon')
+            n += 1
+    return True, f'{len(SAMPLE)} sample clubs = their 1996-97 kits; red twin (4.2 random pairs of {len(OLD42)} of them) FAILs; {n} clubs: game range, no purple-vs-maroon pair'

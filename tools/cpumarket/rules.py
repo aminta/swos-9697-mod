@@ -93,12 +93,17 @@ EXODUS_STREAK = 2
 
 # --- 4.3 loans (Marco's formulas; design internal/handoff/mercato-loans-design.md, MC 22/11 step 1: oracle only) --------
 # OFF by default: every golden byte-identical. A buyer whose role need found no buy asks for a loan (lenders: players
-# outside their club's best XI, the young first). FIFA RSTP art. 10: 6 out / 6 in at any time and 3 per club pair a
-# season for players over LOAN_AGE_FREE (age at the deal week, exempt for the whole loan); no loan of a loan. A loan
+# outside their club's best XI, the young first). FIFA RSTP art. 10 (FIFA-exact, Davide / MC 26/11; the explanatory
+# notes on the loan provisions, Q I / J / L): 6 out / 6 in at any time (para 6); at most 3 live loans from one club to
+# another at ANY age (para 8: "irrespective of the players' age" and club-trained status); outside the 6 / 6 of both
+# clubs only a player 21 or younger by the end of the parent's season AND club-trained there (para 7, cumulative),
+# judged at the deal for the whole loan; club-trained ~ LOAN_TRAINED seasons since his registration at the parent
+# began (an approximation: seasons before a loan are not counted); no loan of a loan. A loan
 # ends at the borrower's country's season end once ARMED (its window closed): back to the parent, or bought.
 LOANS = False
 LOAN_OUT_MAX, LOAN_IN_MAX, LOAN_PAIR_MAX = 6, 6, 3
 LOAN_AGE_FREE = 21
+LOAN_TRAINED = 3            # club-trained: >= this many career seasons registered at the parent (FIFA: 3 seasons 15-21)
 LOAN_FEE = 0.10              # the loan fee (prestito oneroso) = value x this; 0 for a player <= LOAN_AGE_FREE
 LOAN_BUY = 1.0               # the buy price fixed at the deal = value x this (an obligation's / a right's)
 # the kind a CPU loan gets (the rest STRAIGHT); an OBLIG_COND's condition: STAY_UP or PLACE (top half) half and half.

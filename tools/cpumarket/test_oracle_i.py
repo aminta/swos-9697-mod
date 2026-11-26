@@ -297,8 +297,12 @@ def _loan_world():
     import mksample
     d = tempfile.mkdtemp()
     mksample.main(d)
-    w = O.World(1, 'realistic', d)
-    w.loans_on = True
+    os.environ['CPUM_LOANS'] = '1'                  # (loans on at the start: since kept from the career start)
+    try:
+        w = O.World(1, 'realistic', d)
+    finally:
+        os.environ.pop('CPUM_LOANS', None)
+    assert w.loans_on
     return w
 
 
@@ -373,8 +377,9 @@ def test_loans_caps_and_europe():
         st0(self, win, upto)
         rc = Counter()
         for ln in self.loans:
-            if not ln.young:
-                for k in (('o', ln.parent), ('i', ln.borrower), ('p', ln.parent, ln.borrower, ln.ws)):
+            rc['p', ln.parent, ln.borrower] += 1    # (FIFA-exact, MC 26/11: every live loan in the pair cap)
+            if not ln.free:
+                for k in (('o', ln.parent), ('i', ln.borrower)):
                     rc[k] += 1
         assert +rc == +self.lcnt, 'the caps index != the records'
         assert all(v <= 6 for k, v in rc.items() if k[0] in 'oi') and all(v <= 3 for k, v in rc.items() if k[0] == 'p')
@@ -395,14 +400,14 @@ def test_loans_caps_and_europe():
     par = max(w.clubs, key=lambda c: len(c.players))
     for k in range(6):
         w.loans.append(O.L(pid=-1 - k, parent=par.idx, borrower=(par.idx + 1 + k) % len(w.clubs), kind=0, cond=0,
-                           arg=0, price=0, young=False, ws=1, armed=True, win=None))
+                           arg=0, price=0, free=False, ws=1, armed=True, win=None))
         w.loan_index(w.loans[-1], 1)
     for rebuilt in (False, True):
         if rebuilt:
             w.lcnt = Counter()
             for ln in w.loans:
                 w.loan_index(ln, 1)
-        assert w.loan_counts(par.idx, -5, 1)[0] == 6, 'the 6 out not counted'
+        assert w.loan_counts(par.idx, -5)[0] == 6, 'the 6 out not counted'
     try:
         O.L(pid=0)  # (the record class takes any fields)
         orig = I.LOAN_OC16
@@ -491,16 +496,18 @@ def test_loans_l3_l4():
     seen, lent = [], Counter()
     ln0 = O.World.loan_new
 
-    def ln(self, win, p, s, c, kind, cond, arg, price, young, ws, fee, why):
+    def ln(self, win, p, s, c, kind, cond, arg, price, free, ws, fee, why):
+        young = self.age(p) <= I.LOAN_AGE_FREE
+        assert free == self.loan_free(p, s), 'R3: the record\'s free flag is not loan_free at the deal'
         assert sum(self.xi(c)) < sum(self.xi(s)), 'L1: a loan to a club not weaker'
         lk = self.level_keys[c.level]
         assert not (s.level == c.level and lk[1] == 0 and lk[0] in self.countries and c.plevel == c.level and
                     c.nplace and 2 * c.place < c.nplace), "L1': a loan to a top-half rival"
-        assert young == (self.age(p) <= I.LOAN_AGE_FREE) and (kind == 0 or not young), 'L2: a young player with a clause'
+        assert kind == 0 or not young, 'L2: a young player with a clause'
         lent[(win, s.idx)] += 1
         assert lent[(win, s.idx)] <= I.LOAN_LEND_WIN, 'L4'
         seen.append((why, young, s.level == c.level))
-        ln0(self, win, p, s, c, kind, cond, arg, price, young, ws, fee, why)
+        ln0(self, win, p, s, c, kind, cond, arg, price, free, ws, fee, why)
     O.World.loan_new = ln
     try:
         os.environ['CPUM_LOANS'] = '1'
@@ -740,6 +747,81 @@ def test_row13_moved_other_window():
           f' free agent {fa.id} cleared at BBB\'s begin')
 
 
+def _fifa_pair(w):
+    """two CPU league clubs of one country, s (the parent) and c, and a player of s outside nothing (direct calls)"""
+    cs = [c for c in w.clubs if not w.is_h(c.idx) and w.lcountry(c) is not None]
+    s = cs[0]
+    c = next(x for x in cs[1:] if x.country == s.country)
+    return s, c, w.players[s.players[0]]
+
+
+def test_loans_fifa_pair_any_age():
+    """FIFA-exact R2 (RSTP art. 10 para 8, the explanatory notes Q L; Davide / MC 26/11): at most LOAN_PAIR_MAX live
+    loans from one club to another at ANY age - a 4th refused even for a free (U21 club-trained) player while 3 are
+    live, free ones among them; accepted again once one ends. Red twin: the old rule (over-21s only, keyed on the deal
+    season) counted 0 here and accepted the 4th"""
+    w = _loan_world()
+    s, c, p = _fifa_pair(w)
+    p.born, p.fa_since = w.year(w.season) - 19, w.season - I.LOAN_TRAINED
+    assert w.loan_free(p, s), 'setup: p should be free (19, club-trained)'
+    for k in range(3):
+        w.loans.append(O.L(pid=-1 - k, parent=s.idx, borrower=c.idx, kind=0, cond=0, arg=0, price=0,
+                           free=k < 2, ws=(k + 1) & 3, armed=True, win=None))
+        w.loan_index(w.loans[-1], 1)
+    ok, free = w.loan_caps_ok(p, s, c)
+    assert not ok and free, 'R2: a 4th live loan s -> c accepted'
+    old = sum(1 for ln in w.loans if not ln.free and ln.ws == 1)
+    assert old < I.LOAN_PAIR_MAX, 'red twin: the old per-season over-21 key would refuse it too'
+    assert w.loan_caps_ok(p, c, s)[0], 'R2: the reverse pair c -> s is a separate pair'
+    w.loan_index(w.loans.pop(0), -1)                # (the records are synthetic: no onloan entry to drop)
+    assert w.loan_caps_ok(p, s, c)[0], 'R2: a place freed when a loan ends'
+
+
+def test_loans_fifa_club_trained():
+    """FIFA-exact R3 (para 7, notes Q J: cumulative): with the parent at 6 out, a U21 is refused unless club-trained
+    (LOAN_TRAINED seasons since his registration there began) - 2 seasons: counts (refused), 3: free (accepted); an
+    over-21 club-trained player counts. since = fa_since at a club: the career start for world players, a transfer
+    and a loan's return restart it (option A)"""
+    w = _loan_world()
+    s, c, p = _fifa_pair(w)
+    assert all(w.players[x].fa_since == w.season for x in s.players), 'world start: since = the career start'
+    others = [x for x in w.clubs if x.idx not in (s.idx, c.idx)][:6]
+    for k, b in enumerate(others):
+        w.loans.append(O.L(pid=-1 - k, parent=s.idx, borrower=b.idx, kind=0, cond=0, arg=0, price=0, free=False,
+                           ws=1, armed=True, win=None))
+        w.loan_index(w.loans[-1], 1)
+    p.born = w.year(w.season) - 20
+    for since, want in ((w.season - I.LOAN_TRAINED + 1, False), (w.season - I.LOAN_TRAINED, True)):
+        p.fa_since = since
+        ok, free = w.loan_caps_ok(p, s, c)
+        assert ok == want and free == want, ('R3', w.season - since, ok, free)
+    p.born = w.year(w.season) - 23
+    assert not w.loan_caps_ok(p, s, c)[0], 'R3: an over-21 club-trained player outside the 6 / 6'
+    q = w.players[c.players[-1]]
+    w.transfer(q, s, 0, 'summer', 'need', 2, set())
+    assert q.fa_since == w.season, 'a permanent move restarts since'
+
+
+def test_loans_fifa_age_by_season_end():
+    """FIFA-exact R3's age (para 7: 21 or younger by the end of the former club's season, MC 26/11): the parent's
+    country not ended yet in this career season (a European league in its January window) -> his age now (21: free);
+    already ended (a calendar-year league such as Brazil's, its end in December) -> the next end is in the next career
+    season, age 22 -> not free (red twin: the old "<= 21 at the deal" exempted him); AGEING NO (ages frozen): free"""
+    w = _loan_world()
+    s, c, p = _fifa_pair(w)
+    cn = w.lcountry(s)
+    w.frozen = False
+    p.born, p.fa_since = w.year(w.season) - 21, w.season - I.LOAN_TRAINED
+    w.c6[cn] = w.season - 1
+    assert w.loan_free(p, s), 'end ahead in this season: 21 by its end -> free'
+    w.c6[cn] = w.season
+    assert not w.loan_free(p, s), 'end already passed: 22 by the next end -> not free'
+    assert w.age(p) <= I.LOAN_AGE_FREE, 'red twin: the old age-at-deal rule exempted him'
+    w.frozen = True
+    p.born = w.year(w.season) - 21
+    assert w.loan_free(p, s), 'AGEING NO: the age never rises -> free'
+
+
 if __name__ == '__main__':
     if not os.path.isdir(O.WORLD):
         sys.exit(f'SKIP: no World 2026-27 packs at {O.WORLD}')
@@ -754,3 +836,4 @@ if __name__ == '__main__':
             print(f'FAIL {name}')
             traceback.print_exc()
     sys.exit(1 if bad else 0)
+

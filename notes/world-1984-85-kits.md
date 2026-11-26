@@ -56,7 +56,7 @@ Gate: `tools/hosttest/tests/test_kits8485.py` (sample clubs = their 1996-97 kits
 ## Plan B (a): 12 more clubs, 27/11/2026 (Davide confirmed the PNG download in chat)
 
 Source: the kit box of each club's 1984-85 season article on en.wikipedia (raw wikitext, CC BY-SA) AND its `Kit body` pattern PNG from Wikimedia Commons (39 files, one per directory under `internal/kitsb_png/`, never in the repo): the pattern art decides the displayed shirt colour where it is opaque (Arsenal away, Roma, Manchester United), the hex values decide the rest. Only the body patterns were downloaded; shorts / socks come from the hex values.
-Clubs without a 1984-85 season article or without kit parameters stay as they were: 21 of the 39 searched (Tottenham, Manchester City and Aston Villa have the article but no kit box).
+Clubs without a 1984-85 season article or without kit parameters stay as they were: 22 of the 40 searched (Tottenham, Manchester City and Aston Villa have the article but no kit box).
 
 | club | article (revid) | home | away |
 |---|---|---|---|

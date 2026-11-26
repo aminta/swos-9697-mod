@@ -52,7 +52,7 @@ millwall,MILLWALL,George Graham,ENG,league,2,0,0 5 5 1 5,1 8 1 8 8,0 1 2 3 4 5 6
 boltonwanderers,BOLTON WANDERERS,,ENG,league,2,0,0 1 1 5 5,1 5 2 5 5,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Bolton Wanderers
 leytonorient,LEYTON ORIENT,,ENG,league,2,0,0 4 4 1 4,0 9 9 5 9,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Leyton Orient
 burnley,BURNLEY,,ENG,league,2,5,1 6 7 1 1,2 1 7 2 7,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Burnley
-newportcounty,NEWPORT COUNTY,,ENG,league,2,5,2 4 2 1 1,1 5 9 5 5,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Newport County
+newportcounty,NEWPORT COUNTY,,ENG,league,2,5,2 9 2 2 2,2 8 1 8 8,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Newport County
 lincolncity,LINCOLN CITY,,ENG,league,2,0,2 4 1 2 4,0 5 5 5 5,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Lincoln City
 wiganathletic,WIGAN ATHLETIC,,ENG,league,2,0,1 1 5 5 5,0 9 9 9 9,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Wigan Athletic
 prestonne,PRESTON N.E.,,ENG,league,2,0,1 5 1 1 5,2 8 1 2 2,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Preston North End
@@ -67,7 +67,7 @@ yorkcity,YORK CITY,,ENG,league,2,0,0 4 4 5 4,0 5 5 5 5,0 1 2 3 4 5 6 7 8 9 10 11
 doncasterrovers,DONCASTER ROVERS,,ENG,league,2,0,1 4 1 1 4,1 5 1 1 4,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Doncaster Rovers
 reading,READING,,ENG,league,2,5,3 5 1 1 1,0 4 4 4 4,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Reading
 bristolcity,BRISTOL CITY,,ENG,league,2,0,0 4 4 1 4,3 8 2 2 8,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Bristol City
-aldershottown,ALDERSHOT TOWN,,ENG,league,3,0,0 4 4 1 4,0 9 9 5 9,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Aldershot Town
+aldershottown,ALDERSHOT TOWN,,ENG,league,3,0,2 5 1 1 1,1 4 2 2 4,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Aldershot Town
 blackpool,BLACKPOOL,,ENG,league,3,5,0 3 3 1 3,0 1 1 3 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Blackpool
 peterboroughutd,PETERBOROUGH UTD,,ENG,league,3,0,0 1 1 1 1,0 9 9 9 9,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Peterborough United
 colchesterutd,COLCHESTER UTD,,ENG,league,3,0,2 4 1 4 4,2 2 1 1 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Colchester United
@@ -77,7 +77,7 @@ herefordunited,HEREFORD UNITED,,ENG,league,3,0,0 1 1 2 2,2 4 2 1 1,0 1 2 3 4 5 6
 stockportcounty,STOCKPORT COUNTY,,ENG,league,3,0,0 5 5 1 5,0 1 1 1 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Stockport County
 chesterfield,CHESTERFIELD,,ENG,league,3,0,0 5 5 1 5,2 8 1 5 5,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Chesterfield
 darlington,DARLINGTON,,ENG,league,3,0,3 2 1 2 2,0 9 5 5 9,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Darlington
-bury,BURY,,ENG,league,3,0,0 5 5 5 5,0 4 4 4 4,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Bury
+bury,BURY,,ENG,league,3,0,0 1 1 5 5,2 6 8 6 6,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Bury
 crewealexandra,CREWE ALEXANDRA,,ENG,league,3,0,0 4 4 1 4,0 1 1 4 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Crewe Alexandra
 swindontown,SWINDON TOWN,,ENG,league,3,0,0 4 4 4 4,2 2 5 5 5,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Swindon Town
 northamptontown,NORTHAMPTON TOWN,Tony Barton,ENG,league,3,0,0 6 6 1 6,0 1 1 6 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Northampton Town
@@ -91,6 +91,6 @@ scunthorpeutd,SCUNTHORPE UTD,,ENG,league,3,4,0 5 5 1 5,2 2 1 2 1,0 1 2 3 4 5 6 7
 southendunited,SOUTHEND UNITED,,ENG,league,3,0,0 5 5 5 5,0 4 4 4 4,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Southend United
 portvale,PORT VALE,,ENG,league,3,0,0 1 1 2 2,1 9 2 9 9,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Port Vale
 exetercity,EXETER CITY,,ENG,league,3,0,2 4 1 2 4,0 1 1 1 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Exeter City
-dagenham,DAGENHAM,,ENG,cuponly,,3,0 5 5 5 1,1 9 7 9 9,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Dagenham
-westbromwich2,WEST BROMWICH 2,,ENG,cuponly,,0,2 5 1 1 1,1 9 7 7 9,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,West Bromwich Albion
-telfordunited,TELFORD UNITED,,ENG,cuponly,,0,2 8 2 2 2,0 9 9 8 9,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Telford United
+dagenham,DAGENHAM,,ENG,cuponly,,3,0 4 4 1 4,0 5 5 5 5,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Dagenham
+westbromwich2,WEST BROMWICH 2,,ENG,cuponly,,0,1 5 1 1 5,0 4 4 4 4,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,West Bromwich Albion
+telfordunited,TELFORD UNITED,,ENG,cuponly,,0,0 7 7 1 1,0 6 6 6 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Telford United

@@ -233,3 +233,24 @@ def test_cal_rc_dir_windows():
         elif cc not in MISSING_TW:
             bad.append(f'{cc}: no data and not documented as missing')
     assert n and not bad, f'{n} packs, ' + '; '.join(bad[:10])
+    # 4.3 MUST (MC 27/11): no window of the release world on the default values (the stated provisional kos summer is data now),
+    # Italy's summer window 47..64 (403c20's real one), a new career at week 48 can buy (inside it)
+    s = _skip()
+    if s:
+        return s
+    import cal
+    dflt, ita = [], None
+    for cc in sorted(os.listdir(d)):
+        f = os.path.join(d, cc, 'pack.json')
+        if not os.path.isfile(f):
+            continue
+        pk = json.load(open(f))
+        pk['dir'] = os.path.join(d, cc)
+        for k, a, b, src in cal.country(pk, EXE)['transfer']:
+            if src == 'default':
+                dflt.append(f'{cc} {k}')
+            if cc == 'ita' and k == 'summer':
+                ita = (a, b)
+    assert not dflt, ('windows still on the default values', dflt[:10])
+    assert ita == (47, 64) and ita[0] <= 48 <= ita[1], ('Italy summer window', ita)
+    return True, f'{n} packs, no default window; Italy summer {ita}, week 48 open'

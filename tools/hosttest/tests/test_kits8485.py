@@ -37,7 +37,7 @@ def pairs():
     return out
 
 
-PLAN_B = [('ita', 'acmilan', ('2 4 2 1 2', '0 1 1 1 1')), ('ita', 'juventus', ('2 1 2 2 2', '1 5 9 5 9')), ('ita', 'internazionale', ('2 2 5 2 2', '0 1 1 1 1')),
+PLAN_B = [('ita', 'acmilan', ('2 4 2 1 2', '0 1 1 1 1')), ('ita', 'juventus', ('2 1 2 1 1', '1 5 9 5 9')), ('ita', 'internazionale', ('2 2 5 2 2', '0 1 1 1 1')),
           ('esp', 'realmadrid', ('0 1 1 1 1', '0 10 10 5 10')), ('esp', 'barcelona', ('2 5 6 5 5', '0 9 9 5 5')), ('frg', 'bayernmunchen', ('0 4 4 4 4', '0 1 1 1 1'))]
 
 

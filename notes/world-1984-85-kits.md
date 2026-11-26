@@ -40,12 +40,12 @@ The real kit of a club is kept even when the pair is also worn by a reserve team
 - Metalist Kharkov -> METALLIST K.
 
 ## Plan B: real 1984-85 kits of six big clubs (format: type shirt stripes shorts socks; colours 1 white 2 black 4 red 5 blue 6 maroon 9 yellow 10 purple)
-Source: the kit box of each club's 1984-85 season article on en.wikipedia (raw wikitext, CC BY-SA; read only, the pattern PNGs were NOT downloaded), hand-checked against the clubs' known colours. Pattern type comes from the arm / shirt colours and the pattern names only.
+Source: the kit box of each club's 1984-85 season article on en.wikipedia (raw wikitext, CC BY-SA; read only, the pattern PNGs were NOT downloaded), hand-checked against the clubs' known colours. Rule: colours come ONLY from the template's hex values; a pattern name is never evidence for a colour. Pattern type comes from the arm / shirt colours and the pattern names only.
 | club | article (revid) | home | away |
 |---|---|---|---|
 | Internazionale | 1984-85 Inter Milan season (1385676423) | black-blue stripes, black shorts + socks (unchanged) | white (unchanged) |
 | AC Milan | 1984-85 AC Milan season (1356179308) | red-black stripes, white shorts, black socks (socks fixed) | white (unchanged) |
-| Juventus | 1984-85 Juventus FC season (1376650069) | white-black stripes, black shorts + socks | navy, gold sleeves + socks, blue shorts |
+| Juventus | 1984-85 Juventus FC season (1376650069) | white-black stripes, white shorts + socks (shorts1 / socks1 = ffffff in the box) | navy, gold sleeves + socks, blue shorts |
 | Real Madrid | 1984-85 Real Madrid CF season (1377285203) | white (unchanged) | lilac shown as purple 10, blue shorts |
 | FC Barcelona | 1984-85 FC Barcelona season (1367897739) | blue-garnet stripes, blue shorts + socks (unchanged) | yellow, blue shorts + socks |
 | Bayern Munich | 1984-85 FC Bayern Munich season (1377865914) | all red | white (unchanged) |

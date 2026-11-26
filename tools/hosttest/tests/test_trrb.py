@@ -43,7 +43,7 @@ import trrb  # noqa: E402
 HOME = os.path.expanduser('~')
 EXE = os.environ.get('HT_TRRB_EXE') or fixroot.fx('HTW', 'SWOS', 'ITALIAN.EXE')
 OFF_EXE = os.environ.get('HT_TRRB_OFF_EXE', '')
-ORIG = os.path.join(HOME, 'swos-mod', 'orig', 'ITALIAN.EXE')
+ORIG = os.path.join(HOME, 'swos-mod', 'orig', os.path.basename(os.environ.get('HT_TRRB_EXE') or 'ITALIAN.EXE'))   # (the original of the same language: EN / FR / DE builds)
 BUF = 0x5100000                                 # our team file (684), the opponent's (+0x400), a game player (+0x800)
 RB, LB, D, RW, LW, M, A = 1, 2, 3, 4, 5, 6, 7
 NAME = {v: k for k, v in trrb.POS.items()}

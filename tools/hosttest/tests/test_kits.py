@@ -204,6 +204,33 @@ def test_kits_exe():
                 bad = sum(1 for y in range(20) for x in range(16) if g[y][x] != (7 if (y, x) in hands else 11 if (y, x) in m else 8))
                 if bad:
                     errs.append(f'keeper sprite {first + frame} (frame {frame}): {bad} pixels wrong')
+    # 4.3 (Davide's option B, Foster): a HAND-SET keeper kit ignores the referee's colour; only the other team / keeper reject it
+    kgm = page.find(b'\x60\xbb' + struct.pack('<I', HS1))      # kg_match: pushad; mov ebx, HS1
+    assert kgm >= 0, 'kg_match not found'
+    uc.mem_write(B4 + swreg.KITS_AT + kgm, b'\xc3')             # (no SELECT KITS in the fake world: HS1 / HS2 set by hand)
+    Y, MA, BK, RD, BL = kits.YELLOW, 12, kits.BLACK, 10, 11
+    foster = (Y, Y, BK, BK)                                      # a yellow team: the referee turns black
+    other = (kits.WHITE, kits.WHITE, kits.WHITE, kits.WHITE)
+    hcases = 0
+    for t1, t2, hand1, hand2 in ((foster, other, (MA, BK, BK), None), (other, foster, None, (MA, BK, BK)),
+                                 (foster, (MA, MA, BK, BK), (MA, BK, BK), None),       # clashes with the opponent: automatic
+                                 (foster, other, (kits.WHITE, BK, BK), None)):         # clashes with the opponent's white? per the table
+        for tg, t in ((TG1, t1), (TG2, t2)):
+            uc.mem_write(tg, struct.pack('<5H', 0, *t))
+        w16(GT, 0)
+        w32(w27p, 1)
+        sprites(1273, 11, 3)
+        uc.mem_write(HS1, bytes(hand1 or (0, 0, 0)) + (b'\x01' if hand1 else b'\x00'))
+        uc.mem_write(HS1 + 4, bytes(hand2 or (0, 0, 0)) + (b'\x01' if hand2 else b'\x00'))
+        tr._call(uc, chain)
+        r, k1, k2 = kits.match(t1, t2, 1, hand1, hand2)
+        got = (rd(REF, 1)[0], tuple(rd(KK1, 3)), tuple(rd(KK2, 3)))
+        hcases += 1
+        if got != (r, k1, k2):
+            errs.append(f'hand-set keeper {t1} {t2} {hand1} {hand2}: {got} (reference {r} {k1} {k2})')
+        if t1 == foster and hand1 == (MA, BK, BK) and t2 == other and got[1][0] != MA:
+            errs.append(f'Foster: the hand-set maroon keeper not worn ({got})')
+    notes.append(f'hand-set keeper vs referee colour: {hcases} cases')
     notes.append(f'kt_chain 300 pairs: {mism} off the reference, referee colours {sorted(ref_seen)}; '
                  f'kt_chain runs {u32(CALLS)}')
     return not errs, '; '.join(errs + notes)

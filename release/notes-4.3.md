@@ -185,6 +185,9 @@ the 4.2 notes said that CPU defenders tackling more often would come in 4.3. Tha
 #### "+N" next to the last reserve
 When a club has more players than fit on the squad screen, a yellow "+N" (for example "+9") shows next to the last reserve: N more players are in the squad (it is not a graphics glitch). Press FIRE on that row to scroll through them. (This has been in the game since 4.2; it was missing from the notes.)
 
+#### Goalkeeper kit set by hand (reported by David Foster)
+A keeper kit chosen in SELECT KITS (this match or always) is now worn whatever the referee wears; before, a colour that clashed with the referee's shirt (for example a maroon keeper with the black referee, in a match against a yellow team) was dropped for the automatic colour. It still falls back to the automatic colour for that match only when it clashes with the other team's shirt or is the other keeper's colour; the kit you set stays stored. The automatic choice is unchanged and still avoids the referee.
+
 ### Good to know
 - A career save now writes a second file next to the .CAR with the same name and the extension .MKT: it holds the
   CPU market. Keep the two files together when you copy a save.
@@ -348,6 +351,9 @@ le note della 4.2 dicevano che i difensori CPU sarebbero entrati in contrasto pi
 
 #### Il "+N" accanto all'ultima riserva
 Quando una squadra ha più giocatori di quanti ne entrino nello schermo della rosa, un "+N" giallo (per esempio "+9") compare accanto all'ultima riserva: ci sono altri N giocatori in rosa (non è un difetto grafico). Premi FUOCO su quella riga per scorrerli. (C'è nel gioco dalla 4.2; mancava nelle note.)
+
+#### Maglia del portiere scelta a mano (segnalato da David Foster)
+La maglia del portiere scelta in SELECT KITS (solo partita o sempre) viene ora indossata qualunque colore abbia l'arbitro; prima un colore in contrasto con la maglia dell'arbitro (per esempio un portiere marrone con l'arbitro nero, contro una squadra gialla) veniva scartato a favore del colore automatico. Torna al colore automatico, solo per quella partita, soltanto se è in contrasto con la maglia dell'altra squadra o ha il colore dell'altro portiere; la maglia impostata resta memorizzata. La scelta automatica non cambia e continua a evitare il colore dell'arbitro.
 
 ### Da sapere
 - Il salvataggio di una carriera ora scrive accanto al .CAR un secondo file con lo stesso nome e l'estensione .MKT:

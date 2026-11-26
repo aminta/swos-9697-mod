@@ -12,7 +12,7 @@ converted). The mod:
   shorts / socks) 0.4 % of matches, 0.7 % with the yellow referee. Tighter rules left far more keepers in the old
   look: the teams' shorts too 22 % / 6 PREF colours only 7-13 % / the keepers by the clash table instead of equal
   colours 4-9 %. A hand-set keeper kit (SELECT KITS: this match / always, KEEPKIT.DAT) wins unless it
-  clashes with the other team, the referee or the other keeper; then that match takes the automatic colour (Davide:
+  clashes with the other team or the other keeper (4.3, Davide / Foster: the referee's colour does not count); then that match takes the automatic colour (Davide:
   "passa al colore automatico") and the hand-set kit stays stored.
 - R1. The referee's shirt is yellow (entry 15) when the match is World 2026-27's (the engine's swe_match_w27: a
   career's world byte, a friendly / DIY's contest, else the namespace in the tables), unless either team wears a
@@ -77,13 +77,13 @@ def clash(t, a, b):
 
 def shirt_ok(s, teams, ref, other):
     """teams = (shirt, stripes, ...) entries; other = the other keeper's shirt (0 = none yet)"""
-    return not any(clash(EB, s, t[0]) or clash(EB, s, t[1]) for t in teams) and not clash(EB, s, ref) and s != other
+    return not any(clash(EB, s, t[0]) or clash(EB, s, t[1]) for t in teams) and not (ref is not None and clash(EB, s, ref)) and s != other
 
 
 def keeper(own, oth, ref, other=0, hand=None):
     """(shirt, shorts, socks) entries; own / oth = (shirt, stripes, shorts, socks) of the keeper's team / the other
     team; other = the other keeper's shirt (0 = not chosen yet); hand = a hand-set (shirt, shorts, socks) or None"""
-    if hand and shirt_ok(hand[0], (oth,), ref, other):
+    if hand and shirt_ok(hand[0], (oth,), None, other):     # 4.3: the referee's colour does not reject a hand-set kit
         return tuple(hand)
     for s in PREF:
         if shirt_ok(s, (own, oth), ref, other):
@@ -528,9 +528,11 @@ kt_chain:                               ; ConvertColorsAndTextSprites' `call Cha
 kt_pick:                                ; esi / edi -> own / other TeamGame, cl = the other keeper's shirt (0 = none),
     cmp byte [ebx + 3], 0               ; ebx -> a hand-set kit (shirt, shorts, socks, on), ebp -> the kit out
     je .auto
-    mov al, [ebx]                       ; hand-set: kept unless it clashes with the other team / referee / keeper
-    call kt_okx
+    mov al, [ebx]                       ; hand-set: kept unless it clashes with the other team or is the other keeper's
+    call kt_okt                         ; (4.3, Davide's option B / Foster: NOT the referee's colour)
     jc .auto
+    cmp al, cl
+    je .auto
     mov ax, [ebx]
     mov [ebp], ax
     mov al, [ebx + 2]

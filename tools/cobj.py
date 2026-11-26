@@ -28,7 +28,11 @@ CACHE = os.environ.get('COBJ_CACHE') or os.path.expanduser('~/swos-mod/internal/
 
 def _src_key(src, flags):
     """The object's identity without the compiler: the flags, the C file and its #include "..." files (recursive)."""
-    h, todo, seen = hashlib.sha256(repr((CFLAGS, list(flags))).encode()), [os.path.abspath(src)], set()
+    # (26/11: an ABSOLUTE -I<dir> (mkthook's, the worktree's tools/) made the key differ per Mac and per worktree: the server never
+    # found this Mac's object (SETUP-ERROR, a clang-15 recompile). The include dir's files are hashed below through the
+    # #include "..." walk, so the flag keeps only the dir's basename.)
+    nf = [('-I' + os.path.basename(f[2:].rstrip('/')) if f.startswith('-I') and os.path.isabs(f[2:]) else f) for f in flags]
+    h, todo, seen = hashlib.sha256(repr((CFLAGS, nf)).encode()), [os.path.abspath(src)], set()
     while todo:
         f = todo.pop()
         if f in seen or not os.path.isfile(f):

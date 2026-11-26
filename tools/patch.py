@@ -1245,10 +1245,12 @@ def patch_exe(src, dst, remap, lang='it'):
         gn, gleft = gplay.bound_check(p)         # GP3 band, gplay.c's GP_SCDONE -> gplay3.c's sc_done), every slot bound in its room
         print(f'exe: gplay bound dwords: {gn} slots bound (GP_CT -> gplay.c obj3+{GP3_AT:#x}..{GP3_END:#x}, {gleft} B left; GP_SCDONE -> sc_done)')
         f0, f1 = OBJ1FREE                        # (MC 16/11: the pages gplay.c left, free IN PLACE - obj1 not shifted)
-        import mrecbye                           # 4.3 (Enzo 25/11): REGISTRO GESTIONE's TO BE PLAYED for a bye club
+        import frview                            # 4.3 (Enzo 25/11): REGISTRO GESTIONE's TO BE PLAYED for a bye club
+        import mrecbye                           # (mrecbye) and the four friendlies' view (frview)
         sw = __import__('swreg')                 # (MC 26/11: swreg.OBJ1FREE_USE walked - each sub-band zero before its owner
         own = {'MRECBYE': lambda a, b: a if os.environ.get('MRECBYE_NOHOOK') else    # links, then exactly its owner's
-               mrecbye.patch(p, a, lang, lib97.LABELS['bye_find'])}                  # bytes; past the last all zero)
+               mrecbye.patch(p, a, lang, lib97.LABELS['bye_find']),                 # bytes; past the last all zero)
+               'FRVIEW': lambda a, b: frview.patch(p, a, b) if frnd.LABELS and not os.environ.get('FRVIEW_NOHOOK') else a}
         assert [n for n, _, _ in sw.OBJ1FREE_USE] == list(own), ('OBJ1FREE_USE: an owner without its module', own)
         for name, o, ln in sw.OBJ1FREE_USE:
             a0 = f0 + o

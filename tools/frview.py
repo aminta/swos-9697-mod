@@ -1,0 +1,138 @@
+"""4.3 (Convergence; Enzo 25/11, MC design A 26/11 + FRVIEW GO): VISUAL. COMPETIZ.'s friendlies entry shows the four
+preseason friendlies of the season (tools/frview.c), linked into obj1's OBJ1FREE sub-band FRVIEW (swreg.OBJ1FREE_USE).
+gplay's vc5_go jumps through FV_GO (0 = the game's view, as 4.2) to fv_go here. The C has no externs: every address is
+in the glue's FV_CTX table (one fixup each - the LE header padding rule). FRVIEW_COPYONLY=1 (a test build): fv_prep
+hands the view slot 4's copy as it is (frview_byte: fv_done's slot 4 / work area vs a native view's, byte for byte)."""
+import os
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.join(HERE, 'frview.c')
+SLOT = 0x443
+LABELS = {}
+
+ASM = r"""
+fv_go:                                  ; vc5_go (A0 = SLOT4): fv_prep -> 0 = the game's view, else A0 = the copy,
+    pushad                              ; the view, fv_done
+    push es
+    push ds
+    pop es
+    cld
+    mov ebx, FV_CTX
+    push ebx
+    call fv_prep
+    add esp, 4
+    pop es
+    test eax, eax
+    jz .nat
+    mov ebx, FV_CTX
+    mov ebx, [ebx + 44]                 ; (A0R's address)
+    mov [ebx], eax
+    popad
+    call VC_VIEW
+    pushad
+    push es
+    push ds
+    pop es
+    cld
+    mov ebx, FV_CTX
+    push ebx
+    call fv_done
+    add esp, 4
+    pop es
+    popad
+    ret
+.nat:
+    popad
+    jmp VC_VIEW
+
+fv_gtp:                                 ; cdecl u32 (u32 team word): GetTeamPointer's record (A0), the game's D0 / A0 kept
+    pushad
+    mov ebx, FV_CTX
+    mov esi, [ebx + 48]                 ; (D0R)
+    mov edi, [ebx + 44]                 ; (A0R)
+    push dword [esi]
+    push dword [edi]
+    mov dword [edi], 0
+    mov eax, [esp + 44]
+    mov [esi], eax
+    call GTP
+    mov eax, [edi]
+    mov [esp + 36], eax                 ; (popad's eax)
+    pop dword [edi]
+    pop dword [esi]
+    popad
+    ret
+align 4
+FV_CTX: dd SLOT4, WORK, SELPTR, NUMSEL, FR_ST, FR_FG, FR_BUF, GP_ST, GP_MGR, GP_SEAS, SEASONPLAYING, A0R, D0R, TLOADED, LASTEXT
+"""
+
+
+def ltf_vars(p):
+    """LoadTeamFile's teamsLoaded (word) and lastLoadedExtNumber (byte): its `mov ax, teamsLoaded; or ax, ax; jz;
+    mov al, lastLoadedExtNumber` (one site)."""
+    import re
+    d1 = bytes(p.le.obj_bytes(1))
+    m = [x.start() for x in re.finditer(rb'\x66\xa1....\x66\x0b\xc0\x74.\xa0....\x38\x05', d1, re.S)]
+    assert len(m) == 1, ('frview: LoadTeamFile\'s teamsLoaded test', len(m))
+    fx = {(so, s_): (t, o) for so, s_, _, t, o, *_ in p.le.fixups()}   # (the original exe's: the mod rewrites the site)
+    tl, le = fx[(1, m[0] + 2)], fx[(1, m[0] + 12)]
+    assert tl[0] == 2 and le[0] == 2, (tl, le)
+    return {'TLOADED': tl, 'LASTEXT': le}
+
+
+def patch(p, at, end):
+    """frview at obj1 + at (< end); returns the end of its bytes. After frnd.patch (FR_ST / FR_FG / FR_BUF) and
+    gplay (vc5's FV_GO)."""
+    import cobj
+    import frchoose
+    import frnd
+    import gplay
+    import lib97
+    import nasmcave
+    import sacups
+    import trailer
+    import winners
+    from fpad import gp_offsets
+    assert frnd.LABELS.get('FR_FG') and frnd.LABELS.get('FR_BUF'), 'frview: frnd (FR_FG, FR_BUF) first'
+    assert frnd.BUFSZ >= 0x450 + 3 * 684, ('frview: FR_BUF smaller than a slot + 3 records', frnd.BUFSZ)   # (MC 26/11)
+    gl = gplay.LABELS
+    assert 'FV_GO' in gl and 'VC_VIEW' in gl, 'frview: gplay without vc5 FV_GO'
+    assert not any(p.get(1, at, end - at)), 'frview: room not free'
+    off = gp_offsets(gl['GP_CFLAGS'])
+    flags = ['-Oz', '-fno-zero-initialized-in-bss'] + [f'-D{k}={off[k]}' for k in ('O_KO', 'O_SEASON', 'O_KIND', 'C_MAGIC', 'C_KFR')]
+    if os.environ.get('FRND_TEST') == '1':
+        flags.append('-DFV_TRACE')
+    if os.environ.get('FRVIEW_NOWORK') == '1':
+        flags.append('-DFV_NOWORK')
+    if os.environ.get('FRVIEW_GTP0') == '1':
+        flags.append('-DFV_GTP0')
+    if os.environ.get('FRVIEW_COPYONLY') == '1':
+        flags.append('-DFV_COPYONLY')
+    obj = cobj.compile_c(SRC, tuple(flags))
+    sym = {'SLOT4': gl['SLOT4'], 'WORK': (2, lib97._sites(p)[3] + 0x41F), 'SELPTR': (2, winners.sel_ptr(p)),
+           'NUMSEL': trailer.INFO['NUMSEL'], 'FR_ST': frnd.LABELS['FR_ST'], 'FR_FG': tuple(frnd.LABELS['FR_FG'][:2]),
+           'FR_BUF': tuple(frnd.LABELS['FR_BUF'][:2]), 'GP_ST': gl['GP_ST'], 'GP_MGR': gl['GP_MGR'],
+           'GP_SEAS': gl['GP_SEAS'], 'SEASONPLAYING': gl['SEASONPLAYING'],
+           'A0R': (2, sacups.regs(p.le.obj_bytes(1))['A0']), 'D0R': (2, sacups.regs(p.le.obj_bytes(1))['A0'] - 32),
+           'VC_VIEW': gl['VC_VIEW'], 'GTP': (1, frchoose.sites(p)['gtp']), **ltf_vars(p)}
+    dry = dict(sym, fv_prep=(1, at), fv_done=(1, at))
+    code0, _, _ = nasmcave.assemble_obj(ASM, at, dry, 1)
+    c_at = (at + len(code0) + 15) & ~15
+    gtp = nasmcave.labels(ASM, at, dry)['fv_gtp']       # (its place does not depend on the C's)
+    syms, c_end, bss = cobj.link(p, obj, c_at, (1, 0), externs={'fv_gtp': (1, gtp)}, limit=end, text_obj=1)
+    assert bss == 0, ('frview.c: no .bss', bss)
+    sym.update(fv_prep=tuple(syms['fv_prep'][:2]), fv_done=tuple(syms['fv_done'][:2]))
+    code, fix, rel = nasmcave.assemble_obj(ASM, at, sym, 1)
+    assert len(code) == len(code0) and not rel, ('frview: glue', len(code), len(code0), rel)
+    lab = nasmcave.labels(ASM, at, sym)
+    p.put(1, at, code)
+    for o, t_obj, t_off in fix:
+        p.add_ptr(1, at + o, t_obj, t_off)
+    assert len(fix) == 19, ('frview: absolute references (FV_CTX 15 + its 4 loads)', len(fix))
+    p.add_ptr(1, gl['FV_GO'], 1, lab['fv_go'])   # (gplay glue labels: obj1 offsets)
+    LABELS.clear()
+    LABELS.update(fv_go=(1, lab['fv_go']), FV_CTX=(1, lab['FV_CTX']), fv_prep=sym['fv_prep'], fv_done=sym['fv_done'],
+                  end=(1, c_end), fixups=len(fix), SLOT4=tuple(sym['SLOT4']), WORK=sym['WORK'], FR_FG=sym['FR_FG'],
+                  GP_ST=tuple(sym['GP_ST']), TLOADED=sym['TLOADED'], LASTEXT=sym['LASTEXT'], SELPTR=sym['SELPTR'],
+                  NUMSEL=tuple(sym['NUMSEL']), FR_BUF=sym['FR_BUF'])      # (the harness: frview_* scenarios, ITALIAN.syms.json 'frview')
+    return c_end

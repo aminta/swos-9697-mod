@@ -30372,6 +30372,223 @@ def world_friendlies_draw():
     return not errs, '; '.join(errs + info) if errs else '; '.join(info) + f'; {msg[:80]}'
 
 
+def _frv_build(tag, extra=None):
+    """A World 2026-27 FRND=1 FRND_TEST=1 HOSTTEST_SYMS=1 test build (world_friendlies_draw's, no BPLACE_FORCE: real
+    scores) with frview (4.3); extra env (FRVIEW_NOHOOK / FRVIEW_COPYONLY: the twins)."""
+    src = world_data()
+    if not os.path.isdir(src):
+        return None
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'FRND': '1',
+           'HOSTTEST_SYMS': '1', 'FRND_TEST': '1', **(extra or {})}
+    return build(tag + ('' if UI == 'it' else '_' + UI), env=env, lang=UI)
+
+
+def frv_syms(exe):
+    """frview's labels in the build's syms.json ({} = none: a build without frview)."""
+    p = next((os.path.join(exe, x) for x in ('ITALIAN.syms.json', 'ENGLISH.syms.json') if os.path.isfile(os.path.join(exe, x))), None)
+    return {k: tuple(v) for k, v in (json.load(open(p)).get('frview') or {}).items()} if p else {}
+
+
+def _frv_saves(tag, exe):
+    """Two saves of a TORINO career (MONDO 2026-27) on exe: 2 friendlies played + 2 open (W8485_MIDSAVE on FR_ST[1] =
+    FR_OPEN | 2) and all 4 played (W8485_MIDTEXT: the first SERIE A result screen). {'2': path, '4': path} or a string."""
+    sy = fr_syms(exe)
+    if sy is None:
+        return f'no frnd test symbols in {exe}'
+    st = sy['FR_ST']
+    out = {}
+    for key, extra in (('2', dict(W8485_MIDSAVE=f'{st[1] + 1:x}:0x0A:1')), ('4', dict(W8485_MIDTEXT='SERIE A:1'))):
+        ok, msg, _ = sc_season('EUROPA,ITALIA,SERIE A,TORINO', dict(W8485_BUILD=exe, **extra))
+        car = os.path.join(RUNS, w84_tag() + '_1', 'SWOS', 'W84A.CAR')
+        if not (ok and os.path.exists(car)):
+            return f'save {key}: {msg[:200]}'
+        out[key] = os.path.join(RUNS, f'{tag}_{key}.CAR')
+        shutil.copy(car, out[key])
+    return out
+
+
+def _frv_view(tag, exe, car, zero_fg=False):
+    """The career of save car loaded on exe, VISUAL. COMPETIZ. > the friendlies' entry: (FR_ST, FR_FG, the view's texts,
+    the screen after ESCI) or a string. zero_fg: FR_FG zeroed after the load (as the engine loads a save without 'FG')."""
+    fv, sy = frv_syms(exe), fr_syms(exe)
+    lab = __import__('frtext').LABEL[UI]
+    with Session(tag, exe, {'W84A.CAR': car}, 'dump:2', 300) as s:
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        for _ in range(4):
+            if 'VISUAL. COMPETIZ.' in s.screen().texts():
+                break
+            s.send('fire dump:2')
+        r = s.result
+        if zero_fg:
+            if not fv:
+                return 'zero_fg: no frview symbols'
+            s.poke(r.lin(fv['FR_FG']), bytes(4))
+            s.send('dump:1')
+            r = s.result
+        st = bytes(r.obj2(sy['FR_ST'][1], 12))
+        fg = bytes(r.read(r.lin(fv['FR_FG']), 4)) if fv else b''
+
+        def state():                            # (MC 26/11: the team cache, lastLoadedExtNumber, teamsLoaded)
+            r_ = s.result
+            if not fv.get('SELPTR'):
+                return None
+            sp = struct.unpack('<I', r_.read(r_.lin(fv['SELPTR']), 4))[0]
+            n = struct.unpack('<H', r_.read(r_.lin(fv['NUMSEL']), 2))[0]
+            return (hashlib.sha1(bytes(r_.read(sp, n * 684))).hexdigest()[:12], n,
+                    r_.read(r_.lin(fv['LASTEXT']), 1)[0], struct.unpack('<H', r_.read(r_.lin(fv['TLOADED']), 2))[0])
+        st0 = state()
+        if press(s, s.screen(), 'VISUAL. COMPETIZ.', 2) is None:
+            return f'no VISUAL. COMPETIZ. ({s.screen().texts()[:8]})'
+        scr = s.screen()
+        k = next((i for i, e in enumerate(scr.entries) if lab in e[1]), None)
+        if k is None:
+            return f'no {lab} entry ({scr.texts()[:12]})'
+        walk(s, k, 2)
+        view = [e[1] for e in s.screen().entries if e[1]]
+        try:
+            fb = sy.get('FR_BUF')
+            view.append(f'[trace {s.result.read(s.result.lin(tuple(fb[:2])) + 0x43C, 20).hex()}]' if fb else '[no trace]')
+        except Exception as e:
+            view.append(f'[trace ? {e}]')
+        s.shot('view')
+        press(s, s.screen(), 'ESCI', 2)
+        back = s.screen().texts()
+        view.append(f'[state {st0} -> {state()}]')
+        s.state_pair = (st0, state())
+        return st, fg, view, back
+
+
+def frv_rows(view, club='TORINO'):
+    """The view's rows: [(left, sep, right)] where sep is 'V' (not played; the decoder reads the separator's V as 'C')
+    or '-' (played) - DIY_cupMenu's 8 entries a row (cseg_46589): separator, name, hidden, name, hidden, the two scores
+    (number entries, no text), the green line."""
+    rows = []
+    for i in range(1, len(view) - 1):
+        if view[i] in ('V', 'C', '-') and i + 1 < len(view) and club in (view[i + 1], view[i + 3] if i + 3 < len(view) else ''):
+            rows.append((view[i + 1], 'V' if view[i] == 'C' else view[i], view[i + 3]))
+    return rows
+
+
+@probe.red_twin(env={'FRVIEW_TWIN': '1'}, why="fixture: a build without frview (FRVIEW_NOHOOK): the friendlies' entry "
+                "shows only the last friendly, as in 4.2 (Enzo 25/11)", expect=r'rows')
+@probe.red_twin(env={'FRVGTP0_TWIN': '1'}, id='t2', why="fixture: GetTeamPointer gives nothing (FRVIEW_GTP0): the 2 + 2 "
+                "save's uncached opponent -> the native view (one row), the menu back, game state unchanged",
+                expect=r'\) 2: rows 1 played 0 \(want \(4, 2\)\)')
+@scenario
+def world_friendlies_view():
+    """4.3 (Enzo 25/11, MC design A 26/11): VISUAL. COMPETIZ.'s friendlies entry lists the season's four friendlies.
+    A TORINO career (MONDO 2026-27) on a FRND=1 FRND_TEST=1 test build, saved with 2 friendlies played + 2 open and with
+    all 4 played: (a) 2 + 2 -> 4 rows, 2 played ('-' and scores) and 2 'V'; (b) 4 played -> 4 rows, all played, their
+    W / D / L (the view's scores, ours first) = FR_ST's (fr_result's own count); (c) the 4-played save with FR_FG zeroed
+    (an old save, 'FG' missing) -> 4 rows, all 'V', the menu back after ESCI (no crash). Any SWOSTEST_UI."""
+    twin = bool(os.environ.get('FRVIEW_TWIN'))
+    gtp0 = bool(os.environ.get('FRVGTP0_TWIN'))
+    exe = _frv_build('world_friendlies_view' + ('_twin' if twin else '_gtp0' if gtp0 else ''),
+                     {'FRVIEW_NOHOOK': '1'} if twin else {'FRVIEW_GTP0': '1'} if gtp0 else None)
+    if exe is None:
+        return True, 'SKIP: private data missing'
+    saves = _frv_saves('frview', exe)
+    if isinstance(saves, str):
+        return False, saves
+    errs, info = [], []
+    for key, zero in (('2', False), ('4', False), ('4', True)):
+        got = _frv_view(f'frview_{key}{"z" if zero else ""}', exe, saves[key], zero)
+        if isinstance(got, str):
+            errs.append(f'{key}{"z" if zero else ""}: {got}')
+            continue
+        st, fg, view, back = got
+        stx = next((x for x in view if x.startswith('[state ')), '')
+        m_ = re.match(r"\[state (.*) -> (.*)\]$", stx)
+        if m_ and m_.group(1) != 'None':
+            a_, b_ = eval(m_.group(1)), eval(m_.group(2))
+            check(a_[:3] == b_[:3] and (a_[3] == b_[3] or b_[3] == 0), f'{key}: game state changed by the view: '
+                  f'(cache, n, lastext, teamsLoaded) {a_} -> {b_}', errs)
+            info.append(f'{key} state {a_} -> {b_}')
+        tr = next((x for x in view if x.startswith('[trace')), '')
+        info.append(f'{key}{"z" if zero else ""} {tr}')
+        trb = re.match(r'\[trace ([0-9a-f]{40})', tr)
+        if key == '2' and trb and (len(frv_rows(view)), sum(1 for r in frv_rows(view) if r[1] == '-')) == (4, 2):
+            nx = bytes.fromhex(trb.group(1))[18]      # (FR_BUF + 44Eh: the clubs named through GetTeamPointer)
+            check(nx >= 1, f'2: no club named through GetTeamPointer (trace {trb.group(1)}): the uncached path untested', errs)
+            info.append(f'2: {nx} club(s) named through GetTeamPointer')
+        rows = frv_rows(view)
+        played = sum(1 for r in rows if r[1] == '-')
+        want = (4, 0) if zero else (4, int(key))
+        pats = [re.compile('^' + re.escape(t).replace('%a', '(.+?)') + '$') for pr in __import__('bplace').TEXTS[UI]
+                for t in pr]
+        bp = [x for x in view if any(q.match(x) for q in pats)]
+        check(not bp, f'{key}: a goes-through line in the friendlies view {bp}', errs)
+        check((len(rows), played) == want, f'{key}{" FG zeroed" if zero else ""}: rows {len(rows)} played {played} '
+              f'(want {want}): {rows} | view {view[:40]} | FR_ST {st.hex()} FG {fg.hex()}', errs)
+        check('VISUAL. COMPETIZ.' in back or 'ESCI' in back, f'{key}: not back after ESCI ({back[:8]})', errs)
+        if key == '4' and not zero and fg:
+            fl = st[10] | st[11] << 8
+            wdl = (fl >> 4 & 7, fl >> 7 & 7, fl >> 10 & 7)
+            sc = [((fg[k] ^ 0xFF) >> 4, (fg[k] ^ 0xFF) & 15) for k in range(4)]
+            mine = (sum(a > b for a, b in sc), sum(a == b for a, b in sc), sum(a < b for a, b in sc))
+            check(mine == wdl, f'4: W/D/L from FG {sc} = {mine}, FR_ST {wdl}', errs)
+            info.append(f'4 played: scores (ours first) {sc}, W/D/L {wdl}')
+        info.append(f'{key}{"z" if zero else ""}: {len(rows)} rows, {played} played {rows}')
+    return not errs, '; '.join(errs + info)
+
+
+def _frv_after(tag, exe, car, at):
+    """Save car loaded on exe, VISUAL. COMPETIZ. > the friendlies' entry > ESCI: slot 4 and the work area (443h each,
+    at = frview's SLOT4 / WORK (obj, offset)) after the view, or a string."""
+    lab = __import__('frtext').LABEL[UI]
+    with Session(tag, exe, {'W84A.CAR': car}, 'dump:2', 300) as s:
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        for _ in range(4):
+            if 'VISUAL. COMPETIZ.' in s.screen().texts():
+                break
+            s.send('fire dump:2')
+        if press(s, s.screen(), 'VISUAL. COMPETIZ.', 2) is None:
+            return f'no VISUAL. COMPETIZ. ({s.screen().texts()[:8]})'
+        scr = s.screen()
+        k = next((i for i, e in enumerate(scr.entries) if lab in e[1]), None)
+        if k is None:
+            return f'no {lab} entry ({scr.texts()[:12]})'
+        walk(s, k, 2)
+        press(s, s.screen(), 'ESCI', 2)
+        r = s.result
+        return bytes(r.read(r.lin(at['SLOT4']), 0x443)), bytes(r.read(r.lin(at['WORK']), 0x443))
+
+
+@probe.red_twin(env={'FRVBYTE_TWIN': '1'}, why="fixture: the full frview with fv_done's work-area copy compiled out "
+                "(FRVIEW_NOWORK): DIY_competitionStart keeps the four-friendly list, not slot 4", expect=r'work area: \d+ bytes differ')
+@scenario
+def world_friendlies_view_byte():
+    """4.3 frview (MC 26/11): fv_done leaves slot 4 and the work area exactly as a native view does. One save (the 4
+    friendlies played, world_friendlies_view's TORINO career) loaded on a FRVIEW_COPYONLY build (fv_prep hands the view
+    slot 4's copy unchanged, then fv_done) and on a FRVIEW_NOHOOK build (the game's view of slot 4 itself): after
+    VISUAL. COMPETIZ. > the friendlies > ESCI, slot 4 (443h) and DIY_competitionStart (443h) byte for byte equal."""
+    twin = bool(os.environ.get('FRVBYTE_TWIN'))
+    cp = _frv_build('world_friendlies_view_copy' + ('_twin' if twin else ''),
+                    {'FRVIEW_NOWORK': '1'} if twin else {'FRVIEW_COPYONLY': '1'})
+    if cp is None:
+        return True, 'SKIP: private data missing'
+    nh = _frv_build('world_friendlies_view_nohook', {'FRVIEW_NOHOOK': '1'})
+    at = frv_syms(cp)
+    if not at.get('SLOT4') or not at.get('WORK'):
+        return False, f'no frview symbols in {cp}'
+    saves = _frv_saves('frvbyte', cp)
+    if isinstance(saves, str):
+        return False, saves
+    a = _frv_after('frvbyte_copy', cp, saves['4'], at)
+    b = _frv_after('frvbyte_native', nh, saves['4'], at)
+    if isinstance(a, str) or isinstance(b, str):
+        return False, f'copy {a if isinstance(a, str) else "ok"}; native {b if isinstance(b, str) else "ok"}'
+    errs = []
+    for nm, x, y in (('slot 4', a[0], b[0]), ('work area', a[1], b[1])):
+        d = [i for i in range(0x443) if x[i] != y[i]]
+        check(not d, f'{nm}: {len(d)} bytes differ (first {[hex(i) for i in d[:8]]}: copy {x[d[0]:d[0] + 4].hex() if d else ""} '
+              f'native {y[d[0]:d[0] + 4].hex() if d else ""})', errs)
+    return not errs, '; '.join(errs) or f'slot 4 and the work area equal after the view (443h each; +49h {a[0][0x49:0x4B].hex()})'
+
+
 @probe.red_twin(env={'FRNM_TWIN': '1'}, why="fixture: gplay.c's K_FR names refresh in gp_fixload_c compiled out "
                 "(GP_FRNM_TWIN): a loaded friendly keeps the save's name offsets", expect=r'the poisoned name')
 @scenario

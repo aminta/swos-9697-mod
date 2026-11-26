@@ -177,9 +177,9 @@ OBJ1FREE_PAGES = 13                     # the last 13 of gplay's obj1 pages, FRE
                                         # shifted; patch.py prints the band and asserts it all-zero; a claim goes through MC)
 OBJ1FREE_USE = (                        # OBJ1FREE's claimed sub-bands, in order: (name, offset from its start, length)
     ('MRECBYE', 0, 0x300),              # (MC 26/11: one table; patch.py walks it - each sub-band zero or exactly its
-)                                       #  owner's bytes, all zero past the last; the modules take their offsets from
-                                        #  here, never literals). Owner: Convergence (4.3) - MRECBYE mrecbye.py (Enzo's
-                                        #  REGISTRO GESTIONE bye)
+    ('FRVIEW', 0x300, 0x600),           #  owner's bytes, all zero past the last; the modules take their offsets from
+)                                       #  here, never literals). Owner of both: Convergence (4.3) - MRECBYE mrecbye.py
+                                        #  (Enzo's REGISTRO GESTIONE bye), FRVIEW frview.py (the four friendlies' view)
 OBJ1FREE_SUB = {n: (o, ln) for n, o, ln in OBJ1FREE_USE}
 assert all(a[1] + a[2] <= b[1] for a, b in zip(OBJ1FREE_USE, OBJ1FREE_USE[1:])) and \
     OBJ1FREE_USE[-1][1] + OBJ1FREE_USE[-1][2] <= OBJ1FREE_PAGES * 0x1000, 'swreg: OBJ1FREE_USE'

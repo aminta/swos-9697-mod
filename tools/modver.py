@@ -60,6 +60,8 @@ TEST_VARS += ('SIMDRAW_HOME',)                      # 4.3 record_bye_*: simulate
 BUILD_SWITCHES += ('SIMDRAW_HOME',)
 TEST_VARS += ('NCADV_NOKEEPL',)                     # 4.3 lib97 nc_adv: round 1's losers overwritten again (the twin)
 BUILD_SWITCHES += ('NCADV_NOKEEPL',)
+TEST_VARS += ('FRVIEW_NOHOOK', 'FRVIEW_COPYONLY', 'FRVIEW_GTP0', 'FRVIEW_NOWORK')   # 4.3 frview: the friendlies view's
+BUILD_SWITCHES += ('FRVIEW_NOHOOK', 'FRVIEW_COPYONLY', 'FRVIEW_GTP0', 'FRVIEW_NOWORK')   # twins (world_friendlies_view*)
 
 RELEASE_ON = ('DBEDIT', 'STARS', 'DBSC')            # 4.3 (MC 24/11): switches the release recipe turns ON by default
 # (buildrel.sh exports NAME=1 unless the environment sets it; an explicit NAME=0 turns one off - DBSC=1 with STARS=0 is

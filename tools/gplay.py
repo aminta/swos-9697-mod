@@ -2821,7 +2821,10 @@ vc5_lay:                                ; entry 8 shown for a cup in slot 4 (SLO
 
 vc5_go:                                 ; entry 8's on-select: the game's view of a slot (cseg_37B74) with A0 = SLOT4
     mov dword [A0R], SLOT4
-    jmp VC_VIEW
+    cmp dword [FV_GO], 0                ; 4.3 frview (obj1 OBJ1FREE FRVIEW): the friendlies' rows, else the view
+    je VC_VIEW
+    jmp dword [FV_GO]
+FV_GO: dd 0
 
 vc5_order: db 1, 2, 3, 4, 8, 5, 6, 9, 0
 VC5_N: db 0
@@ -3798,7 +3801,8 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
         LABELS.update({k: syms[k] for k in ('GP_PROW',) if k in syms})   # (4.2 friendlies: gp_scrow_c's hook)
         LABELS.update({k: symbols[k] for k in ('D1R', 'A1R', 'A2R', 'CAL_CUR')}, GP_CFLAGS=gp_cflags)
         LABELS['SC_ON'] = bool(sct)   # (GP_S7: s7swap.py points them at s7ri.c's s7ri_pool / s7ri_cdstr)
-    LABELS.update({k: symbols[k] for k in ('VC_VIEW', 'VC_CALC') if k in symbols})   # (4.0.6 P3: ctview's rounds menu)
+    LABELS.update({k: symbols[k] for k in ('VC_VIEW', 'VC_CALC', 'SLOT4') if k in symbols})   # (4.0.6 P3: ctview's rounds
+                                                                                                # menu; 4.3 frview: SLOT4)
     assert struct.unpack('<I', p.get(*syms['WN_SIZE'], 4))[0] == WN_SIZE   # (the engine block's 'WN')
     assert struct.unpack('<I', p.get(*syms['F1_SIZE'], 4))[0] == F1_SIZE   # (the engine block's 'F1')
     if cds:

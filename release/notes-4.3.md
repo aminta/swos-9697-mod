@@ -179,6 +179,9 @@ a career saved with another version, or in another language of the game, could s
 #### No trial players (career; TRANSFERS > BUY PLAYER)
 the TRIAL button has a tenth value, NONE (AUCUN / KEINE in the French and German games): while it is set no player joins your club on trial; players already on trial stay or leave as before. Saved with the career; a career saved with an older version starts with ANY, as before. The README now also describes the 4.2 TRIAL and QUALITY+ buttons and the YOUTH page (six boys of your club's youth team, one signing a month, no fee), which the 4.2 notes left out.
 
+#### Oceania, Asian and CONCACAF champions in their own cup again (thanks to Enzo)
+The holders of the Oceania / Asian / CONCACAF champions cup (OFC Champions League, AFC Champions League Elite, CONCACAF Champions Cup) no longer skip it the season after playing the Intercontinental Cup. Before, the winner played only the Intercontinental the next season and lost its league place in its own cup, so a club that kept winning could play that cup only every other season; now it plays both, when its league position qualifies it. Your club and the computer's clubs alike. Holders of the Libertadores, the Sudamericana and the African cups: unchanged. Careers in progress: from the next season end.
+
 #### Contrasts
 the 4.2 notes said that CPU defenders tackling more often would come in 4.3. That promise is withdrawn: the defenders keep pressing as in 4.2.
 
@@ -342,6 +345,9 @@ una carriera salvata con un'altra versione, o in un'altra lingua del gioco, pote
 
 #### Nessun giocatore in prova (carriera; TRASFERIMENTI > ACQUISTA GIOCATORE)
 il pulsante PROVA ha un decimo valore, NESSUNO: finché è scelto nessun giocatore arriva in prova nella tua squadra; quelli già in prova restano o se ne vanno come prima. Si salva con la carriera; una carriera salvata con una versione precedente parte con QUALSIASI, come prima. Il README ora descrive anche i pulsanti PROVA e QUALITA'+ e la pagina PRIMAVERA della 4.2 (sei ragazzi delle giovanili della tua squadra, uno al mese, senza costo di cartellino), che le note della 4.2 non citavano.
+
+#### Le campioni di Oceania, Asia e CONCACAF di nuovo nella loro coppa (grazie a Enzo)
+Chi detiene la coppa dei campioni di Oceania / Asia / CONCACAF (OFC Champions League, AFC Champions League Elite, CONCACAF Champions Cup) non la salta più nella stagione dopo aver giocato la Coppa Intercontinentale. Prima la vincitrice la stagione dopo giocava solo l'Intercontinentale e perdeva il suo posto da campionato nella propria coppa, così una squadra che continuava a vincere poteva giocare quella coppa solo una stagione sì e una no; ora le gioca tutte e due, quando la sua posizione in campionato la qualifica. Vale per la tua squadra e per quelle del computer. Chi detiene la Libertadores, la Sudamericana e le coppe africane: nessun cambiamento. Carriere in corso: dalla prossima fine stagione.
 
 #### Contrasti
 le note della 4.2 dicevano che i difensori CPU sarebbero entrati in contrasto più spesso con la 4.3. La promessa è ritirata: i difensori continuano a pressare come nella 4.2.

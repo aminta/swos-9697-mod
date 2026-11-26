@@ -26490,6 +26490,64 @@ def world_winners_oldsave():
 
 
 @scenario
+def conti_icocl_oldsave():
+    """4.3 rows 122/123 (MC gate (c), old-save twin): Enzo's own 4.2 save AUCKLAND.CAR (internal/user-reports/enzo-20261125:
+    AUCKLAND CITY, the OFC CL holder playing the Intercontinental's play-off, no OFC CL entry - row 123 in his save) on the
+    fixed build (ICOCL_BUILD, a release dir) plays on to its season end and into the next season (world8485 from it).
+    The next save: CT ('CT', the season + 1) and CE (2260 B, the new edition) items of the same layout; every OCL / ACLE /
+    CCC holder is an IC entrant; its own-cup entry is reported (it depends on its league place: the rule itself is the
+    host test's, test_conti_icocl - here the old save loads, plays its season end and builds the next edition)."""
+    car = os.path.join(MAIN, 'internal', 'user-reports', 'enzo-20261125', 'AUCKLAND.CAR')
+    exe = ui_dir(os.environ.get('ICOCL_BUILD'))
+    if not os.path.exists(car) or not exe:
+        return True, f'SKIP: no {car} or ICOCL_BUILD'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import conti
+    st0 = car_item(car, 'CT', conti.ST_SIZE)
+    keys = ('W8485_BUILD', 'W8485_FROM', 'W8485_NOSACK', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K')
+    keep = {k: os.environ.get(k) for k in keys}
+    os.environ.update(W8485_BUILD=exe, W8485_FROM=car, W8485_NOSACK='1')
+    try:
+        ok, msg = world8485()
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    nxt = os.path.join(RUNS, w84_tag() + '_2', 'SWOS', 'W84B.CAR')
+    if not os.path.exists(nxt) or 'trap' in msg:
+        return False, f'the old save played on: {msg[:300]}'
+    st, ed = car_item(nxt, 'CT', conti.ST_SIZE), car_item(nxt, 'CE', conti.ED_SIZE)
+    errs = []
+    check(st0 and st0[:2] == b'CT', f'Enzo\'s save: no CT item ({st0[:4].hex() if st0 else None})', errs)
+    check(st and st[:2] == b'CT' and ed is not None, f'the next save: CT {st[:4].hex() if st else None}, CE {ed is not None}', errs)
+    if errs:
+        return False, '; '.join(errs)
+    s0, s1 = struct.unpack_from('<H', st0, 2)[0], struct.unpack_from('<H', st, 2)[0]
+    check(s1 == s0 + 1, f'CT season {s0} -> {s1} (want + 1)', errs)
+    hold = [struct.unpack_from('<H', st, 4 + 12 * c)[0] for c in range(16)]
+    ne = struct.unpack_from('<H', ed, 2)[0]
+    cups = {}
+    for i in range(ne):
+        w = ed[60 + 5 * i] | ed[61 + 5 * i] << 8
+        cups.setdefault(w, set()).add(ed[62 + 5 * i] >> 4)
+    check(ne > 0, 'the new edition has no entries', errs)
+    rep = []
+    for c, nm in ((10, 'ocl'), (4, 'acle'), (3, 'ccc')):
+        h = hold[c]
+        if h in (0, 0xFFFF):
+            rep.append(f'{nm}: no holder')
+            continue
+        inc = sorted(cups.get(h, ()))
+        check(11 in inc, f'{nm} holder {h:#06x} not in the IC (cups {inc})', errs)
+        rep.append(f'{nm} holder {h:#06x} cups {inc}{" (own cup too)" if c in inc else " (no own-cup entry: league place)"}')
+    au = struct.unpack_from('<H', ed, 8)[0]             # (the career club: CT_ED's mgr word)
+    rep.append(f'AUCKLAND {au:#06x} cups {sorted(cups.get(au, ()))}')
+    return not errs, '; '.join(errs + [f'CT season {s0} -> {s1}, edition {ne} entries'] + rep + [msg[:160]])
+
+
+@scenario
 def world_winners_mls():
     """WINNERS page of the MLS (winners.py 'S', 'K', 'T'): INTER MIAMI forced 1st (GPLAY_FORCE=1), every match won by
     the stronger side (simdraw's table 3-0); at the season end (saved before CONTINUA, reloaded) the page lists

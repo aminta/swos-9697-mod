@@ -14514,8 +14514,9 @@ def tk_inplace_check(s, tag, errs, notes):
     n = struct.unpack('<H', r.read(m + 0x10, 2))[0]
     scr = s.screen()
     kt = kitcolors.TEXTS[UI]
-    ok = (n == 70 and len(scr.entries) == 70 and scr.entries[68][1] in (kt['auto'].decode(), kt['set'].decode())
-          and scr.entries[69][1] == kitcolors.TK_TEXTS[UI].decode() and not scr.entries[68][2] and not scr.entries[69][2]
+    ui = lambda t: UI_MAP.get(t.decode('latin-1'), t.decode('latin-1'))    # (the screen's texts read through UI_MAP)
+    ok = (n == 70 and len(scr.entries) == 70 and scr.entries[68][1] in (ui(kt['auto']), ui(kt['set']))
+          and scr.entries[69][1] == ui(kitcolors.TK_TEXTS[UI]) and not scr.entries[68][2] and not scr.entries[69][2]
           and scr.nav[13][0][2] == 68 and scr.nav[6][0][1] == 69 and scr.nav[8][0][2] == 69)
     check(ok, f'{tag}: numEntries {n}, {len(scr.entries)} on screen, 68 {scr.entries[68] if len(scr.entries) > 68 else None}, '
               f'69 {scr.entries[69] if len(scr.entries) > 69 else None}, nav 13 {scr.nav[13][0]} 6 {scr.nav[6][0]} '
@@ -14538,8 +14539,8 @@ def takers_inplace():
     (TKUNP_OFF=1): numEntries 68."""
     import kitcolors
     errs, notes = [], []
-    b = os.environ.get('TAKERS_BUILD') or (build('takers_inplace_off', env={'TKUNP_OFF': '1'}) if
-                                            os.environ.get('TKUNP_OFF_TWIN') else builds()['it'])
+    b = (build('takers_inplace_off', env={'TKUNP_OFF': '1'}) if os.environ.get('TKUNP_OFF_TWIN') else   # (the twin:
+         os.environ.get('TAKERS_BUILD') or builds()['it'])                                          #  always its own)
     extra, timer = {}, False
     if os.environ.get('SWOSPP_BUILD'):
         if UI != 'en':
@@ -14552,42 +14553,85 @@ def takers_inplace():
         swospp.install(os.path.join(os.environ['SWOSPP_BUILD'], 'ITALIAN.EXE'), os.path.join(b, 'ITALIAN.EXE'))
         extra = {'LOADER.BIN': os.path.join(pp, 'loader.bin'), 'SWOSPP.BIN': os.path.join(pp, 'swospp.bin')}
         timer = True
-    raw = {}
-    for tag, exe in (('new', b), ('ref', None if timer else (os.environ.get('TAKERS_REF') or
-                                                           build('takers_copyref', branch='42-takers')))):
-        if exe is None:
-            continue
-        with Session(f'takers_inplace_{tag}_{UI}', exe, extra if tag == 'new' else {}, 'dump:3', 500,
-                     timer=timer and tag == 'new') as s:
-            if s.wait().outcome != 'dump':
-                return False, f'{tag} START: {s.result}'
-            if timer and tag == 'new':
-                on, why = swospp_on(s.result, os.path.join(b, 'ITALIAN.EXE'))
-                check(on, f'SWOS++ not running: {why}', errs)
-                notes.append('SWOS++ on' if on else why)
-            friendly_prematch(s, 'HAMBURG', 'SCHALKE')
-            s.shot(f'tk_inplace_{tag}_open')
-            raw[tag] = tk_inplace_check(s, f'{tag} open', errs, notes) if tag == 'new' else \
-                s.result.read(s.result.base2 + s.info['menu'] + 0x16, 70 * 0x38)
-            if tag == 'ref':
-                break
-            if raw['new'] is None:
-                return False, '; '.join(errs + notes)
-            walk(s, 68)                                 # SELECT KITS, then its ANNULLA: back by RestorePreviousMenu
-            walk(s, 20, 3)
-            tk_inplace_check(s, 'back from KITS', errs, notes)
-            walk(s, 69, 3)                              # the TIRATORI page, INDIETRO
-            walk(s, 15, 3)
-            tk_inplace_check(s, 'back from TIRATORI', errs, notes)
-            for _ in range(22):                         # leave the pre-match screen (kits_reset's way), a new friendly
-                s.send('down dump:0.5')
-                if s.screen().selected == 9:
+    global SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP
+    keep, hold0 = os.environ.get('SWOSTEST_SPP_NOLATCH'), HOLD
+
+    def spp_to(s, i):                           # (SWOS++'s timer feed on the squad screen: a tap taken once, twice or not
+        bad = set()                             #  at all - one planned tap at a time, left / right held 0.6 s, to entry i;
+        for _ in range(60):                     #  a tap that moves nothing is not planned again from there)
+            sc = s.screen()
+            if sc.selected == i:
+                return
+            st = sc.path(i, bad, steps=True) or sc.path(i, set(), steps=True)
+            k = st[0][0] if st else 'down'
+            s.send(k + (':0.6' if k in ('left', 'right') else ':0.3') + ' dump:0.5')
+            s.log.append(f'[spp_to {i}] {sc.selected} {k} -> {s.screen().selected}')
+            if s.screen().selected == sc.selected:
+                bad.add((sc.selected, k))
+        raise AssertionError(f'{i} not reached by SWOS++ taps (spp_to)')
+    if timer:                                   # (SWOS++: walk() one tap at a time, the fire held - euro_swospp's feed)
+        os.environ['SWOSTEST_SPP_NOLATCH'] = '1'
+        SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP = 3, SPP_CONTI_HOLD, SPP_PM_HOLD, True
+    try:
+        raw = {}
+        for tag, exe in (('new', b), ('ref', None if timer else (os.environ.get('TAKERS_REF') or
+                                                               build('takers_copyref', branch='42-takers')))):
+            if exe is None:
+                continue
+            with Session(f'takers_inplace_{tag}_{UI}', exe, extra if tag == 'new' else {}, 'dump:3', 500,
+                         timer=timer and tag == 'new') as s:
+                if s.wait().outcome != 'dump':
+                    return False, f'{tag} START: {s.result}'
+                if timer and tag == 'new':
+                    on, why = swospp_on(s.result, os.path.join(b, 'ITALIAN.EXE'))
+                    check(on, f'SWOS++ not running: {why}', errs)
+                    notes.append('SWOS++ on' if on else why)
+                friendly_prematch(s, 'HAMBURG', 'SCHALKE')
+                s.shot(f'tk_inplace_{tag}_open')
+                raw[tag] = tk_inplace_check(s, f'{tag} open', errs, notes) if tag == 'new' else \
+                    s.result.read(s.result.base2 + s.info['menu'] + 0x16, 70 * 0x38)
+                if tag == 'ref':
                     break
-            s.send('right dump:0.5')
-            walk(s, 8)
-            friendly_prematch(s, 'BAYERN MUNICH', 'BOR. DORTMUND')
-            s.shot(f'tk_inplace_reopen')
-            tk_inplace_check(s, 'reopened', errs, notes)
+                if raw['new'] is None:
+                    return False, '; '.join(errs + notes)
+                def kits():                                 # SELECT KITS, then its ANNULLA: back by RestorePreviousMenu
+                    if timer:
+                        spp_to(s, 68)
+                    walk(s, 68)
+                    walk(s, 20, 3)
+                    tk_inplace_check(s, 'back from KITS', errs, notes)
+
+                def tira():                                 # the TIRATORI page, INDIETRO
+                    if timer:
+                        spp_to(s, 69)
+                    walk(s, 69, 3)
+                    walk(s, 15, 3)
+                    tk_inplace_check(s, 'back from TIRATORI', errs, notes)
+                for f in ((tira, kits) if timer else (kits, tira)):   # (SWOS++: 69 first, from the open screen's
+                    f()                                 #  cursor - fewer taps for its feed)
+                if timer:                                   # (SWOS++: the reopen is CD / GOG's - its feed stalls on
+                    try:                                    #  the player rows after a round trip, 13 down / right
+                        spp_to(s, 8)                        #  taken nothing for 40 taps: noted, not a FAIL)
+                    except AssertionError as e:
+                        notes.append(f'SWOS++ reopen not driven: {e}')
+                        break
+                else:
+                    for _ in range(22):                     # leave the pre-match screen (kits_reset's way), a new friendly
+                        s.send('down dump:0.5')
+                        if s.screen().selected == 9:
+                            break
+                    s.send('right dump:0.5')
+                walk(s, 8)
+                friendly_prematch(s, 'BAYERN MUNICH', 'BOR. DORTMUND')
+                s.shot(f'tk_inplace_reopen')
+                tk_inplace_check(s, 'reopened', errs, notes)
+    finally:
+        if timer:
+            SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP = 0, hold0, 0, False
+            if keep is None:
+                os.environ.pop('SWOSTEST_SPP_NOLATCH', None)
+            else:
+                os.environ['SWOSTEST_SPP_NOLATCH'] = keep
     if raw.get('new') and raw.get('ref'):
         a, c = raw['new'], raw['ref']
         diff = []

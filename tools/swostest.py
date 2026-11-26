@@ -12618,6 +12618,30 @@ def bench_world_side(side):
 
 @scenario
 @spp_restore
+def bench_friendly_career():
+    """4.3 (Enzo De Luca 25/11, backlog-43 row 120): the CAREER pre-season friendly takes the league bench of the clubs
+    (benchx bx_frcar: the label's table entry 0FEh) and an injured bench reserve no longer blocks PLAY MATCH. bench_world's
+    real-rule run (BENCH_REAL = named:used, no bench poke) at LAZIO (Serie A, 15 named: all of bench_world's bench-15
+    checks apply) whose first match is the friendly (a foreign club): place 12 injured (BENCH_INJ 12:40) - the squad screen keeps GIOCA PARTITA, the
+    kick-off bench is 15 (named:used 15:5), the injured left out. Red twin = a build without bx_frcar: PLAY MATCH hidden
+    (bench 5: the game's own check of 16 places), gameMaxSubstitutes 5. BENCH_BUILD / SWOSTEST_BUILD = a World 2026-27 build;
+    FRBENCH_REAL / FRBENCH_INJ change the case."""
+    keep = {k: os.environ.get(k) for k in ('BENCH_REAL', 'BENCH_INJ', 'BENCH_CLUB', 'BENCH_PATH')}
+    os.environ.update(BENCH_REAL=os.environ.get('FRBENCH_REAL') or '15:5', BENCH_INJ=os.environ.get('FRBENCH_INJ') or '12:40',
+                      BENCH_CLUB=os.environ.get('FRBENCH_CLUB') or 'LAZIO',
+                      BENCH_PATH=os.environ.get('FRBENCH_PATH') or 'EUROPA,ITALIA,SERIE A,LAZIO')
+    try:
+        return bench_world()
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+@scenario
+@spp_restore
 def bench_world_top():
     """bench_world, the club on the top dugout (the in-match top team) on a pinned draw (bench_world_side)."""
     return bench_world_side('top')

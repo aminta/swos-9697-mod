@@ -205,9 +205,8 @@ def test_kits_exe():
                 if bad:
                     errs.append(f'keeper sprite {first + frame} (frame {frame}): {bad} pixels wrong')
     # 4.3 (Davide's option B, Foster): a HAND-SET keeper kit ignores the referee's colour; only the other team / keeper reject it
-    kgm = page.find(b'\x60\xbb' + struct.pack('<I', HS1))      # kg_match: pushad; mov ebx, HS1
-    assert kgm >= 0, 'kg_match not found'
-    uc.mem_write(B4 + swreg.KITS_AT + kgm, b'\xc3')             # (no SELECT KITS in the fake world: HS1 / HS2 set by hand)
+    HD1 = struct.unpack_from('<I', page, page.find(b'\x60\xbb' + struct.pack('<I', HS1)) + 7)[0]    # kg_match: pushad; mov ebx, HS1; mov edx, HD1
+    HD2 = struct.unpack_from('<I', page, page.find(b'\xbb' + struct.pack('<I', HS1 + 4) + b'\xba') + 6)[0]
     Y, MA, BK, RD, BL = kits.YELLOW, 12, kits.BLACK, 10, 11
     foster = (Y, Y, BK, BK)                                      # a yellow team: the referee turns black
     other = (kits.WHITE, kits.WHITE, kits.WHITE, kits.WHITE)
@@ -220,8 +219,8 @@ def test_kits_exe():
         w16(GT, 0)
         w32(w27p, 1)
         sprites(1273, 11, 3)
-        uc.mem_write(HS1, bytes(hand1 or (0, 0, 0)) + (b'\x01' if hand1 else b'\x00'))
-        uc.mem_write(HS1 + 4, bytes(hand2 or (0, 0, 0)) + (b'\x01' if hand2 else b'\x00'))
+        uc.mem_write(HD1, bytes(hand1 or (0, 0, 0)) + (b'\x01' if hand1 else b'\x00'))      # (kg_match copies HD1 / HD2 -> HS1 / HS2 without a SELECT KITS slot)
+        uc.mem_write(HD2, bytes(hand2 or (0, 0, 0)) + (b'\x01' if hand2 else b'\x00'))
         tr._call(uc, chain)
         r, k1, k2 = kits.match(t1, t2, 1, hand1, hand2)
         got = (rd(REF, 1)[0], tuple(rd(KK1, 3)), tuple(rd(KK2, 3)))

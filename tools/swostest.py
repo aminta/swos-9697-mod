@@ -22835,7 +22835,8 @@ def career_20seasons():
             t0 = time.time()
             ok, msg = world8485()
             times.append(round(time.time() - t0))
-            print(f'[c20] season {season}: {"ok" if ok else "FAIL"} in {times[-1]} s: {msg[:160]}', flush=True)
+            print(f'[c20] season {season}: {"ok" if ok else "FAIL"} in {times[-1]} s: {msg[:160]}'   # (W8485_PEEK: the
+                  + (f' [{msg[msg.rfind("peek max"):]}]' if 'peek max' in msg else ''), flush=True)   # peak survives the cut)
             if not ok and season == n == 20:              # (the 20th season's end: the game ends the career -
                 log = open(os.path.join(RUNS, w84_tag() + '_2', 'session.log'), errors='replace').read()   # 'LA TUA
                 if "CARRIERA E' FINITA" in log and 'PENSIONAMENTO' in log:   # CARRIERA E' FINITA', PENSIONAMENTO, no
@@ -46400,7 +46401,19 @@ def home_market_sites():
 
 def xtra_buy_first(s):
     """Career menu -> TRASFERIMENTI > ACQUISTA GIOCATORE > VISUAL. MERCATO NAZIONALE > ELENCA, the first row, the offer
-    raised until accepted (xtra_market's way); back to the career menu. Returns the answer screen's texts."""
+    raised until accepted (xtra_market's way); back to the career menu. Returns the answer screen's texts.
+    A club that does not sell at all ('... NON VENDE', the release data's LECCE on mkt_job_gate's first row, 26/11) -> the
+    list's next row, in order (deterministic: the same build + data give the same list and answers), at most 8 rows."""
+    for k in range(8):
+        tx = _xtra_buy_row(s, k)
+        if not any('NON VENDE' in x for x in tx):
+            break
+        print(f'[xtra_buy_first] row {k}: the club does not sell ({[x for x in tx if "NON VENDE" in x][0]}), next row', flush=True)
+    return tx
+
+
+def _xtra_buy_row(s, k):
+    """xtra_buy_first's walk with the k-th selectable row of ELENCA's list"""
     walk(s, 'TRASFERIMENTI', 3)
     walk(s, 2, 3)
     scr = s.screen()
@@ -46408,7 +46421,7 @@ def xtra_buy_first(s):
     walk(s, 7, 3)
     scr = s.screen()
     s.shot('list')
-    row = next(e[0] for e in scr.entries if 10 <= e[0] < 20 and not e[2])
+    row = [e[0] for e in scr.entries if 10 <= e[0] < 20 and not e[2]][k]
     for k in (scr.path(row) or []):
         s.send(k + ' dump:0.5')
     s.send('fire dump:4')

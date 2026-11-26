@@ -30,7 +30,10 @@ function load(file, lang) {                                   // a patcher page'
 }
 class FH { constructor(p) { this.p = p; this.kind = 'file'; this.name = path.basename(p); }
   async getFile() { const b = fs.readFileSync(this.p); return { name: this.name, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }; }
-  async createWritable() { const p = this.p, ch = []; return { write: async d => ch.push(Buffer.from(d)), close: async () => { if (cut-- > 0) fs.writeFileSync(p, Buffer.concat(ch)); } }; } }
+  async createWritable() { const p = this.p, ch = [], bad = FAILW.has(this.name);   // 4.3: FAILW = a write that throws (abort counted)
+    return { write: async d => { if (bad) throw new Error('write failed'); ch.push(Buffer.from(d)); }, abort: async () => { ABORTS++; },
+             close: async () => { if (cut-- > 0) fs.writeFileSync(p, Buffer.concat(ch)); } }; } }
+const FAILW = new Set(); let ABORTS = 0;
 let cut = Infinity;
 function upload(top) {                                       // <input webkitdirectory>'s File list of folder top (files only)
   const out = [], walk = (d, rel) => { for (const n of fs.readdirSync(d).sort()) { const q = path.join(d, n), r = rel + '/' + n;
@@ -168,18 +171,20 @@ for (const lang of ['it', 'en', 'fr', 'de']) {
       for (const x of odd) fs.writeFileSync(path.join(src, x), 'x');
       fs.mkdirSync(path.join(src, 'EXTRA')); fs.writeFileSync(path.join(src, 'EXTRA', 'RAYREF.TXT'), 'x');
       REFUSE.add('RAYREF.TXT');                             // refused only by the browser: the page's chromeName lets it through
+      fs.writeFileSync(path.join(src, 'EXTRA', 'RAYWR.TXT'), 'x'); FAILW.add('RAYWR.TXT'); ABORTS = 0;   // a write that throws
       let dst = path.join(R, 'newray'); fs.rmSync(dst, { recursive: true, force: true }); fs.mkdirSync(dst);
       const n = await T.installCopy(new RO(stop), new DH(dst), say), last = log.at(-1);
       ok(n > 0 && !last.startsWith('!') && last.endsWith(D.newplay) && odd.concat(['EXTRA/RAYREF.TXT']).every(x => last.includes(x)) &&
+         last.includes('EXTRA/RAYWR.TXT') && ABORTS === 1 &&
          !odd.some(x => fs.existsSync(path.join(dst, x))) && !fs.existsSync(path.join(dst, 'EXTRA', 'RAYREF.TXT')),
-         `${lang} refused names (.url .scf .{GUID} leading space, one refused at write time) into a new folder: ${n} written, all listed: ${last.slice(-260, -D.newplay.length)}`);
+         `${lang} refused names (.url .scf .{GUID} leading space, one refused at write time, one write that throws: aborted) into a new folder: ${n} written, aborts ${ABORTS}, all listed: ${last.slice(-260, -D.newplay.length)}`);
       check(T, dst, false, false, `${lang} refused names into a new folder`);
       REFUSE.add('TEAM.020');                               // a game file refused: stop, name it, no mod on half a game
       dst = path.join(R, 'newray2'); fs.rmSync(dst, { recursive: true, force: true }); fs.mkdirSync(dst);
       const n2 = await T.installCopy(new RO(stop), new DH(dst), say);
       ok(n2 === 0 && log.at(-1) === '! ' + D.reqmiss('DATA/TEAM.020') && md5(path.join(src, 'ITALIAN.EXE')) === md5(path.join(M, 'orig/ITALIAN.EXE')),
          `${lang} a game file refused (DATA/TEAM.020): nothing installed, the file named: ${log.at(-1).slice(0, 140)}`);
-      REFUSE.clear(); }
+      REFUSE.clear(); FAILW.clear(); }
     { const stop = path.join(R, 'pfcd'), D = T.DT[lang];
       const n = await T.installCopy(new RO(stop), new DH(path.join(stop, 'SWOS', 'DATA')), say);
       ok(n === 0 && log.at(-1) === '! ' + D.same, `${lang} new folder inside the game folder: refused`);

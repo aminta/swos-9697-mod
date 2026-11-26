@@ -824,11 +824,13 @@ async function copyTree(src, dst, skip = [], at = '', bad = []) {   // a game fo
     const name = isoName(name0);                            // folder files, names no DOS game uses) left out, listed in skip.
     if (name.toUpperCase() === 'MOD_BACKUP' || IGNORE.includes(name.toUpperCase())) continue;
     if (!chromeName(name)) { skip.push(at + name0); continue; }
-    try {                                                   // 4.3 (Ray): an entry the browser refuses all the same (a rule
+    let w = null;                                           // 4.3 (Ray): an entry the browser refuses all the same (a rule
+    try {                                                   // chromeName lacks: TypeError 'Name is not allowed') is left out
       if (h.kind === 'directory') n += await copyTree(h, await dst.getDirectoryHandle(name, { create: true }), skip, at + name0 + '/', bad);
-      else { const w = await (await dst.getFileHandle(name, { create: true })).createWritable();   // chromeName lacks: TypeError
-             await w.write(new Uint8Array(await (await h.getFile()).arrayBuffer())); await w.close(); n++; }   // 'Name is not
-    } catch (e) {                                           // allowed') is left out and listed, the copy goes on; a folder
+      else { w = await (await dst.getFileHandle(name, { create: true })).createWritable();
+             await w.write(new Uint8Array(await (await h.getFile()).arrayBuffer())); await w.close(); w = null; n++; }
+    } catch (e) {                                           // and listed, the copy goes on (MC: a write / close that throws:
+      if (w) try { await w.abort(); } catch (e2) {}         // abort, no .crswap temp file left in the new folder); a folder
       if (e && ['NotAllowedError', 'NoModificationAllowedError', 'QuotaExceededError', 'SecurityError'].includes(e.name)) throw e;
       bad.push(at + name0);                                 // not writable / a full disk still stops it (installCopy: dstno)
     }

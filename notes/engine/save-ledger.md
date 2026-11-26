@@ -24,6 +24,10 @@ the game's 68400-B cache; a world career's whole 'EN' block fits there only up t
 **4.1 S2b (Shaved, 08/11):** 'US' 182 B + 4 (the career club's UEFA cup's earlier knockout stages, line below) →
 'EN' 15554 B (27 items): 522 B left. **S2b LP (Davide 08/11):** + the league phase's final table, 108 B → 'US' 290 B,
 'EN' 15662 B (27 items): **414 B left**.
+**4.3 'FG' (Convergence, MC 26/11):** the trailer's big cache save room at TC_CAP 155 (the FP floor), release recipe
+world5tm-43 on 43-int 437a3bd: 21 B -> **13 B left** with 'FG' (4 + 4 B; 'EN' 19485 -> 19493 B). tcaudit over the 14
+W5 saves of FG's runs: maxN 74, OTHER live 0, dependent 0, strays 0 (no save near 155). The 13 B are what any later
+4.3 .CAR item has; everything else goes to sidecar files (NAME.MKT and the like).
 
 | Item | B | Owner (module) | Since | What |
 |---|---|---|---|---|

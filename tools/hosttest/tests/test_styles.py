@@ -225,6 +225,32 @@ def test_styles():
                         errs.append(f'{lang} S{f} SL {pn} ST_ACT {sa}: registers / flags not the original\'s')
                     if cnt('ST_SL') - h0 != int(bool(live and row[8])):
                         errs.append(f'{lang} S{f} SL {pn}: ST_SL +{cnt("ST_SL") - h0}')
+                    # F3: CpuPlayerAttemptTackle's angle gate `cmp byte D0, 224` / jl (slide), `cmp byte D0, 32` / jle (none);
+                    # sla 0 = the original 32 (flags identical), a style's sla = the window -sla..+sla
+                    w = row[14] if live and row[14] else 32
+                    for v0 in (0, 16, 31, 32, 33, 64, 96, 128, 160, 192, 224, 225, 240, 255):
+                        sv = v0 - 256 if v0 > 127 else v0
+                        for key, want_f in (('SLA1', lambda fl: bool(fl & 0x80) != bool(fl & 0x800), ), ('SLA2', None)):
+                            case = dict(pa=pa, ca=ca, pb=pb, cb=cb, a6=td.TB, D0_=v0 | 0x55AA0000)
+                            un.mem_write(0, sn)
+                            h0 = cnt('ST_F3')
+                            r = site(sites[key], 7, case, sa)
+                            n += 1
+                            got = r['n'][0][2]
+                            if key == 'SLA1':
+                                ok_ = (bool(got & 0x80) != bool(got & 0x800)) == (sv < -w)
+                                extra = live and -32 <= sv < -w
+                            else:
+                                ok_ = (bool(got & 0x40) or bool(got & 0x80) != bool(got & 0x800)) == (sv <= w)
+                                extra = live and w < sv <= 32
+                            if not ok_:
+                                errs.append(f'{lang} S{f} {key} {pn} ST_ACT {sa} D0 {sv}: flags {got:#x}, window {w}')
+                            if not (live and row[14]) and got != r['o'][0][2]:
+                                errs.append(f'{lang} S{f} {key} {pn} ST_ACT {sa} D0 {sv}: flags {got:#x} vs {r["o"][0][2]:#x}')
+                            if r['n'][0][:2] != r['o'][0][:2] or r['n'][3] != r['o'][3]:
+                                errs.append(f'{lang} S{f} {key} {pn} {sv}: registers / esp / D0 not the original\'s')
+                            if cnt('ST_F3') - h0 != int(bool(extra)):
+                                errs.append(f'{lang} S{f} {key} {pn} {sv}: ST_F3 +{cnt("ST_F3") - h0}')
                 # bu_opp: ZF; the original = the same bu_opp with ST_ACT 0
                 for dact in (0, 1, 2):
                     res = {}
@@ -268,6 +294,46 @@ def test_styles():
                             errs.append(f'{lang} kick DR {dr}: DF_DACT {dact}')
                         if not dact and bytes(un.mem_read(B4 + blko, 32)) != b0:
                             errs.append(f'{lang} kick DR {dr} DACT 0: BLK_O touched')
+        # F2 (MC 26/11): CLASSICO + a human facing the CPU -> BLK_N's slide radius x slr/16 (row 1 poked to slr 24 = 300);
+        # cc / hh / NUOVO / ORIGINALE: 200; every kick-off first puts BLK_N's radius back (ST_NSV)
+        blkn = j['difficulty']['BLK_N'][1] + st.BLK_SLIDE
+        rowa = B4 + lab['ST_TAB'] + 16
+        rad = lambda: struct.unpack('<I', bytes(un.mem_read(B4 + blkn, 4)))[0]
+        for slr in (24, 32):
+            for pa_, pb_, nm in ((1, 0, 'hc'), (0, 1, 'ch'), (0, 0, 'cc'), (1, 1, 'hh')):
+                for dr in (0, 1):
+                    un.mem_write(0, sn)
+                    un.mem_write(rowa + 13, bytes([slr]))
+                    td._setup(un, sym, dict(pa=pa_, pb=pb_, a6=td.TB), b2n)
+                    top = b2n + bu.SYMS['TOPT'][1]                       # (st_kick asks df_who about topTeamData: TA's
+                    un.mem_write(top, struct.pack('<I', td.TB) + bytes(un.mem_read(td.TA + 4, 0x1C)))   #  fields there)
+                    un.mem_write(base(swpp), b'\xff')
+                    un.mem_write(base(trg), b'\0\0')
+                    un.mem_write(B4 + gmw, b'\0\0')
+                    un.mem_write(B4 + ddr, struct.pack('<H', dr))
+                    r0 = rad()
+                    ok = _call(un, B4 + lab['st_kick'])[1]
+                    want = 200 * slr // 16 if dr == 0 and nm in ('hc', 'ch') else 200
+                    n += 1
+                    if r0 != 200 or not ok or rad() != want:
+                        errs.append(f'{lang} F2 slr {slr} {nm} DR {dr}: BLK_N slide {r0} -> {rad()}, want {want}')
+                    ok = _call(un, B4 + lab['st_kick'])[1]               # (the next kick-off: back, then again)
+                    n += 1
+                    if not ok or rad() != want:
+                        errs.append(f'{lang} F2 slr {slr} {nm} DR {dr}: 2nd kick-off {rad()}, want {want}')
+                    un.mem_write(B4 + gmw, b'\1\0')                     # (GAMEPLAY ORIGINALE: the original game)
+                    ok = _call(un, B4 + lab['st_kick'])[1]
+                    n += 1
+                    if not ok or rad() != 200 or un.mem_read(act, 1)[0]:
+                        errs.append(f'{lang} F2 slr {slr} {nm} DR {dr}: ORIGINALE {rad()}, ST_ACT {un.mem_read(act, 1)[0]}')
+        un.mem_write(rowa + 13, bytes([st.TAB[1][13]]))
+        # F3's two sites: no LE fixup left in the replaced 7 B (the original's D0 operand), the jl / jle kept
+        import lepatch as lp_
+        bp = lp_.LEPatch(exe)
+        fx = {(so, s_) for so, s_, *_ in bp.le.fixups()}
+        for key in ('SLA1', 'SLA2'):
+            if any((1, sites[key] + k) in fx for k in range(2, 7)):    # (+1: the call's own rel32 to the stub)
+                errs.append(f'{lang} F3 {key}: an LE fixup left in the replaced bytes')
         # red twin: the ORIGINAL exe's K6 site with a "style" poked nowhere = 15 (the stub is the only path)
         uo.mem_write(0, so)
         td._setup(uo, sym, dict(pa=1, pb=0, a6=td.TB), b2o)
@@ -275,7 +341,7 @@ def test_styles():
         if struct.unpack('<H', bytes(uo.mem_read(b2o + rp, 2)))[0] != st.K6_ORIG:
             errs.append(f'{lang}: the original K6 site wrote something else than 15')
     assert not errs, f'{len(errs)} errors in {n} cases: ' + '; '.join(errs[:12])
-    return True, f'{n} cases, {len(langs)} languages, 6 styles: H2 / K6 x5 / SH range + share + facing / K7 mask + radius / SL / bu_opp as specified, the original elsewhere'
+    return True, f'{n} cases, {len(langs)} languages, 6 styles: H2 / K6 x5 / SH range + share + facing / K7 mask + radius / SL / F3 angle gate / bu_opp as specified, the original elsewhere; F2 BLK_N reach (hc CLASSICO only, put back each kick-off, off with ORIGINALE); F3 sites fixup-free'
 
 
 def test_styles_row():

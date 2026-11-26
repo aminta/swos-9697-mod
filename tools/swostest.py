@@ -47685,9 +47685,9 @@ def diff_ab():
                             res['bu'] = list(struct.unpack_from('<3I', bb, 4))
                             res['rel'] = [list(struct.unpack_from('<4H', bb, 16 + 8 * t)) for t in (0, 1)]
                         if os.environ.get('STYLE') == '1':    # (4.3 styles: the STYLE band's 'STYL' block - ST_ACT, kicks,
-                            pst = r.read(r.base4 + swreg.STYLE_AT, 32)   #  H2 extra draws, K6 writes, bu_opp off, SH extra range,
+                            pst = r.read(r.base4 + swreg.STYLE_AT, 40)   #  H2 extra draws, K6 writes, bu_opp off, SH extra range,
                             check(pst[:4] == b'STYL', f'{tag}: no STYL block at STYLE_AT', errs)   #  SL tackles)
-                            res['styl'] = [pst[4]] + list(struct.unpack_from('<6I', pst, 8))
+                            res['styl'] = [pst[4]] + list(struct.unpack_from('<8I', pst, 8))   # (+ ST_F2 / ST_F3, test builds)
                             if kb >= 0:                 # (BLK_O after the kick-off: hold / slide / wait as the style set them)
                                 bo = r.read(lo + kb + 64, 32)
                                 res['blk_o'] = [struct.unpack_from('<I', bo, 12)[0], struct.unpack_from('<I', bo, 16)[0],

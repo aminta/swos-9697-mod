@@ -3408,6 +3408,8 @@ def ui_syms(b, d):
 def ui_dir(b):
     """(MC 16/11) A build dir from the environment (SWOSTEST_BUILD, W8485_BUILD, *_BUILD) through ui_build, so that
     SWOSTEST_UI=en/fr/de runs that language's exe; None / '' / an .EXE file path as they are."""
+    if b and os.path.isdir(b) and not os.path.exists(os.path.join(b, 'ITALIAN.EXE')) and os.path.exists(os.path.join(b, 'SWOS', 'ITALIAN.EXE')):
+        b = os.path.join(b, 'SWOS')                   # (26/11: c/DBSC16 or c/DBSC16/SWOS, as remote_run.sh)
     return ui_build(os.path.realpath(b)) if b and os.path.isdir(b) else b
 
 

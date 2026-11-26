@@ -11,7 +11,10 @@ the slot from [5FA18h]): slot 4 -> COP1 for a supercup, COP2 for the Coppa D (th
 title, DIY+4, holds one of their names: build-time tables per exe language), else LEGA; slot 3 with id FC..FE ->
 LEGA; any other slot as the game. Every remapped write (slot 4, slot 3 FC..FE) is kept in a 16-entry ring (GS_LOG, obj1: the harness reads it, no
 test switch; gs_t counts all writes): db the slot, the counter used, the goals, the class (0 slot 4 -> LEGA, 1 supercup, 2 Coppa D, 3 slot 3 FC..FE,
-4 as the game), +37 before / after, the counter before / after.
+4 as the game, 5 a friendly: nothing written), +37 before / after, the counter before / after.
+4.3 (Jacopo, Gianmarco, Pietro 24/11): a slot-4 contest named as a friendly (GS_FR: frtext.LABEL,
+DE's native FREUND-SP) adds its goals to no counter - the 4.2 preseason friendlies' went to LEGA, so the opponents'
+scorers (Feyenoord, Liverpool) showed in the career's league scorer list.
 """
 import json
 import os
@@ -50,6 +53,12 @@ gs_slot:
     mov dl, 3
     jmp .add
 .s4:
+    mov edi, GS_FR                      ; 4.3: a friendly (the 4.2 preseason ones, the native slot-4 one): no counter
+    call gs_find                        ; at all - its goals went to LEGA (Jacopo 24/11: Feyenoord players in the
+    jnz .nfr                            ; Austrian league's scorers); the original game counted them in no column
+    mov dl, 5
+    jmp .add
+.nfr:
     xor ebx, ebx                        ; slot 4: LEGA, a supercup COP1, the Coppa D COP2
     xor edx, edx
     mov edi, GS_SC
@@ -86,8 +95,10 @@ gs_slot:
     mov [edi + 4], cl
     mov cl, [esi + ebx + 6Dh]
     mov [edi + 6], cl
+    cmp dl, 5                           ; (a friendly: logged, nothing written)
+    je .w
     add [esi + ebx + 6Dh], al
-    mov cl, [esi + 6Dh + 4]
+.w: mov cl, [esi + 6Dh + 4]
     mov [edi + 5], cl
     mov cl, [esi + ebx + 6Dh]
     mov [edi + 7], cl
@@ -144,9 +155,26 @@ def names(lang):
     for c in (mkseason.cupd_tables() if mkseason.worlds() else []):
         import gplay
         cd += list(gplay._name(c[5], lang, 'cup_d'))
-    uniq = lambda xs: [x for i, x in enumerate(xs) if x and x not in xs[:i]]
     enc = lambda x: x if isinstance(x, bytes) else x.encode('latin-1')
-    return [enc(x) for x in uniq(s)], [enc(x) for x in uniq(cd)]
+    return least(enc(x) for x in s), least(enc(x) for x in cd)
+
+
+def least(xs):
+    """The strings gs_find needs: unique (CD_NAMES' str and gplay's bytes were both kept), and none holding another
+    one (gs_find is a substring search: a title holding the longer one holds the shorter) - 4.3: the code page's room."""
+    xs = list(xs)
+    xs = [x for i, x in enumerate(xs) if x and x not in xs[:i]]
+    return [x for x in xs if not any(y != x and y in x for y in xs)]
+
+
+def friendly_names(lang):
+    """A friendly's slot-4 contest names for the exe language: the 4.2 preseason friendlies' (frtext.LABEL) and the
+    exe's own native one (DE: FREUND-SP), latin-1. The title is searched as a substring (gs_find)."""
+    import frtext
+    if os.environ.get('GS_FR_OFF'):                    # (the red twin's build: friendlies' goals to LEGA, as 4.2)
+        return []
+    xs = [frtext.LABEL[lang]] + ([frtext.LABEL_NATIVE_DE] if lang == 'de' else [])
+    return [x.encode('latin-1') for x in xs]
 
 
 def find(p):
@@ -174,11 +202,11 @@ def patch(p, at, lang):
     a = s['at']
     assert bytes(p.get(1, a, 11))[:3] == b'\x0f\xb7\x1d' and bytes(p.get(1, a + 7, 4)) == b'\x00\x44\x1e\x6d', 'gs site'
     sc, cd = names(lang)
-    tab = lambda xs: ', '.join(str(b) for x in xs for b in x + b'\0') + ', 0'
+    tab = lambda xs: ', '.join([str(b) for x in xs for b in x + b'\0'] + ['0'])
     a1 = s['at1']
     assert bytes(p.get(1, a1, 12))[:3] == b'\x0f\xb7\x1d' and bytes(p.get(1, a1 + 7, 5)) == b'\x80\x44\x1e\x6d\x01', 'gs site 1'
     sym = {'D7_': (2, s['D7']), 'D0_': (2, s['D0']), 'DIY_': (2, s['DIY']), 'DIYNAME': (2, s['DIY'] + 4)}
-    src = ASM + f'GS_SC: db {tab(sc)}\nGS_CD: db {tab(cd)}\n'
+    src = ASM + f'GS_SC: db {tab(sc)}\nGS_CD: db {tab(cd)}\nGS_FR: db {tab(friendly_names(lang))}\n'
     code, fix = nasmcave.assemble(src, at, sym)
     lab = nasmcave.labels(src, at, sym)
     assert not any(p.get(1, at, len(code)))

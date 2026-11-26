@@ -176,6 +176,9 @@ with BY SKILLS a goalkeeper who has skills of his own plays by them instead of b
 #### Preseason friendly and play-off names after loading a career
 a career saved with another version, or in another language of the game, could show a wrong name on the fixture list for a preseason friendly or a one-match play-off after you loaded it (a few letters of another name, such as "AMPEONES" or "GIORN. 1"). After loading, the game now writes these names again in the language you are playing.
 
+#### Friendly goals no longer count as league goals (reported by Jacopo, Gianmarco and Pietro)
+the goals of the preseason friendlies were added to the league's top scorers, so the opponents' players could show up in your league's scorer list. Friendlies now count in no scorer list, as in the original game.
+
 #### No trial players (career; TRANSFERS > BUY PLAYER)
 the TRIAL button has a tenth value, NONE (AUCUN / KEINE in the French and German games): while it is set no player joins your club on trial; players already on trial stay or leave as before. Saved with the career; a career saved with an older version starts with ANY, as before. The README now also describes the 4.2 TRIAL and QUALITY+ buttons and the YOUTH page (six boys of your club's youth team, one signing a month, no fee), which the 4.2 notes left out.
 
@@ -339,6 +342,9 @@ con DA ABILITA un portiere che ha abilità sue gioca in base a quelle invece che
 
 #### Nomi di amichevoli e spareggi dopo il caricamento di una carriera
 una carriera salvata con un'altra versione, o in un'altra lingua del gioco, poteva mostrare sul calendario un nome sbagliato per un'amichevole estiva o uno spareggio in partita unica dopo il caricamento (qualche lettera di un altro nome, come "AMPEONES" o "GIORN. 1"). Dopo il caricamento il gioco riscrive ora questi nomi nella lingua in cui giochi.
+
+#### I gol delle amichevoli non contano più come gol di campionato (segnalato da Jacopo, Gianmarco e Pietro)
+i gol delle amichevoli estive finivano nella classifica marcatori del campionato, così i giocatori delle avversarie potevano comparire tra i marcatori del tuo campionato. Ora le amichevoli non contano in nessuna classifica marcatori, come nel gioco originale.
 
 #### Nessun giocatore in prova (carriera; TRASFERIMENTI > ACQUISTA GIOCATORE)
 il pulsante PROVA ha un decimo valore, NESSUNO: finché è scelto nessun giocatore arriva in prova nella tua squadra; quelli già in prova restano o se ne vanno come prima. Si salva con la carriera; una carriera salvata con una versione precedente parte con QUALSIASI, come prima. Il README ora descrive anche i pulsanti PROVA e QUALITA'+ e la pagina PRIMAVERA della 4.2 (sei ragazzi delle giovanili della tua squadra, uno al mese, senza costo di cartellino), che le note della 4.2 non citavano.

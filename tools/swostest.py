@@ -15298,8 +15298,9 @@ def goal_slot_run(name, team, midtext, exe, want, real=False, screens=2, fill=No
             done = n
     errs = []
     check(ok, f'run: {msg}', errs)                 # (a one-match final shows one such screen: the season's end)
-    bad = [(t, e.hex()) for t, e in ents if e[4] != e[5] or e[1] > 3 or e[7] != (e[6] + e[2]) & 255
-           or (e[0] == 4 and e[3] == 4)]
+    fr = lambda e: e[3] == 5                      # (4.3: a friendly's goals - logged, written nowhere)
+    bad = [(t, e.hex()) for t, e in ents if e[4] != e[5] or (e[1] > 3 and not fr(e))
+           or e[7] != ((e[6] if fr(e) else e[6] + e[2]) & 255) or (e[0] == 4 and e[3] == 4)]
     check(not bad, f'bad writes (slot, counter, goals, class, +37 before / after, counter before / after): {bad[:6]}', errs)
     hit = [(t, e.hex()) for t, e in ents if e[3] == want[0] and e[1] == want[1]]
     cop = None
@@ -15387,6 +15388,38 @@ def goal_slot_po():
         'SEASON_PACKS': packs, ('GPLAY_FORCE' if gp else 'DPLAY_FORCE'): '5'})
     want = (0, 1) if os.environ.get('GOALSLOT_PO_TWIN') else (0, 0)   # (red twin: the wrong counter - a play-off of
     return goal_slot_run('goal_slot_po', 'EUROPA,ITALIA,SERIE B,MODENA', 'PLAY-OFF', exe, want)   # the league: LEGA)
+
+
+@scenario
+@probe.red_twin(env={'GOALSLOT_FR_TWIN': '1'}, why="fixture: a build without goalslot's friendly names (GS_FR_OFF): the "
+                "friendlies' goals go to LEGA again, as in 4.2", expect=r'no class-5 goal|bad writes')
+def goal_slot_fr():
+    """4.3 (Jacopo, Gianmarco, Pietro 24/11: Feyenoord / Liverpool players in the career's league
+    scorer list) a preseason friendly's goals go to no counter: a TORINO career, MONDO 2026-27 season 1, on a FRND=1
+    FRND_TEST=1 test build of world_data() (GOALSLOT_FR_BUILD: a given one), up to the second friendly result screen.
+    Goals forced: simdraw's table filled with 2-2 (W8485_FILL, every simulated result), as goal_slot_cd. Checks
+    (goal_slot_run): at least one class-5 write (the friendly: slot 4, counter field 4), and every class-5 write left
+    the counter and +37 as they were - the other writes as before."""
+    src = world_data()
+    if not os.path.isdir(src) and not os.environ.get('GOALSLOT_FR_BUILD'):
+        return True, f'SKIP: private data {src} missing'
+    twin = bool(os.environ.get('GOALSLOT_FR_TWIN'))
+    exe = (not twin and os.environ.get('GOALSLOT_FR_BUILD')) or None
+    if not exe:
+        order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+        exe = build('goal_slot_fr' + ('_twin' if twin else ''), env={
+            'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'FRND': '1',
+            'FRND_TEST': '1', **({'GS_FR_OFF': '1'} if twin else {})})
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import simdraw
+    from le import LE
+    tab = simdraw.table()
+    d2 = LE(open(os.path.join(exe, 'ITALIAN.EXE'), 'rb').read()).obj_bytes(2)
+    at = [m.start() for m in re.finditer(re.escape(tab), d2)]
+    if len(at) != 1:
+        return False, f'simdraw table found {len(at)} times in {exe}'
+    return goal_slot_run('goal_slot_fr', 'EUROPA,ITALIA,SERIE A,TORINO', 'AMICHEVOLE', exe, (5, 4),
+                         fill=f'{at[0]:x}:22:{len(tab)}')
 
 
 @scenario

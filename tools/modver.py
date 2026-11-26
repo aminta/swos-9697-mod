@@ -50,6 +50,8 @@ BUILD_SWITCHES += ('TR_HMASK', 'TR_DMASK', 'TR_RST', 'TR_WHB', 'TR_WHS', 'TR_WZ'
                    'TRHD_RUOLI', 'TRHD_NOLINK')     # (TRHD_RUOLI: the band's switch in a tree without GP_RUOLI; TRHD_NOLINK:
                                                     # the band not linked in a GP_RUOLI tree, trhd_structural's REF; build
                                                     # switches, not test ones - as GM_NOROLES the version line stays the release's)
+TEST_VARS += ('GS_FR_OFF',)                         # 4.3 goalslot: friendlies' goals back in LEGA (goal_slot_fr's red twin)
+BUILD_SWITCHES += ('GS_FR_OFF',)
 
 RELEASE_ON = ('DBEDIT', 'STARS', 'DBSC')            # 4.3 (MC 24/11): switches the release recipe turns ON by default
 # (buildrel.sh exports NAME=1 unless the environment sets it; an explicit NAME=0 turns one off - DBSC=1 with STARS=0 is

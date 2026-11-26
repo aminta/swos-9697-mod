@@ -1,17 +1,16 @@
-"""4.3 CPU playing styles, phase 1 (Davide 23/11 22:25 GO via Regia; design internal/handoff/styles-43-estimate.md +
-styles-43-phase1.md; MC 23/11 band STYLE swreg.STYLE_AT..STYLE_END).
+"""4.3 CPU playing styles (Davide 23/11 GO phase 1, 24/11 GO all styles; designs internal/handoff/styles-43-estimate.md,
+styles-43-phase1.md, styles-43-all.md; MC 23/11 band STYLE swreg.STYLE_AT..STYLE_END).
 
-Two opposite styles forced for every CPU opponent by a test switch, no data, no menu row (phase 2 = per club, after
-Davide's MiSTer playtest):
-  STYLE_FORCE=1  LANCIO LUNGO   MIX off (G1 / H1 / P1: the original constants), H2 random hoof under medium pressure
-                                AI_rand <= 140 (original <= 8), K6 AI_resumePlayTimer 18 (15)
-  STYLE_FORCE=2  PRESSING ALTO  K8 hold-back x1/16, K5 slide radius x28/16, W1 0 (CHASE), K6 AI_resumePlayTimer 12 (15)
-  (values: tuning rounds 1-2, 24/11, internal/handoff/styles-43-phase1.md)
-STYLE=1 without STYLE_FORCE = NEUTRO (the 4.2 NUOVO opponent): the identity twin.
+Piece 1 (the common engine): a style id -> knob table, TAB (NEUTRO + 6 styles, 16 B rows); every stub reads the
+opposition's row. The style is still forced for every CPU opponent by a test switch (STYLE_FORCE=1..6); the GAMEPLAY row
+STILE AVVERSARI and the per-club data (STYLE.DAT + loader) come later and only change where ST_ACT comes from.
+STYLE=1 without STYLE_FORCE = NEUTRO (the 4.2 opponent): the identity twin.
 
-Who: a style is live at a kick-off only with DF_DACT != 0 (DRIBBLING NUOVO / PERSONALIZZATO: CLASSICO, SWOS++ and training
-games never), and every stub applies it to the side df_who calls the opposition (2: the computer team facing a human),
-the same test as BLK_O. CPU v CPU and two humans: the original game.
+Who: at a kick-off ST_ACT = the style unless SWOS++, a training game or GAMEPLAY ORIGINALE (df_kick's gates without the
+DRIBBLING option: CLASSICO too, Davide 24/11 hard requirement). The BLK_O knobs (hold / slide / W1) and MIX off need
+DRIBBLING NUOVO / PERSONALIZZATO (DF_DACT != 0); the obj1 knobs (H2, K6, SH, SL) act with every dribbling. Every stub
+applies the row to the side df_who calls the opposition (2: the computer team facing a human), the same test as BLK_O.
+CPU v CPU and two humans: the original game.
 
 Sites (all the code in the STYLE band; page 15 and DIFF2 untouched):
   KICK   difficulty's obj1 `call df_kick` -> st_kick (its record retargeted; st_kick calls the previous target): BLK_O
@@ -21,8 +20,10 @@ Sites (all the code in the STYLE band; page 15 and DIFF2 untouched):
          with mixoff, else the original compare
   H2     UpdateCpuPlayerControls cseg_84C93 `cmp AI_rand, 8` (8 B, the `ja` after it kept) -> call st_h2
   K6 x5  UpdateCpuPlayerControls `mov AI_resumePlayTimer, 15` (9 B each) -> call st_k6
-Build switch STYLE=1 (4.3, like GKSK=1; unset = nothing linked, the exe byte for byte as before). Test switch
-STYLE_FORCE=1 | 2 (a *_FORCE: modver.is_test).
+  SH     cseg_84A53 `cmp D6, 28800` (10 B, `ja` kept) -> st_sh; 40 B on `and word D0, 3` (8 B, `jnz` kept) -> st_shm
+  SL     PlayerBeginTackling `mov ax, kPlayerTacklingSpeed` (6 B; A6 = the tackler's team) -> st_sl
+Build switch STYLE=1 (4.3, like GKSK=1; unset = nothing linked, the exe byte for byte as before). Test switches
+STYLE_FORCE=1..6 (a *_FORCE: modver.is_test) and STYLE_TAB (the forced style's row, tuning rounds).
 """
 import os
 import re
@@ -31,14 +32,32 @@ import struct
 import nasmcave
 
 TAG = b'STYL'
-NAMES = ('NEUTRO', 'LANCIO LUNGO', 'PRESSING ALTO')
-# one 8-byte row per style: holdm, slidem (x/16 on BLK_O's hold / slide), w1 (0FFh = the block's), h2 (AI_rand gate,
-# original 8), k6 (AI_resumePlayTimer, original 15), mixoff (1 = bu_opp off), 0, 0
-TAB = ((16, 16, 0xFF, 8, 15, 0),
-       (16, 16, 0xFF, 140, 18, 1),      # (tuning rounds 1-2, 24/11: H2 140 + K6 18 -> CPU kick share 0.476 -> 0.579, passes -32 %)
-       (1, 28, 0, 8, 12, 0))            # (hold x1/16, slide x28/16: CPU slides +77 %, passes +9 %, kick share 0.432)
-H2_ORIG, K6_ORIG = 8, 15
-assert TAB[0][3] == H2_ORIG and TAB[0][4] == K6_ORIG and TAB[0][:2] == (16, 16) and TAB[0][5] == 0, 'NEUTRO = the original'
+NAMES = ('NEUTRO', 'LANCIO LUNGO', 'PRESSING ALTO', 'CONTROPIEDE', 'FISICO', 'TIRO DA FUORI', 'COSTRUZIONE')
+# The style id -> knob table (4.3 all styles, piece 1): one 16-byte row per style, NCOL values then zeros.
+#   0 holdm, 1 slidem   x/16 on BLK_O's hold / slide (NUOVO / PERSONALIZZATO only: BLK_O)
+#   2 w1                DIFENSORI CPU W1 (0FFh = the block's; NUOVO / PERSONALIZZATO only)
+#   3 h2                H2 AI_rand gate of the random hoof (original 8)                     obj1: every dribbling
+#   4 k6                K6 AI_resumePlayTimer (original 15)                                 obj1: every dribbling
+#   5 mixoff            1 = bu_opp off (MIX off: the original G1 / H1 / P1; only NUOVO has a MIX)
+#   6 sh                SH shooting range D6 <= sh x 200 (0 = the original 28800)           obj1: every dribbling
+#   7 shm               SH share mask in the outer band, D0 & shm == 0 shoots (0 = the original 3: 1 in 4; 1 = 2 in 4)
+#   8 sl                SL slide (tackle) speed sl x 8 (0 = the original kPlayerTacklingSpeed 1792)   obj1: every dribbling
+#   9 (reserved: F1 / S1, COSTRUZIONE, piece 3)
+# DRIBBLING CLASSICO (Davide 24/11, a hard requirement): the style is live with every dribbling setting; with CLASSICO
+# only the obj1 knobs act (3, 4, 6, 7, 8), BLK_O / MIX ones need NUOVO / PERSONALIZZATO (styles-43-all.md (c)).
+NCOL = 10
+TAB = ((16, 16, 0xFF, 8, 15, 0, 0, 0, 0, 0),
+       (16, 16, 0xFF, 140, 18, 1, 0, 0, 0, 0),    # LANCIO LUNGO (rounds 1-2, 24/11: H2 140 + K6 18 -> CPU kick share 0.476 -> 0.579, passes -32 %)
+       (1, 28, 0, 8, 12, 0, 0, 0, 0, 0),          # PRESSING ALTO (hold x1/16, slide x28/16: CPU slides +77 %, passes +9 %, kick share 0.432)
+       (22, 13, 2, 8, 10, 1, 0, 0, 0, 0),         # CONTROPIEDE: second chaser held back x22/16, fewer slides x13/16, W1 2 (COPERTURA),
+                                                  #  fast restart K6 10, direct balls on regain (MIX off). Untuned (piece 2)
+       (16, 21, 0xFF, 16, 15, 0, 0, 0, 240, 0),   # FISICO: slide radius x21/16, slide speed 1920, H2 16. Untuned (piece 2)
+       (16, 16, 0xFF, 8, 15, 0, 196, 1, 0, 0),    # TIRO DA FUORI: range 39200 (198 px), 2 in 4 in the outer band. Untuned (piece 2)
+       (16, 16, 0xFF, 2, 18, 0, 0, 0, 0, 0))      # COSTRUZIONE: placeholder (H2 2, K6 18) until S1 + F1 (piece 3)
+H2_ORIG, K6_ORIG, SH_ORIG, SHM_ORIG, SL_ORIG = 8, 15, 28800, 3, 1792
+assert len(TAB) == len(NAMES) and all(len(r) == NCOL and all(0 <= v <= 255 for v in r) for r in TAB)
+assert TAB[0] == (16, 16, 0xFF, H2_ORIG, K6_ORIG, 0, 0, 0, 0, 0), 'NEUTRO = the original'
+assert all(r[6] * 200 <= 0xFFFF and r[7] in (0, 1, 3) for r in TAB)
 BLK_HOLD, BLK_SLIDE, BLK_WAIT = 12, 16, 20     # difficulty.FIELDS offsets (k 0, lockw 2, lockl 4, turn 6, box 8, hold 12, slide 16, wait 20)
 FLOOR = 512
 
@@ -54,7 +73,7 @@ def forced():
     v = os.environ.get('STYLE_FORCE', '')
     if not v:
         return 0
-    assert v in ('1', '2'), ('STYLE_FORCE: 1 LANCIO LUNGO, 2 PRESSING ALTO', v)
+    assert v in [str(i) for i in range(1, len(NAMES))], ('STYLE_FORCE: ' + ', '.join(f'{i} {n}' for i, n in enumerate(NAMES) if i), v)
     return int(v)
 
 
@@ -68,7 +87,9 @@ ST_KICKS: dd 0                          ; +8 kick-offs seen
 ST_H2: dd 0                             ; +12 H2: the raised gate's extra draws (AI_rand above 8, at or under the style's)
 ST_K6: dd 0                             ; +16 K6: AI_resumePlayTimer written with the style's value
 ST_BU: dd 0                             ; +20 bu_opp turned off by the style (MIX off)
-ST_TAB: db TABW                         ; +24 the style rows (8 B each)
+ST_SH: dd 0                             ; +24 SH: the raised range's extra shots considered (D6 above 28800, at or under the style's)
+ST_SL: dd 0                             ; +28 SL: tackles begun at the style's speed
+ST_TAB: db TABW                         ; +32 the style rows (16 B each)
     align 4
 ST_OSV: times 8 dd 0                    ; BLK_O as built (the first kick-off's copy)
 
@@ -89,15 +110,24 @@ st_kick:
     call KPREV
     pushfd
     pushad
-    xor eax, eax
-    cmp byte [DF_DACT], 0
-    je .s
+    xor eax, eax                        ; the gate split (CLASSICO too): df_kick's gates minus the DRIBBLING option
+    cmp byte [SWOSPP], 0FFh             ; (0FFh = no SWOS++)
+    jne .s
+    cmp word [TRG], 0                   ; a training game
+    jne .s
+%if GMODE
+    call GM_CHK                         ; GAMEPLAY ORIGINALE: the original game
+    jne .s
+%endif
     mov al, FORCE
 .s: mov [ST_ACT], al
     inc dword [ST_KICKS]
     test eax, eax
     jz .x
-    lea esi, [ST_TAB + eax * 8]
+    cmp byte [DF_DACT], 0               ; CLASSICO: the obj1 knobs only (BLK_N is the original's block)
+    je .x
+    shl eax, 4
+    lea esi, [ST_TAB + eax]
     mov ebx, BLK_O
     call st_apply
     cmp byte [DF_DACT], 2               ; (PERSONALIZZATO: dp_build made BLK_CO from the restored BLK_O + the page)
@@ -125,13 +155,16 @@ st_apply:                               ; ebx = a block, esi = the style's row
 
 ; ---- bu_opp's head (replaces `cmp byte [DF_DACT], 0`; bu_opp's `je .n` follows): ZF = 1 = MIX off for this match
 st_bu:
+    cmp byte [DF_DACT], 0
+    je .r
     push eax
     movzx eax, byte [ST_ACT]
-    test byte [ST_TAB + eax * 8 + 5], 1
+    shl eax, 4
+    test byte [ST_TAB + eax + 5], 1
     pop eax
     jnz .off
     cmp byte [DF_DACT], 0
-    ret
+.r: ret
 .off:
     inc dword [ST_BU]
     cmp eax, eax
@@ -144,7 +177,8 @@ st_row:
     jz .x
     push ebx
     push edx
-    lea edx, [ST_TAB + eax * 8]
+    shl eax, 4
+    lea edx, [ST_TAB + eax]
     mov ebx, [A6_]
     call df_who
     cmp al, 2
@@ -192,6 +226,61 @@ st_k6:
     pop eax
     popfd
     ret
+
+; ---- SH range (replaces `cmp D6, 28800`; the `ja` after it reads these flags)
+st_sh:
+    push eax
+    push ebx
+    call st_row
+    mov ebx, SH_ORIG
+    jz .c
+    movzx eax, byte [eax + 6]
+    test eax, eax
+    jz .c
+    imul ebx, eax, 200
+    cmp dword [D6_], SH_ORIG
+    jbe .c
+    cmp [D6_], ebx
+    ja .c
+    inc dword [ST_SH]
+.c: cmp [D6_], ebx
+    pop ebx
+    pop eax
+    ret
+
+; ---- SH share (replaces `and word D0, 3`; the `jnz` after it reads these flags)
+st_shm:
+    push eax
+    push ebx
+    call st_row
+    mov ebx, SHM_ORIG
+    jz .a
+    movzx eax, byte [eax + 7]
+    test eax, eax
+    jz .a
+    mov ebx, eax
+.a: and [D0_], bx
+    pop ebx
+    pop eax
+    ret
+
+; ---- SL (replaces PlayerBeginTackling's `mov ax, kPlayerTacklingSpeed`; A6 = the tackler's team): flags kept
+st_sl:
+    pushfd
+    push eax
+    call st_row
+    jz .o
+    movzx eax, byte [eax + 8]
+    test eax, eax
+    jz .o
+    shl eax, 3
+    inc dword [ST_SL]
+    jmp .w
+.o: mov ax, [KTS]
+.w: mov [esp], ax
+    pop eax
+    popfd
+    ret
 """
 
 
@@ -207,24 +296,40 @@ def find(p):
     assert len(h2) == 1, ('styles: H2 cmp AI_rand, 8 / ja / cmp D6, 48400', [hex(x) for x in h2])
     k6 = [m.start() for m in re.finditer(rb'\x66\xc7\x05....\x0f\x00', d, re.S) if t(m.start() + 3) == rp]
     assert len(k6) == 5, ('styles: K6 mov AI_resumePlayTimer, 15 (5 sites, swos.asm 118623..118889)', [hex(x) for x in k6])
-    return dict(H2=h2[0], K6=k6)
+    sh = [m.start() for m in re.finditer(rb'\x81\x3d....\x80\x70\x00\x00\x0f\x87', d, re.S) if t(m.start() + 2) == d6]
+    assert len(sh) == 1, ('styles: SH cmp D6, 28800 / ja (cseg_84A53, swos.asm 118347)', [hex(x) for x in sh])
+    shm = sh[0] + 40                    # (cmp D6, 12800 / jb / mov ax, AI_rand / mov D0, ax / and D0, 3 / jnz short)
+    d0 = t(shm + 3)                     # (D0: the `mov D0, ax` right before it writes the same variable)
+    assert d[shm:shm + 3] == b'\x66\x83\x25' and d[shm + 7:shm + 9] == b'\x03\x75' and d0 and \
+        d[shm - 6:shm - 4] == b'\x66\xa3' and t(shm - 4) == d0 and \
+        d[sh[0] + 16:sh[0] + 18] == b'\x81\x3d', ('styles: SH and D0, 3', d[sh[0]:shm + 9].hex())
+    sl = [m.start() for m in re.finditer(rb'\x66\xa1....\x8b\x35....\x66\x89\x46\x2c\x8b\x35....\x66\xc7\x46\x6a\x00\x00\xc3',
+                                         d, re.S) if t(m.start() + 2)]
+    assert len(sl) == 1, ('styles: SL PlayerBeginTackling mov ax, kPlayerTacklingSpeed (swos.asm 106397)', [hex(x) for x in sl])
+    kts = t(sl[0] + 2)
+    assert p.get(*kts, 2) == struct.pack('<H', SL_ORIG), 'styles: kPlayerTacklingSpeed 1792'
+    return dict(H2=h2[0], K6=k6, SH=sh[0], SHM=shm, SL=sl[0], KTS=kts, D0=d0)
 
 
 def table(force):
-    """TAB, with STYLE_TAB (a TEST switch for the tuning rounds: the forced style's 6 values 'holdm,slidem,w1,h2,k6,mixoff')"""
+    """TAB, with STYLE_TAB (a TEST switch for the tuning rounds: the forced style's values 'holdm,slidem,w1,h2,k6,mixoff[,sh,shm,sl]',
+    the missing ones from TAB)"""
     t = [list(r) for r in TAB]
     v = os.environ.get('STYLE_TAB')
     if v:
         import modver
         assert force and modver.is_test(), 'STYLE_TAB: a tuning switch of STYLE_FORCE test builds only'
-        t[force] = [int(x, 0) for x in v.split(',')]
-        assert len(t[force]) == 6 and all(0 <= x <= 255 for x in t[force]), ('STYLE_TAB: 6 bytes', v)
+        new = [int(x, 0) for x in v.split(',')]
+        assert 6 <= len(new) <= NCOL and all(0 <= x <= 255 for x in new), (f'STYLE_TAB: 6..{NCOL} bytes', v)
+        t[force][:len(new)] = new
     return t
 
 
 def asm_src(force):
-    return (f'%define FORCE {force}\n%define TABW {", ".join(str(v) for r in table(force) for v in r + [0, 0])}\n'
-            f'%define H2_ORIG {H2_ORIG}\n%define K6_ORIG {K6_ORIG}\n%define BLK_HOLD {BLK_HOLD}\n'
+    import difficulty
+    return (f'%define FORCE {force}\n%define TABW {", ".join(str(v) for r in table(force) for v in r + [0] * (16 - NCOL))}\n'
+            f'%define H2_ORIG {H2_ORIG}\n%define K6_ORIG {K6_ORIG}\n%define SH_ORIG {SH_ORIG}\n%define SHM_ORIG {SHM_ORIG}\n'
+            f'%define GMODE {int(bool(difficulty.GMODE))}\n%define BLK_HOLD {BLK_HOLD}\n'
             f'%define BLK_SLIDE {BLK_SLIDE}\n%define BLK_WAIT {BLK_WAIT}\n' + ASM)
 
 
@@ -248,7 +353,10 @@ def patch(p, lang):
     at = swreg.STYLE_AT
     sites = find(p)
     sym = {k: (4, L[k]) for k in ('BLK_O', 'BLK_CO', 'DF_DACT', 'df_who')}
-    sym.update(KPREV=kprev, AIRAND=buildup.SYMS['AIRAND'], AIRPT=buildup.SYMS['AIRPT'], A6_=df.SYMS['A6_'])
+    sym.update(KPREV=kprev, AIRAND=buildup.SYMS['AIRAND'], AIRPT=buildup.SYMS['AIRPT'], A6_=df.SYMS['A6_'],
+               D0_=sites['D0'], D6_=buildup.SYMS['D6_'], KTS=sites['KTS'], SWOSPP=df.SYMS['SWOSPP'], TRG=df.SYMS['TRG'])
+    if df.GMODE:
+        sym['GM_CHK'] = df.SYMS['GM_CHK']
     src = asm_src(force)
     code, fix, rel = nasmcave.assemble_obj(src, at, sym, 4)
     lab = nasmcave.labels(src, at, sym)
@@ -271,13 +379,18 @@ def patch(p, lang):
     df._hook(p, sites['H2'], 8, 8, lab['st_h2'])
     for o in sites['K6']:
         df._hook(p, o, 9, 9, lab['st_k6'])
+    assert p.get(1, sites['SH'] + 10, 2) == b'\x0f\x87' and p.get(1, sites['SHM'] + 8, 1) == b'\x75', 'styles: SH ja / jnz'
+    df._hook(p, sites['SH'], 10, 10, lab['st_sh'])
+    df._hook(p, sites['SHM'], 8, 8, lab['st_shm'])
+    df._hook(p, sites['SL'], 6, 6, lab['st_sl'])
     LABELS.clear()
     LABELS.update(lab)
     SITES.clear()
-    SITES.update(H2=(1, sites['H2']), **{f'K6_{i}': (1, o) for i, o in enumerate(sites['K6'])})
-    print(f'exe: CPU STYLES phase 1 ({NAMES[force]}{", STYLE_FORCE" if force else ""}): obj4+{at:#x} '
+    SITES.update(H2=(1, sites['H2']), SH=(1, sites['SH']), SHM=(1, sites['SHM']), SL=(1, sites['SL']),
+                 **{f'K6_{i}': (1, o) for i, o in enumerate(sites['K6'])})
+    print(f'exe: CPU STYLES ({NAMES[force]}{", STYLE_FORCE" if force else ""}): obj4+{at:#x} '
           f'({len(code)} B, {left} B left of {swreg.STYLE_END - at:#x}); obj1 KICK -> st_kick, H2 {sites["H2"]:#x}, '
-          f'K6 x5; bu_opp -> st_bu')
+          f'K6 x5, SH {sites["SH"]:#x} + share, SL {sites["SL"]:#x}; bu_opp -> st_bu')
     return at + len(code)
 
 

@@ -182,6 +182,9 @@ the goals of the preseason friendlies were added to the league's top scorers, so
 #### The New Zealand National League final: a clearer name (reported by Enzo)
 on the fixture list the final of New Zealand's National League read "NL CHAMPIONS.", easy to take for the OFC Champions League. It now reads NATIONAL LGE.
 
+#### MANAGEMENT RECORD: TO BE PLAYED for a cup you have not entered yet (reported by Enzo)
+a club that skips the first round of a cup (a bye, such as AUCKLAND CITY in the Chatham Cup) was shown in the record as knocked out in round 1 before playing a match. It now reads TO BE PLAYED until its first match; after it, the record is the usual one (still in, or the round where it went out). A club with a first-round bye beaten later now shows the right round: knocked out in its first match, it read "KNOCKED OUT IN ROUND 1"; now it shows the round it really went out in (ROUND 2, or the quarter-final when the cup is down to its last 8). In a cup with byes, a club knocked out in round 1 now always has its cup line in the record: in 4.2 some of them (such as PETONE in the Chatham Cup) had none.
+
 #### No trial players (career; TRANSFERS > BUY PLAYER)
 the TRIAL button has a tenth value, NONE (AUCUN / KEINE in the French and German games): while it is set no player joins your club on trial; players already on trial stay or leave as before. Saved with the career; a career saved with an older version starts with ANY, as before. The README now also describes the 4.2 TRIAL and QUALITY+ buttons and the YOUTH page (six boys of your club's youth team, one signing a month, no fee), which the 4.2 notes left out.
 
@@ -351,6 +354,9 @@ i gol delle amichevoli estive finivano nella classifica marcatori del campionato
 
 #### La finale della National League neozelandese: un nome più chiaro (segnalato da Enzo)
 nel calendario la finale della National League neozelandese si leggeva "NL CHAMPIONS.", facile da scambiare per la OFC Champions League. Ora si legge NATIONAL LGE.
+
+#### REGISTRO GESTIONE: DA GIOCARE per una coppa in cui non sei ancora entrato (segnalato da Enzo)
+una squadra che salta il primo turno di una coppa (esente, come l'AUCKLAND CITY in Chatham Cup) leggeva "SCON ALLA FASE 1" nel registro prima ancora di giocare. Ora legge DA GIOCARE fino alla sua prima partita; dopo, il registro è quello di sempre (ANCORA IN GIOCO, o il turno in cui è uscita). Una squadra esente al primo turno ed eliminata dopo ora mostra il turno giusto: battuta alla sua prima partita leggeva "SCON ALLA FASE 1"; ora mostra il turno in cui è davvero uscita (FASE 2, o i quarti quando la coppa è alle ultime 8). In una coppa con esenti, una squadra eliminata al primo turno ha ora sempre la sua riga di coppa nel registro: in 4.2 alcune (come il PETONE in Chatham Cup) non l'avevano.
 
 #### Nessun giocatore in prova (carriera; TRASFERIMENTI > ACQUISTA GIOCATORE)
 il pulsante PROVA ha un decimo valore, NESSUNO: finché è scelto nessun giocatore arriva in prova nella tua squadra; quelli già in prova restano o se ne vanno come prima. Si salva con la carriera; una carriera salvata con una versione precedente parte con QUALSIASI, come prima. Il README ora descrive anche i pulsanti PROVA e QUALITA'+ e la pagina PRIMAVERA della 4.2 (sei ragazzi delle giovanili della tua squadra, uno al mese, senza costo di cartellino), che le note della 4.2 non citavano.

@@ -170,8 +170,12 @@ def patch(p, at, area, gametype, w_lpw, rand2):
     sym = {'D0R': (2, r['D7'] - 28), 'D1R': (2, r['D7'] - 24), 'D2R': (2, r['D7'] - 20), 'D3R': (2, r['D7'] - 16),
            'GAMETYPE': gametype, 'W_LPW': (1, w_lpw), 'RAND2': (1, rand2), 'SD_TAB': (2, area.add(tab)),
            'C2BFBF': (1, c2bfbf), 'SITE_NEXT': (1, site + 13), 'ROWS': (0, ROWS)}
-    code, fix = nasmcave.assemble(ASM, at, sym)
-    lab = nasmcave.labels(ASM, at, sym)
+    asm = ASM
+    if os.environ.get('SIMDRAW_HOME') == '1':               # (test builds: the table's 'stronger' side is always the
+        asm = asm.replace('    popad\n    jmp C2BFBF', '    mov word [D3R], 0\n    popad\n    jmp C2BFBF')   # first club
+        print('exe: SIMDRAW_HOME (test build: no swap, a W8485_FILL byte reads home << 4 | away)')   # - fills force
+    code, fix = nasmcave.assemble(asm, at, sym)            # one side, not the stronger: record_bye_cup_*)
+    lab = nasmcave.labels(asm, at, sym)
     p.put(1, at, code)
     for off, tobj, toff in fix:
         p.add_ptr(1, at + off, tobj, toff)

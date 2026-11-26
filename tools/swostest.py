@@ -9219,6 +9219,44 @@ def classic_tourneys():
 
 
 @scenario
+def classic_fa1871_byes():
+    """4.3 (MC 26/11, row 3 OK 1 (b)): lib97 nc_adv's NC_KEEPL (round 1's losers kept after the byes on round 1 -> 2)
+    on a cup with byes of the 1996-97 game, CLASSIC TOURNEYS > FA CUP 1871-72 (BYE_TAB 0xC3: 15 clubs, 1 bye), played
+    to the final on the default build and on NCADV_NOKEEPL's (the 4.2 advance): both reach the final, every round's
+    clubs are the round before's (+ in round 2 the bye and the pack's walkover winners, never in round 1; 12 + 2 of 15: one club withdrew),
+    each club at most once a round, the same rounds and round-1 / joining clubs on both - no regression (the two runs' results differ: the matches are simulated)"""
+    out, good, shape = [], True, {}
+    for tag, env in (('keepl', {}), ('nokeepl', {'NCADV_NOKEEPL': '1'})):
+        exe = builds()['it'] if not env else build('classic_fa1871_nokeepl', env=env)
+        with Session('classic_fa1871_' + tag, exe, {}, 'dump:2', 900) as s:
+            s.wait()
+            ok, msg, rounds, coins = play_preset(s, 'FA CUP 1871-72', 600)
+        main = [(t, p) for t, p in rounds if 'REPLAY' not in t]
+        errs, joined = [], []
+        for (t0, p0), (t1, p1) in zip(main, main[1:]):
+            c0, c1 = [c for x in p0 for c in x], [c for x in p1 for c in x]
+            if len(set(c1)) != len(c1):
+                errs.append(f'{t1}: a club twice {c1}')
+            new = set(c1) - set(c0)
+            if t0 == main[0][0]:
+                joined = sorted(new)            # (round 2: the bye + the pack's walkovers, never played in round 1)
+            elif new:
+                errs.append(f'{t1}: {sorted(new)} not in {t0}')
+        r1 = [c for x in main[0][1] for c in x] if main else []
+        if len(set(r1)) + len(joined) > 15 or set(r1) & set(joined) or not joined:
+            errs.append(f'round 1 {len(r1)} clubs + joined {joined}: more than the 15, or a club in both, or no bye')
+        shape[tag] = ([(t, len(p)) for t, p in main], sorted(r1), joined)
+        ok = ok and not errs
+        good &= ok
+        out.append(f"{tag}: {'ok' if ok else 'FAIL'} {msg}; rounds {[(t[:24], len(p)) for t, p in main]}" +
+                   ''.join('; ' + e for e in errs))
+    if len(shape) == 2 and shape['keepl'] != shape['nokeepl']:
+        good = False
+        out.append(f"the bracket's shape differs: {shape['keepl']} vs 4.2's {shape['nokeepl']}")
+    return good, '; '.join(out)
+
+
+@scenario
 def uefa_name():
     """4.1.2 (Marco, 12/11): the UEFA Cup's name, 'EUFA' in the original exes (COPPA EUFA / EUFA CUP / COUPE EUFA /
     EUFA-CUP, two copies each in obj2). No game run: every exe of the build's dir (SWOSTEST_BUILD; its ../gog too)
@@ -18692,6 +18730,238 @@ def _season_world0(tag, career):
     return not errs, '; '.join(errs + info)
 
 
+def _recbye_exe(nohook=False, nonfix=False, nokeepl=False):
+    """record_bye_*'s build: world_data() (RECBYE_BUILD: a given one); nohook: MRECBYE_NOHOOK (the 4.2 record, lib97's
+    nc_adv as 4.2 too: NCADV_NOKEEPL); nonfix: MRECBYE_NONFIX (mrecbye without its round-number hook); nokeepl:
+    NCADV_NOKEEPL (round 1's losers overwritten by round 2, as 4.2)."""
+    exe = (not nohook and not nonfix and not nokeepl and os.environ.get('RECBYE_BUILD')) or None
+    if exe:
+        return exe
+    src = world_data()
+    if not os.path.isdir(src):
+        raise SetupError(f'private data {src} missing')
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    return build('record_bye_cup' + ('_twin' if nohook else '') + ('_nonfix' if nonfix else '') +
+                 ('_nokeepl' if nokeepl else '') + ('' if UI == 'it' else '_' + UI), env={
+        'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]),
+        'SIMDRAW_HOME': '1',                    # (a W8485_FILL byte = home << 4 | away goals: the fills force a side)
+        **({'MRECBYE_NOHOOK': '1', 'NCADV_NOKEEPL': '1'} if nohook else {}), **({'MRECBYE_NONFIX': '1'} if nonfix else {}),
+        **({'NCADV_NOKEEPL': '1'} if nokeepl else {})}, lang=UI)
+
+
+def _rec_texts(s):
+    """VISUAL. COMPETIZ. -> REGISTRO GESTIONE from a career menu: the record's texts (empty ones dropped), or a string."""
+    if press(s, s.screen(), 'VISUAL. COMPETIZ.', 3) is None:
+        return f'no career menu ({s.screen().texts()[:8]})'
+    vc = s.screen()
+    lab = next((x for x in ('REGISTRO GESTIONE', 'MANAGEMENT RECORD') if vc.find(x, exact=True) is not None), None)
+    if lab is None or press(s, vc, lab, 3) is None:
+        return f'no record entry ({vc.texts()[:12]})'
+    s.send('dump:1')
+    s.shot('record')
+    return [x for x in s.screen().texts() if x]
+
+
+def _recbye_line(t, word='CHATHAM'):
+    i = next((k for k, x in enumerate(t) if word in x), None) if isinstance(t, list) else None
+    return t[i:i + 2] if i is not None else None
+
+
+def _recbye_case(tag, exe, team, fill=None, after=False, cup='CHATHAM', nth=1, then='LGE'):
+    """The record's texts of a new MONDO 2026-27 career at team (selector path after the world): at the first career menu,
+    or (after) once the club's nth CHATHAM CUP match has been played (world8485: W8485_MIDTEXT CHATHAM:1:LGE - cup:nth:then -:
+    MIDTEXT counts the club's cup matches (one '- RISULTATO -' screen each), then stops at the next league match screen,
+    the cup round closed; a club out before its nth match never stops in season 1 and the record would read the next
+    season's; RECBYE_DIAG=1 dumps the cup slot), the stop's save
+    loaded; fill: W8485_FILL's byte, every simulated result; CAREER_TICK pinned: the same draws on every build).
+    Returns (texts or why, the CHATHAM result screen's home / away)."""
+    if not after:
+        with Session(tag, exe, {'SETUP.DAT': setup_file(tag, 1)}, 'dump:2', 900) as s:
+            if s.wait().outcome != 'dump':
+                return f'no first pause ({s.result})', None
+            set_world(s, 0)
+            for t in ('CARRIERA', 'SCEGLI SQUADRA'):
+                if press(s, s.screen(), t, 2) is None:
+                    return f'{t} not reached ({s.screen().texts()[:8]})', None
+            sc = s.screen()                     # ('A|B': the alternative on screen - pick_career takes one name)
+            team = [next((x for x in t.split('|') if sc.find(x, exact=True) is not None), t.split('|')[0])
+                    if '|' in t and k == len(team) - 2 else t.split('|')[0] for k, t in enumerate(team)]
+            if not pick_career(s, team, exe):
+                return f'career not started ({s.screen().texts()[:8]})', None
+            for _ in range(3):                  # (the president's letter)
+                if s.screen().find('CONTINUA', exact=True) is None:
+                    break
+                press(s, s.screen(), 'CONTINUA', 2)
+            return _rec_texts(s), None
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import simdraw
+    from le import LE
+    tab = simdraw.table()
+    d2 = LE(open(os.path.join(exe, 'ITALIAN.EXE'), 'rb').read()).obj_bytes(2)
+    at = [m.start() for m in re.finditer(re.escape(tab), d2)]
+    if len(at) != 1:
+        return f'simdraw table found {len(at)} times', None
+    keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_ONE',
+            'W8485_MIDTEXT', 'W8485_TMO', 'W8485_FILL', 'W8485_TAG')
+    keep = {k: os.environ.get(k) for k in keys}
+    os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM=','.join(team), W8485_WNUM='5',
+                      W8485_K='108+', W8485_NOSACK='1', W8485_ONE='1', W8485_MIDTEXT=f'{cup}:{nth}:{then}', W8485_TMO='1500',
+                      W8485_FILL=f'{at[0]:x}:{fill}:{len(tab)}', W8485_TAG=tag)
+    try:
+        ok, msg = world8485()
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    run = os.path.join(RUNS, tag + '_1')
+    if not os.path.isdir(run):
+        run = os.path.join(RUNS, w84_tag() + '_1')
+    lines = open(os.path.join(run, 'session.log'), errors='replace').read().splitlines()
+    ha = []                                     # (every cup result screen's home / away, in order)
+    for ln in lines:
+        if ln.startswith('[') and cup in ln.split('|')[0] and 'RISULTATO -' in ln:
+            t = [x.strip() for x in ln.split('|')]
+            if 'ESCI' in t and len(t) > t.index('ESCI') + 3:
+                x = tuple(t[t.index('ESCI') + 2:t.index('ESCI') + 4])
+                if x not in ha:
+                    ha.append(x)
+    ha = ha[0] if len(ha) == 1 else (tuple(ha) or None)
+    d = os.path.join(run, 'SWOS')
+    cars = sorted((f for f in os.listdir(d) if f.upper().endswith('.CAR')), key=lambda f: os.path.getmtime(os.path.join(d, f))) \
+        if os.path.isdir(d) else []
+    if not cars:
+        return f'no stop save ({msg[:160]})', ha
+    with Session(tag + '_rec', exe, {cars[-1]: os.path.join(d, cars[-1])}, 'dump:2', 300) as s:
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        if os.environ.get('RECBYE_DIAG'):           # (debug: the national cup slot after the load)
+            b = bytes(s.result.obj2(0x18E54, 0x443))
+            u = lambda o: struct.unpack_from('<H', b, o)[0]
+            nt = u(0x51)
+            open(os.path.join(RUNS, tag + '_diag.txt'), 'w').write(
+                f'id {b[0x2D]:#x} N {u(0x31)} 4F {u(0x4F)} 51 {nt} 57 {u(0x57)} 5B {u(0x5B)}\n'
+                f'list {list(b[0x2CD:0x2CD + u(0x31)])}\nwords {[hex(u(0x24D + 2 * i)) for i in range(u(0x31))]}\n'
+                f'flags {[hex(x) for x in b[0x89:0x89 + nt]]}\nscore {[hex(u(0xC9 + 2 * i)) for i in range(nt)]}\n')
+        return _rec_texts(s), ha
+
+
+AUCK = ['OCEANIA', 'NUOVA ZELANDA', 'NORTHERN LGE|NORTHERN LEAGUE', 'AUCKLAND CITY']
+
+
+@probe.red_twin(env={'MRECBYE_TWIN': '1'}, why="fixture: a build without mrecbye (MRECBYE_NOHOOK): the bye club's cup line "
+                "reads knocked out in round 1 again, as in 4.2", expect=r'cup line')
+@scenario
+def record_bye_cup():
+    """4.3 (Enzo 25/11, Auckland City): REGISTRO GESTIONE before the career club's first national-cup match,
+    when it has a first-round bye (mrecbye.py): a new AUCKLAND CITY career (MONDO 2026-27, the Chatham Cup's round 1:
+    4 ties + 4 byes, Auckland City one of them; RECBYE_BUILD: a given build); at the first career menu the record's
+    CHATHAM CUP line reads the exe's TO BE PLAYED (mrecbye.TEXTS), never knocked out ('SCON ALLA FASE'). Any
+    SWOSTEST_UI (the 4 languages: the lanes)."""
+    import mrecbye
+    exe = _recbye_exe(bool(os.environ.get('MRECBYE_TWIN')))
+    want = mrecbye.TEXTS[UI].decode('latin-1')
+    t, _ = _recbye_case('record_bye_cup', exe, AUCK)
+    line = _recbye_line(t)
+    ok = bool(line) and len(line) == 2 and line[1] == want
+    return ok, (f'cup line {line} (want {want!r})' if not ok else f'cup line {line}') + f'; record {t if isinstance(t, str) else t[:24]}'
+
+
+@scenario
+def record_bye_cup_after():
+    """4.3 mrecbye, after the bye club's first match (Auckland City, round 2 of the Chatham Cup: 4 winners
+    + 4 byes = the last 8), forced both ways (SIMDRAW_HOME: W8485_FILL 0x10 = the home side 1-0, 0x01 = the away side):
+    STILL IN equals the 4.2 build's line (MRECBYE_NOHOOK) on the same pinned career; when the club lost, the line reads
+    the exe's REACHED QUARTER-FINAL (the round it played - 4.2 read KNOCKED OUT IN ROUND 1, logged). The home / away of
+    the result screen logged."""
+    import mrecbye
+    exe, old = _recbye_exe(), _recbye_exe(True)       # (no red twin: 4.2 reads this line right too - nc_adv's losers
+    os.environ.setdefault('CAREER_TICK', '0x1234')   # fix is record_bye_cup_r1's)
+    errs, out = [], []
+    for fill in ('10', '01'):
+        t, ha = _recbye_case(f'rba_{fill}', exe, AUCK, fill, after=True)
+        t0, _ = _recbye_case(f'rba_{fill}_old', old, AUCK, fill, after=True)
+        line, line0 = _recbye_line(t), _recbye_line(t0)
+        ui = [ui_it(x) for x in (line or [])]
+        check(len(ui) == 2 and (ui[1] in ('ANCORA IN GIOCO',) or line[1] == QF_TEXT[UI]),
+              f'fill {fill}: cup line {line} (want still in, or the last 8: {QF_TEXT[UI]!r})', errs)
+        if len(ui) == 2 and ui[1] == 'ANCORA IN GIOCO':
+            check(line == line0, f'fill {fill}: cup line {line} != the 4.2 build\'s {line0}', errs)
+        out.append(f'fill {fill}: {line} (4.2: {line0}; result screen {ha})')
+    check(len({o.split(': ', 1)[1].split(' (')[0] for o in out}) == 2, f'both fills gave the same line: {out}', errs)
+    return not errs, '; '.join(errs + out)
+
+
+QF_TEXT = {'it': 'AL QUARTO DI FINALE', 'en': 'REACHED QUARTER-FINAL', 'fr': 'QUALIFIE QUARTS DE FINALE',
+           'de': 'IM VIERTELFINALE'}            # (the game's -102: a club out in the round of the last 8)
+OUT_TEXT = {'it': 'SCON ALLA FASE ', 'en': 'KNOCKED OUT IN ROUND ', 'fr': 'ELIMINE AU NIVEAU ', 'de': 'AUSGESCH. IN RUNDE '}
+
+
+@probe.red_twin(env={'MRECBYE_NONFIX_TWIN': '1'}, why="fixture: mrecbye without its round-number hook (MRECBYE_NONFIX): "
+                "ALTAMURA beaten in its first match (round 2 of 17 clubs, 15 byes) reads round 1 again, the halving from N = 17",
+                expect=r"round 2: cup line")
+@scenario
+def record_bye_cup_ita():
+    """4.3 (MC 26/11, the right round in a cup with byes): COPPA ITALIA SERIE C (17 clubs: round 1 one tie, 15 byes;
+    the first season's real draw), an ALTAMURA career (a bye; round 2 at home v GUBBIO, round 3 away at SPEZIA), forced
+    (SIMDRAW_HOME: W8485_FILL 0x01 = the away side 1-0, 0x10 = the home side): fill 01, after its first match - lost in
+    round 2 -: the record reads the exe's KNOCKED OUT IN ROUND 2 (mb_n: the halving from the bracket, 32; 4.2: ROUND 1,
+    logged); fill 10, after its second match - round 2 won, round 3 (the last 8) lost -: REACHED QUARTER-FINAL. The
+    result screens' home / away checked (the forcing's premise)."""
+    exe, old = _recbye_exe(nonfix=bool(os.environ.get('MRECBYE_NONFIX_TWIN'))), _recbye_exe(True)
+    os.environ.setdefault('CAREER_TICK', '0x1234')
+    errs, out = [], []
+    team = ['EUROPA', 'ITALIA', 'SERIE C GIRONE C', 'ALTAMURA']
+    for fill, nth, want, ha_want in (('01', 1, OUT_TEXT[UI] + '2', [('ALTAMURA', 'GUBBIO')]),
+                                     ('10', 2, QF_TEXT[UI], [('ALTAMURA', 'GUBBIO'), ('SPEZIA', 'ALTAMURA')])):
+        rnd = 2 if fill == '01' else 3
+        t, ha = _recbye_case(f'rbi_{fill}', exe, team, fill, after=True, cup='COPPA ITALIA SERIE C', nth=nth, then='GIRONE')
+        t0, _ = _recbye_case(f'rbi_{fill}_old', old, team, fill, after=True, cup='COPPA ITALIA SERIE C', nth=nth, then='GIRONE')
+        line, line0 = _recbye_line(t, 'COPPA'), _recbye_line(t0, 'COPPA')
+        has = [ha] if ha and isinstance(ha[0], str) else list(ha or [])
+        check([tuple(x) for x in has] == ha_want, f'fill {fill}: result screens {has} (want {ha_want}: the forcing\'s '
+              f'venues)', errs)
+        check(bool(line) and len(line) == 2 and line[1] == want, f'round {rnd}: cup line {line} (want {want!r})', errs)
+        out.append(f'round {rnd} lost: {line} (4.2: {line0}; result screens {has})')
+    return not errs, '; '.join(errs + out)
+
+
+@probe.red_twin(env={'NCADV_NOKEEPL_TWIN': '1'}, why="fixture: lib97's nc_adv overwrites round 1's losers again "
+                "(NCADV_NOKEEPL): PETONE, out in round 1, is no longer in the cup's list - its record has no cup line, "
+                "as 4.2", expect=r"PETONE fill 01: cup line")
+@scenario
+def record_bye_cup_r1():
+    """4.3 mrecbye, the other clubs: PETONE (CENTRAL LEAGUE, a Chatham Cup round-1 tie, no bye) after its round-1
+    match, forced (SIMDRAW_HOME builds: W8485_FILL 0x01 - the away side 1-0 -, then 0x10 - the home side; PETONE at
+    home): once still in (= the 4.2 build's line), once knocked out in round 1 (the exe's text; lib97 nc_adv keeps round
+    1's losers in the list - 4.2 overwrote them, its line logged); and a PETROCUB career (Moldova: CUPA MOLDOVEI, a
+    cup with no byes; San Marino's TRE FIORI was off the EUROPA list's first page) - the whole record at the first career
+    menu equals the 4.2 build's, text for text."""
+    exe, old = _recbye_exe(nokeepl=bool(os.environ.get('NCADV_NOKEEPL_TWIN'))), _recbye_exe(True)
+    os.environ.setdefault('CAREER_TICK', '0x1234')
+    errs, out = [], []
+    pet = ['OCEANIA', 'NUOVA ZELANDA', 'CENTRAL LGE|CENTRAL LEAGUE', 'PETONE']
+    lines = []
+    for fill in ('01', '10'):
+        t, ha = _recbye_case(f'rbr_{fill}', exe, pet, fill, after=True)
+        t0, _ = _recbye_case(f'rbr_{fill}_old', old, pet, fill, after=True)
+        line, line0 = _recbye_line(t), _recbye_line(t0)
+        want = OUT_TEXT[UI] + '1' if fill == '01' else (line0[1] if line0 else None)   # (01: NAPIER CITY wins at
+        check(bool(line) and len(line) == 2 and line[1] == want,                       # PETONE; 10: still in, = 4.2)
+              f'PETONE fill {fill}: cup line {line} (want {want!r}; the 4.2 build\'s {line0})', errs)
+        lines.append(line)
+        out.append(f'PETONE fill {fill}: {line} (4.2: {line0}; result screen {ha})')
+    check(sum(bool(ln) and ln[1] == OUT_TEXT[UI] + '1' for ln in lines) == 1, f'PETONE not out in round 1 once: {lines}',
+          errs)
+    mda = ['EUROPA', 'MOLDAVIA', 'PETROCUB']            # (one division: the selector goes straight to the clubs)
+    t, _ = _recbye_case('rbr_mda', exe, mda)
+    t0, _ = _recbye_case('rbr_mda_old', old, mda)
+    check(isinstance(t, list) and 'PETROCUB' in t and any(x.startswith('(') for x in t), f'PETROCUB: no record ({t})',
+          errs)                                         # (the record screen: the club and '(country)')
+    check(isinstance(t, list) and t == t0, f'PETROCUB record {t} != the 4.2 build\'s {t0}', errs)
+    out.append(f'PETROCUB record = 4.2\'s ({len(t) if isinstance(t, list) else t} texts)')
+    return not errs, '; '.join(errs + out)
 @scenario
 def season_world0():
     """4.2 (MC 15/11, Motore): a 1996-97 SEASON after a World 2026-27 career (RADOMIAK RADOM) is world 0 at its start

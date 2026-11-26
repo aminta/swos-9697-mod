@@ -1245,8 +1245,25 @@ def patch_exe(src, dst, remap, lang='it'):
         gn, gleft = gplay.bound_check(p)         # GP3 band, gplay.c's GP_SCDONE -> gplay3.c's sc_done), every slot bound in its room
         print(f'exe: gplay bound dwords: {gn} slots bound (GP_CT -> gplay.c obj3+{GP3_AT:#x}..{GP3_END:#x}, {gleft} B left; GP_SCDONE -> sc_done)')
         f0, f1 = OBJ1FREE                        # (MC 16/11: the pages gplay.c left, free IN PLACE - obj1 not shifted)
+        import mrecbye                           # 4.3 (Enzo 25/11): REGISTRO GESTIONE's TO BE PLAYED for a bye club
+        sw = __import__('swreg')                 # (MC 26/11: swreg.OBJ1FREE_USE walked - each sub-band zero before its owner
+        own = {'MRECBYE': lambda a, b: a if os.environ.get('MRECBYE_NOHOOK') else    # links, then exactly its owner's
+               mrecbye.patch(p, a, lang, lib97.LABELS['bye_find'])}                  # bytes; past the last all zero)
+        assert [n for n, _, _ in sw.OBJ1FREE_USE] == list(own), ('OBJ1FREE_USE: an owner without its module', own)
+        for name, o, ln in sw.OBJ1FREE_USE:
+            a0 = f0 + o
+            assert not any(p.get(1, a0, ln)), f'OBJ1FREE {name}: not free before its owner'
+            a1 = own[name](a0, a0 + ln)
+            assert a1 + 256 <= a0 + ln, (f'OBJ1FREE {name}: < 256 B left', hex(a1 - a0))   # (MC 26/11: >= 256)
+            assert not any(p.get(1, a1, a0 + ln - a1)), f'OBJ1FREE {name}: bytes past its owner\'s end'
+            print(f'exe: OBJ1FREE {name} obj1+{a0:#x}: {a1 - a0} B of {ln} ({a0 + ln - a1} B left)')
+        f0 += sw.OBJ1FREE_USE[-1][1] + sw.OBJ1FREE_USE[-1][2]   # (the rest of the band: free in place)
         assert not any(p.get(1, f0, f1 - f0)), ('OBJ1FREE: not free', hex(f0), hex(f1))
         print(f'exe: OBJ1FREE obj1+{f0:#x}..{f1:#x}: {f1 - f0} B free in place ({(f1 - f0) // 0x1000} pages, swreg.OBJ1FREE_PAGES)')
+    else:                                        # (MC 26/11: mrecbye only in gp_on builds - every release build holds
+        bc = mkseason.bye_cups()                 #  World 2026-27's knockout ties = gp_on; test builds without gplay keep
+        print(f'exe: mrecbye not linked (no gplay pages, no OBJ1FREE): the record as 4.2'   # 4.2's record)
+              + (f' - {len(bc)} cup(s) with byes in this test build' if bc else ''))
     __import__('gphooks').check(p)               # 4.2: every gplay hook site still leads to what gphooks.link wired
     if __import__('frnd').on():
         __import__('frnd').check(p)              # 4.2 friendlies: the season hook, GP_PSTEP / GP_PLEG, fi_gate's dword

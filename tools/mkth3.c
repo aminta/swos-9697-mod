@@ -1724,6 +1724,88 @@ __asm__(".globl mkt_xwr_s\nmkt_xwr_s:\n\tcall MKT_XWR_PREV\n\tpushfl\n\tpushal\n
 __asm__(".globl mkt_rm_s\nmkt_rm_s:\n\tpushfl\n\tpushal\n\tpushl $1\n\tcall mkt_sale_site\n\taddl $4, %esp\n\tpopal\n"
         "\tpopfl\n\tjmp MKT_RM_PREV\n");
 
+/* ---- item (1) 7a, the moves budget (MC 26/11, translist-43-study.md §9) ---------------------------------------------
+   The game rations the human's deals per season (cseg_8D839: (352 - entries - 16 x (7 - jobs)) / (20 - season), half
+   for purchases, half for sales) because each deal appends the CPU club's changed slot to careerForeignMarketPlayers
+   (352 x 42 B, saved in the .CAR). With the market on, a market club's squad comes from SmWorld (H3-file after
+   cseg_243BD, the sweeps), so:
+   - (a) mkt_acpp_b / mkt_acpp_s = AddCareerPoolPlayer's deal-tail calls (cseg_56615: the seller's invented player;
+     cseg_56129: our player at the buyer). D0 a market club that is not the human's (SMW5's club map, mkt_club_any):
+     no entry - every reader of one (cseg_243BD then H3-file, cseg_5353F / cseg_8C64C onto the team cache, xl_sold's
+     last-entry drop) only writes its bytes back over a slot the market already holds. The sale's entry stays when our
+     record carries cards / injuries (+27): H3 keeps the game's +27 only from a slot that holds the same player, and
+     the shipped records' +27 is 0 (the twin). The skip does everything else AddCareerPoolPlayer does to the game's
+     state (pseudo registers D0 / D7 / A0 / A1 / A6, lastLoadedExtNumber 255), not the entry nor its two counters.
+     Anything else (market off, a club outside the map, the human's) -> the previous target unchanged.
+   - (b) mkt_pl_s / mkt_sl_s = cseg_53EF9 / cseg_53F13 (purchases / sales left). Every caller acts for the HUMAN's club
+     (BuyPlayerMenu, cseg_547AC from RemovePlayerFromTeam, cseg_55F53 OffersCommon, cseg_584D7 PlayerOffersOnSelect12,
+     cseg_5A90B / cseg_5AB36 the weekly offers to / from you): the counters are the human's own deals (the two tails'
+     `add`), CPU clubs never pass through them. MC 26/11: the player's own 6 + 6 limit is Davide's call -> mkt_unration
+     0 (the default): the original body everywhere. mkt_unration 1 (Davide's yes, a one-byte flip) with the market on
+     and GAMEPLAY not ORIGINALE -> D2 = the room left, min(99, 352 - 16 x (7 - jobs) - entries); the guard: never past
+     the room the job changes keep (each deal appends at most one entry; 0 -> the game's own refusals). Otherwise (c):
+     the original body (MKT_PL_BODY / MKT_SL_BODY after the replaced `mov ax, X`). ax and ZF as the original leaves
+     them (ax = the deals made, ZF = D2 is 0). */
+extern volatile uint16_t MKT_NFM2;      /* (numForeignMarketPlayers2: the entries) */
+extern volatile uint16_t MKT_NEWN;      /* (dseg_D6E04: this season's entries - the skip leaves it, as the entry) */
+extern volatile uint16_t MKT_JOBS;      /* (dseg_D6E00: the job changes, 0 .. 7) */
+extern volatile uint8_t MKT_LLEXT;      /* (lastLoadedExtNumber) */
+extern uint8_t MKT_CFMP[];              /* (careerForeignMarketPlayers) */
+extern volatile uint16_t MKT_D2;        /* (the game's pseudo register D2: the counters' result) */
+extern volatile uint16_t MKT_PLX, MKT_SLX, MKT_PLY, MKT_SLY;   /* (dseg_D6E08 / D6E0A the rations, D6E0C / D6E0E made) */
+#ifdef MKT_GM
+extern volatile uint16_t MKT_GMW;       /* (gameplay.py's GM_W: 1 = ORIGINALE) */
+#endif
+#define MKT_CFMP_N  352u
+void MKT_ACPPB_PREV(void);
+void MKT_ACPPS_PREV(void);
+void MKT_PL_BODY(void);
+void MKT_SL_BODY(void);
+
+int mkt_acpp_skip(uint32_t sale)
+{
+    const MktCtx *x = mkt_ctx;
+    uint32_t d0 = MKT_REGS[0] & 0xFFFF, c, a;
+    uint8_t t2[2] = { (uint8_t)d0, (uint8_t)(d0 >> 8) };
+    if (!x || (sale && ((const uint8_t *)(uintptr_t)MKT_REGS[8])[76 + 27]))
+        return 0;
+    if (!(c = mkt_club_any(t2)) || c == x->w.human || c == x->w.human2)
+        return 0;
+    a = MKT_NFM2 * 42u;                 /* (AddCareerPoolPlayer's own steps on the game's state, its entry left out) */
+    MKT_REGS[7] = a;
+    MKT_REGS[14] = (uint32_t)(uintptr_t)MKT_CFMP + (a & 0xFFFF);
+    MKT_REGS[9] = MKT_REGS[14] + 42;
+    MKT_REGS[8] += 76 + 38;
+    MKT_REGS[0] |= 0xFFFF;
+    MKT_LLEXT = 255;
+    return 1;
+}
+
+__attribute__((section(".data"))) uint8_t mkt_unration = 0;   /* (MC 26/11: 0 until Davide rules on the player's limit) */
+
+int mkt_left(void)                      /* 1: D2 = the room left (no ration); 0: the original */
+{
+    uint32_t j = MKT_JOBS, room, n = MKT_NFM2;
+    if (!mkt_ctx || !mkt_unration)
+        return 0;
+#ifdef MKT_GM
+    if (MKT_GMW == 1)
+        return 0;
+#endif
+    room = MKT_CFMP_N - 16u * (7u - (j > 7 ? 7 : j));
+    MKT_D2 = (uint16_t)(n >= room ? 0 : room - n > 99 ? 99 : room - n);
+    return 1;
+}
+
+__asm__(".globl mkt_acpp_b\nmkt_acpp_b:\n\tpushal\n\tpushl $0\n\tcall mkt_acpp_skip\n\taddl $4, %esp\n\ttestl %eax, %eax\n"
+        "\tpopal\n\tjz MKT_ACPPB_PREV\n\tret\n");
+__asm__(".globl mkt_acpp_s\nmkt_acpp_s:\n\tpushal\n\tpushl $1\n\tcall mkt_acpp_skip\n\taddl $4, %esp\n\ttestl %eax, %eax\n"
+        "\tpopal\n\tjz MKT_ACPPS_PREV\n\tret\n");
+__asm__(".globl mkt_pl_s\nmkt_pl_s:\n\tpushal\n\tcall mkt_left\n\ttestl %eax, %eax\n\tpopal\n\tjz 1f\n"
+        "\tmovw MKT_PLY, %ax\n\tcmpw $0, MKT_D2\n\tret\n1:\tmovw MKT_PLX, %ax\n\tjmp MKT_PL_BODY\n");
+__asm__(".globl mkt_sl_s\nmkt_sl_s:\n\tpushal\n\tcall mkt_left\n\ttestl %eax, %eax\n\tpopal\n\tjz 1f\n"
+        "\tmovw MKT_SLY, %ax\n\tcmpw $0, MKT_D2\n\tret\n1:\tmovw MKT_SLX, %ax\n\tjmp MKT_SL_BODY\n");
+
 /* the age on screen, F1 (backlog-43 row 22, Davide 23/11 option B): the market rows - cseg_54116, one call per row,
    A6 + 4Ch its record (A6 != 0 there), A4 the club's name or 0 (no club column: VIS. SQUADRA's own club).
    1. mkt_age_nf = namefit's market site (cseg_54116's `call ExtractSurname` -> nf_mk, chained: MKT_NF_PREV): with an

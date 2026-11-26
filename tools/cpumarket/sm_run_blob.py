@@ -138,7 +138,12 @@ MKT_SWEEP_EXT = {'MKT_SELP': 0xF900, 'MKT_NSEL': 0xF904, 'MKT_CURN': 0xF906, 'MK
                  'MKT_XWR_PREV': 0xF450, 'MKT_XTEAM': 0x10AA2,
                  'MKT_NF_PREV': 0xF460, 'MKT_PX_PREV': 0xF480,
                  'MKT_DRAWITEM': 0xF4A0, 'MKT_PMINIT': 0xF4B0, 'MKT_SADC': 0xF4C0, 'MKT_DRAWMENU': 0xF4D0,
-                 'MKT_CURMENU': 0x11000}  # (the age on screen: namefit's nf_mk, cseg_247C8 stand-ins)   # (the job's XTRA block: xl_read's
+                 'MKT_CURMENU': 0x11000,
+                 # (item 1 / 7a's game symbols: the moves counters + AddCareerPoolPlayer, test_mktmoves' stand-ins)
+                 'MKT_NFM2': 0xF4E0, 'MKT_NEWN': 0xF4E2, 'MKT_JOBS': 0xF4E4, 'MKT_LLEXT': 0xF4E6, 'MKT_PLX': 0xF4E8,
+                 'MKT_SLX': 0xF4EA, 'MKT_PLY': 0xF4EC, 'MKT_SLY': 0xF4EE, 'MKT_GMW': 0xF4F0, 'MKT_D2': 0xF3C8,
+                 'MKT_ACPPB_PREV': 0x13000, 'MKT_ACPPS_PREV': 0x13000, 'MKT_PL_BODY': 0x13200,
+                 'MKT_SL_BODY': 0x13240, 'MKT_CFMP': 0x14000}  # (the age on screen: namefit's nf_mk, cseg_247C8 stand-ins)   # (the job's XTRA block: xl_read's
                                                 # stand-in, xtra's xblock 14 x 38 B and xcount, past the XTRA cache)
                                                 # past the image, zero memory = no cached block)
                                                 # (the deal's direction, MC 21/11: the two deals + offerAmount / 17A6CE)

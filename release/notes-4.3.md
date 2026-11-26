@@ -49,6 +49,14 @@
          Q5 = B (Davide 22/11 "1B"): real dates, no clip - windows open across the career's season roll, a country's
          own season end allowed mid-window (MC's C6 ruling); open groups at once 53 on 403c20 (cap 64, MC 22/11);
          one season end per country per career season asserted (oracle check_ends, red twin)
+     [~] item 1 / 7a (MC 26/11): deals with a market club write no entry in the game's list of CPU squad changes
+         (careerForeignMarketPlayers; a sale of a player with cards / injuries still does: +27 kept) - nothing the
+         player sees, no text. The player's own per-season limit (6 purchases + 6 sales; every caller of cseg_53EF9 /
+         cseg_53F13 acts for the human's club) and the weekly offers' cut-off stay as the original: mkt_unration 0.
+         PENDING Davide (via Regia): lift the player's limit + the offers' cut-off with the market on? Yes = flip
+         mkt_unration to 1, then a README + notes line, in one sha. No = the dormant stub (mkt_left, mkt_pl_s /
+         mkt_sl_s) and the byte come OUT before the 4.3 rc: no dead switch ships (MC 26/11). Host twins
+         test_mktmoves; DOSBox 8+8 / 5 / 5 after 43-mktx
      [ ] 1996-97 ages from benefactor_r's table (OpenSWOS Career+ fork; measure only, internal/ages9697): credit in
          README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it -->
 ## English

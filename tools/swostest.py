@@ -42939,6 +42939,61 @@ def mkt_rel_buy():
     return not errs, '; '.join(errs + info)
 
 
+@scenario
+def mkt_offer_rate():
+    """4.3 item (1) 7a (MC 26/11): the weekly offers (cseg_5A90B / cseg_5AB36 - CPU bids for your players, players offered
+    to you) gate on the moves counters cseg_53F13 / cseg_53EF9, which return 99 with the CPU market on. A measurement,
+    not a pass/fail on the rate: a new World 2026-27 career (MKT_TEAM) with MERCATO CPU = MKT_RATE_PROFILE (0 REALISTICO,
+    default; 2 DISATTIVATO = the original game's gate), no deal made, MKT_RATE_WEEKS (default 30) calendar weeks played;
+    at every step numOffers' rises are counted (offers made) and the calendar cursor's distinct values (calendar entries, the same calendar on and off). PASS =
+    the weeks played; the message gives offers / week. MKT_BUILD = a market release SWOS dir (IT only)."""
+    x = it_only('mkt_offer_rate')
+    if x:
+        return x
+    if not os.environ.get('MKT_BUILD'):
+        return True, 'SKIP: MKT_BUILD (a market release SWOS dir) not set'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkthook
+    from lepatch import LEPatch
+    p = LEPatch(os.path.join(ROOT, 'orig', 'ITALIAN.EXE'))
+    d1 = bytes(p.le.obj_bytes(1))
+    mv = mkthook.moves_sites(p)
+    made = mv['Y'][0]                               # (cseg_8D839: timeToNegotiate 6; numOffers 0; dseg_D6E0C 0)
+    m = [x for x in re.finditer(rb'\x66\xc7\x05.{4}\x06\x00\x66\xc7\x05(.{4})\x00\x00\x66\xc7\x05' +
+                                re.escape(struct.pack('<I', made)) + rb'\x00\x00', d1, re.S)]
+    if len(m) != 1:
+        return False, f'numOffers: {len(m)} matches in cseg_8D839'
+    nof = struct.unpack('<I', m[0].group(1))[0]
+    prof, weeks = int(os.environ.get('MKT_RATE_PROFILE', '0')), int(os.environ.get('MKT_RATE_WEEKS', '30'))
+    errs, info = [], []
+    b = mkt_build()
+    st = {'last': None, 'offers': 0, 'cal': set(), 'max': 0, 'gate': [99, 99]}
+
+    def stop(s, scr):
+        r = s.result
+        n = struct.unpack('<H', bytes(r.obj2(nof, 2)))[0]
+        if st['last'] is not None and n > st['last']:
+            st['offers'] += n - st['last']
+        st['last'], st['max'] = n, max(st['max'], n)
+        st['cal'].add(struct.unpack('<H', bytes(r.obj2(CAL_CUR_AT, 2)))[0])
+        for k in (0, 1):                            # (the original counters' margin: ration - made, purchases / sales)
+            w2 = lambda o: struct.unpack('<h', bytes(r.obj2(o, 2)))[0]
+            st['gate'][k] = min(st['gate'][k], w2(mv['X'][k]) - w2(mv['Y'][k]))
+        return (len(st['cal']) > weeks and scr.find('TRASFERIMENTI', exact=True) is not None) or season_over(scr)
+
+    def started(s):
+        ok, msg = advance(s, lambda scr: stop(s, scr), 3000)
+        check(ok, f'the weeks: {msg}', errs)
+
+    mkt_career('mkt_offer_rate', b, mkt_files(b), prof, None, errs, info, timeout=5400, started=started)
+    w = max(len(st['cal']) - 1, 1)
+    info.insert(0, f'profile {prof}: {st["offers"]} offers in {w} calendar entries = {st["offers"] / w:.3f} / entry '
+                   f'(numOffers max {st["max"]}); the original gate\'s least margin (ration - made): purchases '
+                   f'{st["gate"][0]}, sales {st["gate"][1]} (>= 2: it would have let every week\'s offers through)')
+    check(weeks >= 999 or w >= weeks // 2, f'only {w} calendar entries played', errs)
+    return not errs, '; '.join(errs + info)
+
+
 MKT_XENT, MKT_XNC = 4 + 14 * 38, 4             # (xtra.py's xcache: NC 4 entries of dw team, db players, db valid, 14 x 38 B)
 
 

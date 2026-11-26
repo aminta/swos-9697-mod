@@ -6515,6 +6515,17 @@ def edteam_right():
 
 
 
+def stars_build():
+    """The stars_editor scenarios' own build when STARS_BUILD is unset (Shaved 26/11): the release recipe's packs (the three
+    fixed packs + Europe 1984-85 + world5tm-h2's files, as mkfixtures.sh) with STARS=1 - the main menu's world switch
+    (set_world) and the run base's CUSTOMS.EDT (the release's, md5 38e18dd0) are there, so it passes without STARS_BUILD."""
+    eu = sorted(glob.glob(os.path.join(ROOT, 'packs', 'europe-1984-85', '*', '')))
+    w = os.path.join(MAIN, 'internal', 'world2526', 'world5tm-h2')
+    wf = [os.path.join(w, ln.split()[0].lower()) for ln in open(w + '.txt') if ' file ' in ln]
+    packs = ['ddr-1988-89', 'italia-1947-48', 'world-cup-1934'] + [e.rstrip('/') for e in eu] + wf
+    return build('stars', env={'STARS': '1', 'SEASON_PACKS': ','.join(packs)})
+
+
 @scenario
 def stars_editor():
     """4.3 custom-team STARS editor (stars.py, backlog-43, Gianfranco / Davide 19/11) on STARS_BUILD (else a harness
@@ -6537,7 +6548,7 @@ def stars_editor():
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import gkskill
     import stars
-    b = ui_dir(os.environ.get('STARS_BUILD')) or build('stars', env={'STARS': '1'})
+    b = ui_dir(os.environ.get('STARS_BUILD')) or stars_build()
     extra, timer = {}, False
     if os.environ.get('SWOSPP_BUILD'):                # (SWOS++ 1.9.2.2, English only: SWOSPP_BUILD's ITALIAN.EXE = the
         if UI != 'en':                                #  STARS English exe; as edit_custom_teams)
@@ -6786,7 +6797,8 @@ def stars_editor():
         return False, '; '.join(errs + notes)
     keep = os.path.join(WORK, 'saves', f'STARS_CUSTOMS_{UI}.EDT')
     shutil.copy(path, keep)
-    od = open(os.path.join(b, 'CUSTOMS.EDT'), 'rb').read()      # (the build's own list: the team before the edits)
+    bf = os.path.join(b, 'CUSTOMS.EDT')                         # (the build's own list: the team before the edits; a harness build
+    od = open(bf if os.path.exists(bf) else os.path.join(setup(), 'CUSTOMS.EDT'), 'rb').read()   # ships none: the run's base copy = the release's)
     orig = next(od[2 + i * 684:2 + (i + 1) * 684] for i in range((len(od) - 2) // 684)
                 if od[2 + i * 684 + 5:2 + i * 684 + 22].split(b'\0')[0] == team.encode())
     ok_, msg = stars_friendly(b, keep, team, final, orig, k, extra, timer)
@@ -6875,7 +6887,7 @@ def stars_longname():
     differ: the letters under / around the stars)."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import stars
-    b = ui_dir(os.environ.get('STARS_BUILD')) or build('stars', env={'STARS': '1'})
+    b = ui_dir(os.environ.get('STARS_BUILD')) or stars_build()
     errs, notes = [], []
     longs = [b'EVARISTO BECCALOSSI', b'KARL-HEINZ RUMMENIGGE', b'ALESSANDRO ALTOBELLI', b'ABCDEFGHIJKLMNOPQRSTUV']
     prices, seen = [], set()

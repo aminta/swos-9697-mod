@@ -864,10 +864,22 @@ def check_pages(p):
     of the 4.2 release itself): tools/obj4check.py rule (a) checks the whole object for their owners"""
     import modver
     import swreg
+    import obj4check
     if not on() or modver.is_test():
         return
     hi = p.hi.get(4, 0)
     assert hi > swreg.MKTAGE_AT, ('mkthook: market linked, obj4\'s last linked byte below MKTAGE', hex(hi))
+    # (26/11, the market linked in every build: a page whose bands are all RELEASE_ON ones switched off here - STARS
+    #  above MKTAGE in a scenario build - is not a release's: the release recipe links them, relon.py refuses a release
+    #  dir without one. Any other empty page below the last linked byte still asserts)
+    off = {modver.RELEASE_ON_BAND[v] for v in getattr(modver, 'RELEASE_ON', ()) if os.environ.get(v, '') in ('', '0')}
+    bl = obj4check.bands()
     for page in range(swreg.MKTHOOK_AT // 0x1000, -(-hi // 0x1000)):
-        assert any(p.get(4, page * 0x1000, 0x1000)), \
-            f'mkthook: obj4 page {page + 1} empty below the last linked byte obj4+{hi:#x} in a release (MC 13/11 + 20/11)'
+        if any(p.get(4, page * 0x1000, 0x1000)):
+            continue
+        cov = [n for n, a, e in bl if a < (page + 1) * 0x1000 and e > page * 0x1000]
+        if cov and all(n in off for n in cov):
+            print(f'exe: obj4 page {page + 1} empty: only {", ".join(cov)} (RELEASE_ON, off in this build - not a release)')
+            continue
+        raise AssertionError(f'mkthook: obj4 page {page + 1} empty below the last linked byte obj4+{hi:#x} in a release '
+                             f'(MC 13/11 + 20/11)')

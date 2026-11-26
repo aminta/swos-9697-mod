@@ -1584,9 +1584,7 @@ def patch(p, at, area, lang, pack_dirs, bss, bss_len, world=None, obj=1):
         p.put(1, site, b'\xE8' + struct.pack('<i', lab['zn_col'] - (site + 5)) + b'\x90')
     else:                                                 # (4.3 COS4: obj1 -> obj4, a self-relative fixup)
         p.put(1, site, b'\xE8' + bytes(4) + b'\x90')
-        p.add_rel(1, site + 1, obj, lab['zn_col'])
-        if obj == 4:                                      # (COS4 linked after the unlinked MKT reservations: obj4check's
-            __import__('tempmark').temp_marker('MKT')     #  TEMP-MKT allowance, MC 22/11 - a release / RC build refuses it)
+        p.add_rel(1, site + 1, obj, lab['zn_col'])       # (COS4: after the market's bands, linked since 26/11)
     print(f'exe: zone colours: {len(rows)} league tables (DATA\\ZON{lang.upper()}*.DAT), code obj{obj}+{at:#x} ({len(code)} B), '
           f'{"after lp36 lp_col" if lp else "alone"}')
     return at + len(code)

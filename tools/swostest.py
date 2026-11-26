@@ -19000,9 +19000,8 @@ def nz_scorers_poule():
     if not os.path.isdir(src):
         return True, f'SKIP: private data {src} missing'
     order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
-    env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'GPLAY_FORCE': '1',
-           'FRVIEW_NOHOOK': '1'}                # (frview asserts vc5's FV_GO, absent in GPLAY_FORCE test builds: unrelated)
-    exe = build('nz_scorers_poule', env=env)
+    env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'GPLAY_FORCE': '1'}
+    exe = build('nz_scorers_poule', env=env)            # (frview skips itself here: no vc5 FV_GO in this test build)
     twin = build('nz_scorers_poule_twin', env=dict(env, NZSCORERS_NONFIX='1'))
     car = os.environ.get('NZSC_POULE_CAR')
     if not car:

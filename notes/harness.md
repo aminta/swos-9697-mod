@@ -753,6 +753,7 @@ table row, which the build must REFUSE (trrb.check: the table is exactly trrb.AP
   the squad screen's byte; a poked partial-mask row), test_trrb_badrow (the refusal), test_trrb_structural (the four
   calls, the band's 256 B floor; with the OFF exe: obj1 equal but 16 bytes). Default exe: the HTW fixture (SKIP
   until mkfixtures rebuilds it from a tree with trrb).
+- DOSBox smoke check `trrb_match` (27/11; remote_run.sh, ~2 min; result file internal/swostest/outcome-gate/43trrb/): the exact D4 proof is the host test; the scenario only shows the traits program boots and kicks off with a forced RB line-up (both teams' ten outfield places poked to file position RB, read back in the match at team + 61 i + 0x2E; skills at +0x45..+0x4B), the GP_RUOLI poke is kept through the kick-off, every skill 0..7. It asserts NO exact / directional skill check: the kick-off randomness is not pinned (the same build + seed twice gave other skills, notes/4.2-trrb.md 'Direction of the effect').
 - In a DOSBox scenario: switch the traits on as above (GM_RUOLI_SI=1 or poke GP_RUOLI), field an RB in slot 5 (shirt 6)
   of a human team; the player's byte +4Dh in the team record (the squad screen's price) and his 7 skills in the game
   player header (+45h) are what the host test reads. `syms['trrb']`: `trrb_band` (state 8 B, the rows), `trrb_tf` (the slot's family: eax = slot, edi -> team), `FAM.<t>` (TRRB_FAM, the build's oracle of the 18 tactics), the hooks, `S.*`

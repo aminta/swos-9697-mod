@@ -576,11 +576,10 @@ kt_okx:                                 ; al = a shirt: CF = 1 if it clashes wit
     mov dl, [KT_REF]
     call kt_cl
     jc .r
-    cmp al, cl
-    jne .ok
+    cmp al, cl                          ; (CF = 1 if equal: clc leaves ZF, one shared ret)
+    clc
+    jne .r
     stc
-    ret
-.ok: clc
 .r: ret
 
 kt_okt:                                 ; al vs the shirt / stripes of the TeamGame at edi

@@ -26,13 +26,14 @@ class _P:
 
 
 def _run(p):
-    old = swe.MARKET
+    old, old_on = swe.MARKET, mkthook.on
     swe.MARKET = True
-    env = {k: os.environ.pop(k) for k in list(os.environ) if k.endswith('_FORCE')}
+    mkthook.on = lambda: True                               # (cb31b1c: on() also needs World 2026-27 in the build's packs;
+    env = {k: os.environ.pop(k) for k in list(os.environ) if k.endswith('_FORCE')}   # this stub IS such a market build)
     try:
         mkthook.check_pages(p)
     finally:
-        swe.MARKET = old
+        swe.MARKET, mkthook.on = old, old_on
         os.environ.update(env)
 
 

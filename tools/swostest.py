@@ -14862,8 +14862,8 @@ def takers_syms(b):
     or (None, 'SKIP: ...') when the build is unset or a (B) / (C) label (TK_NEW) is not in it."""
     if not b or not os.path.isdir(b):
         return None, 'SKIP: TAKERS_BUILD not set'
-    p = next((x for x in (os.path.join(b, os.path.splitext(n)[0] + '.syms.json') for n in (UI_ORIG, 'ITALIAN.EXE'))
-              if os.path.isfile(x)), None)
+    p = next((x for x in (os.path.join(b, d, os.path.splitext(n)[0] + '.syms.json') for n in (UI_ORIG, 'ITALIAN.EXE')
+                           for d in ('', 'SWOS')) if os.path.isfile(x)), None)    # (a release dir or its SWOS dir)
     lab = json.load(open(p)).get('takers', {}) if p else {}
     miss = [n for n in TK_NEW if n not in lab]
     return (None, f'SKIP: {miss[0]} not built') if miss else ({n: v[1] for n, v in lab.items() if n.isupper()}, None)

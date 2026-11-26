@@ -1,0 +1,1788 @@
+{
+ "alb": [
+  {
+   "id": "6377season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6377firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2026-08-31T00:00:00"
+  },
+  {
+   "id": "6377secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-01T00:00:00",
+   "endDate": "2027-02-01T00:00:00"
+  }
+ ],
+ "alg": [
+  {
+   "id": "6044season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-08-15T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6044firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2026-08-31T00:00:00"
+  },
+  {
+   "id": "6044secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-01T00:00:00",
+   "endDate": "2027-02-01T00:00:00"
+  }
+ ],
+ "and": [
+  {
+   "id": "6327season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-10T00:00:00"
+  },
+  {
+   "id": "6327firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-12T00:00:00",
+   "endDate": "2026-09-01T00:00:00"
+  },
+  {
+   "id": "6327secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-05T00:00:00",
+   "endDate": "2027-02-03T00:00:00"
+  }
+ ],
+ "arg": [
+  {
+   "id": "6134season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-19T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6134firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-14T00:00:00",
+   "endDate": "2026-03-10T00:00:00"
+  },
+  {
+   "id": "6134secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-09T00:00:00",
+   "endDate": "2026-09-02T00:00:00"
+  }
+ ],
+ "arm": [
+  {
+   "id": "6114season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-20T00:00:00"
+  },
+  {
+   "id": "6114firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-21T00:00:00",
+   "endDate": "2026-09-12T00:00:00"
+  },
+  {
+   "id": "6114secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-02-01T00:00:00",
+   "endDate": "2027-02-28T00:00:00"
+  }
+ ],
+ "aus": [
+  {
+   "id": "6560season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-10-06T00:00:00",
+   "endDate": "2027-10-05T00:00:00"
+  },
+  {
+   "id": "6560firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-24T00:00:00",
+   "endDate": "2026-09-15T00:00:00"
+  },
+  {
+   "id": "6560secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-12T00:00:00",
+   "endDate": "2027-02-08T00:00:00"
+  }
+ ],
+ "aut": [
+  {
+   "id": "6323season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6323firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-23T00:00:00",
+   "endDate": "2026-09-03T00:00:00"
+  },
+  {
+   "id": "6323secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-03T00:00:00",
+   "endDate": "2027-02-08T00:00:00"
+  }
+ ],
+ "aze": [
+  {
+   "id": "6452season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6452firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-19T00:00:00",
+   "endDate": "2026-09-10T00:00:00"
+  },
+  {
+   "id": "6452secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-14T00:00:00",
+   "endDate": "2027-02-10T00:00:00"
+  }
+ ],
+ "bel": [
+  {
+   "id": "6310season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6310firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-17T00:00:00",
+   "endDate": "2026-09-03T00:00:00"
+  },
+  {
+   "id": "6310secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-02T00:00:00",
+   "endDate": "2027-02-03T00:00:00"
+  }
+ ],
+ "bih": [
+  {
+   "id": "6412season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6412firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-13T00:00:00",
+   "endDate": "2026-09-04T00:00:00"
+  },
+  {
+   "id": "6412secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-09T00:00:00",
+   "endDate": "2027-02-05T00:00:00"
+  }
+ ],
+ "blr": [
+  {
+   "id": "6279season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-12T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6279firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-12T00:00:00",
+   "endDate": "2026-03-19T00:00:00"
+  },
+  {
+   "id": "6279secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-29T00:00:00",
+   "endDate": "2026-08-09T00:00:00"
+  }
+ ],
+ "bol": [
+  {
+   "id": "6006season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-01T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6006firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-01T00:00:00",
+   "endDate": "2026-03-20T00:00:00"
+  },
+  {
+   "id": "6006secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-04T00:00:00",
+   "endDate": "2026-07-31T00:00:00"
+  }
+ ],
+ "bra": [
+  {
+   "id": "6195season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-05T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6195firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-05T00:00:00",
+   "endDate": "2026-03-03T00:00:00"
+  },
+  {
+   "id": "6195secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-20T00:00:00",
+   "endDate": "2026-09-11T00:00:00"
+  }
+ ],
+ "bul": [
+  {
+   "id": "6131season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-06-29T00:00:00",
+   "endDate": "2027-05-31T00:00:00"
+  },
+  {
+   "id": "6131firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-29T00:00:00",
+   "endDate": "2026-09-08T00:00:00"
+  },
+  {
+   "id": "6131secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-18T00:00:00",
+   "endDate": "2027-02-25T00:00:00"
+  }
+ ],
+ "can": [
+  {
+   "id": "6241season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-30T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6241firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-30T00:00:00",
+   "endDate": "2026-04-16T00:00:00"
+  },
+  {
+   "id": "6241secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-17T00:00:00",
+   "endDate": "2026-08-20T00:00:00"
+  }
+ ],
+ "chi": [
+  {
+   "id": "6252season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-15T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6252firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-12T00:00:00",
+   "endDate": "2026-03-15T00:00:00"
+  },
+  {
+   "id": "6252secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-29T00:00:00",
+   "endDate": "2026-08-16T00:00:00"
+  }
+ ],
+ "chn": [
+  {
+   "id": "6128season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-01T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6128firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-01T00:00:00",
+   "endDate": "2026-03-06T00:00:00"
+  },
+  {
+   "id": "6128secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-18T00:00:00",
+   "endDate": "2026-07-22T00:00:00"
+  }
+ ],
+ "col": [
+  {
+   "id": "6099season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-01T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6099firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2025-12-22T00:00:00",
+   "endDate": "2026-03-06T00:00:00"
+  },
+  {
+   "id": "6099secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-13T00:00:00",
+   "endDate": "2026-08-10T00:00:00"
+  }
+ ],
+ "crc": [
+  {
+   "id": "6188season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-07T00:00:00",
+   "endDate": "2027-07-08T00:00:00"
+  },
+  {
+   "id": "6188firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-07T00:00:00",
+   "endDate": "2026-09-17T00:00:00"
+  },
+  {
+   "id": "6188secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-05T00:00:00",
+   "endDate": "2027-02-04T00:00:00"
+  }
+ ],
+ "cro": [
+  {
+   "id": "6122season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6122firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-27T00:00:00",
+   "endDate": "2026-09-07T00:00:00"
+  },
+  {
+   "id": "6122secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-10T00:00:00",
+   "endDate": "2027-02-17T00:00:00"
+  }
+ ],
+ "cyp": [
+  {
+   "id": "5977season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-06-21T00:00:00",
+   "endDate": "2027-06-20T00:00:00"
+  },
+  {
+   "id": "5977firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-21T00:00:00",
+   "endDate": "2026-09-09T00:00:00"
+  },
+  {
+   "id": "5977secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-01T00:00:00",
+   "endDate": "2027-01-31T00:00:00"
+  }
+ ],
+ "cze": [
+  {
+   "id": "5780season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "5780firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-21T00:00:00",
+   "endDate": "2026-09-08T00:00:00"
+  },
+  {
+   "id": "5780secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-16T00:00:00",
+   "endDate": "2027-02-12T00:00:00"
+  }
+ ],
+ "den": [
+  {
+   "id": "6120season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6120firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-15T00:00:00",
+   "endDate": "2026-09-02T00:00:00"
+  },
+  {
+   "id": "6120secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-01T00:00:00",
+   "endDate": "2027-02-01T00:00:00"
+  }
+ ],
+ "ecu": [
+  {
+   "id": "6143season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-20T00:00:00",
+   "endDate": "2026-12-30T00:00:00"
+  },
+  {
+   "id": "6143firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-20T00:00:00",
+   "endDate": "2026-03-16T00:00:00"
+  },
+  {
+   "id": "6143secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-30T00:00:00",
+   "endDate": "2026-08-24T00:00:00"
+  }
+ ],
+ "egy": [
+  {
+   "id": "6473season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-06-21T00:00:00",
+   "endDate": "2027-06-05T00:00:00"
+  },
+  {
+   "id": "6473firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-21T00:00:00",
+   "endDate": "2026-08-15T00:00:00"
+  },
+  {
+   "id": "6473secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-01T00:00:00",
+   "endDate": "2027-02-18T00:00:00"
+  }
+ ],
+ "eng": [
+  {
+   "id": "6094season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6094firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-15T00:00:00",
+   "endDate": "2026-09-01T00:00:00"
+  },
+  {
+   "id": "6094secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-01T00:00:00",
+   "endDate": "2027-02-01T00:00:00"
+  }
+ ],
+ "esp": [
+  {
+   "id": "6222season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6222firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2026-09-01T00:00:00"
+  },
+  {
+   "id": "6222secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-02T00:00:00",
+   "endDate": "2027-02-01T00:00:00"
+  }
+ ],
+ "est": [
+  {
+   "id": "6168season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-01T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6168firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-01T00:00:00",
+   "endDate": "2026-03-05T00:00:00"
+  },
+  {
+   "id": "6168secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2026-08-17T00:00:00"
+  }
+ ],
+ "fin": [
+  {
+   "id": "6057season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-02-04T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6057firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-02-04T00:00:00",
+   "endDate": "2026-03-31T00:00:00"
+  },
+  {
+   "id": "6057secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-30T00:00:00",
+   "endDate": "2026-08-24T00:00:00"
+  }
+ ],
+ "fra": [
+  {
+   "id": "5998season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "5998firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-15T00:00:00",
+   "endDate": "2026-09-01T00:00:00"
+  },
+  {
+   "id": "5998secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-01T00:00:00",
+   "endDate": "2027-02-01T00:00:00"
+  }
+ ],
+ "fro": {
+  "err": "no calendar"
+ },
+ "geo": [
+  {
+   "id": "6017season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-01T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6017firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-01T00:00:00",
+   "endDate": "2026-03-11T00:00:00"
+  },
+  {
+   "id": "6017secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-22T00:00:00",
+   "endDate": "2026-08-02T00:00:00"
+  }
+ ],
+ "ger": [
+  {
+   "id": "5995season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "5995firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2026-09-01T00:00:00"
+  },
+  {
+   "id": "5995secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-01T00:00:00",
+   "endDate": "2027-02-01T00:00:00"
+  }
+ ],
+ "gha": [
+  {
+   "id": "5124season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-06-01T00:00:00",
+   "endDate": "2027-07-31T00:00:00"
+  },
+  {
+   "id": "5124firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-01T00:00:00",
+   "endDate": "2026-08-20T00:00:00"
+  },
+  {
+   "id": "5124secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-01T00:00:00",
+   "endDate": "2027-01-31T00:00:00"
+  }
+ ],
+ "gib": [
+  {
+   "id": "6144season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-08-14T00:00:00",
+   "endDate": "2027-05-31T00:00:00"
+  },
+  {
+   "id": "6144firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-12T00:00:00",
+   "endDate": "2026-09-01T00:00:00"
+  },
+  {
+   "id": "6144secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-04T00:00:00",
+   "endDate": "2027-02-02T00:00:00"
+  }
+ ],
+ "gre": [
+  {
+   "id": "6075season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6075firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2026-09-15T00:00:00"
+  },
+  {
+   "id": "6075secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-02T00:00:00",
+   "endDate": "2027-02-05T00:00:00"
+  }
+ ],
+ "gua": [
+  {
+   "id": "6024season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6024firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2026-09-22T00:00:00"
+  },
+  {
+   "id": "6024secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-04T00:00:00",
+   "endDate": "2027-01-31T00:00:00"
+  }
+ ],
+ "hon": [
+  {
+   "id": "5061season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-06-03T00:00:00",
+   "endDate": "2027-05-31T00:00:00"
+  },
+  {
+   "id": "5061firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-03T00:00:00",
+   "endDate": "2026-08-21T00:00:00"
+  },
+  {
+   "id": "5061secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-01T00:00:00",
+   "endDate": "2027-01-31T00:00:00"
+  }
+ ],
+ "hun": [
+  {
+   "id": "5826season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-06-15T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "5826firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-15T00:00:00",
+   "endDate": "2026-09-03T00:00:00"
+  },
+  {
+   "id": "5826secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-15T00:00:00",
+   "endDate": "2027-02-14T00:00:00"
+  }
+ ],
+ "ind": [
+  {
+   "id": "6305season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-06-12T00:00:00",
+   "endDate": "2027-05-31T00:00:00"
+  },
+  {
+   "id": "6305firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-12T00:00:00",
+   "endDate": "2026-08-31T00:00:00"
+  },
+  {
+   "id": "6305secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-01T00:00:00",
+   "endDate": "2027-01-31T00:00:00"
+  }
+ ],
+ "irl": [
+  {
+   "id": "5841season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-02-06T00:00:00",
+   "endDate": "2026-11-30T00:00:00"
+  },
+  {
+   "id": "5841firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2025-12-01T00:00:00",
+   "endDate": "2026-02-22T00:00:00"
+  },
+  {
+   "id": "5841secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2026-07-28T00:00:00"
+  }
+ ],
+ "irn": [
+  {
+   "id": "6548season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-06-21T00:00:00",
+   "endDate": "2027-06-02T00:00:00"
+  },
+  {
+   "id": "6548firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-21T00:00:00",
+   "endDate": "2026-08-26T00:00:00"
+  },
+  {
+   "id": "6548secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-12-20T00:00:00",
+   "endDate": "2027-01-25T00:00:00"
+  }
+ ],
+ "isl": [
+  {
+   "id": "6210season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-02-05T00:00:00",
+   "endDate": "2026-11-16T00:00:00"
+  },
+  {
+   "id": "6210firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-02-05T00:00:00",
+   "endDate": "2026-04-29T00:00:00"
+  },
+  {
+   "id": "6210secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-16T00:00:00",
+   "endDate": "2026-08-12T00:00:00"
+  }
+ ],
+ "isr": [
+  {
+   "id": "6453season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6453firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-29T00:00:00",
+   "endDate": "2026-09-16T00:00:00"
+  },
+  {
+   "id": "6453secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-11T00:00:00",
+   "endDate": "2027-02-10T00:00:00"
+  }
+ ],
+ "ita": [
+  {
+   "id": "6476season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6476firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-29T00:00:00",
+   "endDate": "2026-09-01T00:00:00"
+  },
+  {
+   "id": "6476secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-12-28T00:00:00",
+   "endDate": "2027-02-01T00:00:00"
+  }
+ ],
+ "jpn": [
+  {
+   "id": "6295season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6295firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-29T00:00:00",
+   "endDate": "2026-09-16T00:00:00"
+  },
+  {
+   "id": "6295secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-02-01T00:00:00",
+   "endDate": "2027-03-03T00:00:00"
+  }
+ ],
+ "kaz": [
+  {
+   "id": "6030season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-19T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6030firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-19T00:00:00",
+   "endDate": "2026-04-03T00:00:00"
+  },
+  {
+   "id": "6030secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-10T00:00:00",
+   "endDate": "2026-07-16T00:00:00"
+  }
+ ],
+ "kor": [
+  {
+   "id": "6106season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-16T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6106firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-16T00:00:00",
+   "endDate": "2026-03-26T00:00:00"
+  },
+  {
+   "id": "6106secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-09T00:00:00",
+   "endDate": "2026-08-19T00:00:00"
+  }
+ ],
+ "kos": {
+  "err": "no calendar"
+ },
+ "ksa": [
+  {
+   "id": "6311season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-08-13T00:00:00",
+   "endDate": "2027-05-23T00:00:00"
+  },
+  {
+   "id": "6311firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-22T00:00:00",
+   "endDate": "2026-10-12T00:00:00"
+  },
+  {
+   "id": "6311secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-03T00:00:00",
+   "endDate": "2027-01-31T00:00:00"
+  }
+ ],
+ "lie": [
+  {
+   "id": "6137season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6137firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2026-09-08T00:00:00"
+  },
+  {
+   "id": "6137secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-15T00:00:00",
+   "endDate": "2027-02-15T00:00:00"
+  }
+ ],
+ "ltu": [
+  {
+   "id": "6064season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-07T00:00:00",
+   "endDate": "2026-11-30T00:00:00"
+  },
+  {
+   "id": "6064firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-07T00:00:00",
+   "endDate": "2026-03-18T00:00:00"
+  },
+  {
+   "id": "6064secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-15T00:00:00",
+   "endDate": "2026-07-15T00:00:00"
+  }
+ ],
+ "lux": [
+  {
+   "id": "6014season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6014firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-15T00:00:00",
+   "endDate": "2026-08-31T00:00:00"
+  },
+  {
+   "id": "6014secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-05T00:00:00",
+   "endDate": "2027-02-01T00:00:00"
+  }
+ ],
+ "lva": [
+  {
+   "id": "6016season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-15T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6016firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-15T00:00:00",
+   "endDate": "2026-03-13T00:00:00"
+  },
+  {
+   "id": "6016secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-25T00:00:00",
+   "endDate": "2026-08-14T00:00:00"
+  }
+ ],
+ "mar": [
+  {
+   "id": "5432season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "5432firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2026-09-15T00:00:00"
+  },
+  {
+   "id": "5432secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-01T00:00:00",
+   "endDate": "2027-01-31T00:00:00"
+  }
+ ],
+ "mda": [
+  {
+   "id": "6085season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-06-15T00:00:00",
+   "endDate": "2027-06-14T00:00:00"
+  },
+  {
+   "id": "6085firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-11T00:00:00",
+   "endDate": "2026-09-01T00:00:00"
+  },
+  {
+   "id": "6085secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-02-10T00:00:00",
+   "endDate": "2027-03-10T00:00:00"
+  }
+ ],
+ "mex": [
+  {
+   "id": "6079season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-02T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6079firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-02T00:00:00",
+   "endDate": "2026-09-11T00:00:00"
+  },
+  {
+   "id": "6079secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-01T00:00:00",
+   "endDate": "2027-02-09T00:00:00"
+  }
+ ],
+ "mkd": [
+  {
+   "id": "5933season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-06-15T00:00:00",
+   "endDate": "2027-06-14T00:00:00"
+  },
+  {
+   "id": "5933firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-15T00:00:00",
+   "endDate": "2026-09-06T00:00:00"
+  },
+  {
+   "id": "5933secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-15T00:00:00",
+   "endDate": "2027-02-11T00:00:00"
+  }
+ ],
+ "mlt": [
+  {
+   "id": "6417season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-06-12T00:00:00",
+   "endDate": "2027-06-08T00:00:00"
+  },
+  {
+   "id": "6417firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-12T00:00:00",
+   "endDate": "2026-08-31T00:00:00"
+  },
+  {
+   "id": "6417secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-06T00:00:00",
+   "endDate": "2027-02-05T00:00:00"
+  }
+ ],
+ "mne": [
+  {
+   "id": "5218season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-06-12T00:00:00",
+   "endDate": "2027-06-11T00:00:00"
+  },
+  {
+   "id": "5218firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-08T00:00:00",
+   "endDate": "2026-08-06T00:00:00"
+  },
+  {
+   "id": "5218secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-17T00:00:00",
+   "endDate": "2027-02-13T00:00:00"
+  }
+ ],
+ "ned": [
+  {
+   "id": "6089season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6089firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-22T00:00:00",
+   "endDate": "2026-09-02T00:00:00"
+  },
+  {
+   "id": "6089secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-04T00:00:00",
+   "endDate": "2027-02-02T00:00:00"
+  }
+ ],
+ "nir": [
+  {
+   "id": "6282season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6282firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-15T00:00:00",
+   "endDate": "2026-09-01T00:00:00"
+  },
+  {
+   "id": "6282secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-01T00:00:00",
+   "endDate": "2027-02-01T00:00:00"
+  }
+ ],
+ "nor": [
+  {
+   "id": "6206season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-30T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6206firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-30T00:00:00",
+   "endDate": "2026-03-31T00:00:00"
+  },
+  {
+   "id": "6206secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-14T00:00:00",
+   "endDate": "2026-09-02T00:00:00"
+  }
+ ],
+ "nzl": [
+  {
+   "id": "6606season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-10-06T00:00:00",
+   "endDate": "2027-10-05T00:00:00"
+  },
+  {
+   "id": "6606firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-24T00:00:00",
+   "endDate": "2026-09-15T00:00:00"
+  },
+  {
+   "id": "6606secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-12T00:00:00",
+   "endDate": "2027-02-08T00:00:00"
+  }
+ ],
+ "pan": [
+  {
+   "id": "6037season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-01T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6037firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-01T00:00:00",
+   "endDate": "2026-03-09T00:00:00"
+  },
+  {
+   "id": "6037secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-06T00:00:00",
+   "endDate": "2026-08-18T00:00:00"
+  }
+ ],
+ "par": [
+  {
+   "id": "6244season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-12T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6244firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-12T00:00:00",
+   "endDate": "2026-03-13T00:00:00"
+  },
+  {
+   "id": "6244secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-13T00:00:00",
+   "endDate": "2026-08-28T00:00:00"
+  }
+ ],
+ "per": [
+  {
+   "id": "6236season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-05T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6236firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-05T00:00:00",
+   "endDate": "2026-03-15T00:00:00"
+  },
+  {
+   "id": "6236secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2026-08-11T00:00:00"
+  }
+ ],
+ "pol": [
+  {
+   "id": "6409season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6409firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2026-09-09T00:00:00"
+  },
+  {
+   "id": "6409secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-18T00:00:00",
+   "endDate": "2027-02-27T00:00:00"
+  }
+ ],
+ "por": [
+  {
+   "id": "6333season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6333firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2026-09-15T00:00:00"
+  },
+  {
+   "id": "6333secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-04T00:00:00",
+   "endDate": "2027-02-06T00:00:00"
+  }
+ ],
+ "qat": [
+  {
+   "id": "6140season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-08-01T00:00:00",
+   "endDate": "2027-05-31T00:00:00"
+  },
+  {
+   "id": "6140firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-14T00:00:00",
+   "endDate": "2026-09-03T00:00:00"
+  },
+  {
+   "id": "6140secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-04T00:00:00",
+   "endDate": "2027-02-02T00:00:00"
+  }
+ ],
+ "rou": [
+  {
+   "id": "5922season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "5922firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-16T00:00:00",
+   "endDate": "2026-09-07T00:00:00"
+  },
+  {
+   "id": "5922secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-12T00:00:00",
+   "endDate": "2027-02-08T00:00:00"
+  }
+ ],
+ "rsa": [
+  {
+   "id": "5965season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "5965firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2026-09-21T00:00:00"
+  },
+  {
+   "id": "5965secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-04T00:00:00",
+   "endDate": "2027-02-01T00:00:00"
+  }
+ ],
+ "rus": [
+  {
+   "id": "6284season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6284firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-19T00:00:00",
+   "endDate": "2026-09-10T00:00:00"
+  },
+  {
+   "id": "6284secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-22T00:00:00",
+   "endDate": "2027-02-18T00:00:00"
+  }
+ ],
+ "sco": [
+  {
+   "id": "6154season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6154firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-15T00:00:00",
+   "endDate": "2026-09-03T00:00:00"
+  },
+  {
+   "id": "6154secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-05T00:00:00",
+   "endDate": "2027-02-04T00:00:00"
+  }
+ ],
+ "slv": [
+  {
+   "id": "6095season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-25T00:00:00",
+   "endDate": "2027-06-19T00:00:00"
+  },
+  {
+   "id": "6095firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2026-09-11T00:00:00"
+  },
+  {
+   "id": "6095secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-05T00:00:00",
+   "endDate": "2027-02-04T00:00:00"
+  }
+ ],
+ "smr": [
+  {
+   "id": "6072season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-06-11T00:00:00",
+   "endDate": "2027-06-10T00:00:00"
+  },
+  {
+   "id": "6072firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-11T00:00:00",
+   "endDate": "2026-09-02T00:00:00"
+  },
+  {
+   "id": "6072secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-04T00:00:00",
+   "endDate": "2027-01-31T00:00:00"
+  }
+ ],
+ "srb": [
+  {
+   "id": "6385season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-02T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6385firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-02T00:00:00",
+   "endDate": "2026-09-18T00:00:00"
+  },
+  {
+   "id": "6385secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-15T00:00:00",
+   "endDate": "2027-02-12T00:00:00"
+  }
+ ],
+ "sui": [
+  {
+   "id": "5952season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "5952firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2026-09-08T00:00:00"
+  },
+  {
+   "id": "5952secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-15T00:00:00",
+   "endDate": "2027-02-15T00:00:00"
+  }
+ ],
+ "sur": [
+  {
+   "id": "6609season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-10-01T00:00:00",
+   "endDate": "2027-05-03T00:00:00"
+  },
+  {
+   "id": "6609firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-30T00:00:00",
+   "endDate": "2026-08-31T00:00:00"
+  },
+  {
+   "id": "6609secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-01T00:00:00",
+   "endDate": "2027-02-01T00:00:00"
+  }
+ ],
+ "svk": [
+  {
+   "id": "5992season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "5992firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-22T00:00:00",
+   "endDate": "2026-09-13T00:00:00"
+  },
+  {
+   "id": "5992secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-25T00:00:00",
+   "endDate": "2027-02-21T00:00:00"
+  }
+ ],
+ "svn": [
+  {
+   "id": "6084season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6084firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-19T00:00:00",
+   "endDate": "2026-09-07T00:00:00"
+  },
+  {
+   "id": "6084secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-16T00:00:00",
+   "endDate": "2027-02-15T00:00:00"
+  }
+ ],
+ "swe": [
+  {
+   "id": "6219season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-29T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6219firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-29T00:00:00",
+   "endDate": "2026-03-25T00:00:00"
+  },
+  {
+   "id": "6219secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-07T00:00:00",
+   "endDate": "2026-08-31T00:00:00"
+  }
+ ],
+ "tpe": [
+  {
+   "id": "6255season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-05-25T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6255firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-05-25T00:00:00",
+   "endDate": "2026-07-20T00:00:00"
+  },
+  {
+   "id": "6255secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-12-14T00:00:00",
+   "endDate": "2027-01-11T00:00:00"
+  }
+ ],
+ "tun": [
+  {
+   "id": "6361season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6361firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2026-09-20T00:00:00"
+  },
+  {
+   "id": "6361secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-02T00:00:00",
+   "endDate": "2027-01-31T00:00:00"
+  }
+ ],
+ "tur": [
+  {
+   "id": "6322season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6322firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-22T00:00:00",
+   "endDate": "2026-09-04T00:00:00"
+  },
+  {
+   "id": "6322secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-01T00:00:00",
+   "endDate": "2027-02-05T00:00:00"
+  }
+ ],
+ "uae": [
+  {
+   "id": "6381season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-13T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6381firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-13T00:00:00",
+   "endDate": "2026-09-28T00:00:00"
+  },
+  {
+   "id": "6381secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-06T00:00:00",
+   "endDate": "2027-02-08T00:00:00"
+  }
+ ],
+ "ukr": [
+  {
+   "id": "6415season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6415firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2026-09-04T00:00:00"
+  },
+  {
+   "id": "6415secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-26T00:00:00",
+   "endDate": "2027-03-12T00:00:00"
+  }
+ ],
+ "uru": [
+  {
+   "id": "5931season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-01T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "5931firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-01T00:00:00",
+   "endDate": "2026-02-25T00:00:00"
+  },
+  {
+   "id": "5931secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-08T00:00:00",
+   "endDate": "2026-09-01T00:00:00"
+  }
+ ],
+ "usa": [
+  {
+   "id": "6278season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-26T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6278firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-26T00:00:00",
+   "endDate": "2026-03-26T00:00:00"
+  },
+  {
+   "id": "6278secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-13T00:00:00",
+   "endDate": "2026-09-02T00:00:00"
+  }
+ ],
+ "ven": [
+  {
+   "id": "6226season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-01-07T00:00:00",
+   "endDate": "2026-12-31T00:00:00"
+  },
+  {
+   "id": "6226firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-01-07T00:00:00",
+   "endDate": "2026-03-16T00:00:00"
+  },
+  {
+   "id": "6226secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-07-15T00:00:00",
+   "endDate": "2026-08-25T00:00:00"
+  }
+ ],
+ "wal": [
+  {
+   "id": "6052season",
+   "startDateLabel": "Season start",
+   "startDate": "2026-07-01T00:00:00",
+   "endDate": "2027-06-30T00:00:00"
+  },
+  {
+   "id": "6052firstRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2026-06-15T00:00:00",
+   "endDate": "2026-09-01T00:00:00"
+  },
+  {
+   "id": "6052secondRegistration",
+   "startDateLabel": "Transfer period opens",
+   "startDate": "2027-01-01T00:00:00",
+   "endDate": "2027-02-01T00:00:00"
+  }
+ ]
+}

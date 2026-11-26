@@ -23,9 +23,20 @@ LABELS = {}
 FILE_LAYER = ('swe_fopen_r', 'swe_fread', 'swe_fclose', 'swe_fwrite', 'swe_save_atomic_cb')
 
 
+WORLD = 5                                       # the market's world: World 2026-27 careers only (MKT0 world_only, W5.tsv)
+
+
 def on():
+    """linked: MKT_TEST, or swe.MARKET (every build since 43-abi11) in a build that has the World 2026-27 career world.
+    A build without it (1996-97 / historic-only scenario builds, test_difficulty's, test_drp's) has no XTRA, so no xleft
+    for the trade hooks, and no career the market could run in: the market stays out (no band, no MKT0, no XP5 files)."""
     import swe
-    return getattr(swe, 'MARKET', False) or TEST
+    if TEST:
+        return True
+    if not getattr(swe, 'MARKET', False):
+        return False
+    import mkseason
+    return WORLD in mkseason.worlds()
 
 
 def page_end():

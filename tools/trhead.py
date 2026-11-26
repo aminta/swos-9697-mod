@@ -40,6 +40,7 @@ Host tests: tools/hosttest/trhd_check.py (the rules against a Python model), trh
 import os
 import re
 import struct
+import weakref
 
 import nasmcave
 
@@ -378,15 +379,35 @@ tr_dist:
 """
 
 
+SP_SITES = weakref.WeakKeyDictionary()    # patch object -> setpieces' (sites, consts) of THAT exe (MC 26/11 via Regia: never
+                                          # keyed on id(p) - a freed patch's id comes back for the next language's in one process)
+
+
+def sp_sites(p):
+    """setpieces' (s, c) for p: the ones trhead.patch took from setpieces right after its pass on this same object, else
+    setpieces.find(p) (an unpatched exe: the harness's original, a host test). Never setpieces.FOUND by id(p)."""
+    import setpieces as sp
+    v = SP_SITES.get(p)
+    return v['sp'] if v is not None else sp.find(p)
+
+
+def _a6(p):
+    """difficulty's A6_ (obj2, per language) for p: taken in trhead.patch from difficulty's run on this object, else
+    difficulty.find(p) - never difficulty.SYMS alone (the LAST patch run's language, any exe)"""
+    import difficulty as df
+    v = SP_SITES.get(p)
+    return v['a6'] if v is not None else df.find(p)[1]['A6_']
+
+
 def find(p):
     """DIST0 / DIST1 (obj1, from setpieces' CEIL sites: the distance compare is 33 B above each ceiling), HK (obj1:
     ApplyBallAfterTouch's `mov ax, kHighKickBallSpeed`, after the kHighKickDeltaZ store) and the top team's structure (obj2: the lower of the two `cmp A6, offset <team>` operands, 0x91 apart)."""
     import difficulty as df
     import setpieces as sp
-    s, c = sp.FOUND.get(id(p)) or sp.find(p)
+    s, c = sp_sites(p)
     d = p.le.obj_bytes(1)
     t = lambda o: df._t(p, o)
-    a6 = df.SYMS.get('A6_') or df.find(p)[1]['A6_']     # (a patch run: difficulty's hooks are in, its find would not pass)
+    a6 = _a6(p)                                         # (a patch run: difficulty's hooks are in, its find would not pass)
     a1 = (2, c['A1_O'])
     out = {}
     for k, ck in (('DIST0', 'CEIL0'), ('DIST1', 'CEIL1')):
@@ -416,7 +437,7 @@ def _sym(p):
     import setpieces as sp
     import swreg
     s, c = find(p)
-    _, spc = sp.FOUND.get(id(p)) or sp.find(p)
+    _, spc = sp_sites(p)
     L = sp.LABELS
     k = knobs()
     assert not k['HMASK'] & ~0xFE and not k['DMASK'] & ~0xFE, 'TR_HMASK / TR_DMASK: outfield positions 1..7'
@@ -447,6 +468,9 @@ def patch(p, lang):
     import setpieces as sp
     import swreg
     assert sp.LABELS.get('sp_on'), 'trhead: after setpieces.patch'
+    assert len(sp.FOUND) == 1 and id(p) in sp.FOUND, 'trhead: setpieces\' pass on THIS exe first'
+    SP_SITES[p] = {'sp': sp.FOUND[id(p)], 'a6': df.SYMS.get('A6_') or df.find(p)[1]['A6_']}   # (setpieces._sym cleared
+    #                                             FOUND and set it for this p just now; difficulty.patch ran on this p before)
     at = swreg.TRHD_AT
     s, sym = _sym(p)
     asm = asm_src()

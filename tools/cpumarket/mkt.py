@@ -1,4 +1,5 @@
-"""NAME.MKT format 3 (ABI 8: + the game-origin store; format 2 = ABI 7, item 3b, still read), the CPU market's save (the engine's market/sm_mkt.c is the format's one implementation in C; this is
+"""NAME.MKT format 5 (ABI 10/11: + the loans table; format 4 = ABI 9, row 13's open window records; format 3 = ABI 8,
++ the game-origin store; format 2 = ABI 7, item 3b - all still read, each written back in its own format), the CPU market's save (the engine's market/sm_mkt.c is the format's one implementation in C; this is
 its Python reader / writer for the tools and the tests, MC 13/11 Q1). parse(b) checks what the engine's reader
 checks (tag, format, rules version, every size against the header's counts, the FNV, the fields' ranges, the clubs'
 lists) and returns the decoded file; encode(d) gives the bytes back (encode(parse(b)) == b); hashes(d) = the engine's
@@ -11,8 +12,15 @@ sm_hash (players, clubs): the same numbers as sm_run's traces / the oracle's gol
 import struct
 import sys
 
-MAGIC, FORMAT, RULES = b'SMK1', 3, 4          # (RULES = the engine's SM_RULES_VERSION; 4: C6, a v3 file is refused;
-                                              #  FORMAT 3: ABI 8 - format 2 (ABI 7) read, no game section; format 1 refused)
+MAGIC, FORMAT, RULES = b'SMK1', 5, 4          # (RULES = the engine's SM_RULES_VERSION; 4: C6, a v3 file is refused;
+                                              #  FORMAT 5: ABI 11 - formats 2 (no game section), 3 (one every-club
+                                              #  window record), 4 (open records, no loans) read; format 1 refused)
+FORMATS = (2, 3, 4, FORMAT)
+WIN_HEAD4, WIN_OPEN_MAX = 72, 64              # format 4+: an open record's head (+ g grp pad cset[32]), SM_WIN_OPEN_MAX
+LOAN = struct.Struct('<IHHBBH')               # SmLoan, 12 B (ABI 11): pa (pid | apps << 24) parent borrower kind ca price4
+LK_KIND, LK_VOID, LK_ARMED, LOAN_RIGHT = 3, 32, 128, 2
+SEASON_MAX, FA_LOAN = 0xFFF0, 0xFFFF          # SM_SEASON_MAX, SmPlayer.fa_since of a player on loan (SM_FA_LOAN)
+PLACE_MASK = 0x3FFF                           # SmClub.place's place bits (SM_PLACE_UP / _DOWN above)
 GAME_REC, GAME_MAX = 42, 128                  # the game-origin store's entry (u32 pid + the game's 38-B record), the exe's
 F_GAME = 64                                   #  entries (SM_GAME_MAX); SmPlayer.flags SM_F_GAME
 MODE_FULL = 0                                 # header +112: the form (SM_MKT_MODE_FULL; MC 14/11, reserved for a later one)
@@ -27,7 +35,8 @@ HEAD = [  # (offset, struct code, name) in the 128-B header (sm_mkt.c f_head + t
     (24, 'B', 'lg_open'), (25, 'B', 'ageing'), (26, 'H', 'nkeys'), (28, 'H', 'nc'), (30, 'H', 'human'),
     (32, 'H', 'human2'), (34, 'H', 'start_year'), (36, 'I', 'season'), (40, 'I', 'next_pid'), (44, 'I', 'np'),
     (48, 'I', 'freed'), (52, 'I', 'nlog'), (56, 'Q', 'seed'), (64, 'i', 'q0'), (68, 'i', 'drift'), (72, 'i', 'base_min'),
-    (112, 'B', 'mode'), (114, 'H', 'nnew'), (116, 'H', 'ngame')]
+    (112, 'B', 'mode'), (114, 'H', 'nnew'), (116, 'H', 'ngame'), (118, 'B', 'nwin'), (120, 'I', 'nln'), (124, 'B', 'loans')]
+#   (+118 nwin: format 4+; +120 nln, +124 loans: format 5 - 0 in older files)
 SECTIONS = ('hpid', 'c6', 'levels', 'players', 'clubs', 'win', 'se', 'lg', 'log')
 PLAYER = struct.Struct('<IHHHhHBB')          # pid nat born q club fa_since role flags
 CLUB = struct.Struct('<iihhHHHHHHBBBB4B')    # cash income brand div home lcountry level place nplace nat streak
@@ -51,9 +60,29 @@ def fnv1a(b, h=0x811C9DC5):
     return h
 
 
-def _sizes(h, clubs):
+def _sizes(h, clubs, win=None):
+    """the 9 section sizes; win: format 4+'s window section (its size comes from the open records' nbuy, read as they
+    come - the engine's SM_WIN_SAVE4; None: format 3's one record)"""
     nc, nk = h['nc'], h['nkeys']
-    return [4 * HPID, 3 * NCO, 8 * nk, 16 * h['np'], clubs, WIN_HEAD + 2 * nc + 4 * nk + 4 * NEED_MAX, SE_HEAD + 4 * nk, LG_HEAD + 10 * nc, 16 * h['nlog']]
+    return [4 * HPID, 3 * NCO, 8 * nk, 16 * h['np'], clubs,
+            WIN_HEAD + 2 * nc + 4 * nk + 4 * NEED_MAX if win is None else win, SE_HEAD + 4 * nk, LG_HEAD + 10 * nc,
+            16 * h['nlog']]
+
+
+def win_records(h, sec):
+    """format 4+: [(72-B head, order bytes)] of the window section's nwin open records; then cap + need. Bad on a size
+    that does not add up (the engine's PH_WINH / PH_WINN checks)"""
+    out, at = [], 0
+    for _ in range(h['nwin']):
+        if at + WIN_HEAD4 > len(sec):
+            raise Bad('the window records')
+        hd = sec[at:at + WIN_HEAD4]
+        nbuy = struct.unpack_from('<H', hd, 2)[0]
+        out.append((hd, sec[at + WIN_HEAD4:at + WIN_HEAD4 + 2 * nbuy]))
+        at += WIN_HEAD4 + 2 * nbuy
+    if len(sec) - at != 4 * h['nkeys'] + 4 * NEED_MAX:
+        raise Bad('the window section size')
+    return out, at
 
 
 def parse(b, nc=None, nkeys=None, start_year=None):
@@ -61,8 +90,11 @@ def parse(b, nc=None, nkeys=None, start_year=None):
     if len(b) < 132:
         raise Bad('short')
     h = {k: struct.unpack_from('<' + c, b, o)[0] for o, c, k in HEAD}
-    if h['magic'] != MAGIC or h['format'] not in (2, FORMAT) or h['rules'] != RULES or h['mode'] != MODE_FULL or b[113] \
-            or any(b[118:128]) or (h['format'] == 2 and h['ngame']) or h['ngame'] > GAME_MAX:
+    f = h['format']
+    top = {2: 117, 3: 117, 4: 118, 5: 124}.get(f, 117)  # (the engine: b[114..top] may be set, the rest of 113..127 0)
+    if h['magic'] != MAGIC or f not in FORMATS or h['rules'] != RULES or h['mode'] != MODE_FULL or b[113] \
+            or any(b[top + 1:128]) or (f == 2 and h['ngame']) or h['ngame'] > GAME_MAX or h['nwin'] > WIN_OPEN_MAX \
+            or h['loans'] > 1:
         raise Bad('header')
     for k, v in (('nc', nc), ('nkeys', nkeys), ('start_year', start_year)):
         if v is not None and h[k] != v:
@@ -72,9 +104,9 @@ def parse(b, nc=None, nkeys=None, start_year=None):
             or (h['nnew'] and h['open'] not in (1, 3)):
         raise Bad('a header field')
     z = list(struct.unpack_from('<9I', b, 76))
-    if not 32 * h['nc'] <= z[4] <= (32 + 4 * SQUAD_CAP) * h['nc'] or z != _sizes(h, z[4]):
+    if not 32 * h['nc'] <= z[4] <= (32 + 4 * SQUAD_CAP) * h['nc'] or z != _sizes(h, z[4], z[5] if f >= 4 else None):
         raise Bad('a section size')
-    if h['size'] != 132 + sum(z) + GAME_REC * h['ngame'] or len(b) != h['size']:
+    if h['size'] != 132 + sum(z) + GAME_REC * h['ngame'] + LOAN.size * h['nln'] or len(b) != h['size']:
         raise Bad('the file size')
     if struct.unpack_from('<I', b, len(b) - 4)[0] != fnv1a(b[:-4]):
         raise Bad('FNV')
@@ -108,6 +140,8 @@ def parse(b, nc=None, nkeys=None, start_year=None):
     d['win'], d['se'], d['lg'], d['log'] = sec['win'], sec['se'], sec['lg'], sec['log']
     d['game'] = [(struct.unpack_from('<I', b, at + GAME_REC * i)[0], b[at + GAME_REC * i + 4:at + GAME_REC * (i + 1)])
                  for i in range(h['ngame'])]       # (format 3: [(pid, the game's 38-B record)])
+    at += GAME_REC * h['ngame']
+    d['loans'] = [LOAN.unpack_from(b, at + LOAN.size * i) for i in range(h['nln'])]   # (format 5: SmLoan records)
     _check(d)
     return d
 
@@ -116,10 +150,29 @@ def _check(d):
     """sm_mkt_end's checks (the role / division counts are rebuilt by the engine, not checked)"""
     h, pl = d['head'], d['players']
     inclub = 0
+    if not 1 <= h['season'] <= SEASON_MAX:      # (loans 2b, deviation 1)
+        raise Bad('the season')
+    onloan = {}
+    for k, (pa, parent, borrower, kind, ca, p4) in enumerate(d.get('loans', [])):   # (4.3: the loans - sm_mkt_end's)
+        if parent >= h['nc'] or borrower >= h['nc'] or parent == borrower or kind & LK_KIND > LOAN_RIGHT \
+                or (kind & LK_VOID and kind & LK_ARMED) or not h['loans']:
+            raise Bad(f'loan {k}')
+        if not kind & LK_VOID:
+            pid = pa & 0xFFFFFF
+            if pid in onloan:
+                raise Bad(f'loan {k}: a player on two live loans')
+            onloan[pid] = borrower
+    pidx = {p[0]: p for p in pl}
+    for pid, borrower in onloan.items():
+        p = pidx.get(pid)
+        if not p or p[4] != borrower or p[5] != FA_LOAN:
+            raise Bad(f'a loan of pid {pid}: not on loan at the borrower')
     for i, p in enumerate(pl):
-        pid, _, _, q, club, _, role, _ = p
+        pid, _, _, q, club, fa, role, _ = p
         if (i and pid <= pl[i - 1][0]) or pid >= h['next_pid'] or role >= ROLES or q > Q_MAX16 or not -2 <= club < h['nc']:
             raise Bad(f'player {i}')
+        if fa > SEASON_MAX and (fa != FA_LOAN or club < 0) or (fa == FA_LOAN and pid not in onloan):
+            raise Bad(f'player {i}: fa_since')
         inclub += club >= 0
     pids = {p[0]: p for p in pl}
     seen = set()
@@ -136,9 +189,14 @@ def _check(d):
             if x >= h['np'] or pl[x][4] != ci:
                 raise Bad(f'club {ci} list')
         sq += len(c[-1])
+        place, nplace = c[7] & PLACE_MASK, c[8]
+        if nplace > h['nc'] or (place and place >= nplace):     # (deviation 2: a place of its table)
+            raise Bad(f'club {ci} place')
     win, se, lg = d['win'], d['se'], d['lg']
+    if h['format'] >= 4:
+        return _check_lg_se(h, se, lg, sq, inclub) or _check_win4(h, win)
     if sq != inclub or (h['open'] in (1, 3)) != (win[0] == 1) or (h['open'] == 2) != (se[0] != 0) \
-            or h['lg_open'] != (lg[0] == 1) or win[0] > 1 or win[1] > 1 or se[0] > 5 or se[1] > 1 or any(se[6:8]) \
+            or h['lg_open'] != (lg[0] == 1) or win[0] > 1 or win[1] > 1 or se[0] > 6 or se[1] > 1 or any(se[6:8]) \
             or struct.unpack_from('<I', se, 8)[0] > h['nc'] + 1 \
             or struct.unpack_from('<H', se, 4)[0] not in range(NCO) and struct.unpack_from('<H', se, 4)[0] != 0xFFFF \
             or lg[0] > 1 \
@@ -150,7 +208,41 @@ def _check(d):
         raise Bad('the window state')
     need = WIN_HEAD + 2 * h['nc'] + 4 * h['nkeys']
     for j in range(nn):                         # (item 3b: the half-done buyer's needs - role, why NEED / UPGRADE, lo)
-        if win[need + 4 * j] >= ROLES or win[need + 4 * j + 1] > 1:
+        if win[need + 4 * j] >= ROLES or win[need + 4 * j + 1] & 0x7F > 1:   # (SM_NEED_FAILED 0x80: 4.3)
+            raise Bad('a need')
+
+
+def _check_lg_se(h, se, lg, sq, inclub):
+    """format 4+: the season end / league heads and the counts (the window's part: _check_win4)"""
+    if sq != inclub or (h['open'] == 2) != (se[0] != 0) or h['lg_open'] != (lg[0] == 1) or se[0] > 6 or se[1] > 1 \
+            or any(se[6:8]) or struct.unpack_from('<I', se, 8)[0] > h['nc'] + 1 \
+            or struct.unpack_from('<H', se, 4)[0] not in range(NCO) and struct.unpack_from('<H', se, 4)[0] != 0xFFFF \
+            or lg[0] > 1 or lg[1] > 1 or any(lg[2:4]) or any(lg[6:8]) or not _lg_bits_ok(lg, h):
+        raise Bad('the open state')
+
+
+def _check_win4(h, win):
+    """format 4+: the open records (PH_WINH: phase 1, kind / grp <= 1, pads 0, the orders <= nc entries, next <= nbuy,
+    the needs), open 1 / 3 iff records, open 3 iff exactly one with a buyer half done (sm_mkt_end)"""
+    recs, at = win_records(h, win)
+    oo, half, nnmax = 0, 0, 0
+    for hd, _ in recs:
+        nbuy, nxt, kn, nn = struct.unpack_from('<4H', hd, 2)
+        oo += nbuy
+        if hd[0] != 1 or hd[1] > 1 or any(hd[10:12]) or hd[34] > 1 or hd[35] or any(hd[68:72]) or oo > h['nc'] \
+                or nxt > nbuy or nn > NEED_MAX or kn > nn or (nn and kn == nn):
+            raise Bad('a window record')
+        if nn:
+            half += 1
+            if nxt >= nbuy:
+                raise Bad('a window record: half-done past its buyers')
+        nnmax = max(nnmax, nn)
+    op = h['open']
+    if (op in (1, 3) and not recs) or (op == 0 and recs) or (op == 3) != (half == 1) or half > 1:
+        raise Bad('the window state')
+    need = at + 4 * h['nkeys']
+    for j in range(nnmax):
+        if win[need + 4 * j] >= ROLES or win[need + 4 * j + 1] & 0x7F > 1:
             raise Bad('a need')
 
 
@@ -161,7 +253,12 @@ def encode(d):
             struct.pack(f'<{2 * h["nkeys"]}i', *d['level_base'], *d['level_youth']),
             b''.join(PLAYER.pack(*p) for p in d['players']), cb, d['win'], d['se'], d['lg'], d['log']]
     h['np'], h['nlog'], h['ngame'] = len(d['players']), len(d['log']) // 16, len(d.get('game', []))
+    h.setdefault('format', FORMAT)
+    for k in ('nwin', 'nln', 'loans'):
+        h.setdefault(k, 0)
+    h['nln'] = len(d.get('loans', []))
     gs = b''.join(struct.pack('<I', pid) + bytes(r) for pid, r in d.get('game', []))
+    gs += b''.join(LOAN.pack(*l) for l in d.get('loans', []))
     h['size'] = 132 + sum(map(len, secs)) + len(gs)
     hd = bytearray(128)
     for o, c, k in HEAD:

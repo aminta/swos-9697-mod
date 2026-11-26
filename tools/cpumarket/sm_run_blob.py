@@ -27,8 +27,8 @@ TOOLS = os.path.dirname(HERE)
 sys.path.insert(0, TOOLS)
 sys.path.insert(0, HERE)
 
-SCE = os.path.expanduser(os.environ.get('SCE_DIR', '~/sce-wt/market-abi8'))   # (the vendored header's engine,
-#   MARKET_SHA 11fbcd1 = ABI 8; ~/sce-wt/market is ABI 9 since 1c286fe - back to it with the ABI 9 vendoring)
+SCE = os.path.expanduser(os.environ.get('SCE_DIR', '~/sce-wt/market-abi11'))   # (the vendored header's engine,
+#   MARKET_SHA 1aa428f = ABI 11: a detached worktree pinned there, so the blob never follows the moving market branch)
 CACHE = os.path.expanduser(os.environ.get('MKT_CACHE', '~/swos-mod/internal/swostest/mktbin'))
 
 LOADER_AT, DATA_AT, ALLOC_AT = 0x00100000, 0x00200000, 0x00400000

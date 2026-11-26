@@ -18,6 +18,12 @@ enum { MKT_OK = 0, MKT_E_OPEN = -1, MKT_E_SHORT = -2, MKT_E_HEAD = -3, MKT_E_ABI
 #define MKT_SMW5_HEADER 32u
 #define MKT_FILE_ENTRY  20u
 #define MKT_WIN         4096u
+#define MKT_MKT_HEAD    128u                /* (NAME.MKT's head: the engine's PH_HEAD, 128 B; +118 nwin) */
+#define MKT_NWIN        1u                  /* (ABI 9 row 13: the SmWin records the host keeps, wn[]; the exe opens no window
+                                               instance yet (43-mktx, MC), so its NAME.MKT has nwin 0 and mkt_from_mkt
+                                               refuses a file with more than MKT_NWIN open records before the engine
+                                               writes any. SM_WIN_OPEN_MAX (64) x sizeof(SmWin) 80 does not fit
+                                               SM_MEM_HOST today: MC sizes the table with the window driver) */
 #define MKT_NCODE       118u                /* team files 101..218: pidmap.py's file codes (pools 128 + code) */
 #define MKT_SLOTS       (2u + 4u * MKT_NCODE)   /* SMW5's file table: PIDMAP, team, XTRA, pool, pool XTRA slots, NAMES.W5 */
 #define MKT_SLOT_NAMES  (1u + 4u * MKT_NCODE)   /* (format 4: h3b's names, the last slot) */
@@ -44,7 +50,7 @@ typedef struct {
     uint32_t nc, pre, pre_fnv;          /* SMW5's file table + club map: [32, pre) of the file, read again by h3 and
                                            checked against pre_fnv (the FNV-1a of those bytes at the start) */
     uint32_t used;
-    SmWin wn;                           /* the market's runtime state the save writes (part 4): the window, season */
+    SmWin wn[MKT_NWIN];                 /* the market's runtime state the save writes (part 4): the window, season */
     SmSeasonEnd se;                     /* end and league leg (none open until their hooks exist), their arrays the */
     SmLeague lg;                        /* block's SM_SIDE_MAX part (MKT_TAKE, zeroed); the host's NAME.MKT block */
     SmMktHost h;

@@ -318,7 +318,8 @@ kk_human:                               ; esi -> TeamGame: CF = 1 = NOT the care
     jz .ok
     lea esi, [ebx + 16h]
     lea edi, [ebp + 16h]
-    mov ecx, 17
+    push 17                             ; (3 B: page 17's floor)
+    pop ecx
     repe cmpsb
     jne .ok
     mov esi, ebx

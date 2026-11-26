@@ -796,7 +796,8 @@ def patch(p, lang, at3=None):
     assert lab['gm_chk'] == at + 5, ('gameplay: gm_chk is the jump table slot 2', hex(lab['gm_chk']))
     assert len(fix) == 1 and len(rel) == 2, ('gameplay: fixups (GM3, DRAWITEM, SHOW_MENU only: 3 records)', fix, rel)
     left = swreg.GAMEPLAY_END - at - len(code)
-    assert left >= 256, ('gameplay: band room (floor 256)', left)
+    assert left >= (256 if roles() else 0), ('gameplay: band room (floor 256)', left)   # (GM_NOROLES: a test-only structural-OFF REF, never shipped or
+                                                 #  built by a script - its page image stays in the band: no floor, MC 26/11)
     assert p.le.obj(4).npages * 0x1000 >= swreg.GAMEPLAY_END, 'gameplay: obj4 pages'
     assert not any(p.get(4, at, swreg.GAMEPLAY_END - at)), 'gameplay: band not free'
     p.put(4, at, code)

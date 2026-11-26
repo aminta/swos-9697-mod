@@ -129,8 +129,6 @@ TKUI_AT = 0x1C900                       # 4.2 takers UI (MC 15/11, Difficolta): 
 TKUI_END = 0x1DD00                      # picker; a RELEASE band (0x1400: MC 15/11 +0x800; +0x200 16/11 with PRACTICE, same size, takers A1 playMatchMenu copy 1639 B + A2 TIRATORI
                                         # page ~2 KB) right after SREG2; its linker adds OBJ4_PAGES in ceiling form (-(-swreg.TKUI_END //
                                         # 0x1000) = 0x1E); the 4.3 MKT reservations follow it
-TKPM_AT = TKUI_END - 0x680              # (A1: kitcolors' playMatchMenu copy with entries 68 + 69 TIRATORI, out of the frozen
-                                        #  obj1 arg cave; the takers UI code runs from TKUI_AT up to it)
 assert UPRIZE2_END <= CONTI4_AT, 'uprize part 2 would cross conti / ST'   # (4.2: bands never cross)
 assert CONTI4_END <= ST_AT, 'conti data would cross ST'
 NAMEFIT_AT = 0xC500                     # 4.2 names-fit (namefit.py, Marco (b) step 2: menu names by pixels; MC 12/11): page 13

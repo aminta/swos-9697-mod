@@ -40,6 +40,22 @@ TK_CODE_LEN = 906                       # engine (A)'s code, the gate (MC 26/11)
                                         # a coach-only ALLENA club's TIRATORI picks are used; host twin tk_fill_twin.py)
 
 
+UNP = {}                                # (4.3 A1 in place: the UnpackMenu site, tk_unp, TKUI used / left; the harness)
+
+
+def unp_site(p):
+    """4.3 A1 in place: UnpackMenu's end `mov endOfMenu, eax; sub A1, offset g_currentMenu; mov eax, A1;
+    mov menuSize, eax; retn` (one site; the original exe's fixups name endOfMenu / g_currentMenu / menuSize)."""
+    import re
+    d1 = bytes(p.le.obj_bytes(1))
+    m = [x for x in re.finditer(rb'\xA3....\x81\x2D........\xA1....\xA3....\xC3', d1, re.S)]
+    assert len(m) == 1, ('takers: UnpackMenu\'s end', len(m))
+    a = m[0].start()
+    t = {k: p.target(1, a + o) for k, o in (('endmenu', 1), ('a1', 7), ('curmenu', 11), ('a1b', 16), ('menusize', 21))}
+    assert all(v[0] == 2 for v in t.values()) and t['a1'] == t['a1b'], t
+    return dict(site=a + 20, endmenu=t['endmenu'][1], curmenu=t['curmenu'][1], menusize=t['menusize'][1])
+
+
 def on():
     """Linked with the set-piece band (the OPTIONS rows: DIFF_TEST builds and the release)."""
     import setpieces
@@ -432,8 +448,94 @@ tk_ord:
 ASM_UI = r"""
     jmp near tk_load                    ; (TKUI_AT + 0: setpieces' sp_load_j calls it after a career load - no engine
                                         ;  after_load entry of its own: MC padding 15/11)
-    jmp near tk_btn                     ; (TKUI_AT + 5: the TIRATORI button's select function, entry 69 of kitcolors'
-                                        ;  playMatchMenu copy at TKPM_AT - pm_show writes the pointer, no fixup)
+TK_TKUI5:
+    jmp near tk_btn                     ; (TKUI_AT + 5: the TIRATORI button's select function, entry 69 - tk_unp
+                                        ;  writes the pointer, no fixup)
+; ---- 4.3 A1 in place (MC 26/11): UnpackMenu's `mov menuSize, eax; retn` -> `jmp tk_unp` (retn kept). The store first,
+;      for every menu; then only for playMatchMenu (the unpacked initFunc = the static menu's, its 68 entries): the
+;      tail after the entries (UnpackMenu's STDMENUTEXT buffers, menuEndPtr) moves up by 2 x 38h - the text pointers
+;      into it with it (mkthook's mkt_madd move) - and entries 68 KITS (kitcolors' km_open, its button buffer) and 69
+;      TIRATORI (tk_btn) are written from the build's templates (kitcolors._unpacked); 13 up -> 68, GIOCA: right -> 69,
+;      ESCI up -> 69. Not room for 70h more before leaguesTableCopy (endOfMenu, UnpackMenu's own bound): no button, no
+;      partial append. Back from the KITS editor / the TIRATORI page RestorePreviousMenu unpacks it again: the same.
+;      obj2 = [SPB], obj1 = the unpacked initFunc - PMINIT: no fixup. Every register kept (eax = menuSize, as before).
+tk_unp:
+    pushad
+    call .n
+.n: pop ebp
+    sub ebp, .n - TKB
+    mov ecx, [dword ebp + SPB - TKB]
+    mov [ecx + MENUSIZE_O], eax
+    lea ebx, [ecx + CURMENU_O]
+    cmp word [ebx + 10h], 68            ; (the non-playMatch path: the store, these 2 tests, out)
+    jne .x
+    mov eax, [ebx]
+    cmp eax, [ecx + PMMENU_O]           ; (the static playMatchMenu's initFunc, relocated by the loader)
+    jne .x
+    cmp dword [ecx + ENDMENU_O], 70h    ; (room: endOfMenu = leaguesTableCopy - the tail's end)
+    jl .x
+%if TKUNP_OFF
+    jmp .x                              ; (test: the store only - takers_inplace's red twin)
+%endif
+    sub eax, PMINIT
+    mov [ebp + TP_O1 - TKB], eax        ; (obj1's base: tk_btn, the select pointers)
+    lea edx, [ebx + 16h + 68 * 38h]     ; the entries' end = the tail's start
+    mov esi, [ebx + 12h]                ; menuEndPtr: the tail's end
+    push ecx
+    mov ecx, esi
+    sub ecx, edx
+    jbe .nt
+    lea esi, [edx + ecx - 1]            ; (backwards: it overlaps)
+    lea edi, [esi + 70h]
+    push es
+    push ds
+    pop es
+    std
+    rep movsb
+    cld
+    pop es
+.nt:mov esi, [ebx + 12h]
+    lea edi, [ebx + 16h + 26h]
+    mov ecx, 68
+.p: mov eax, [edi]                      ; each entry's text pointer into the tail: moved with it
+    cmp eax, edx
+    jb .q
+    cmp eax, esi
+    jae .q
+    add dword [edi], 70h
+.q: add edi, 38h
+    dec ecx
+    jnz .p
+    pop ecx
+    add dword [ebx + 12h], 70h          ; menuEndPtr, endOfMenu, menuSize: as UnpackMenu leaves them for 70 entries
+    sub dword [ecx + ENDMENU_O], 70h
+    add dword [ecx + MENUSIZE_O], 70h
+    mov word [ebx + 10h], 70
+    mov edi, edx                        ; 68 + 69 from the templates
+    lea esi, [ebp + TK_TPL - TKB]
+    push ecx
+    mov ecx, 70h
+    push es
+    push ds
+    pop es
+    cld
+    rep movsb
+    pop es
+    pop ecx
+    lea eax, [ecx + BTN_O]
+    mov [edx + 26h], eax
+    mov eax, [ebp + TP_O1 - TKB]
+    add eax, KM_OPEN
+    mov [edx + 2Ah], eax
+    lea eax, [ebp + TK_T69 - TKB]
+    mov [edx + 38h + 26h], eax
+    lea eax, [ebp + TK_TKUI5 - TKB]
+    mov [edx + 38h + 2Ah], eax
+    mov byte [ebx + 16h + E13_N * 38h + 0Ah], 68
+    mov byte [ebx + 16h + E6_N * 38h + 9], 69
+    mov byte [ebx + 16h + E8_N * 38h + 0Ah], 69
+.x: popad
+    ret
 ; ---- UpdateControlledPlayer @@check_closest_active_player: replaces `mov esi, A6` / `mov ax, [esi + ballOutOfPlay]`
 ;      (then `or ax, ax` / `jz @@out`). In a break of the kicking team whose taker T was swapped in (tk_ord: TK_CT),
 ;      A3 (the closest active player) = T's sprite: T stays the controlled player while he walks to the ball, so
@@ -479,17 +581,17 @@ tk_ctl:
     ret
 
 ; ---- A1 + A2: the TIRATORI button (kitcolors' playMatchMenu copy, entry 69) opens the TIRATORI page (TP_MENU, packed,
-;      its pointers relocated here from TP_REL: no fixups). obj1 = the copy's entry 68 select pointer (km_open, a
-;      relocated fixup) - KM_OPEN; obj2 = [SPB]. The page edits the shown team's session entry (playMatchTeam1Ptr)
+;      its pointers relocated here from TP_REL: no fixups). obj1 = playMatchMenu's initFunc - PMINIT (4.3: no copy);
+;      obj2 = [SPB]. The page edits the shown team's session entry (playMatchTeam1Ptr)
 tk_btn:
     pushad
     call .n
 .n: pop ebp
     sub ebp, .n - TKB
-    mov eax, [ebp + TKPM - TKB + SEL68]
-    sub eax, KM_OPEN
-    mov [ebp + TP_O1 - TKB], eax
     mov ecx, [dword ebp + SPB - TKB]
+    mov eax, [ecx + CURMENU_O]          ; (playMatchMenu's unpacked initFunc: obj1's base, as tk_unp)
+    sub eax, PMINIT
+    mov [ebp + TP_O1 - TKB], eax
     mov esi, [ecx + PM1_O]
     mov [ebp + TP_TEAM - TKB], esi
     lea ebx, [ebp + TP_REL - TKB]
@@ -817,6 +919,8 @@ tp_back:
 
 align 4
 TP_O1: dd 0
+TK_TPL: @TKTPL@                         ; (4.3 A1 in place: unpacked entries 68 + 69, kitcolors._unpacked)
+TK_T69: @TKT69@
 TP_TEAM: dd 0
 TP_SL: db 0
 TP_DEF: db 9, 8, 5, 9, 10, 6, 4, 1, 8   ; the original game's slots (free kicks 10/9/6, penalties 10/11/7, corners
@@ -1071,22 +1175,36 @@ def patch(p, lang):
     uat = swreg.TKUI_AT
     import kitcolors
     kt = kitcolors.INFO.get("tk")
-    assert kt and kitcolors.INFO.get('pm_copy', (0,))[0] == 4, 'takers: kitcolors.button without the TIRATORI entry (tk_on)'
-    usym.update(TKPM=(4, kt['mat']), SEL68=(0, kt['sel68']), KM_OPEN=(0, kt['km_open']), PM1_O=(0, kt['pm1'][1]),
+    assert kt and kitcolors.INFO.get('pm_copy') is None, 'takers: kitcolors.button without the TIRATORI entries (tk_on)'
+    us = unp_site(p)
+    nav = kitcolors.INFO['tk_nav']
+    pmi = p.target(2, kt['pm_menu'])
+    assert pmi[0] == 1, ('playMatchMenu initFunc', pmi)
+    usym.update(KM_OPEN=(0, kt['km_open']), PM1_O=(0, kt['pm1'][1]), BTN_O=(0, kt['btn']), PMMENU_O=(0, kt['pm_menu']),
+                PMINIT=(0, pmi[1]), CURMENU_O=(0, us['curmenu']), MENUSIZE_O=(0, us['menusize']),
+                ENDMENU_O=(0, us['endmenu']), TKUNP_OFF=(0, int(os.environ.get('TKUNP_OFF') == '1')), E13_N=(0, nav['e13']), E6_N=(0, nav['e6']), E8_N=(0, nav['e8']),
                 TPA6_O=(0, kt['a6']), SHOWM=(0, kt['show']), DRAWM=(0, kt['draw']), SETEX=(0, kt['set_exit']),
                 TP_LBN=(0, TP_LBN), TP_MAXW=(0, TP_COL[0][1] - 8))
-    usrc = ASM_UI.replace('@TPW@', tp_widths()) + tp_menu(lang)
+    tpl = kt['tpl']
+    assert len(tpl) == 0x70
+    usrc = (ASM_UI.replace('@TPW@', tp_widths()).replace('@TKTPL@', 'db ' + ', '.join(map(str, tpl)))
+            .replace('@TKT69@', 'db ' + ', '.join(map(str, kitcolors.TK_TEXTS[lang] + b'\0'))) + tp_menu(lang))
     ucode, ufix, urel = nasmcave.assemble_obj(usrc, uat, usym, 4)
     assert not ufix and not urel, ('TKUI: no fixups', ufix, urel)
-    uleft = swreg.TKPM_AT - uat - len(ucode)
-    assert uleft >= 256, ('TKUI: band room up to the playMatchMenu copy (floor 256)', uleft)
+    uleft = swreg.TKUI_END - uat - len(ucode)
+    assert uleft >= 256, ('TKUI: band room (floor 256)', uleft)
     assert p.le.obj(4).npages * 0x1000 >= swreg.TKUI_END, 'TKUI: obj4 pages (patch.py)'
-    assert not any(p.get(4, uat, swreg.TKPM_AT - uat)), 'TKUI: band not free'
-    ulab = nasmcave.labels(usrc, uat, usym)             # (MC 16/11: the select pointer pm_show writes = PM_COPY +
-    assert ucode[5] == 0xE9 and uat + 10 + struct.unpack_from('<i', ucode, 6)[0] == ulab['tk_btn'], \
-        'TKUI: TKUI_AT + 5 = jmp tk_btn'                 #  TK69_FN, same object: TKUI_AT + 5 -> tk_btn)
-    assert kitcolors.INFO['pm_copy'][0] == 4 and kt['mat'] + kt['fn'] == uat + 5, ('TK69_FN', kt)
+    assert not any(p.get(4, uat, swreg.TKUI_END - uat)), 'TKUI: band not free'
+    ulab = nasmcave.labels(usrc, uat, usym)             # (MC 16/11: entry 69's select = TKUI_AT + 5 -> tk_btn)
+    assert ucode[5] == 0xE9 and uat + 10 + struct.unpack_from('<i', ucode, 6)[0] == ulab['tk_btn'] and \
+        ulab['TK_TKUI5'] == uat + 5, 'TKUI: TKUI_AT + 5 = jmp tk_btn'
     p.put(4, uat, ucode)
+    o = us['site']                                      # UnpackMenu's `mov menuSize, eax` -> `jmp tk_unp` (C3 kept):
+    assert p.get(1, o, 6) == bytes(p.le.obj_bytes(1)[o:o + 6]) and p.get(1, o + 5, 1) == b'\xC3'   # (untouched)
+    p.remove(1, o + 1)                                  #  its menuSize fixup removed, one obj1 -> obj4 relative added
+    p.branch(1, o, 0xE9, 4, ulab['tk_unp'], n=5)
+    UNP.clear()
+    UNP.update(us, tk_unp=ulab['tk_unp'], used=len(ucode), left=uleft)
     lab = {**lab, **{n: v for n, v in nasmcave.labels(usrc, uat, usym).items() if n not in lab}}
     df._hook(p, csite, 10, 10, lab['tk_ctl'])
     import engine

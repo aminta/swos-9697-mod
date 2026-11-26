@@ -14504,10 +14504,109 @@ def takers_state(r):
                 W_AT=r.base4 + swreg.TAKERS_AT + k + 8)
 
 
+def tk_inplace_check(s, tag, errs, notes):
+    """4.3 takers A1 in place: the unpacked playMatchMenu (g_currentMenu) has 70 entries, 68 = the KITS button (the
+    exe language's KITS AUTO / SET text), 69 = TIRATORI, 13 up -> 68, GIOCA: (6) right -> 69, ESCI (8) up -> 69.
+    Returns the 70 raw entries (38h each) or None."""
+    import kitcolors
+    r = s.result
+    m = r.base2 + s.info['menu']
+    n = struct.unpack('<H', r.read(m + 0x10, 2))[0]
+    scr = s.screen()
+    kt = kitcolors.TEXTS[UI]
+    ok = (n == 70 and len(scr.entries) == 70 and scr.entries[68][1] in (kt['auto'].decode(), kt['set'].decode())
+          and scr.entries[69][1] == kitcolors.TK_TEXTS[UI].decode() and not scr.entries[68][2] and not scr.entries[69][2]
+          and scr.nav[13][0][2] == 68 and scr.nav[6][0][1] == 69 and scr.nav[8][0][2] == 69)
+    check(ok, f'{tag}: numEntries {n}, {len(scr.entries)} on screen, 68 {scr.entries[68] if len(scr.entries) > 68 else None}, '
+              f'69 {scr.entries[69] if len(scr.entries) > 69 else None}, nav 13 {scr.nav[13][0]} 6 {scr.nav[6][0]} '
+              f'8 {scr.nav[8][0]}', errs)
+    notes.append(f'{tag}: {n} entries ok' if ok else f'{tag}: FAIL')
+    return r.read(m + 0x16, 70 * 0x38) if n == 70 else None
+
+
+@probe.red_twin(env={'TKUNP_OFF_TWIN': '1'}, why='fixture: tk_unp stores menuSize only (TKUNP_OFF): playMatchMenu keeps the game\'s 68 entries, no KITS / TIRATORI button', expect=r'numEntries 68')
+@scenario
+def takers_inplace():
+    """4.3 takers A1 in place (MC 26/11): no playMatchMenu copy - takers' tk_unp appends 68 KITS + 69 TIRATORI to the
+    unpacked menu at UnpackMenu's end. Friendly HAMBURG - SCHALKE on TAKERS_BUILD (default the IT test build):
+    `tk_inplace_check` at the first open, back from SELECT KITS (its ANNULLA, RestorePreviousMenu), back from the
+    TIRATORI page (INDIETRO), and after leaving the pre-match screen and opening a new one (BAYERN - DORTMUND).
+    The first open's 70 unpacked entries = the copy build's (TAKERS_REF, default branch 42-takers: kitcolors' copy
+    with 68 + 69, unpacked by the game), byte for byte but alreadyDrawn (+0, the draw's) and 68 / 69's text and select
+    pointers (+26h / +2Ah: other objects' addresses; their texts compared on screen). SWOSPP_BUILD (SWOSTEST_UI=en):
+    the same under SWOS++ 1.9.2.2 (its keys from the timer). Red twin TAKERS_BUILD = a build without tk_unp's appends
+    (TKUNP_OFF=1): numEntries 68."""
+    import kitcolors
+    errs, notes = [], []
+    b = os.environ.get('TAKERS_BUILD') or (build('takers_inplace_off', env={'TKUNP_OFF': '1'}) if
+                                            os.environ.get('TKUNP_OFF_TWIN') else builds()['it'])
+    extra, timer = {}, False
+    if os.environ.get('SWOSPP_BUILD'):
+        if UI != 'en':
+            return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+        import swospp
+        pp = os.path.join(MAIN, 'internal', 'swospp-test')
+        b = xdir('takers_inplace_spp')
+        shutil.rmtree(b, ignore_errors=True)
+        shutil.copytree(os.environ['SWOSPP_BUILD'], b)
+        swospp.install(os.path.join(os.environ['SWOSPP_BUILD'], 'ITALIAN.EXE'), os.path.join(b, 'ITALIAN.EXE'))
+        extra = {'LOADER.BIN': os.path.join(pp, 'loader.bin'), 'SWOSPP.BIN': os.path.join(pp, 'swospp.bin')}
+        timer = True
+    raw = {}
+    for tag, exe in (('new', b), ('ref', None if timer else (os.environ.get('TAKERS_REF') or
+                                                           build('takers_copyref', branch='42-takers')))):
+        if exe is None:
+            continue
+        with Session(f'takers_inplace_{tag}_{UI}', exe, extra if tag == 'new' else {}, 'dump:3', 500,
+                     timer=timer and tag == 'new') as s:
+            if s.wait().outcome != 'dump':
+                return False, f'{tag} START: {s.result}'
+            if timer and tag == 'new':
+                on, why = swospp_on(s.result, os.path.join(b, 'ITALIAN.EXE'))
+                check(on, f'SWOS++ not running: {why}', errs)
+                notes.append('SWOS++ on' if on else why)
+            friendly_prematch(s, 'HAMBURG', 'SCHALKE')
+            s.shot(f'tk_inplace_{tag}_open')
+            raw[tag] = tk_inplace_check(s, f'{tag} open', errs, notes) if tag == 'new' else \
+                s.result.read(s.result.base2 + s.info['menu'] + 0x16, 70 * 0x38)
+            if tag == 'ref':
+                break
+            if raw['new'] is None:
+                return False, '; '.join(errs + notes)
+            walk(s, 68)                                 # SELECT KITS, then its ANNULLA: back by RestorePreviousMenu
+            walk(s, 20, 3)
+            tk_inplace_check(s, 'back from KITS', errs, notes)
+            walk(s, 69, 3)                              # the TIRATORI page, INDIETRO
+            walk(s, 15, 3)
+            tk_inplace_check(s, 'back from TIRATORI', errs, notes)
+            for _ in range(22):                         # leave the pre-match screen (kits_reset's way), a new friendly
+                s.send('down dump:0.5')
+                if s.screen().selected == 9:
+                    break
+            s.send('right dump:0.5')
+            walk(s, 8)
+            friendly_prematch(s, 'BAYERN MUNICH', 'BOR. DORTMUND')
+            s.shot(f'tk_inplace_reopen')
+            tk_inplace_check(s, 'reopened', errs, notes)
+    if raw.get('new') and raw.get('ref'):
+        a, c = raw['new'], raw['ref']
+        diff = []
+        for i in range(70):
+            for k in range(2, 0x38):
+                if i in (68, 69) and (0x26 <= k < 0x2A or 0x2A <= k < 0x2E):
+                    continue
+                if a[0x38 * i + k] != c[0x38 * i + k]:
+                    diff.append((i, hex(k)))
+                    break
+        check(not diff, f'unpacked entries differ from the copy build\'s: {diff[:8]}', errs)
+        notes.append(f'70 entries = the copy build\'s (but 68 / 69 pointers)' if not diff else 'entries differ')
+    return not errs, '; '.join(errs + notes)
+
+
 @scenario
 def takers_button():
     """4.2 takers A1 (Davide's mockup A1): the squad screen's TIRATORI button, entry 69 of kitcolors' playMatchMenu copy
-    (obj4 TKPM_AT, pointers written by pm_show) on TAKERS_BUILD (default the IT test build), friendly HAMBURG -
+    (4.3: unpacked in place by takers' tk_unp) on TAKERS_BUILD (default the IT test build), friendly HAMBURG -
     WERDER BREMEN (TAKERS_AWAY; coach HANS-JURGEN DORNER, 103 px, goes under the button: entry 4 is the one overlap
     allowed, 69 is drawn after it): entry 69 reads TK_TEXTS (exe language), visible, inside the screen, its right edge
     <= 180 (the formations), no overlap with another visible entry; GIOCA: (6) right -> 69, ESCI (8) up -> 69; fire on 69 runs tk_btn (the page, A2) and comes back to the
@@ -14554,7 +14653,10 @@ def takers_button():
             check(len(scr.entries) == 70 and scr.entries[69][1] == want, f'back: {len(scr.entries)} entries', errs)
             # end-to-end: the match - at the team's first set piece tk_fill copies its session entry (the AUTOMATICO
             # list, file indexes) into its TK_TAB side; HAMBURG (no entry) keeps 0FFh x 9
-            d = open(os.path.join(b, 'DATA', 'TEAM.014'), 'rb').read()
+            tf = os.path.join(b, 'DATA', 'TEAM.014')     # a build carries only the team files it changes
+            if not os.path.exists(tf):
+                tf = os.path.join(ROOT, 'orig', 'DATA', 'TEAM.014')
+            d = open(tf, 'rb').read()
             exp = None
             for i in range((len(d) - 2) // 684):
                 r_ = d[2 + 684 * i:2 + 684 * (i + 1)]
@@ -14574,6 +14676,9 @@ def takers_button():
                 notes.append('TK_SES ' + ' '.join(f'{struct.unpack_from("<H", ses, 11 * i)[0]}:{list(ses[11 * i + 2:11 * i + 11])}'
                                                 for i in range(8) if ses[11 * i] or ses[11 * i + 1]))
                 notes.append(f'file key {struct.unpack_from("<H", d, 2 + 684 * [i for i in range((len(d) - 2) // 684) if d[2 + 684 * i + 5:2 + 684 * i + 18].startswith(b"WERDER")][0] + 2)[0]}')
+            if st0:                                     # TIRATORI SCELTI: TK_W 1 (the GAMEPLAY row's value; the test build
+                notes.append(f'TK_W {st0["W"]} -> 1')      # starts at 0 = AUTOMATICI, the original game: tk_fill off)
+                s.poke(st0['W_AT'], b'\x01')
             walk(s, 9, 1)                               # VIS. PARTITA / GIOCA PARTITA
             s.send('fire:3 ' * 12 + 'dump:2')
             if st0:                                     # (the page's own team - the squad screen shown first, HAMBURG

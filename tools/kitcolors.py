@@ -547,20 +547,13 @@ apply_kit:                              ; edi -> slot, ecx -> topTeamInGame / bo
 
 pm_show:                                ; replaces `call ShowMenu` in ShowPlayMatchMenu ([A6] = playMatchMenu)
     pushad                              ; copy it now: SWOS++ patches the original in memory at start-up
-    mov esi, [A6]
+%if TKBTN = 0                           ; (4.3 takers A1 in place: no copy - takers' tk_unp appends 68 + 69 to the
+    mov esi, [A6]                       ;  unpacked original at UnpackMenu's end)
     mov edi, PM_COPY
     mov ecx, PM_LEN
     rep movsb
     mov byte [PM_COPY + E13_UP], KITS_
     mov dword [A6], PM_COPY
-%if TKBTN                               ; 4.2 takers A1: the copy is in obj4's TKUI band, entry 69 TIRATORI's
-    sub edi, PM_LEN                     ; pointers written here (no fixups, MC padding rule): edi = PM_COPY
-    lea eax, [edi + TK69_TXT]
-    mov [edi + TK69_TP], eax
-    lea eax, [edi + TK69_FN]            ; (takers' TKUI_AT + 5: jmp tk_btn, same object)
-    mov [edi + TK69_SP], eax
-    mov byte [edi + E6_R], TK69_        ; GIOCA: right -> 69, ESCI up -> 69 (in the refreshed original part)
-    mov byte [edi + E8_U], TK69_
 %endif
     call same_match                     ; a choice left by a pre-match screen exited without playing belongs to
     je .keep                            ; that match only (Marco, 3.2.4)
@@ -641,6 +634,53 @@ def _entries(menu, start, end):
         n += 1
     assert k == end
     return out
+
+
+def _unpacked(x, y, w, h, nav, color, n):
+    """4.3 takers A1 in place: entry n as UnpackMenu leaves it (MenuEntry, 38h B) for a packed `x, y, w, h, 2 nav,
+    4 color, 8 0 text, 13 select, 0` under the copy's origin -998 (0, -20) with InitMenuEntry's template (playMatchMenu
+    has no -997 / -996: _pm_plain): x + 8, y - 20, frame + back colour, a string (flags 0), FIRE only. The text +26h
+    and the select +2Ah: 0 here, takers' tk_unp writes them."""
+    e = bytearray(0x38)
+    struct.pack_into('<H', e, 2, n)
+    e[8:12] = bytes(nav)
+    e[0x0C:0x14] = b'\xff' * 8                          # (directions, skips: InitMenuEntry's -1)
+    struct.pack_into('<hhhh', e, 0x14, x + 8, y - 20, w, h)
+    struct.pack_into('<HIHH', e, 0x1C, 2, color, 2, 0)  # (ENTRY_FRAME_AND_BACK_COLOR, its colour; ENTRY_STRING, flags)
+    struct.pack_into('<H', e, 0x2E, 0x20)               # (onSelectFireOnly's controlMask)
+    return bytes(e)
+
+
+def _pm_plain(d2, start, end):
+    """playMatchMenu (packed, obj2 start..end incl. -999): its last template record is a reset (-996 after the last
+    -997), so entries appended after it start from InitMenuEntry's template - 68 / 69's unpacked fields are its
+    defaults + their own records (_unpacked). 68 entries."""
+    k, n, reset, num = start + 16, 0, True, {}
+    while True:
+        w = struct.unpack_from('<h', d2, k)[0]
+        if w == -999:
+            break
+        if w in (-998, -997, -996):
+            reset = w == -996 or (reset and w == -998)
+            k += 6 if w == -998 else 2
+            if w == -997:                               # (the template entry itself: no entry number)
+                k += 8
+                while struct.unpack_from('<H', d2, k)[0]:
+                    k += 2 + PAYLOAD[struct.unpack_from('<H', d2, k)[0]]
+                k += 2
+            continue
+        num[k - start] = n
+        k += 8
+        while True:
+            t = struct.unpack_from('<H', d2, k)[0]
+            k += 2
+            if t == 0:
+                break
+            assert t in PAYLOAD, ('playMatchMenu: record type', t)
+            k += PAYLOAD[t]
+        n += 1
+    assert reset and k == end and n == 68, ('playMatchMenu: template not reset at its end / layout', reset, hex(k), n)
+    return num                                          # ({entry offset from start: its number})
 
 
 def _fix_targets(p, obj, lo, hi):
@@ -856,23 +896,24 @@ def button(p, at, lang, area, extra=None):
         pmc += TK_TEXTS[lang] + b'\0'
     pptrs = [(o - start, t_obj, t_off) for o, t_obj, t_off in _fix_targets(p, 2, start, end)]
     pptrs += [(buf_at, 2, 'btn'), (sel_at, 1, 'km_open')]
-    if tk:                                              # (4.2 takers A1: the copy in obj4's TKUI band, its top part
-        import swreg                                    #  TKPM_AT..TKUI_END; MC padding: the same fixups, retargeted)
-        mobj, mat = 4, swreg.TKPM_AT
-        while any((mat + o) // 0x1000 != (mat + o + 3) // 0x1000 for o, _, _ in pptrs):
-            mat += 4
-        assert mat + len(pmc) <= swreg.TKUI_END, ('TKUI: playMatchMenu copy past the band', hex(mat + len(pmc)))
-        assert p.le.obj(4).npages * 0x1000 >= swreg.TKUI_END, 'kitcolors: obj4 pages for TKUI'
-        assert not any(p.get(4, mat, len(pmc))), 'TKUI: copy room not free'
+    if tk:                                              # (4.3 takers A1 in place, MC 26/11: no copy - takers' tk_unp
+        num = _pm_plain(d2, start, end)                 #  appends 68 + 69 to the unpacked menu, from these templates)
+        INFO['tk_tpl'] = (_unpacked(*struct.unpack_from('<hhhh', ent, 6), ent[16:20], BUTTON_COLOR, KITS_ENTRY) +
+                          _unpacked(tx, ty, tw, th, t69[10:14], TK_COLOR, 69))
+        assert struct.unpack_from('<hhh', ent, 0) == (-998, 0, -20) and ent[14:16] == b'\x02\x00', ent[:16].hex()
+        INFO['tk_nav'] = dict(e13=num[e13], e6=num[e6], e8=num[e8])   # (13 up -> 68, GIOCA: right -> 69, ESCI up -> 69)
+        assert INFO['tk_nav']['e13'] == 13, INFO['tk_nav']
+        INFO['pm_menu'] = start
+        mobj, mat = 1, None                             # (PM_COPY's symbols below: unused in a TKBTN build)
     else:
         mobj, mat = 1, (at + 15) & ~15
         while any((mat + o) // 0x1000 != (mat + o + 3) // 0x1000 for o, _, _ in pptrs):
             mat += 4
         assert not any(d[mat:mat + len(pmc)])
-    p.put(mobj, mat, bytes(pmc))
-    if mobj == 1:
+    if mat is not None:
+        p.put(mobj, mat, bytes(pmc))
         at = (mat + len(pmc) + 15) & ~15
-    INFO['pm_copy'] = (mobj, mat, len(pmc))
+    INFO['pm_copy'] = (mobj, mat, len(pmc)) if mat is not None else None
 
     sym = {'D0': (2, D0), 'A0': (2, A0), 'A2': (2, A2), 'A6': (2, A0 + 24), 'CALC': (1, calc), 'DRAW_MENU': (1, draw.pop()),
            'SET_COLORS': (1, set_colors), 'SITPC': (1, sitpc), 'TOP_TEAM': top, 'BOTTOM_TEAM': bottom,
@@ -884,12 +925,11 @@ def button(p, at, lang, area, extra=None):
            'TXT_AUTO': (2, base + off['auto']), 'TXT_SET': (2, base + off['set']),
            'TXT_WEAR1': (2, base + off['wear1']), 'TXT_WEAR2': (2, base + off['wear2']),
            'TXT_K1': (2, base + off['k1']), 'TXT_K2': (2, base + off['k2']),
-           'PM_COPY': (mobj, mat), 'PM_LEN': (0, pm_len), 'E13_UP': (0, e13 + 12), 'KITS_': (0, KITS_ENTRY),
+           'PM_COPY': (mobj, mat if mat is not None else at), 'PM_LEN': (0, pm_len), 'E13_UP': (0, e13 + 12), 'KITS_': (0, KITS_ENTRY),
            'MEASURE': (1, measure), 'SIMS': sims, 'KM_ALWAYS': (2, base + 2),
            'TXT_MATCH': (2, base + off['match']), 'TXT_ALWAYS': (2, base + off['always']), **_career_syms(p),
            'TKBTN': (0, int(tk)), 'TK69_': (0, 69), **({k: (0, v) for k, v in (
-               ('TK69_TXT', tk_txt), ('TK69_TP', tk_tp), ('TK69_SP', tk_sp), ('E6_R', e6 + 11), ('E8_U', e8 + 12),
-               ('TK69_FN', swreg.TKUI_AT + 5 - mat))}
+               ('TK69_TXT', 0), ('TK69_TP', 0), ('TK69_SP', 0), ('E6_R', 0), ('E8_U', 0), ('TK69_FN', 0))}
                if tk else {k: (0, 0) for k in ('TK69_TXT', 'TK69_TP', 'TK69_SP', 'E6_R', 'E8_U', 'TK69_FN')})}
     src = KITS_ASM
     nox = None
@@ -922,8 +962,8 @@ def button(p, at, lang, area, extra=None):
                          SAVE_KITS=(1, lab['save_kits']), KM_INIT=(1, lab['km_init'])),
                 gkbuf=(2, base + off['gkbuf']), lang=lang)       # (4.2 kits.py: the keeper page)
     if tk:                                          # (4.2 takers A2: the TIRATORI page reaches obj1 through the copy's
-        INFO['tk'] = dict(show=show_menu, set_exit=set_exit, draw=sym['DRAW_MENU'][1], a6=A0 + 24, pm1=pm1,   # entry 68
-                          km_open=lab['km_open'], sel68=sel_at, mat=mat, fn=sym['TK69_FN'][1])   # select pointer (km_open, relocated))
+        INFO['tk'] = dict(show=show_menu, set_exit=set_exit, draw=sym['DRAW_MENU'][1], a6=A0 + 24, pm1=pm1,
+                          km_open=lab['km_open'], btn=base + off['btn'], tpl=INFO['tk_tpl'], pm_menu=start)
     else:
         INFO.pop('tk', None)
     INFO['km_measure'] = lab['km_measure']          # purple.py: jmp pk_sim (purple vs maroon)
@@ -943,7 +983,7 @@ def button(p, at, lang, area, extra=None):
         elif isinstance(t, str):
             t = lab[t] if t_obj == 1 else base + off[t]
         p.add_ptr(2, base + o, t_obj, t)
-    for o, t_obj, t in pptrs:
+    for o, t_obj, t in (pptrs if mat is not None else ()):
         if isinstance(t, str):
             t = lab[t] if t_obj == 1 else base + off[t]
         p.add_ptr(mobj, mat + o, t_obj, t)
@@ -953,8 +993,8 @@ def button(p, at, lang, area, extra=None):
     p.remove(1, sitpc + 1)
     p.put(1, sitpc, b'\xE9' + struct.pack('<i', lab['kit_colors'] - (sitpc + 5)))
 
-    print(f'exe: KITS: playMatchMenu obj2+{start:#x} -> obj{mobj}+{mat:#x} (+entry {KITS_ENTRY}{" + 69 TIRATORI" if tk else ""}, '
-          f'{len(pmc)} B, refreshed by pm_show), '
+    print(f'exe: KITS: playMatchMenu obj2+{start:#x} -> ' + (f'obj{mobj}+{mat:#x} (+entry {KITS_ENTRY}, {len(pmc)} B, '
+          'refreshed by pm_show), ' if mat is not None else f'in place (takers tk_unp: + {KITS_ENTRY} + 69), ') +
           f'SELECT KITS menu + data obj2+{base:#x} ({len(data)} B), code obj1+{at:#x} ({len(code)} B), '
           f'kit entries from obj2+{k0:#x}')
     return (at + len(code) + 15) & ~15

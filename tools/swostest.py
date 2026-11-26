@@ -13084,6 +13084,7 @@ def bench_friendly():
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import lepatch
     b = os.environ.get('BENCH_BUILD') or builds()['it']
+    b = ui_dir(b)                           # (4.3: SWOSTEST_UI=en / fr / de on a release dir: that language's exe)
     files = {}
     if os.environ.get('BENCH_SPP'):             # (4.1) under SWOS++ (SWOSTEST_UI=en, an English build), as bench_world:
         import swospp                           # installed on a copy's exe; keys held SPP_HOLD, no latch, press() one

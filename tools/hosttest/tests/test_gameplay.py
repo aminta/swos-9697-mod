@@ -42,7 +42,7 @@ B1, B2, B3, B4 = 0x100000, 0x400000, 0x1800000, 0x2000000
 STACK, RET, MEM = 0x3F0000, 0x3E0000, 0x3000000
 
 
-P2 = ['headers'] * gameplay.headers() + ['keepers'] * gameplay.keepers()     # (4.3 page 2, gameplay.PAGE2 order)
+P2 = [r[0] for r in gameplay.present2()]       # (4.3 page 2, gameplay.PAGE2 order: HEADERS, KEEPERS, STILE AVVERSARI with STYLE=1)
 
 
 def test_present_rows_are_the_switches_in_order():
@@ -447,10 +447,10 @@ def test_page_image_built_in_obj3():
     a6 = struct.unpack('<I', m.rd(B2 + d['SYMS.A6_'][1], 4))[0]
     got2, want2 = m.rd(B4 + g['GM_IMG2X'], len(img2)), _filled(img2, ft2, h02, stride2, n2, g['gm_pg2'])
     assert a6 == B4 + g['GM_IMG2X'] and got2 == want2, (hex(a6), [hex(i) for i in range(len(img2)) if got2[i] != want2[i]][:8])
-    for r, (w, tb, s0, s1) in gameplay.ROW_WORD.items():   # page 2's rows' string tables (GPX): the word + its two strings
-        if r in P2:
-            tk = m.rd(B4 + o3[tb], 14)
-            assert tk == struct.pack('<IHII', B4 + g[w], 0, B4 + o3[s0], B4 + o3[s1]), (r, tk.hex())
+    for r, (w, tb, ss) in gameplay.ROW_WORD.items():       # page 2's rows' string tables (GPX): the word + its strings
+        if r in P2:                                        #  (GM_FT2 fills them; FIXED_TABS: LE fixups at patch time)
+            tk = m.rd(B4 + o3[tb], 6 + 4 * len(ss))
+            assert tk == struct.pack('<IH', B4 + g[w], 0) + b''.join(struct.pack('<I', B4 + o3[x]) for x in ss), (r, tk.hex())
     return True, (f'page 1: {len(rows)} rows + opener, image {len(img)} B at obj3+{g["GM_IMG3"]:#x}, {len(ft)} pointers; page 2: '
                   f'{n2} rows, image {len(img2)} B at obj4 GPX+{g["GM_IMG2X"]:#x}, A6 after gm_open')
 

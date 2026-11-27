@@ -374,7 +374,7 @@ def test_styles_row():
         if m.g['GM_S'] - swreg.GAMEPLAY_AT != gp.GM_S_OFF:
             errs.append(f'{lang}: GM_S offset')
         rd16 = lambda o: struct.unpack('<H', m.rd(b + o, 2))[0]
-        ta = tg.B3 + m.g['TAB_S3']                      # (the string table: LE fixups at patch time, gameplay.FIXED_TABS)
+        ta = tg.B4 + m.g['TAB_SX']                      # (the string table in GPX: LE fixups at patch time, gameplay.FIXED_TABS)
         w_, i0 = struct.unpack('<IH', m.rd(ta, 6))
         strs = []
         for i in range(gp.STYLE_NV):
@@ -411,7 +411,7 @@ def test_styles_row():
         m = tg._M(exe)
         d = m.syms['difficulty']
         d7, menu, draw = tg.B2 + d['SYMS.D7_'][1], tg.B2 + d['SYMS.MENU_'][1], tg.B1 + d['SYMS.DRAWITEM'][1]
-        rows2 = ['headers'] * ('GM_H' in m.g and 'TAB_H3' in m.g) + ['keepers'] * ('TAB_K3' in m.g) + ['oppstyle']
+        rows2 = ['headers'] * ('GM_H' in m.g and 'TAB_HX' in m.g) + ['keepers'] * ('TAB_KX' in m.g) + ['oppstyle']
         n2 = len(rows2)
         m.wr(0x3D0000, struct.pack('<HH', 0, n2 + 1 + rows2.index('oppstyle')))
         m.wr(menu + 0xC, struct.pack('<I', 0x3D0000))

@@ -834,3 +834,12 @@ table row, which the build must REFUSE (trrb.check: the table is exactly trrb.AP
   of a human team; the player's byte +4Dh in the team record (the squad screen's price) and his 7 skills in the game
   player header (+45h) are what the host test reads. `syms['trrb']`: `trrb_band` (state 8 B, the rows), `trrb_tf` (the slot's family: eax = slot, edi -> team), `FAM.<t>` (TRRB_FAM, the build's oracle of the 18 tactics), the hooks, `S.*`
   (the sites and the game's routines), `X.*` (the game's symbols).
+
+## CPU styles: a real-match counter for every knob (MC 27/11)
+- Any style knob that reads match state (who is the opposition, the ball, a player's state) gets a real-match ST_*
+  counter, and the arm where it should act asserts it is non-zero (diff_ab with STYLE_FORCE: H2, K6, MIX, SH, SL, F2, F3,
+  T1). A Unicorn test pokes a state the real game may not have at that moment: F2's first version (ba19d99) passed
+  test_styles but never acted in a game (df_who at the kick-off, before InitTeamsData fills topTeamData); round 2's FI-F2
+  arm showed ST_F2 = 0 in 24 matches. Fixed by the F2 move (F2 at K5's slide distance gate).
+- The STYL block (STYLE_AT, 44 B): 'STYL', ST_ACT, then dwords ST_KICKS, H2, K6, BU, SH, SL, F2, F3, T1; ST_TAB at +44.
+  F2 / F3 / T1 count only in test builds (no cost in a release).

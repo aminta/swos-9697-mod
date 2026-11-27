@@ -431,6 +431,9 @@ def patch_exe(src, dst, remap, lang='it'):
     import gameplay
     if gameplay.on() and gameplay.roles():             # 4.3 GAMEPLAY page 2 + the pages' strings: the GPX band (MC 26/11)
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.GPX_END // 0x1000))
+    import styles
+    if styles.on():                                    # 4.3 CPU playing styles (STYLE=1): the STYLE band (MC 23/11)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.STYLE_END // 0x1000))
     import spmeter
     if spmeter.on():                                   # 4.2 set pieces M3: the corner meter, test builds only (SP_METER)
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.SP_METER_END // 0x1000))   # (swreg data, MC 17/11; ceiling: STYLE 23/11)
@@ -1078,6 +1081,8 @@ def patch_exe(src, dst, remap, lang='it'):
     gkengine.patch(p, lang)
     import trrb                                  # 4.2 position traits (4): RB / LB half out-of-position loss (after gameplay:
     trrb.patch(p)                                # it reads GP_RUOLI; the TRRB band, three `call` sites in obj1)
+    import styles                                # 4.3 CPU playing styles phase 1: the STYLE band + KICK / bu_opp / H2 / K6 x5 (after difficulty + buildup)
+    styles.patch(p, lang)
     import spmeter                               # (M3 corner meter: SP_METER test builds only, after difficulty's df_frame)
     spmeter.patch(p, lang)
     assert not difficulty.LABELS.get('df_add') or setpieces.LABELS.get('sp_add') or setpieces.LABELS.get('sp_tabg'), \

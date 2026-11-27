@@ -561,7 +561,7 @@ def _mask0(f):
 
 
 def test_relon():
-    """MC 24/11: STARS / DBSC / DBEDIT default ON in the release recipe (modver.RELEASE_ON, buildrel.sh exports NAME=1
+    """MC 24/11: STARS / DBSC / DBEDIT (+ STYLE, MC 27/11) default ON in the release recipe (modver.RELEASE_ON, buildrel.sh exports NAME=1
     unless set; tools/relon.py checks every exe's link line + band bytes; obj4check counts the linked ones as release
     bands). Host side: (1) RELEASE_ON is none of BUILD_SWITCHES (buildrel would clear it); (2) obj4check.release_on_linked
     on a log with the 3 link lines -> DBED STARS DBSC, on a log without (red twin) -> none; (3) relon.sections splits a
@@ -571,11 +571,12 @@ def test_relon():
     import obj4check
     import relon
     bad = []
-    if set(modver.RELEASE_ON) & set(modver.BUILD_SWITCHES) or set(modver.RELEASE_ON) != {'DBEDIT', 'STARS', 'DBSC'}:
+    if set(modver.RELEASE_ON) & set(modver.BUILD_SWITCHES) or set(modver.RELEASE_ON) != {'DBEDIT', 'STARS', 'DBSC', 'STYLE'}:
         bad.append(f'(1) RELEASE_ON {modver.RELEASE_ON}')
     lines = ['exe: DATABASE editor db_ovl (4.3, DBEDIT=1): obj4+0x2ff00..0x3077c', 'exe: stars: obj4+0x2d800..0x2e37c (x)',
-             'exe: DB editor screen (4.3, DBSC=1) steps: obj4+0x31400..0x329aa']
-    if set(obj4check.release_on_linked('\n'.join(lines))) != {'DBED', 'STARS', 'DBSC'}:
+             'exe: DB editor screen (4.3, DBSC=1) steps: obj4+0x31400..0x329aa',
+             'exe: CPU STYLES (NEUTRO): obj4+0x30c00..0x30ff1 (1009 B)']   # (STYLE in RELEASE_ON: MC 27/11)
+    if set(obj4check.release_on_linked('\n'.join(lines))) != {'DBED', 'STARS', 'DBSC', 'STYLE'}:
         bad.append(f'(2) linked {obj4check.release_on_linked(chr(10).join(lines))}')
     if obj4check.release_on_linked('exe: something else\nOK /x/SWOS/ITALIAN.EXE'):
         bad.append('(2) red twin: no link lines -> still linked')
@@ -589,5 +590,5 @@ def test_relon():
     br = open(os.path.join(os.path.dirname(TOOLS), 'internal', 'release-tools', 'buildrel.sh')).read()
     if 'RELEASE_ON' not in br or 'tools/relon.py' not in br:
         bad.append('(4) buildrel.sh: no RELEASE_ON export / relon.py run')
-    return not bad, '; '.join(bad) or ('RELEASE_ON = DBEDIT STARS DBSC (not BUILD_SWITCHES); obj4check: the 3 link lines '
+    return not bad, '; '.join(bad) or ('RELEASE_ON = DBEDIT STARS DBSC STYLE (not BUILD_SWITCHES); obj4check: the 4 link lines '
                                        '-> release bands, none without (red twin); relon sections 8 exes; buildrel wired')

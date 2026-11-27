@@ -14,6 +14,7 @@ import sys
 sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')))
 sys.path.insert(0, os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')))
 import gameplay  # noqa: E402
+import swreg  # noqa: E402
 
 SIX = ['difficulty', 'dribbling', 'setpieces', 'cpucards', 'cpuinj', 'gkinj']
 import fixroot  # noqa: E402
@@ -163,8 +164,8 @@ def _machine(exe=None):
 
 def _rows_of(m):
     """(page 1's value rows incl. the opener, RUOLI's row index, page 2's rows): page 2 = HEADERS (GM_H), KEEPERS (GM_K)"""
-    assert gameplay.keepers() == ('TAB_K3' in m.g), 'test_gameplay: run with the env the exe was built with (GKSK=1 for a KEEPERS exe)'
-    assert gameplay.headers() == ('TAB_H3' in m.g), 'test_gameplay: run with the env the exe was built with (GM_NOHEAD)'
+    assert gameplay.keepers() == ('TAB_KX' in m.g), 'test_gameplay: run with the env the exe was built with (GKSK=1 for a KEEPERS exe)'
+    assert gameplay.headers() == ('TAB_HX' in m.g), 'test_gameplay: run with the env the exe was built with (GM_NOHEAD)'
     n1 = len(gameplay.present1())
     return n1 + bool(P2), n1 - 1, len(P2)
 
@@ -396,8 +397,8 @@ def test_options_row_fire_opens_the_obj3_page():
     m.call('gm_tog', until=B1 + d['SYMS.SHOW_MENU'][1])
     a6 = struct.unpack('<I', m.rd(B2 + d['SYMS.A6_'][1], 4))[0]
     title = struct.unpack('<I', m.rd(a6 + 32, 4))[0]            # (the header 16 B + the title entry's 8 words)
-    assert a6 == B3 + m.g['GM_IMG3'] and title == B3 + m.g['S_GT3'] and m.state()['w'] == 0, (hex(a6), hex(title))
-    return True, f'A6 = obj3+{m.g["GM_IMG3"]:#x}, the title -> S_GT (obj3)'
+    assert a6 == B3 + m.g['GM_IMG3'] and title == B4 + m.g['S_GTX'] and m.state()['w'] == 0, (hex(a6), hex(title))
+    return True, f'A6 = obj3+{m.g["GM_IMG3"]:#x}, the title -> S_GT (obj4 GPX)'
 
 
 def _filled(img, ft, h0, stride, n, handler):
@@ -412,20 +413,20 @@ def _filled(img, ft, h0, stride, n, handler):
 def test_page_image_built_in_obj3():
     """gm_fill on the exe: page 1's image in obj3 = menu_image() of the build's own labels with every pointer filled (band /
     obj3 targets), gm_pg on every value row (not the opener), RUOLI's string table = its word + the CPU rows' two strings;
-    4.3: gm_open (the opener's FIRE) -> A6 = page 2's image (after RUOLI's table), filled likewise with gm_pg2 on its rows,
-    HEADERS' string table (obj3, after page 2) = GM_H + its two strings, KEEPERS' (band) = GM_K + its two."""
+    4.3: gm_open (the opener's FIRE) -> A6 = page 2's image (obj4 GPX band), filled likewise with gm_pg2 on its rows,
+    HEADERS' / KEEPERS' string tables (obj4 GPX, after page 2) = GM_H / GM_K + their two strings (MC 26/11: out of obj3)."""
     m, why = _machine()
     if not m:
         return True, why
     lab = lambda mod: {k: v[1] for k, v in m.syms[mod].items()}
     dfl, spl, ccl, gkl, g = lab('difficulty'), lab('setpieces'), lab('cpucards'), lab('gkinj'), m.g
-    o3 = {k: g[k + '3'] for k in gameplay.O3_NAMES if k + '3' in g}
+    o3 = {k: g[k + 'X'] for k in gameplay.GPX_NAMES if k + 'X' in g}
     rows, rows2 = gameplay._rows(dfl, spl, ccl, gkl, g, g['GM_TABRU3'], o3)
     n1, _, n2 = _rows_of(m)
     assert len(rows) == 7 and len(rows2) == n2
     own = {'S_BK': dfl['S_BK'], 'S_RS': dfl['S_RS'], 'dp_back': dfl['dp_back'],
            'gm_reset': g['gm_reset'], 'gm_open': g.get('gm_open'), 'gm_reset2': g.get('gm_reset2')}
-    ff = lambda n: (1, o3[n]) if n in o3 else (0, own[n])
+    ff = lambda n: (0, o3[n]) if n in o3 else (0, own[n])
     img, ft, h0, stride = gameplay.menu_image(rows, ff, opener=bool(n2))
     assert g['GM_TABRU3'] == g['GM_IMG3'] + len(img)
     want = _filled(img, ft, h0, stride, len(rows), g['gm_pg'])
@@ -439,19 +440,19 @@ def test_page_image_built_in_obj3():
     if not n2:
         return True, f'{len(rows)} rows, image {len(img)} B at obj3+{g["GM_IMG3"]:#x}, no page 2'
     img2, ft2, h02, stride2 = gameplay.menu_image(rows2, ff, 'S_GT2', 'gm_reset2')
-    assert g['GM_IMG23'] == g['GM_TABRU3'] + gameplay.TAB_RU_SIZE and o3['TAB_H'] == g['GM_IMG23'] + len(img2)
-    assert m.rd(B3 + g['GM_IMG23'], len(img2)) == img2, 'page 2 in the exe: pointers zero'
+    assert o3['TAB_H'] == g['GM_IMG2X'] + len(img2) and g['GM_IMG2X'] == swreg.GPX_AT, 'page 2 + its tables: the GPX band'
+    assert m.rd(B4 + g['GM_IMG2X'], len(img2)) == img2, 'page 2 in the exe: pointers zero'
     d = m.syms['difficulty']
     m.call('gm_open', until=B1 + d['SYMS.SHOW_MENU'][1])
     a6 = struct.unpack('<I', m.rd(B2 + d['SYMS.A6_'][1], 4))[0]
-    got2, want2 = m.rd(B3 + g['GM_IMG23'], len(img2)), _filled(img2, ft2, h02, stride2, n2, g['gm_pg2'])
-    assert a6 == B3 + g['GM_IMG23'] and got2 == want2, (hex(a6), [hex(i) for i in range(len(img2)) if got2[i] != want2[i]][:8])
-    for r, (w, tb, s0, s1) in gameplay.ROW_WORD.items():   # page 2's rows' string tables (obj3): the word + its two strings
+    got2, want2 = m.rd(B4 + g['GM_IMG2X'], len(img2)), _filled(img2, ft2, h02, stride2, n2, g['gm_pg2'])
+    assert a6 == B4 + g['GM_IMG2X'] and got2 == want2, (hex(a6), [hex(i) for i in range(len(img2)) if got2[i] != want2[i]][:8])
+    for r, (w, tb, s0, s1) in gameplay.ROW_WORD.items():   # page 2's rows' string tables (GPX): the word + its two strings
         if r in P2:
-            tk = m.rd(B3 + o3[tb], 14)
-            assert tk == struct.pack('<IHII', B4 + g[w], 0, B3 + o3[s0], B3 + o3[s1]), (r, tk.hex())
+            tk = m.rd(B4 + o3[tb], 14)
+            assert tk == struct.pack('<IHII', B4 + g[w], 0, B4 + o3[s0], B4 + o3[s1]), (r, tk.hex())
     return True, (f'page 1: {len(rows)} rows + opener, image {len(img)} B at obj3+{g["GM_IMG3"]:#x}, {len(ft)} pointers; page 2: '
-                  f'{n2} rows, image {len(img2)} B at obj3+{g["GM_IMG23"]:#x}, A6 after gm_open')
+                  f'{n2} rows, image {len(img2)} B at obj4 GPX+{g["GM_IMG2X"]:#x}, A6 after gm_open')
 
 
 # ---- KEEPERS (4.3 keeper skills, gkengine.py): GM_K / GP_GKSK, the item's byte 4 bit 7 (MC 23/11)

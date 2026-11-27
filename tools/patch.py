@@ -428,6 +428,9 @@ def patch_exe(src, dst, remap, lang='it'):
     import gkengine
     if gkengine.on():                                  # 4.3 keeper skills (GKSK=1): the GKSK band in the 4.3 spare
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.GKSK_END // 0x1000))
+    import gameplay
+    if gameplay.on() and gameplay.roles():             # 4.3 GAMEPLAY page 2 + the pages' strings: the GPX band (MC 26/11)
+        swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.GPX_END // 0x1000))
     import spmeter
     if spmeter.on():                                   # 4.2 set pieces M3: the corner meter, test builds only (SP_METER)
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.SP_METER_END // 0x1000))   # (swreg data, MC 17/11; ceiling: STYLE 23/11)

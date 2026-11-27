@@ -71,6 +71,7 @@ HEADERS = {'it': 'COLPI DI TESTA', 'en': 'HEADERS', 'fr': 'JEU DE TETE', 'de': '
 HEADERS_V = {'it': ('NORMALI', 'DOPPIO TOCCO'), 'en': ('NORMAL', 'DOUBLE TAP'), 'fr': ('NORMAL', 'DOUBLE APPUI'),
              'de': ('NORMAL', 'DOPPELTIPP')}
 # 4.3 page 2 (Motore 26/11, Difficolta + Regia: page 2 first, STILE AVVERSARI on top): page 1's last row opens it (FIRE)
+# (page 2's image + its tables / strings + page 1's fill-only strings: the obj4 GPX band, MC 26/11 - the obj3 chain floor)
 OPENER = {'it': 'ALTRE OPZIONI', 'en': 'MORE OPTIONS', 'fr': 'AUTRES OPTIONS', 'de': 'MEHR OPTIONEN'}
 OPENER_V = {'it': 'APRI', 'en': 'OPEN', 'fr': 'OUVRIR', 'de': 'OEFFNEN'}
 TITLE2 = OPENER                         # (page 2's title = the opener's label)
@@ -190,13 +191,13 @@ GM_Y, GM_DY, GM_BACK_X, GM_RESET_X, GM_BACK_Y, GM_LEG_Y = difficulty.DP_Y, diffi
 
 
 def _rows(sdf, ssp, scc, sgk, own=None, tab_ru=0, o3=None):
-    """(page 1's rows, page 2's rows): (label, table) as (kind, offset): kind 0 = obj4 offset, 1 = obj3 offset. Their handlers
+    """(page 1's rows, page 2's rows): (label, table) as (kind, offset): kind 0 = obj4 offset (the band, GPX), 1 = obj3 offset. Their handlers
     are gm_pg / gm_pg2. own: the band's own labels (None = the probe pass, their places not known yet); tab_ru: RUOLI's string
-    table (obj3). Page 1's opener row is not in the list (menu_image adds it)."""
+    table (obj3; the GPX tail's tables / strings: obj4, kind 0). Page 1's opener row is not in the list (menu_image adds it)."""
     d, s = sdf, ssp
     o = lambda k: own[k] if own else 0
-    one = {'roles': lambda: ((1, o3['S_RUL'] if own else 0), (1, tab_ru)), 'keepers': lambda: ((1, o3['S_KL'] if own else 0), (1, o3['TAB_K'] if own else 0)),
-           'headers': lambda: ((1, o3['S_HL'] if own else 0), (1, o3['TAB_H'] if own else 0))}
+    one = {'roles': lambda: ((0, o3['S_RUL'] if own else 0), (1, tab_ru)), 'keepers': lambda: ((0, o3['S_KL'] if own else 0), (0, o3['TAB_K'] if own else 0)),
+           'headers': lambda: ((0, o3['S_HL'] if own else 0), (0, o3['TAB_H'] if own else 0))}
     p1 = [((0, d['S_LBL']), (0, d['TAB_D'])), ((0, d['S_RLBL']), (0, d['TAB_R'])), ((0, s['S_PLBL']), (0, s['TAB_P'])),
           ((1, scc['S_LR']), (1, scc['TAB_R'])), ((1, scc['S_LI']), (1, scc['TAB_I'])), ((1, sgk['S_LG']), (1, sgk['TAB_G']))]
     p1 += [one[r[0]]() for r in present1() if r[0] in one]
@@ -547,12 +548,11 @@ gm_f1:
 gm_open:                                ; page 1's last row ALTRE OPZIONI (FIRE): page 2 (INDIETRO = dp_back: back to page 1, which the
     push ebp                            ;  game unpacks again from its image, its pointers still filled)
     call gm_base
-    mov edx, [ebp + GMO_3]
-    lea edi, [edx + GM_IMG2_O]
+    lea edi, [ebp + GM_IMG2_O - GMB0]   ; (page 2's image: obj4 GPX, MC 26/11)
     mov ecx, [ebp + GMO_2 - GMB0]
     mov [ecx + A6_O], edi
-    lea esi, [ebp + GM_FT2 - GMB0]      ; (GM_FT2 also fills page 2's handlers (gm_pg2) and its rows' string tables: obj3, after
-    mov ecx, GM_NFT2                    ;  the image)
+    lea esi, [ebp + GM_FT2 - GMB0]      ; (GM_FT2 also fills page 2's handlers (gm_pg2) and its rows' string tables: GPX, after
+    mov ecx, GM_NFT2                    ;  the image; every entry kind 0)
     call gm_fc
     pop ebp
     jmp gm_shm
@@ -628,26 +628,27 @@ TAB_GM: dd 0
 """
 
 
-O3_NAMES = ('TAB_H', 'TAB_K', 'S_HL', 'S_H0', 'S_H1', 'S_KL', 'S_K0', 'S_K1', 'S_OPL', 'S_OPV', 'S_GT2', 'S_RUL', 'S_GT', 'S_GLG')
+GPX_NAMES = ('TAB_H', 'TAB_K', 'S_HL', 'S_H0', 'S_H1', 'S_KL', 'S_K0', 'S_K1', 'S_OPL', 'S_OPV', 'S_GT2', 'S_RUL', 'S_GT', 'S_GLG')
 ROW_WORD = {'headers': ('GM_H', 'TAB_H', 'S_H0', 'S_H1'), 'keepers': ('GM_K', 'TAB_K', 'S_K0', 'S_K1')}
 
 
 def page2_fill(h02, stride2, at2, o3, lab=None):
     """GM_FT2's entries after the image's: page 2's handlers (gm_pg2) and its rows' string tables (word: the band; strings:
-    obj3), as (page-2 offset, kind, target); lab None = the probe pass (targets 0)."""
+    the GPX tail - all obj4, kind 0), as (page-2 offset, kind, target); lab None = the probe pass (targets 0)."""
     t = lambda n: lab[n] if lab else 0
     out = [(h02 + i * stride2, 0, t('gm_pg2')) for i in range(len(present2()))]
     for r in present2():
         w, tb, s0, s1 = ROW_WORD[r[0]]
         b = o3[tb] - at2
-        out += [(b, 0, t(w)), (b + 6, 1, o3[s0]), (b + 10, 1, o3[s1])]
+        out += [(b, 0, t(w)), (b + 6, 0, o3[s0]), (b + 10, 0, o3[s1])]
     return out
 
 
-def page2_obj3(lang, at):
-    """The pages' obj3 tail (with the RUOLI row: after page 2's image, or RUOLI's table without page 2): page 2's rows' string
+def page2_gpx(lang, at):
+    """The pages' GPX tail (obj4 GPX band, 4.3 MC 26/11: out of obj3 for the obj3 chain floor; with the RUOLI row: after page 2's
+    image, at the band's start without page 2): page 2's rows' string
     tables (HEADERS, KEEPERS: GM_FT2 fills them), then the strings only the pages' fill entries read (the band has no room).
-    (bytes, {name: obj3 offset})."""
+    (bytes, {name: obj4 offset})."""
     z = lambda x: x.encode('latin-1') + b'\0'
     parts = [('TAB_H', bytes(14))] * headers() + [('TAB_K', bytes(14))] * keepers()
     if headers():
@@ -681,7 +682,7 @@ def _src(lang, n1, ft, h0, stride, n2=0, ft2=(), h02=0, stride2=0, o3=None):
     for r in present1() + present2():                   # (page 1's rows, then page 2's: GM_RT index = gm_pg / gm_pg2's row)
         if r[0] in word:
             src += f'    dd {word[r[0]]} - GMB0\n    db 1, 0\n'
-    if not roles():                                     # (with the RUOLI row they live in obj3: page2_obj3)
+    if not roles():                                     # (with the RUOLI row they live in GPX: page2_gpx)
         src += f'S_GT: db {db(TITLE[lang])}\nS_GLG: db {db(LEG[lang])}\n'
     src += 'GM_FT:\n'
     return src, db
@@ -711,7 +712,7 @@ def patch(p, lang, at3=None):
     assert [r[0] for r in present()] == ['difficulty', 'dribbling', 'setpieces', 'cpucards', 'cpuinj', 'gkinj'] + ['roles'] * roles() + \
         [k for k in PAGE2 if k == 'headers' and headers() or k == 'keepers' and keepers()]
     assert not keepers() or roles(), 'gameplay: KEEPERS lives in the RUOLI code (gm_ru / gm_rs)'
-    assert not headers() or roles(), 'gameplay: HEADERS lives in the RUOLI code (gm_ru / gm_rs) and page 2 in obj3'
+    assert not headers() or roles(), 'gameplay: HEADERS lives in the RUOLI code (gm_ru / gm_rs) and page 2 in GPX'
     from complist import px
     chk = [('KEEPERS', KEEPERS[lang], KEEPERS_V[lang])] * keepers() + [('HEADERS', HEADERS[lang], HEADERS_V[lang])] * headers() + \
         [('OPENER', OPENER[lang], (OPENER_V[lang],))] * p2
@@ -732,22 +733,22 @@ def patch(p, lang, at3=None):
             'GI_W_O': (0, gk.LABELS['GI_W']), 'GI_SH_O': (0, gk.LABELS['GI_SH']),
             'DF_W': (4, dfl['DF_W']), 'DF_DR': (4, dfl['DF_DR']), 'SP_W': (4, spl['SP_W']), 'DF_PACK': (4, spl['df_pack']),
             'SP_TABG': (4, spl['sp_tabg']), 'DP_FALL': (4, dfl['dp_fall']), 'DP_MENU': (4, dfl['DP_MENU'])}
-    z = lambda n: (int(roles() and n in O3_NAMES), 0)           # (the obj3 tail: kind 1)
+    z = lambda n: (0, 0)                                        # (the band's and GPX's: kind 0)
     img_probe, ft_probe, h0, stride = menu_image(rows, z, opener=p2)
     img2_probe, ft2_probe, h02, stride2 = menu_image(rows2, z, 'S_GT2', 'gm_reset2') if p2 else (b'', [], 0, 0)
-    ext = roles()                       # (the images + RUOLI's table in obj3, their fill entries after the images')
+    ext = roles()                       # (page 1's image + RUOLI's table in obj3; page 2's image + the tail in GPX (obj4))
     if ext:
         assert at3 is not None and at3 % 16 == 0, 'gameplay: the RUOLI row needs its obj3 place (patch.py: the chain after gkinj)'
         base['GM_IMG_O'] = (0, at3)
         ft_x = [(len(img_probe), 0, 0)]
     else:
-        assert not p2, 'gameplay: page 2 needs obj3 (the RUOLI row)'
+        assert not p2, 'gameplay: page 2 needs the RUOLI row (its code and GPX)'
         ft_x = []
-    at3_2 = (at3 or 0) + len(img_probe) + TAB_RU_SIZE           # (page 2's image: after page 1's and RUOLI's table)
-    blob3, o3 = page2_obj3(lang, at3_2 + len(img2_probe)) if ext else (b'', {})
+    gx = swreg.GPX_AT                                           # (page 2's image + the tail: obj4 GPX, MC 26/11; kind 0 GMB0-relative)
+    blobx, o3 = page2_gpx(lang, gx + len(img2_probe)) if ext else (b'', {})
     if p2:
-        base['GM_IMG2_O'] = (0, at3_2)
-    ft2_x = page2_fill(h02, stride2, at3_2, o3) if p2 else []
+        base['GM_IMG2_O'] = (4, gx)
+    ft2_x = page2_fill(h02, stride2, gx, o3) if p2 else []
     src0, db = _src(lang, len(rows), ft_probe + ft_x, h0, stride, len(rows2), ft2_probe + ft2_x, h02, stride2, o3)
     src0 = f'%define GM_TABRU {len(img_probe)}\n' + src0
     fts = lambda ft: ''.join(f'    dw {o | (k << 15)}\n    dd {(t - at) if k == 0 else t}\n' for o, k, t in ft)
@@ -759,7 +760,7 @@ def patch(p, lang, at3=None):
            'gm_reset': lab0['gm_reset'], 'gm_pg': lab0['gm_pg']}
     if p2:
         own.update({k: lab0[k] for k in ('gm_open', 'gm_reset2')})
-    ff = lambda n: (1, o3[n]) if n in o3 else (0, own[n])
+    ff = lambda n: (0, o3[n]) if n in o3 else (0, own[n])
     rows, rows2 = _rows(dfl, spl, cc.LABELS, gk.LABELS, lab0, (at3 or 0) + len(img_probe), o3)
     img, ft, h0_, stride_ = menu_image(rows, ff, opener=p2)
     assert len(img) == len(img_probe) and [(o, k) for o, k, _ in ft] == [(o, k) for o, k, _ in ft_probe] and (h0_, stride_) == (h0, stride)
@@ -768,7 +769,7 @@ def patch(p, lang, at3=None):
         img2, ft2, h02_, stride2_ = menu_image(rows2, ff, 'S_GT2', 'gm_reset2')
         assert len(img2) == len(img2_probe) and [(o, k) for o, k, _ in ft2] == [(o, k) for o, k, _ in ft2_probe] and \
             (h02_, stride2_) == (h02, stride2)
-        ft2 = ft2 + page2_fill(h02, stride2, at3_2, o3, lab0)
+        ft2 = ft2 + page2_fill(h02, stride2, gx, o3, lab0)
     if ext:
         ft = ft + [(len(img), 0, lab0['GM_R'])]                # (RUOLI's table: its word; the two strings: gm_fill)
     src = src0 + fts(ft) + ft2l(ft2) + tail('db ' + ', '.join(map(str, img)))
@@ -795,15 +796,22 @@ def patch(p, lang, at3=None):
     assert lab['gm_chk'] == at + 5, ('gameplay: gm_chk is the jump table slot 2', hex(lab['gm_chk']))
     assert len(fix) == 1 and len(rel) == 2, ('gameplay: fixups (GM3, DRAWITEM, SHOW_MENU only: 3 records)', fix, rel)
     left = swreg.GAMEPLAY_END - at - len(code)
-    assert left >= 256, ('gameplay: band room (floor 256)', left)
+    assert left >= (256 if roles() else 0), ('gameplay: band room (floor 256)', left)   # (GM_NOROLES: a test-only structural-OFF REF, never shipped or
+                                                 #  built by a script - its page image stays in the band: no floor, MC 26/11)
     assert p.le.obj(4).npages * 0x1000 >= swreg.GAMEPLAY_END, 'gameplay: obj4 pages'
     assert not any(p.get(4, at, swreg.GAMEPLAY_END - at)), 'gameplay: band not free'
     p.put(4, at, code)
-    end3 = None
+    end3 = xleft = None
     if ext:
-        end3 = at3_2 + (len(img2) if p2 else 0) + len(blob3)
+        end3 = at3 + len(img) + TAB_RU_SIZE
         assert not any(p.get(3, at3, end3 - at3)), 'gameplay: obj3 place not free'
-        p.put(3, at3, img + bytes(TAB_RU_SIZE) + (img2 if p2 else b'') + blob3)
+        p.put(3, at3, img + bytes(TAB_RU_SIZE))
+        xb = (img2 if p2 else b'') + blobx
+        xleft = swreg.GPX_END - gx - len(xb)
+        assert xleft >= 256, ('gameplay: GPX band room (floor 256, MC 26/11)', xleft)
+        assert p.le.obj(4).npages * 0x1000 >= swreg.GPX_END, 'gameplay: obj4 pages (GPX)'
+        assert not any(p.get(4, gx, swreg.GPX_END - gx)), 'gameplay: GPX band not free'
+        p.put(4, gx, xb)
     for o, t_obj, t_off in fix:
         p.add_ptr(4, at + o, t_obj, t_off)
     for o, t_obj, t_off in rel:
@@ -815,11 +823,13 @@ def patch(p, lang, at3=None):
     LABELS.update(lab)
     if ext:
         LABELS.update(GM_IMG3=at3, GM_TABRU3=at3 + len(img))        # (obj3 offsets: the hosttest reads them)
-    LABELS.update({k + '3': v for k, v in o3.items()})                  # (the obj3 tail's tables + strings: obj3 offsets)
+    LABELS.update({k + 'X': v for k, v in o3.items()})                  # (the GPX tail's tables + strings: obj4 offsets)
     if p2:
-        LABELS.update(GM_IMG23=at3_2)
+        LABELS.update(GM_IMG2X=gx)
     print(f'exe: GAMEPLAY band obj4+{at:#x}: {len(code)} B, {left} B left (page image {len(img)} B' +
-          (f' + RUOLI table' + (f' + page 2 ({len(img2)} B)' if p2 else '') + f' in obj3+{at3:#x}..{end3:#x}; GP_RUOLI obj4+{lab["GP_RUOLI"]:#x})' if ext else ')'))
+          (f' + RUOLI table in obj3+{at3:#x}..{end3:#x}; GP_RUOLI obj4+{lab["GP_RUOLI"]:#x})' if ext else ')'))
+    if ext:
+        print(f'exe: GPX band obj4+{gx:#x}: ' + (f'page 2 image {len(img2)} B + ' if p2 else '') + f'tail {len(blobx)} B, {xleft} B left')
     return end3
 
 

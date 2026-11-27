@@ -57,6 +57,14 @@ ROW = {'it': ('MERCATO CPU', 'REALISTICO', 'TRANQUILLO', 'DISATTIVATO'), 'en': (
 #  no market, no .MKT - as a career from before 4.3 (no MKT0): both load silently off. SWOS++: no row, mkt_profile keeps
 #  its .data 0 = REALISTICO, MC 14/11)
 OFF = 2                                         # (mkt_profile's OFF value; 0 / 1 = the engine's profiles)
+# 4.3 A' (Davide 27/11 via Regia, on MC's ruling + Mercato's M quote): the 4.3 exe has no CPU window / season-end
+# driver, so the CPU MARKET and AGEING rows would change nothing: they are NOT shown (ROWS False: MENU_ASM not linked,
+# careerMenu's init / after-draw left to the game). Every new career takes PROFILE0 (REALISTICO) / ageing NO;
+# careers saved with the market OFF (4.3 rows, or 4.2: no MKT0) stay off on load. The rows come back
+# with the driver (4.3.x / 5.0): ROWS True, menu_patch as before. Harness: mkt_rows_absent (+ its red twin); the
+# scenarios that need another profile / AGEING SI poke mkt_profile / mkt_ageing at the NEW CAREER screen.
+ROWS = os.environ.get('MKT_ROWS') == '1'         # (MKT_ROWS=1: test builds only - mkt_rows_absent_red's build)
+PROFILE0 = 0                                    # (A'-ON, Davide 27/11 via Regia: every new career REALISTICO + AGEING NO, as SWOS++)
 # 4.3 the second NEW CAREER row (Davide 12/11 + 15/11 option 1): the ageing option, chosen at the career start, fixed for
 # the career, default NO (it opens on NO at every NEW CAREER flow, as the market row on OFF); FIRE toggles. mkt_ageing:
 # 0 NO, 1 SI -> MKT0's ageing byte (mktload.c mkt_new_in). Its texts as README / notes-4.3 name it.
@@ -216,7 +224,8 @@ def patch(p):
     assert p.le.obj(4).npages * 0x1000 >= page_end(), 'mkthook: obj4 pages (patch.py)'
     assert all(k in swefile.LABELS for k in FILE_LAYER), 'mkthook: the file layer is not linked (swefile)'
     site = h2_site(p)
-    flags = ['-I' + os.path.dirname(SRC), '-DMKT_SITES']
+    flags = ['-I' + os.path.dirname(SRC), '-DMKT_SITES', f'-DMKT_PROFILE0={0 if ROWS else PROFILE0}']
+    assert not ROWS or (TEST and modver.is_test()), 'MKT_ROWS: MKT_TEST test builds only (4.3 A\': no rows)'
     if TEST:
         assert modver.is_test(), 'MKT_TEST: test builds only'
         flags.append('-DMKT_H4')
@@ -249,11 +258,12 @@ def patch(p):
     assert end + 256 <= swreg.MKTHOOK_END, ('mkthook: under the 256 B floor of MKTHOOK_END (MC 14/11)', hex(end))
     # the NEW CAREER rows (MENU_ASM: MERCATO CPU + INVECCHIAMENTO, 15/11) in MKTAGE, the band reserved for the ageing
     # item: its first bytes share MKTLOAD's last page, so no page is added while it ends there (page_end)
-    mend = menu_patch(p, swreg.MKTAGE_AT, syms, swe.LANG[0])
+    mend = menu_patch(p, swreg.MKTAGE_AT, syms, swe.LANG[0]) if ROWS else swreg.MKTAGE_AT   # (A': no rows, 4.3)
     assert mend <= min(swreg.MKTAGE_END, page_end()), ('mkthook: the NEW CAREER rows past MKTAGE / its page', hex(mend))
     print(f'exe: CPU market hooks (mkthook.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTHOOK_END - end} B left '
           f'to MKTHOOK_END {swreg.MKTHOOK_END:#x}); the NEW CAREER rows obj4+{swreg.MKTAGE_AT:#x}..{mend:#x} '
-          f'({mend - swreg.MKTAGE_AT} B of MKTAGE\'s {swreg.MKTAGE_END - swreg.MKTAGE_AT}); h2 cseg_5A6A1 '
+          f'({mend - swreg.MKTAGE_AT} B of MKTAGE\'s {swreg.MKTAGE_END - swreg.MKTAGE_AT}'
+          + ('' if ROWS else f'; not shown (A\'), profile {PROFILE0}, ageing NO') + '); h2 cseg_5A6A1 '
           f'obj1+{site["acpp"]:#x}; save item {ITEM}, SAVE_TAIL -> mkt_save_tail' + (' MKT_H4' if TEST else ''))
     h3_patch(p, ext, flags, mend)
     return load_patch(p, ext, flags)

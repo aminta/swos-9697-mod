@@ -407,7 +407,11 @@ typedef char mkt_assert_item[sizeof(MktItem) == 8 ? 1 : -1];
 __attribute__((section(".data"))) MktItem mkt_item = { 0, 0, 0, 0 };
 /* mkt_profile: the NEW CAREER row's value (mkthook.py MENU_ASM; a word: its string table reads one) = the engine's
    profile, 0 REALISTICO (realistic, the default; a zeroed item too), 1 TRANQUILLO (calm) */
-__attribute__((section(".data"))) uint16_t mkt_profile = 0;   /* (+ 2 DISATTIVATO, the row's default; M-c) */
+#ifndef MKT_PROFILE0
+#define MKT_PROFILE0 0
+#endif
+__attribute__((section(".data"))) uint16_t mkt_profile = MKT_PROFILE0;   /* (+ 2 DISATTIVATO, the row's default; M-c. 4.3
+                                        A': no rows (mkthook.ROWS), every new career takes MKT_PROFILE0 = mkthook.PROFILE0) */
 /* mkt_ageing: the NEW CAREER row INVECCHIAMENTO (Davide 15/11 option 1: chosen at the career start, fixed for the career,
    default NO): 0 NO, 1 SI. Its home is MKT0's ageing byte (bit 0); NAME.MKT's 'MK' copy (SmMktHost.mk) and
    SmWorld.ageing are derived from it at every start / load - a NAME.MKT that disagrees is not this career's */

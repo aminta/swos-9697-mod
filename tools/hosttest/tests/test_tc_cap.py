@@ -40,13 +40,28 @@ def flavours():
             continue
         for m in TRAILER.finditer(open(f, errors='replace').read()):
             items = [x.strip() for x in (m[3] or '').split(',')]
-            out.setdefault((int(m[1]), int(m[2] or 0), 'FP' in items or 'CB' in items), [])   # (rc4: CB = a release item, floor 155).append(os.path.relpath(f, tc_rel.C))
+            out.setdefault((int(m[1]), int(m[2] or 0), 'FP' in items or 'CB' in items, ext_for(items)), []).append(
+                os.path.relpath(f, tc_rel.C))           # (rc4: CB = a release item, floor 155)
     return out
 
 
-def cap_for(main, en):
+def ext_for(items):
+    """4.3 option C: the 'EN' bytes the build's SEL_ROOM grew by (careerworld.set_ext_room(bigtables.ext_room())): 'DB'
+    (DBEDIT builds) 4 + dbedx.DB_ITEM; None with 'BX' / 'UX' (their size is the ext packs' club count, not in the log)"""
+    import dbedx
+    if 'BX' in items or 'UX' in items:
+        return None
+    return 4 + dbedx.DB_ITEM if 'DB' in items else 0
+
+
+def room_for(ext):
+    """the build's SEL_ROOM: careerworld's base + the extension items' bytes (option C, MC 21/11 ruling 3)"""
+    return careerworld.SEL_ROOM_BASE + ext
+
+
+def cap_for(main, en, ext=0):
     """trailer.py's TC_CAP for these blocks (team cache 1a)"""
-    return min(careerworld.SEL_CAP, (careerworld.SEL_ROOM - main - en) // TEAM)
+    return min(careerworld.SEL_CAP, (room_for(ext) - main - en) // TEAM)
 
 
 def floor_for(fp):
@@ -65,16 +80,17 @@ def logged():
     for f in logs:
         if os.path.exists(f):
             for m in CAPLINE.finditer(open(f, errors='replace').read()):
-                out.setdefault((int(m[3]), int(m[4])), set()).add(int(m[2]))
+                out.setdefault((int(m[3]), int(m[4])), set()).add((int(m[2]), int(m[1])))     # (TC_CAP, B left)
     return out
 
 
 def test_tc_cap_arith():
-    assert (careerworld.SEL_CAP, careerworld.SEL_ROOM) == (160, 160 * TEAM + 0x4280)
+    assert (careerworld.SEL_CAP, careerworld.SEL_ROOM_BASE) == (160, 160 * TEAM + 0x4280)
     assert (tcache.TC_FLOOR, tcache.TC_FLOOR_FP) == (159, 155), (tcache.TC_FLOOR, tcache.TC_FLOOR_FP)
     assert careerworld.B_SEL + careerworld.SEL_ROOM <= careerworld.B_STAGE
     assert careerworld.B_SEL + careerworld.SEL_ROOM <= careerworld.B_UQ                  # (43-globals a27cfec: the cache + its trailer room end below the qualifying rounds' area; the stage moved ABOVE the obj2 tail)
     assert careerworld.STAGE_SIZE == T.FIXED + careerworld.SEL_ROOM                      # the stage holds a whole file
+    assert careerworld.SEL_ROOM == careerworld.SEL_ROOM_BASE + careerworld.EXT_ROOM[0]
     assert careerworld.B_STAGE >= careerworld.B_UQ                                       # and sits above every other tail consumer (patch.py asserts the tail ends below it)
     assert careerworld.SAVE_SIZE == 2 + careerworld.SEL_CAP * TEAM                       # the season-end parking
     fl = flavours()
@@ -82,18 +98,22 @@ def test_tc_cap_arith():
         return True, 'SKIP: no build.log with a .CAR trailer line (release dir / fixture root)'
     import fpad
     errs, msg = [], []
-    for (main, en, fp), where in sorted(fl.items()):
-        cap = cap_for(main, en)
-        left = careerworld.SEL_ROOM - cap * TEAM - main - en
-        msg.append(f"main {main} + EN {en}{' (FP)' if fp else ''}: TC_CAP {cap}, {left} B left ({len(where)} exes)")
+    for (main, en, fp, ext), where in sorted(fl.items(), key=lambda kv: (kv[0][:3], kv[0][3] is None, kv[0][3] or 0)):
+        if ext is None:
+            msg.append(f"main {main} + EN {en}: BX / UX (ext packs) - room not in the log, test_tc_cap_const checks its TC_CAP line")
+            continue
+        cap = cap_for(main, en, ext)
+        left = room_for(ext) - cap * TEAM - main - en
+        msg.append(f"main {main} + EN {en}{' (FP)' if fp else ''}{f' (SEL_ROOM +{ext})' if ext else ''}: TC_CAP {cap}, "
+                   f"{left} B left ({len(where)} exes)")
         if left < 0 or cap < floor_for(fp):
             errs.append(f'{where[0]}: TC_CAP {cap} (main {main} + EN {en}) below TC_FLOOR {floor_for(fp)} or no room')
         if not fp:                                  # the same build with the fixture port's item: >= 155
             en_fp = en + 4 + fpad.SAVE_SIZE
-            cfp = cap_for(main, en_fp)
+            cfp = cap_for(main, en_fp, ext)
             if cfp < tcache.TC_FLOOR_FP:
                 errs.append(f'{where[0]} + FP ({fpad.SAVE_SIZE} B): TC_CAP {cfp} < TC_FLOOR_FP {tcache.TC_FLOOR_FP}')
-            msg[-1] += f'; + FP: TC_CAP {cfp}, {careerworld.SEL_ROOM - cfp * TEAM - main - en_fp} B left'
+            msg[-1] += f'; + FP: TC_CAP {cfp}, {room_for(ext) - cfp * TEAM - main - en_fp} B left'
     assert not errs, '; '.join(errs)
     return True, ' | '.join(msg)
 
@@ -104,10 +124,22 @@ def test_tc_cap_const():
     if not lg:
         return True, 'SKIP: no build.log with a TC_CAP line (a build from before team cache 1a)'
     errs = []
+    exts = {}
+    for (main, en, _, ext) in flavours():
+        exts.setdefault((main, en), set()).add(ext)
     for (main, en), caps in lg.items():
-        want = cap_for(main, en)
-        if caps != {want} or want < tcache.TC_FLOOR_FP:
-            errs.append(f'main {main} + EN {en}: logged {sorted(caps)}, formula {want}')
+        ex = exts.get((main, en), {0})
+        if ex == {None}:                                # BX / UX: the room from the line itself (cap + left + blocks)
+            ex = {c * TEAM + left + main + en - careerworld.SEL_ROOM_BASE for c, left in caps}
+        if len(ex) != 1 or min(ex) < 0:
+            errs.append(f'main {main} + EN {en}: SEL_ROOM growth {sorted(map(str, ex))} (one value expected)')
+            continue
+        ext = ex.pop()
+        want = cap_for(main, en, ext)
+        left = room_for(ext) - want * TEAM - main - en
+        if caps != {(want, left)} or want < tcache.TC_FLOOR_FP:
+            errs.append(f'main {main} + EN {en}{f" (SEL_ROOM +{ext})" if ext else ""}: logged {sorted(caps)} (TC_CAP, B left), '
+                        f'formula ({want}, {left})')
     assert not errs, '; '.join(errs)
     return True, 'TC_CAP ' + ', '.join(f'{sorted(c)} (main {m} + EN {e})' for (m, e), c in sorted(lg.items()))
 

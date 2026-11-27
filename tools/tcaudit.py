@@ -482,26 +482,36 @@ def exe_layout(le):
     assert len(c) == 1, ('selTeamsPtr dd offset g_selectedTeams: one data fixup expected', c)
     selptr, old = c[0]
     d1 = le.obj_bytes(1)
-    L = {'selptr': selptr, 'old': old, 'd0': old + OLD_ROOM, 'numsel': old - 2, 'selbasev': None, 'new': None, 'fx': fx, 'd1': d1}
-    # w_setbase / w_switch: mov dword [SELBASEV], X; mov dword [ROOMV], room
-    for imm, key in ((OLD_ROOM, 'old'), (SEL_ROOM, 'new')):
-        k, found = -1, set()
-        pat = struct.pack('<I', imm)
-        while True:
-            k = d1.find(pat, k + 1)
-            if k < 0:
-                break
-            a = k - 16                          # C7 05 m32 imm32 C7 05 m32 [imm32 at k]
-            if a >= 0 and d1[a:a + 2] == b'\xc7\x05' and d1[a + 10:a + 12] == b'\xc7\x05' and (1, a + 6) in fx \
-                    and fx.get((1, a + 2), (0, 0))[0] == 1 and fx[1, a + 6][0] == 2:
-                found.add((fx[1, a + 2][1], fx[1, a + 6][1]))
-        if key == 'old' and found:
-            assert {t for _, t in found} == {old}, ('mov [SELBASEV], OLDSEL', found)
-            assert len({s for s, _ in found}) == 1, found
-            L['selbasev'] = found.pop()[0]
-        elif key == 'new' and found:
-            assert len(found) == 1 and {s for s, _ in found} == {L['selbasev']}, ('mov [SELBASEV], NEWSEL', found)
-            L['new'] = found.pop()[1]
+    L = {'selptr': selptr, 'old': old, 'd0': old + OLD_ROOM, 'numsel': old - 2, 'selbasev': None, 'new': None, 'room': SEL_ROOM,
+         'fx': fx, 'd1': d1}
+    # w_setbase / w_switch: mov dword [SELBASEV], X; mov dword [ROOMV], room. OLDSEL by its room (OLD_ROOM); NEWSEL by the
+    # same pair on SELBASEV with any room >= SEL_ROOM: 4.3 option C grows the build's SEL_ROOM by the extension items' 'EN'
+    # bytes (careerworld.set_ext_room: BX / UX / DB, e.g. +10 in a DBEDIT build), so NEWSEL's room is not one constant.
+    k, found = -1, set()
+    pat = struct.pack('<I', OLD_ROOM)
+    while True:
+        k = d1.find(pat, k + 1)
+        if k < 0:
+            break
+        a = k - 16                              # C7 05 m32 imm32 C7 05 m32 [imm32 at k]
+        if a >= 0 and d1[a:a + 2] == b'\xc7\x05' and d1[a + 10:a + 12] == b'\xc7\x05' and (1, a + 6) in fx \
+                and fx.get((1, a + 2), (0, 0))[0] == 1 and fx[1, a + 6][0] == 2:
+            found.add((fx[1, a + 2][1], fx[1, a + 6][1]))
+    if found:
+        assert {t for _, t in found} == {old}, ('mov [SELBASEV], OLDSEL', found)
+        assert len({s for s, _ in found}) == 1, found
+        L['selbasev'] = found.pop()[0]
+        found = set()
+        for (sobj, a), (tobj, t) in fx.items():
+            a -= 2
+            if sobj == 1 and (tobj, t) == (1, L['selbasev']) and a >= 0 and d1[a:a + 2] == b'\xc7\x05' and \
+                    d1[a + 10:a + 12] == b'\xc7\x05' and fx.get((1, a + 6), (0, old))[0] == 2 and fx[1, a + 6][1] != old:
+                room = struct.unpack_from('<I', d1, a + 16)[0]
+                if SEL_ROOM <= room < SEL_ROOM + 0x10000:
+                    found.add((fx[1, a + 6][1], room))
+        if found:
+            assert len(found) == 1, ('mov [SELBASEV], NEWSEL / mov [ROOMV], room', found)
+            L['new'], L['room'] = found.pop()
     return L
 
 
@@ -523,7 +533,7 @@ def fixup_kind(le, L, sobj, soff, toff, obytes):
             return f'cmp eax, {which}'
         if pre[-1:] in (b'\xbe', b'\xbf') and which == 'NEWSEL':
             return 'mov esi / edi, NEWSEL (the save from the stage: records + trailer)'
-        if sobj == 1 and pre[-6:-4] == b'\xc7\x05' and toff == old and \
+        if sobj == 1 and pre[-6:-4] == b'\xc7\x05' and toff == old and new is not None and \
                 fx.get((1, soff - 4)) == (2, new - careerworld.B_SEL + careerworld.B_STAGE + 0x1739C):
             return "mov dword [the stage's selTeamsPtr], OLDSEL (team cache 1b: the canonical save)"
         if sobj == 1 and pre[-2:] in (b'\x81\xea', b'\x81\xeb'):
@@ -549,7 +559,7 @@ def exe_fixups(path):
     for (sobj, soff), (tobj, toff) in sorted(L['fx'].items()):
         if tobj != 2:
             continue
-        for name, base, room in (('OLD', L['old'], OLD_ROOM), ('NEW', L['new'], SEL_ROOM)):
+        for name, base, room in (('OLD', L['old'], OLD_ROOM), ('NEW', L['new'], L['room'])):
             if base is not None and base <= toff < base + room:
                 d = ob.setdefault(sobj, le.obj_bytes(sobj))
                 out.append((sobj, soff, name, toff - base, fixup_kind(le, L, sobj, soff, toff, d),

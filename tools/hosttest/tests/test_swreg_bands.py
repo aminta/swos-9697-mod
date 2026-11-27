@@ -64,7 +64,20 @@ A1E = dict(A1D, DBSC=(0x31400, 0x32C00), SWST=(0x32C00, 0x34000), NTPORT=(0x3400
 A1E_TEST_REGION = 0x3B000
 A1E_BSS_AT = 0x42000
 A1_BSS_AT = 0x40000                     # (A1 .. A1S: BSS_AT before DBSC)
-KC_BANDS = ('KC50', 'DBED', 'STYLE', 'DBSC')    # (the A1 / A1G models predate them: dropped there; A1K drops STYLE, A1S DBSC)
+# A1M (MC 27/11, 43-mktx): MKTHOOK 0x1300 -> 0x1B00, the 4.3 tail +0x800 (PRESS2 0x2D800..0x2E000, STARS 0x2E000..0x2F400 ...);
+# STYLE 0x1000, DBSC 0x1E00, HDTT 0x400 + GPX 0x500 after DBSC; SPARE43 0x34B00..0x35000; the 5.0 block from 0x35000 (the
+# 5.0 line's fixed start, 43-int sizes); TEST_REGION 0x3D400 and every test band +0x2400; BSS_AT 0x44000 (CDKN 0x41C00..0x43C00)
+MKT_OLD = dict(MKTHOOK=(0x26100, 0x27400), MKTLOAD=(0x27400, 0x28400), MKTAGE=(0x28400, 0x2D000),
+               GKSK=(0x2F200, 0x2F800))   # (A1 .. A1E: the market bands + GKSK before the 43-mktx tail shift)
+A1M = dict(A1E, MKTHOOK=(0x26100, 0x27C00), MKTLOAD=(0x27C00, 0x28C00), MKTAGE=(0x28C00, 0x2D800), PRESS2=(0x2D800, 0x2E000),
+           STARS=(0x2E000, 0x2F400), COS4=(0x2F400, 0x2FA00), GKSK=(0x2FA00, 0x30000), KC50=(0x30000, 0x30700),
+           DBED=(0x30700, 0x31400), STYLE=(0x31400, 0x32400),
+           DBSC=(0x32400, 0x34200), HDTT=(0x34200, 0x34600), GPX=(0x34600, 0x34B00), SWST=(0x35000, 0x36400),
+           NTPORT=(0x36400, 0x37400), E2=(0x37400, 0x3D400), SP_METER=(0x3D400, 0x3F400), DIFF_TC=(0x3F400, 0x40400),
+           DRP8D_TC=(0x40600, 0x41400), PRESS2_TC=(0x41400, 0x41C00), CDKN=(0x41C00, 0x43C00))
+A1M_TEST_REGION = 0x3D400
+A1M_BSS_AT = 0x44000
+KC_BANDS = ('KC50', 'DBED', 'STYLE', 'DBSC', 'HDTT', 'GPX')    # (A1M 27/11: HDTT / GPX new; (the A1 / A1G models predate them: dropped there; A1K drops STYLE, A1S DBSC)
 
 
 def bands(g):
@@ -94,6 +107,9 @@ def a1_model(g, plan=None, tr=A1_TEST_REGION, bss=A1_BSS_AT):
     for k in KC_BANDS:
         if k not in (plan or A1):
             m.pop(k + '_AT', None), m.pop(k + '_END', None)
+    if 'HDTT' not in (plan or A1):                  # (the pre-A1M models: the market bands at their old addresses)
+        for k, (a, e) in MKT_OLD.items():
+            m[k + '_AT'], m[k + '_END'] = a, e
     for k, (a, e) in (plan or A1).items():
         m[k + '_AT'], m[k + '_END'] = a, e
     return m
@@ -161,6 +177,20 @@ def test_swreg_bands():
     assert any('CDKN' in b and 'past BSS_AT 0x41000' in b for b in bands_check(red)), bands_check(red)
     red = dict(a1e, ZZ_AT=0x41800, ZZ_END=0x42200)              # a band over the NEW BSS_AT 0x42000
     assert any('ZZ' in b and 'past BSS_AT 0x42000' in b for b in bands_check(red)), bands_check(red)
+    a1m = a1_model(g, A1M, A1M_TEST_REGION, A1M_BSS_AT)          # 43-mktx (MC 27/11)
+    assert bands_check(a1m) == [], bands_check(a1m)
+    assert (a1m['MKTHOOK_END'] - a1m['MKTHOOK_AT'], a1m['MKTAGE_END'], a1m['STYLE_END'] - a1m['STYLE_AT'],
+            a1m['DBSC_END'] - a1m['DBSC_AT'], a1m['DBSC_END'], a1m['HDTT_END'], a1m['GPX_END'] - a1m['GPX_AT']) == \
+        (0x1B00, a1m['PRESS2_AT'], 0x1000, 0x1E00, a1m['HDTT_AT'], a1m['GPX_AT'], 0x500) and \
+        a1m['GPX_END'] <= a1m['SWST_AT'] == 0x35000 and a1m['SWST_END'] - a1m['SWST_AT'] == 0x1400 and \
+        a1m['SP_METER_AT'] == a1m['TEST_REGION'] == a1m['E2_END'] and a1m['DIFF_TC_END'] + 0x200 <= a1m['DRP8D_TC_AT'] and \
+        a1m['CDKN_END'] <= a1m['BSS_AT'] == A1M_BSS_AT and a1m['BSS_AT'] % 0x1000 == 0
+    red = dict(a1m, MKTAGE_END=0x2DC00)                         # MKTAGE grown into PRESS2's reservation
+    assert any('MKTAGE' in b and 'PRESS2' in b for b in bands_check(red)), bands_check(red)
+    red = dict(a1m, SWST_AT=0x34000, SWST_END=0x35400)          # the 5.0 block not moved: SWST over GPX
+    assert any('GPX' in b and 'SWST' in b for b in bands_check(red)), bands_check(red)
+    red = dict(a1m, BSS_AT=A1E_BSS_AT)                          # the shift without the BSS_AT move: CDKN past 0x42000
+    assert any('CDKN' in b and 'past BSS_AT 0x42000' in b for b in bands_check(red)), bands_check(red)
     a1 = a1_model(g)
     assert bands_check(a1) == [], bands_check(a1)
     assert a1['DIFF_TC_END'] + 0x200 <= a1['DRP8D_TC_AT'], 'TCX overflow'
@@ -179,13 +209,14 @@ def test_swreg_bands():
     if carried:
         have = {k: (g[k + '_AT'], g[k + '_END']) for k in A1 if k + '_AT' in g}
         have.update({k: (g[k + '_AT'], g[k + '_END']) for k in A1E if k not in A1 and k + '_AT' in g})
-        P, tr = ((A1E, A1E_TEST_REGION) if have.get('E2') == A1E['E2'] else (A1D, A1D_TEST_REGION) if have.get('E2') == A1D['E2'] else (A1S, A1S_TEST_REGION) if have.get('E2') == A1S['E2'] else (A1K, A1K_TEST_REGION) if have.get('E2') == A1K['E2']
+        have.update({k: (g[k + '_AT'], g[k + '_END']) for k in A1M if k not in have and k + '_AT' in g})
+        P, tr = ((A1M, A1M_TEST_REGION) if have.get('E2') == A1M['E2'] else (A1E, A1E_TEST_REGION) if have.get('E2') == A1E['E2'] else (A1D, A1D_TEST_REGION) if have.get('E2') == A1D['E2'] else (A1S, A1S_TEST_REGION) if have.get('E2') == A1S['E2'] else (A1K, A1K_TEST_REGION) if have.get('E2') == A1K['E2']
                  else (A1G, A1G_TEST_REGION) if have.get('E2') == A1G['E2'] else (A1, A1_TEST_REGION))
         have = {k: v for k, v in have.items() if k in P}
         assert have == {k: P[k] for k in have}, {k: (hex(v[0]), hex(v[1])) for k, v in have.items() if v != P[k]}
-        assert g['TEST_REGION'] == tr and g['BSS_AT'] == (A1E_BSS_AT if P is A1E else A1D_BSS_AT if P is A1D else A1_BSS_AT) and {'COS4', 'SWST', 'NTPORT', 'E2'} <= set(have), sorted(have)
-    which = 'A1E' if g.get('E2_AT') == A1E['E2'][0] else 'A1D' if g.get('E2_AT') == A1D['E2'][0] else 'A1S' if g.get('E2_AT') == A1S['E2'][0] else 'A1K' if g.get('E2_AT') == A1K['E2'][0] else 'A1G' if g.get('E2_END') == A1G['E2'][1] else 'A1'
-    return True, (f'{len(bs)} bands disjoint (6 sub-bands) under BSS_AT {g["BSS_AT"]:#x}; 16 red twins; A1 + A1G (swgrp) + A1K (KC50 / DBED) + A1S (STYLE) + A1D (DBSC, BSS_AT 0x41000) + A1E (DBSC 0x1800, BSS_AT 0x42000) models OK'
+        assert g['TEST_REGION'] == tr and g['BSS_AT'] == (A1M_BSS_AT if P is A1M else A1E_BSS_AT if P is A1E else A1D_BSS_AT if P is A1D else A1_BSS_AT) and {'COS4', 'SWST', 'NTPORT', 'E2'} <= set(have), sorted(have)
+    which = 'A1M' if g.get('E2_AT') == A1M['E2'][0] else 'A1E' if g.get('E2_AT') == A1E['E2'][0] else 'A1D' if g.get('E2_AT') == A1D['E2'][0] else 'A1S' if g.get('E2_AT') == A1S['E2'][0] else 'A1K' if g.get('E2_AT') == A1K['E2'][0] else 'A1G' if g.get('E2_END') == A1G['E2'][1] else 'A1'
+    return True, (f'{len(bs)} bands disjoint (6 sub-bands) under BSS_AT {g["BSS_AT"]:#x}; 19 red twins; A1 + A1G (swgrp) + A1K (KC50 / DBED) + A1S (STYLE) + A1D (DBSC, BSS_AT 0x41000) + A1E (DBSC 0x1800, BSS_AT 0x42000) + A1M (43-mktx, BSS_AT 0x44000) models OK'
                   + (f'; this tree carries {which} exactly' if carried
                      else '; this tree is pre-A1'))
 

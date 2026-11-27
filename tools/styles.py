@@ -60,21 +60,24 @@ NAMES = ('NEUTRO', 'LANCIO LUNGO', 'PRESSING ALTO', 'CONTROPIEDE', 'FISICO', 'TI
 #  14 sla               F3 the slide's angle gate: no slide while the carrier's direction is within +-sla of the tackler's
 #                       (0 = the original 32; 16 = only the same direction: slides from behind-diagonal, more fouls).
 #                       D0 is a multiple of 32 (8 directions), so every value 1..31 acts as 16: ship 16 only (MC 26/11)
+#  15 slq               F3' the new window's rate (MC 27/11): a slide from a newly opened diagonal only when
+#                       AI_rand & (slq - 1) == 0 (read only there); 0 / 1 = always, 2 / 4 / 8 / 16 = 1 in slq per check
 # DRIBBLING CLASSICO (Davide 24/11, a hard requirement): the style is live with every dribbling setting; with CLASSICO
 # only the obj1 knobs act (3, 4, 6..11), BLK_O / MIX ones need NUOVO / PERSONALIZZATO (styles-43-all.md (c)).
-NCOL = 15
-TAB = ((16, 16, 0xFF, 8, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
-       (16, 16, 0xFF, 140, 18, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0),   # LANCIO LUNGO (rounds 1-2, 24/11: H2 140 + K6 18 -> CPU kick share 0.476 -> 0.579)
-       (1, 28, 0, 8, 12, 0, 0, 0, 0, 0, 1, 30, 0, 0, 0),        # PRESSING ALTO (hold x1/16, slide x28/16); K7 mask 0 (every frame) radius 3000: round 4, CLASSICO CPU goals 0.33 -> 0.67, NUOVO slides +13 %
+NCOL = 16
+TAB = ((16, 16, 0xFF, 8, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
+       (16, 16, 0xFF, 140, 18, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),   # LANCIO LUNGO (rounds 1-2, 24/11: H2 140 + K6 18 -> CPU kick share 0.476 -> 0.579)
+       (1, 28, 0, 8, 12, 0, 0, 0, 0, 0, 1, 30, 0, 0, 0, 0),        # PRESSING ALTO (hold x1/16, slide x28/16); K7 mask 0 (every frame) radius 3000: round 4, CLASSICO CPU goals 0.33 -> 0.67, NUOVO slides +13 %
                                                           #  (26/11: CLASSICO had K6 only, kick share = NEUTRO's)
-       (22, 13, 2, 60, 10, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0),       # CONTROPIEDE: x22/16 hold, x13/16 slides, W1 2 (COPERTURA), H2 60, K6 10, MIX off
+       (22, 13, 2, 60, 10, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),       # CONTROPIEDE: x22/16 hold, x13/16 slides, W1 2 (COPERTURA), H2 60, K6 10, MIX off
                                                           #  (round 2 26/11: kick share 0.536 CLASSICO / 0.538 NUOVO vs 0.498 / 0.455)
-       (16, 24, 0xFF, 24, 15, 0, 0, 0, 255, 0, 0, 0, 0, 24, 16),  # FISICO: slide radius x24/16 (NUOVO), speed 2040, H2 24; F2 reach x24/16 = 300 (CLASSICO), F3 angle 16 (MC 26/11)
-       (16, 16, 0xFF, 8, 15, 0, 220, 1, 0, 0x30, 0, 0, 0, 0, 0),  # TIRO DA FUORI: range 44000, always in the outer band, facing +-30h = the two adjacent directions too (T1, MC 26/11)
-       (16, 16, 0xFF, 2, 18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))     # COSTRUZIONE: placeholder (H2 2, K6 18) until S1 + F1 (piece 3)
+       (16, 24, 0xFF, 24, 15, 0, 0, 0, 255, 0, 0, 0, 0, 24, 16, 0),  # FISICO: slide radius x24/16 (NUOVO), speed 2040, H2 24; F2 reach x24/16 = 300 (CLASSICO), F3 angle 16 (MC 26/11)
+       (16, 16, 0xFF, 8, 15, 0, 220, 1, 0, 0x30, 0, 0, 0, 0, 0, 0),  # TIRO DA FUORI: range 44000, always in the outer band, facing +-30h = the two adjacent directions too (T1, MC 26/11)
+       (16, 16, 0xFF, 2, 18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))     # COSTRUZIONE: placeholder (H2 2, K6 18) until S1 + F1 (piece 3)
 H2_ORIG, K6_ORIG, SH_ORIG, SHM_ORIG, SL_ORIG, SHT_ORIG, K7M_ORIG, K7R_ORIG = 8, 15, 28800, 3, 1792, 0x0F, 0x0E, 800
 assert len(TAB) == len(NAMES) and all(len(r) == NCOL and all(0 <= v <= 255 for v in r) for r in TAB)
 assert TAB[0] == (16, 16, 0xFF, H2_ORIG, K6_ORIG) + (0,) * (NCOL - 5), 'NEUTRO = the original'
+assert all(r[15] in (0, 1, 2, 4, 8, 16) for r in TAB), "F3' slq: mask + 1"
 assert all(r[10] <= 0x10 and r[9] < 0x80 for r in TAB)
 assert all((r[13] == 0 or 16 <= r[13] <= 32) and r[14] in (0, 16) for r in TAB), 'F2 slr 16..32, F3 sla 16 (MC 26/11)'
 assert all(r[6] * 200 <= 0xFFFF and r[7] in (0, 1, 2, 4) for r in TAB)
@@ -356,21 +359,23 @@ st_sla1:
     mov bl, 0E0h
     call st_row
     jz .c
+    mov bh, [eax + 15]                  ; F3' slq (MC 27/11): the new window's rate, mask + 1 (0 / 1 = always)
     mov al, [eax + 14]
     test al, al
     jz .c
-    mov bl, al
-    neg bl
+    neg al
+    cmp byte [D0_], al                  ; D0 >= -sla: no slide either way
+    jge .c
+    cmp byte [D0_], bl                  ; D0 < -32: the original slides too
+    jl .c
+    cmp bh, 2                           ; the new window (-32 .. -sla-1): AI_rand read only here, style active, slq >= 2
+    jb .p
+    dec bh
+    test byte [AIRAND], bh
+    jnz .c                              ; (not this time: the original gate)
+.p: mov bl, al
 %if CNT
-    push ecx
-    movsx eax, byte [D0_]               ; (count: D0 in -32 .. -sla-1 slides now, the original did not)
-    movsx ecx, bl
-    cmp eax, ecx
-    jge .k
-    cmp eax, -32
-    jl .k
-    inc dword [ST_F3]
-.k: pop ecx
+    inc dword [ST_F3]                   ; (a slide from the new window let through)
 %endif
 .c: cmp byte [D0_], bl
     pop ebx
@@ -384,20 +389,22 @@ st_sla2:
     mov bl, 20h
     call st_row
     jz .c
+    mov bh, [eax + 15]
     mov al, [eax + 14]
     test al, al
     jz .c
-    mov bl, al
+    cmp byte [D0_], al                  ; D0 <= sla: no slide either way
+    jle .c
+    cmp byte [D0_], bl                  ; D0 > 32: the original slides too
+    jg .c
+    cmp bh, 2                           ; the new window (sla+1 .. 32)
+    jb .p
+    dec bh
+    test byte [AIRAND], bh
+    jnz .c
+.p: mov bl, al
 %if CNT
-    push ecx
-    movsx eax, byte [D0_]               ; (count: D0 in sla+1 .. 32 slides now, the original did not)
-    movsx ecx, bl
-    cmp eax, ecx
-    jle .k
-    cmp eax, 32
-    jg .k
     inc dword [ST_F3]
-.k: pop ecx
 %endif
 .c: cmp byte [D0_], bl
     pop ebx

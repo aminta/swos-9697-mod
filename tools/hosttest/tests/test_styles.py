@@ -265,6 +265,37 @@ def test_styles():
                     want = 0 if row[5] and dact else zf0        # (CLASSICO: bu_opp off whatever the style)
                     if zf1 != want or not res[0][1] or not res[f][1]:
                         errs.append(f'{lang} S{f} bu_opp {pn} DACT {dact}: ZF {zf1:#x}, want {want:#x} (off: {zf0:#x})')
+        # F3' (MC 27/11): slq on FISICO's row (poked 4): a slide from the new window (D0 -32 / +32) only when AI_rand & 3 == 0
+        # (ST_F3 counts the ones let through); elsewhere the same as slq 0; ST_ACT 0 = the original whatever AI_rand
+        fr = B4 + lab['ST_TAB'] + 16 * 4
+        un.mem_write(0, sn)
+        for slq in (4, 16):
+            for sa in (0, 4):
+                for v0 in (0, 32, 64, 96, 128, 160, 192, 224):
+                    sv = v0 - 256 if v0 > 127 else v0
+                    for rv in (0, 1, 3, 4, 15, 16):
+                        for key in ('SLA1', 'SLA2'):
+                            un.mem_write(0, sn)
+                            un.mem_write(fr + 15, bytes([slq]))
+                            td._setup(un, sym, dict(pa=1, ca=0, pb=0, cb=0, a6=td.TB, D0_=v0 | 0x55AA0000), b2n)
+                            un.mem_write(act, bytes([sa]))
+                            un.mem_write(b2n + ar, struct.pack('<H', rv))
+                            h0 = cnt('ST_F3')
+                            r = td._run(un, sites[key], 7, td.SPR, (0, 0), None)
+                            got = r[2]
+                            n += 1
+                            new_w = sa and (sv == -32 if key == 'SLA1' else sv == 32)
+                            let = new_w and rv & (slq - 1) == 0
+                            if key == 'SLA1':
+                                slide = (bool(got & 0x80) != bool(got & 0x800))
+                                want = sv < -32 or bool(let)
+                            else:
+                                slide = not (bool(got & 0x40) or bool(got & 0x80) != bool(got & 0x800))
+                                want = sv > 32 or bool(let)
+                            if slide != want or cnt('ST_F3') - h0 != int(bool(let)):
+                                errs.append(f"{lang} F3' slq {slq} ST_ACT {sa} {key} D0 {sv} AI_rand {rv}: slide {slide}, "
+                                            f"want {want}, ST_F3 +{cnt('ST_F3') - h0}")
+        un.mem_write(fr + 15, bytes([st.TAB[4][15]]))
         # the kick-off gate split (Davide 24/11: styles with every DRIBBLING setting, CLASSICO included): ST_ACT = the
         # style unless SWOS++, a training game or GAMEPLAY ORIGINALE; BLK_O touched only under NUOVO / PERSONALIZZATO
         import controls

@@ -9816,10 +9816,11 @@ def career_entry(s, t):
     return t
 
 
-def friendly_prematch(s, home, away):
-    """Main menu -> AMICHEVOLE with two Bundesliga clubs (player-controlled) -> pre-match screen."""
+def friendly_prematch(s, home, away, home_clicks=1, away_clicks=1):
+    """Main menu -> AMICHEVOLE with two Bundesliga clubs (player-controlled) -> pre-match screen. home_clicks /
+    away_clicks: fires on the club's entry (the team-select screen cycles a club's control per fire)."""
     w9697(s)                                # (a factory SETUP.DAT opens World 2026-27: 1. LIGA is 1996-97's)
-    for t in ('AMICHEVOLE', 'OK', 'SCEGLI SQUADRE', 'SQUADRE CLUB', 'EUROPA', 'GERMANIA', '1. LIGA', home, away):
+    for t in ('AMICHEVOLE', 'OK', 'SCEGLI SQUADRE', 'SQUADRE CLUB', 'EUROPA', 'GERMANIA', '1. LIGA') + (home,) * home_clicks + (away,) * away_clicks:
         walk(s, t, 2)
     for _ in range(12):                         # AMICHEVOLE (55) is reached from the list by down, then right (56, 57)
         scr = s.screen()
@@ -45448,7 +45449,7 @@ def trhd_ruoli_read(r):
     return band[k + 4] if k >= 0 else None
 
 
-def trhd_meter_match(tag, b, seed, frames, done, home, away, poke=None):
+def trhd_meter_match(tag, b, seed, frames, done, home, away, poke=None, ctl=(3, 1), ktab=None, gm_w=None):
     """One computer-v-computer friendly on a DIFF_TRACE + SP_METER build (sp_corners' recipe: generators pinned by
     seed, no key after the kick-off), played until done(block bytes) or `frames`. -> the result row (meter counters,
     its log as hex) or {'error': ...}."""
@@ -45456,16 +45457,29 @@ def trhd_meter_match(tag, b, seed, frames, done, home, away, poke=None):
     res = dict(seed=seed.hex())
     with Session(tag, b, {}, 'dump:3', 900, match=True) as s:
         s.wait()
-        friendly_prematch(s, home, away)
+        friendly_prematch(s, home, away, 2 if ctl[0] == 2 else 1, 2 if ctl[1] == 2 else 1)  # (a human team: picked twice -
+        #  DF_CTL alone reaches TeamFile.teamControls after the in-game init, playerNumber stays 0)
         blk = diff_block(s.result)
         mb, lg = sp_meter_block(s.result)
         if blk is None or mb is None:
             return dict(res, error='no DIFF / SPMT block')
-        s.poke(blk + DIFF_OFF['SEED'], seed + bytes((3, 1)))
+        s.poke(blk + DIFF_OFF['SEED'], seed + bytes(ctl))
         s.poke(blk + DIFF_OFF['W'], bytes([0, 0]))
         for off, val in (poke or {}).items():
             s.poke(mb + spmeter.OFF[off], val)
+        if ktab is not None:                            # (MODE 7: the cases to play, KTAB after its 'TTK7' tag)
+            a0 = s.result.base4 + spmeter.SPM_AT
+            k = s.result.read(a0, spmeter.LOG_AT).find(b'TTK7')
+            if k < 0:
+                return dict(res, error='no TTK7')
+            s.poke(a0 + k + 4, bytes(ktab))
         res['ruoli_read'] = trhd_ruoli_read(s.result)
+        res['hdtap_read'] = hdtap_read(s.result)
+        if gm_w is not None:                            # (header_tt's ORIGINALE twin: GAMEPLAY ORIGINALE from here on -
+            sys.path.insert(0, os.path.join(ROOT, 'tools'))     #  the kick-off then sets SP_OK 0)
+            import gameplay as gm
+            import swreg
+            s.poke(s.result.lin((4, swreg.GAMEPLAY_AT + gm.GM_W_OFF)), struct.pack('<H', gm_w))
         for _ in range(22):
             s.send('down dump:0.5')
             if s.screen().selected == 9:
@@ -45476,7 +45490,7 @@ def trhd_meter_match(tag, b, seed, frames, done, home, away, poke=None):
                 break
             r = s.send('fire dump:2')
         o = spmeter.OFF
-        last, same = -1, 0
+        last, same, last_nf, stall = -1, 0, -1, 0
         for _ in range(200):
             if r.outcome != 'dump':
                 break
@@ -45487,7 +45501,12 @@ def trhd_meter_match(tag, b, seed, frames, done, home, away, poke=None):
             if same >= 6:
                 break
             last = f
-            r = s.send('dump:5')
+            started = struct.unpack_from('<H', r.read(mb, 52), spmeter.OFF['NF'])[0]
+            stall = stall + 1 if started == last_nf else 0
+            last_nf = started
+            r = s.send('fire dump:5' if 2 in ctl and (not started or stall >= 3) else 'dump:5')   # (a human team (either side, away twin):
+            #  its kick-off start waits for a key the feeder never sees - pressed until the first case, and again
+            #  when no case started for 3 dumps (~1800 frames, a case takes ~550): a kick-off after a goal, 27/11)
         if r.outcome != 'dump':
             return dict(res, error=str(r))
         m = r.read(mb, 52)
@@ -45496,6 +45515,15 @@ def trhd_meter_match(tag, b, seed, frames, done, home, away, poke=None):
         ln = d('LN')
         res.update(frames=struct.unpack('<I', r.read(blk + DIFF_OFF['FRAMES'], 4))[0], nc=w('NC'), nf=w('NF'),
                    nfail=w('NFAIL'), ln=ln, drop=d('LDROP'), log=r.read(lg, 16 * min(ln, spmeter.LOGMAX)).hex())
+        res['hds'] = hdtap_state(r)
+        if os.environ.get('TT_DBG'):
+            import trhead
+            sys.path.insert(0, os.path.join(ROOT, 'tools'))
+            top = int(os.environ['TT_DBG'], 0)
+            t = r.read(r.base2 + top, 0x40)
+            res['dbg_top'] = t.hex()
+            res['dbg_bot'] = r.read(struct.unpack_from('<I', t, 0)[0], 0x40).hex() if struct.unpack_from('<I', t, 0)[0] < 1 << 25 else None
+            res['dbg_blk'] = r.read(blk, 0x20).hex()
         s.shot(f'{tag}_end')
     return res
 
@@ -45540,6 +45568,182 @@ def trhd_headers():
               and res.get('ruoli_read') == ru, f'{tag}: ' + json.dumps({k: v for k, v in res.items() if k != 'log'}), errs)
         info.append(f"r{ru}/cp{sp}: {res.get('nc')} headers")
     cerr, summ = tr_gate.classify_headers(rows)
+    errs += cerr
+    return not errs, '; '.join(errs[:8] + info + [json.dumps(summ), f'rows in {out}'])
+
+
+@scenario
+def trhd_dive():
+    """4.3 diving header back to the original (Davide 26/11 via Regia, Marco's email; setpieces.py sp_fz): the trhd_headers
+    meter built with SP_METER_H5FLY=1 - the same 240 forced cases (team x position x 5 spots x HEADING), but both kinds
+    go through the game's own DoFlyingHeader (bit 1: the stick 90 degrees off his facing / no stick, the static path);
+    four arms RUOLI SI / NO x CALCI PIAZZATI CLASSICI / NUOVI (TV_ARMS as TH_ARMS). tools/tr_gate.py classify_dive: the
+    ball's deltaZ right after = kFlyingHeaderBallDeltaZ 0x20000 and its speed the original's (624 / 768 / 960 by HEADING)
+    in EVERY case of every arm. Red twin: the same scenario in a tree with 4.2's sp_fz (this harness, setpieces.py of 43-int b4396dd) FAILS in
+    the NUOVI cases and the RUOLI SI attacking-box ones (0x8000). Rows in TV_OUT (default the run dir's trhd_dive.jsonl)."""
+    lang = os.environ.get('SWOSTEST_UI', 'it')
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import tr_gate
+    assert (tr_gate.H5P, tr_gate.H5V, tr_gate.H5X, tr_gate.H5A) == tuple(trhd_asm_table(n, k) for n, k in
+                                                                         (('H5P', 4), ('H5V', 3), ('H5X', 5), ('H5A', 5))), 'tr_gate: MODE 5 tables'
+    frames = int(os.environ.get('TV_FRAMES', '16000'))     # (13000: one 4.2-rule arm logged 228 of 240, 26/11)
+    out = os.environ.get('TV_OUT') or os.path.join(RUNS, 'trhd_dive.jsonl')
+    home, away = DIFF_PAIRINGS[os.environ.get('TV_PAIRING', 'eq')]
+    errs, info, rows = [], [], []
+    for ru, sp in [tuple(int(v) for v in x.split(':')) for x in os.environ.get('TV_ARMS', '1:0,1:1,0:0,0:1').split(',')]:
+        env = {'DIFF_TEST': '3', 'DIFF_TRACE': '1', 'DIFF_DELAY': '', 'SP_TEST': str(sp), 'SP_METER': '1', 'SP_METER_MODE': '5',
+               'SP_METER_H5FLY': '1', 'SP_METER_GAP': '20', 'SP_METER_MAXC': str(tr_gate.NH), **trhd_ruoli_env(bool(ru))}
+        tag = f'trhd_dive_r{ru}s{sp}'
+        b = build(tag, env, lang=lang)
+        res = dict(ruoli=ru, sp=sp, **trhd_meter_match(tag, b, hashlib.md5(b'trhd_dive').digest()[:6], frames,
+                                                         lambda m: struct.unpack_from('<H', m, 6)[0] >= tr_gate.NH, home, away))
+        open(out, 'a').write(json.dumps(res) + '\n')
+        rows.append(res)
+        check('error' not in res and res.get('nc') == tr_gate.NH and not res.get('nfail') and not res.get('drop')
+              and res.get('ruoli_read') == ru, f'{tag}: ' + json.dumps({k: v for k, v in res.items() if k != 'log'}), errs)
+        info.append(f"r{ru}/cp{sp}: {res.get('nc')} diving headers")
+    cerr, summ = tr_gate.classify_dive(rows)
+    errs += cerr
+    return not errs, '; '.join(errs[:8] + info + [json.dumps(summ), f'rows in {out}'])
+
+
+def hdtap_read(result):
+    """GP_HDTAP in the running exe (1 = HEADERS DOUBLE TAP and PERSONALIZZATO), None without the HEADERS row."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import gameplay
+    import swreg
+    if not gameplay.headers():
+        return None
+    return result.read(result.base4 + swreg.GAMEPLAY_AT + gameplay.GP_HDTAP_OFF, 1)[0]
+
+
+def hdtap_state(result):
+    """hdtap's per-team state at the end of a match (after its 'HDTT' tag: HD_CUR, HD_CTL, 4 bytes, then HD_S = top,
+    bottom x 12 B: S_OWN dd, S_UPD dw, S_LAST dw, S_LAT db) -> [(S_OWN != 0, S_UPD, S_LAST, S_LAT)] x 2, None without it.
+    S_UPD counts the team's live updates hd_up looked at: it stays 0 for a CPU team, OFF, SWOS++ / ORIGINALE."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import hdtap
+    at, end = hdtap.band()
+    o4 = result.read(result.base4 + at, end - at)
+    k = o4.find(b'HDTT')
+    if k < 0:
+        return None
+    return [(struct.unpack_from('<I', o4, k + 16 + 12 * t)[0] != 0,) + struct.unpack_from('<HHB', o4, k + 20 + 12 * t)
+            for t in range(2)]
+
+
+TT_CHUNK, TT_ROUNDS = 20, int(os.environ.get('TT_ROUNDS', '4'))
+
+
+@scenario
+def header_tt():
+    """4.3 HEADERS DOUBLE TAP (hdtap.py; MC GO 26/11, conditions 1-7): forced tap-tap cases through the game's own input
+    path. DIFF_TEST=3 + DIFF_TRACE + DIFF_HUMAN + DIFF_TC + SP_METER MODE 7 builds (spmeter.py: team 1 = player 1, his
+    input scripted per team update - FIRE edges and the stick - around a pinned ball; the game's own jump and contact):
+    112 cases = (single / tap-tap x stick forward, side, none, back / too slow / early) x 4 spots (box centre, box
+    corner edge, 1 px outside by depth, by width) x HEADING 0 / 7 x position A / D; TT_CHUNK cases a friendly, arms TT_ARMS =
+    'hdtap:ruoli:sp,...' (default the 4 RUOLI x CALCI PIAZZATI arms ON, then the same 4 OFF). tools/tr_gate.py
+    classify_tt holds the rule (the ball's deltaZ right after the header). Rows in TT_OUT (default the run dir's
+    header_tt.jsonl). TT_RED = hdtap's HD_RED (window / box / noedge must FAIL here; acting / owner: trhd_check).
+    hdtap's state after each match (hdtap_state): ON = the human team's S_UPD > 0, the CPU team's 0; OFF = both 0.
+    Twins (TT_TWIN): orig = GAMEPLAY ORIGINALE poked at the pre-match (GM_W 1: the kick-off sets SP_OK 0, as SWOS++
+    does) on the given arms' builds -> every case = the original game's verdict (texpect OFF / RUOLI NO / CLASSICI), both
+    S_UPD 0; 2h = both teams human, player 2 idle: one round, TT_2HF frames a chunk (default 6000) - a restart of team 2
+    (its kick-off after a goal, its goal kick) waits for player 2's FIRE, which no harness key gives without CONTROL2.DAT,
+    so only the cases before the first one are played: >= 1 a chunk, each = the arm's own verdict; both S_UPD > 0, team
+    2 (idle) never an owner / latch / first press (S_LAST FFFF); the full case set is the human v CPU arms'; cpu = computer v computer
+    on the arms' builds, TT_CPUF frames (default 6000), no case -> both S_UPD 0 and no owner / latch; away (MC 27/11) = the
+    human on the OTHER side: the away club player-controlled (player 1), the home club the computer's - every case, the
+    arm's own verdicts, the human team's S_UPD > 0 and the other's 0 (spm_tt picks the human team by playerNumber)."""
+    lang = os.environ.get('SWOSTEST_UI', 'it')
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import tr_gate
+    twin = os.environ.get('TT_TWIN', '')
+    assert twin in ('', 'orig', '2h', 'cpu', 'away'), f'TT_TWIN {twin!r}'
+    frames = int(os.environ.get('TT_FRAMES', '19000'))
+    out = os.environ.get('TT_OUT') or os.path.join(RUNS, 'header_tt.jsonl')
+    home, away = DIFF_PAIRINGS[os.environ.get('TT_PAIRING', 'eq')]
+    arms = os.environ.get('TT_ARMS', '1:1:0,1:1:1,1:0:0,1:0:1,0:1:0,0:1:1,0:0:0,0:0:1')
+    errs, info, rows = [], [], []
+    for hd, ru, sp in [tuple(int(v) for v in x.split(':')) for x in arms.split(',')]:
+        env = {'DIFF_TEST': '3', 'DIFF_TRACE': '1', 'DIFF_DELAY': '', 'DIFF_HUMAN': '1', 'DIFF_TC': '1', 'SP_TEST': str(sp),
+               'SP_METER': '1', 'SP_METER_MODE': '7', 'SP_METER_GAP': '20', 'SP_METER_MAXC': str(tr_gate.NT),
+               **({'GM_HDTAP_SI': '1'} if hd else {}), **trhd_ruoli_env(bool(ru)),
+               **({'HD_RED': os.environ['TT_RED']} if os.environ.get('TT_RED') else {}),
+               **({'SP_METER_NEAR': '1'} if os.environ.get('TT_NEAR') else {}),
+               **({'SP_METER_TTZ': os.environ['TT_Z']} if os.environ.get('TT_Z') else {})}
+        tag = f'header_tt_h{hd}r{ru}s{sp}' + (f"_red{os.environ['TT_RED']}" if os.environ.get('TT_RED') else '')
+        b = build(tag, env, lang=lang)
+        tag += f'_{twin}' if twin else ''
+        if twin == 'cpu':                               # (no human: no case; hdtap never looks at a CPU team)
+            res = dict(hdtap=hd, ruoli=ru, sp=sp, twin=twin, **trhd_meter_match(
+                f'{tag}', b, hashlib.md5(b'header_tt').digest()[:6], int(os.environ.get('TT_CPUF', '6000')),
+                lambda m: False, home, away, ctl=(1, 1)))
+            open(out, 'a').write(json.dumps(res) + '\n')
+            hs = res.get('hds')
+            check('error' not in res and res.get('frames', 0) >= 3000 and hs is not None
+                  and all(u == 0 and not own and not lat for own, u, last, lat in hs),
+                  f'{tag}: CPU v CPU hdtap state {hs} after {res.get("frames")} frames (want S_UPD 0, no owner / latch) '
+                  + json.dumps({k: v for k, v in res.items() if k not in ('log', 'hds')}), errs)
+            info.append(f'h{hd}/r{ru}/cp{sp} cpu v cpu: state {hs}, {res.get("frames")} frames')
+            continue
+        lo, hi = (int(v) for v in os.environ.get('TT_RANGE', f'0:{tr_gate.NT}').split(':'))   # (a debug slice)
+        todo, arm_rows = list(range(lo, hi)), []
+        for rnd in range(1 if twin == '2h' else TT_ROUNDS):     # (round 0 = every case; then the cases nobody touched - a
+            if not todo:                                #  placement miss, the verdict never seen - forced again,
+                break                                   #  TT_ROUNDS - 1 more friendlies at most; a verdict is never
+            for c0 in range(0, len(todo), TT_CHUNK):    #  played twice)
+                ks = todo[c0:c0 + TT_CHUNK]
+                res = dict(hdtap=hd, ruoli=ru, sp=sp, k0=ks[0], rnd=rnd, ks=ks, **trhd_meter_match(
+                    f'{tag}_{rnd}_{c0}', b, hashlib.md5(b'header_tt').digest()[:6],
+                    int(os.environ.get('TT_2HF', '6000')) if twin == '2h' else frames,
+                    lambda m, n=len(ks): struct.unpack_from('<H', m, 6)[0] >= n, home, away,
+                    poke={'NC': struct.pack('<H', 0), 'MAXC': struct.pack('<H', len(ks))},
+                    ctl={'2h': (2, 2), 'away': (1, 2)}.get(twin, (2, 1)), ktab=ks, gm_w=1 if twin == 'orig' else None))
+                if twin == 'orig':                      # (classified as the original game: ORIGINALE = no RUOLI, no
+                    res.update(hdtap=0, ruoli=0, sp=0, arm=f'h{hd}r{ru}s{sp}orig')   #  NUOVI, no tap-tap)
+                elif twin == 'away':                    # (the arm's own rule, its own summary row)
+                    res.update(arm=f'h{hd}r{ru}s{sp}away')
+                open(out, 'a').write(json.dumps(res) + '\n')
+                arm_rows.append(res)
+                ups = sorted(u for own, u, last, lat in res.get('hds') or [])
+                if twin == '2h':                        # (team 2 idle: never an owner / latch / first press; >= 1 case)
+                    t2 = [h for h in res.get('hds') or [] if h[1] > 0]
+                    check(res.get('nc', 0) >= 1 and len(t2) == 2 and any(not o and not l and la == 0xFFFF for o, u, la, l in t2),
+                          f'{tag}_{rnd}_{c0}: two humans - {res.get("nc")} cases, hdtap state {res.get("hds")} (want >= 1 case, '
+                          f'both S_UPD > 0, the idle team no owner / latch / press)', errs)
+                want = ('two > 0' if twin == '2h' else 'both 0') if twin in ('2h', 'orig') or not hd else 'one > 0, one 0'
+                ok_st = res.get('hds') is not None and (
+                    (ups[0] > 0) if twin == '2h' else (ups[1] == 0) if twin == 'orig' or not hd else (ups[0] == 0 < ups[1]))
+                check('error' not in res and not res.get('nfail') and not res.get('drop')
+                      and res.get('ruoli_read') == ru and res.get('hdtap_read') == hd and ok_st,
+                      f'{tag}_{rnd}_{c0}: (hdtap state S_UPD {ups}, want {want}) '
+                      + json.dumps({k: v for k, v in res.items() if k != 'log'}), errs)
+            seen = collections.Counter()
+            for r in arm_rows:                          # (MC 27/11: a case is replayed ONLY when no verdict was seen)
+                for e in (tr_gate.entries(bytes.fromhex(r['log']), 23) if 'log' in r else ()):
+                    if e['d'] == 1:
+                        seen[e['k']] += 1
+            check(all(n == 1 for n in seen.values()), f'{tag}: HARNESS ERROR - a case with a verdict played again: '
+                  f'{sorted(k for k, n in seen.items() if n > 1)}', errs)
+            if rnd == 0:
+                misses = len([k for k in todo if k not in seen])
+            todo = [k for k in todo if k not in seen]
+            info.append(f"h{hd}/r{ru}/cp{sp} round {rnd}: {len(todo)} left")
+        nall = hi - lo
+        if twin == '2h':
+            info.append(f"h{hd}/r{ru}/cp{sp} two humans: {nall - misses} of {nall} cases played (each chunk until team 2's "
+                        f"first restart)")
+        else:
+            info.append(f"h{hd}/r{ru}/cp{sp}: round-0 misses {misses} of {nall} ({100 * misses // max(nall, 1)}%)"
+                        + (' > 10%: FIX THE PLACEMENT (MC 27/11)' if misses * 10 > nall else ''))
+        if twin == '2h':                                # (played cases only: classify_tt's 'not played' skipped)
+            rows += [dict(r, played_only=1) for r in tr_gate.first_hits(arm_rows)]
+            continue
+        check(not todo, f'{tag}: SETUP-MISS (never touched after {TT_ROUNDS} rounds, never a PASS): '
+              f'{[(k, tr_gate.tcase(k)["kind"], tr_gate.tcase(k)["stick"], tr_gate.tcase(k)["spot"]) for k in todo]}', errs)
+        rows += tr_gate.first_hits(arm_rows)
+    cerr, summ = tr_gate.classify_tt(rows)
     errs += cerr
     return not errs, '; '.join(errs[:8] + info + [json.dumps(summ), f'rows in {out}'])
 

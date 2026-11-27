@@ -103,7 +103,7 @@ def on():
 
 ASM = r"""
 ; ---- the jump table (slot n at TRAT + 5 n)
-tr_hdownj: jmp near tr_hdown           ; +0   setpieces: sp_jz / sp_fz / sp_head instead of sp_on
+tr_hdownj: jmp near tr_hdown           ; +0   setpieces: sp_jz / sp_head instead of sp_on (4.3: sp_fz none)
 tr_headj:  jmp near tr_head            ; +5   setpieces: sp_head, after the HEADING placement
 tr_kickj:  jmp near tr_kick            ; +10  setpieces: sp_kick's end (PlayerKickingBall)
 tr_hkj:    jmp near tr_hk              ; +15  obj1 HK (the 'back' after-touch's speed)
@@ -198,7 +198,7 @@ tr_zone:
     pop ecx
     ret
 
-; ---- (1) "does this header go down?" for setpieces' sp_jz / sp_fz / sp_head, in sp_on's place and with its
+; ---- (1) "does this header go down?" for setpieces' sp_jz / sp_head (4.3: not sp_fz, the original diving header), in sp_on's place and with its
 ;      contract: ebp = SPB, ZF = 1 the original header, every other register kept. Traits off: a tail jump to sp_on.
 ;      Traits on: down only for a TR_HM position in his attacking box (A1 the header's sprite, A6 his team); an
 ;      "original" answer under CALCI PIAZZATI NUOVI still ends a free kick's dip (sp_jz's FK_ST reset).

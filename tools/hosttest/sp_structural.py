@@ -224,10 +224,11 @@ def main():
             table[(site[0], mode)] = (bad, first)
         print(site[0], [table[(site[0], m[0])] for m in modes], flush=True)
     ok_e = all(table[(h[0], m)][0] == 0 for h in hooks for m in ('CLASSICI', 'CLASSICI, near the thresholds'))
-    expect = {'JZ', 'FZ', 'CEIL0', 'CEIL1', 'BAND', 'GKA0', 'GKA1', 'CPU', 'FB', 'FT', 'GR', 'AT', 'BLO'}
+    expect = {'JZ', 'CEIL0', 'CEIL1', 'BAND', 'GKA0', 'GKA1', 'CPU', 'FB', 'FT', 'GR', 'AT', 'BLO'}
     # (KD: NUOVI writes only the band's own state - excluded from the memory diff - so it differs nowhere; its record is
     #  checked by fk_check below)
     ok_c = all(table[(k, 'NUOVI (control)')][0] > 0 for k in expect)
+    ok_c &= table[('FZ', 'NUOVI (control)')][0] == 0     # (4.3, Davide 26/11: the diving header = the original's in NUOVI too)
     L += ['', '## 2. Differential execution: differing trials / trials', '',
           'SP_W 0 = CLASSICI (SWOS++ flag random in "CLASSICI", absent in the others). "near the thresholds" = ball z '
           '0..30, ballDefensiveZ 8..32, ballDistance 400..1100, D7 0..7, ball x 100..600, heading 0..7, deltaZ = '
@@ -249,7 +250,7 @@ def main():
     L += ['', '## 6. §3 the sideways steer on the host: sp_tx / sp_steer (SPX)', ''] + xl_
     v = ok_b and ok_e and ok_c and ok_s and ok_f and ok_a and ok_x
     L += ['', f'- byte diff: {"ok" if ok_b else "FAIL"}; CLASSICI: {"every site equal in every trial" if ok_e else "FAIL"}; '
-          f'NUOVI control: {"every knob site differs" if ok_c else "UNEXPECTED"}.', '', f'Verdict: **{"PASS" if v else "FAIL"}**', '']
+          f'NUOVI control: {"every knob site differs, FZ none (4.3)" if ok_c else "UNEXPECTED"}.', '', f'Verdict: **{"PASS" if v else "FAIL"}**', '']
     d = os.path.expanduser('~/swos-mod/internal/swostest/outcome-gate')
     open(os.path.join(d, a.out + '.md'), 'w').write('\n'.join(L))
     print('\n'.join(L))

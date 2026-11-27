@@ -10,7 +10,7 @@ stand-in of GP_RUOLI) is poked: every case runs with RUOLI NO and SI.
 - tr_live: RUOLI x SWOS++ (SP_OK) x training (TRG) x practice (PR_D none / KIND 0 / KIND 1);
 - tr_hdown (setpieces' sp_on stand-in): ZF, ebp = SPB, FK_ST, every other register, for RUOLI x CALCI PIAZZATI 0 / 1 /
   2 x SP_OK x file position 0..7 + 0xFF x the header's place x both teams;
-- the header end to end through setpieces' own stubs (sp_jz, sp_fz, sp_head): the value the game stores as the ball's
+- the header end to end through setpieces' own stubs (sp_jz, sp_fz, sp_head; 4.3: sp_fz = the original deltaZ always): the value the game stores as the ball's
   deltaZ, then the HEADING placement, and the whipped-cross bonus (TR_WF / TR_WT / TR_WK planted: (2) is not in yet);
 - a substitution (t_sub): the game's own SubstitutePlayer record swap and GetPlayerPointerFromShirtNumber, then tr_rec /
   tr_dist: the on-pitch substitute's file position is the one read;
@@ -31,6 +31,8 @@ import struct
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ORIG_EXE = os.environ.get('HT_ORIG', 'ITALIAN.EXE')   # (the original exe the build was made from: ENGLISH.EXE for an English
+                                                     #  build - hdtap_swospp.py, SWOS++ is English only)
 sys.path.insert(0, os.path.join(HERE, '..'))
 sys.path.insert(0, HERE)
 
@@ -78,7 +80,7 @@ class T:
         self.L = {k: v[1] for k, v in sj['trhead'].items()}
         self.S = {k: v[1] for k, v in sj['setpieces'].items()}
         self.trg = sj['difficulty']['SYMS.TRG'][1]
-        p = LEPatch(os.path.join(HERE, '..', '..', 'orig', 'ITALIAN.EXE'))
+        p = LEPatch(os.path.join(HERE, '..', '..', 'orig', ORIG_EXE))
         _, self.c = sp.find(p)
         _, c2 = tr.find(p)
         self.top = B2 + c2['TOP_O']
@@ -209,14 +211,27 @@ class T:
             for x, y, z in self.spots(top, True):
                 team, rec = self.place(m, top, x, y, pos, hd)
                 wd = (bool(self.k['HMASK'] >> pos & 1) and bool(z & 2)) if ru else bool(spw)
-                for stub, orig, new in (('sp_jz', kjz, jzn), ('sp_fz', kfz, sk['FZ'])):
+                for stub, orig, new in (('sp_jz', kjz, jzn), ('sp_fz', kfz, kfz)):     # (4.3, Davide 26/11: the flying / diving header = the original's, every mode)
                     st, v, err = self.call(m, self.S[stub])
                     self.chk(not err and st['eax'] == (new if wd else orig)
                              and all(st[r] == v[r] for r in ('ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp')),
                              stub, ru, spw, top, pos, x, y, hex(st['eax']), wd, err)
+                # 4.3 (MC 26/11): the free kick's dip after the game's PlayerHittingJumpHeader (sp_jz, then sp_fz on the
+                # flying paths) == 4.2 in every (mode x verdict) cell: 4.2's rule = 0 when the header goes down (sp_jz /
+                # 4.2's sp_fz) or when live traits say "not down" with SP_W != 0 (tr_hdown .u); else as it was. 4.3's
+                # sp_fz must leave it exactly as sp_jz did (it writes nothing)
+                for fk0 in (1, 2):
+                    m.w8(B4 + self.S['FK_ST'], fk0)
+                    st, v, err = self.call(m, self.S['sp_jz'])
+                    fk1 = m.read(B4 + self.S['FK_ST'], 1)[0]
+                    st, v, err2 = self.call(m, self.S['sp_fz'])
+                    fk2 = m.read(B4 + self.S['FK_ST'], 1)[0]
+                    w42 = 0 if wd or (self.live(ru, 1, 0, None) and spw) else fk0
+                    self.chk(not err and not err2 and fk1 == w42 and fk2 == w42,
+                             'FK_ST after PHJH', ru, spw, top, pos, x, y, fk0, fk1, fk2, w42, err, err2)
                 # sp_head: the ball as the game left it after sp_jz (a straight jump header) or sp_fz (a flying one)
                 for kind in ('jump', 'fly'):
-                    dz0 = ((jzn if wd else kjz) if kind == 'jump' else (sk['FZ'] if wd else kfz))
+                    dz0 = ((jzn if wd else kjz) if kind == 'jump' else kfz)
                     m.w32(B2 + c['A2_O'], ball)
                     m.w32(B2 + c['A4_O'], rec)
                     m.w32(ball + c['DZO'], dz0)
@@ -302,7 +317,7 @@ class T:
     def t_hk(self):
         c, k = self.c, self.k
         ball = B2 + c['BALL_O']
-        _, c2 = tr.find(LEPatch(os.path.join(HERE, '..', '..', 'orig', 'ITALIAN.EXE')))
+        _, c2 = tr.find(LEPatch(os.path.join(HERE, '..', '..', 'orig', ORIG_EXE)))
         khs = struct.unpack_from('<H', self.img[2], c2['KHS_O'])[0]
         assert khs == 2688, khs
         for ru, ok, zk, mine, top in itertools.product((0, 1), (0, 1), (0, 1), (0, 1), (True, False)):
@@ -362,7 +377,7 @@ class T:
         bench), (c) tr_dist reads the substitute: a D for an A gets the reach, an A for a D loses it."""
         import difficulty as df
         from lepatch import LEPatch
-        p = LEPatch(os.path.join(HERE, '..', '..', 'orig', 'ITALIAN.EXE'))
+        p = LEPatch(os.path.join(HERE, '..', '..', 'orig', ORIG_EXE))
         d = p.le.obj_bytes(1)
         _, sym = df.find(p)
         d0 = sym['D0_'][1]

@@ -1069,6 +1069,8 @@ def patch_exe(src, dst, remap, lang='it'):
     st_end = gameplay.patch(p, lang, (st_end + 15) & ~15) or st_end   # (with the RUOLI row: the page image in obj3, the chain's end)
     import trhead                                # 4.2 POSITION TRAITS (1)-(3): the TRHD band + the two header distance
     trhead.patch(p, lang)                        # compares (after setpieces: its labels and CEIL sites)
+    import hdtap                                 # 4.3 HEADERS DOUBLE TAP: the HDTT band, 2 obj1 `call UpdatePlayers` + trhead's slot 0
+    hdtap.patch(p, lang)                         # (after trhead: its jump table; after gameplay: GP_HDTAP)
     import gkengine                              # 4.3 keeper skills: the GKSK band + 4 obj1 sites (after setpieces' SPB, gameplay's GP_GKSK)
     gkengine.patch(p, lang)
     import spmeter                               # (M3 corner meter: SP_METER test builds only, after difficulty's df_frame)

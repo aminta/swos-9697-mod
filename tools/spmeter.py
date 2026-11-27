@@ -67,6 +67,9 @@ spm_frame:                              ; difficulty's df_frame calls this once 
 %if SM_MODE == 6
     jmp spm_rch
 %endif
+%if SM_MODE == 7
+    jmp spm_tt
+%endif
     mov al, [dword ebp + ST - SPB]
     cmp al, 1
     je .forcing
@@ -494,7 +497,7 @@ WK: db 0, 0, 0, 0, 0, 0, 0, 0           ; this case: k, position, direction, ord
 WMX: dw 0, 0, 0                         ; the window's last ball x / y, its highest z
 %endif
 
-%if SM_MODE == 5 || SM_MODE == 6
+%if SM_MODE == 5 || SM_MODE == 6 || SM_MODE == 7
 ; ---- MODES 5 / 6 (POSITION TRAITS (1) / (3), gates D4 / D6; tools/trhead.py, tools/tr_gate.py): shared pieces.
 ;      spm_man: edi = obj2's base, ebp = SPB, cl bit 0 = the team (0 the top structure's) -> edx = its TeamGeneralInfo,
 ;      esi = its FKORD man's sprite (ZF = 1: none), eax = his record (inGameTeamPtr + (ordinal - 1) x 61)
@@ -668,10 +671,19 @@ spm_hdr:
     xor eax, eax
 .d: mov [esi + 2Ah], ax
     mov word [esi + 2Ch], 1024
+%if SM_H5FLY
+    test cl, 2                          ; 4.3 SP_METER_H5FLY (trhd_dive): both kinds reach the game's DoFlyingHeader -
+    jz .fs                              ;  bit 1 = 1: no stick (currentAllowedDirection -1, the static header's path)
+    or eax, -1
+    jmp .s
+.fs:add eax, 2                          ;  bit 1 = 0: the stick 90 degrees off his facing (D0 = 6, @@right_held)
+    and eax, 7
+%else
     test cl, 2
     jz .s
     add eax, 4                          ; the lob header: the stick back
     and eax, 7
+%endif
 .s: mov [edx + 2Ch], ax                 ; currentAllowedDirection
     mov al, [esi + 2]
     mov [dword ebp + WK + 3 - SPB], al
@@ -852,6 +864,369 @@ align 2
 R6A: dw 60, 100
 %endif
 
+%if SM_MODE == 7
+; ---- MODE 7 (4.3 HEADERS DOUBLE TAP, hdtap.py; MC 26/11 forced cases): the human team's FKORD man (DIFF_HUMAN: team 1 =
+;      player 1, whose input is spm_feed - DIFF_TC's feeder slot retargeted) on a spot, every other player pinned on
+;      the half-way line, the ball pinned at a phase: FAR (60 px behind him, out of the jump's range), NEAR (30 px in
+;      front: in range), CONTACT (7 px in front, z 13, still: he heads it if he jumps). The player-1 input per team
+;      update WU (TJ = the jump press's update): direction = toward the attacked goal (after the jump: the case's stick
+;      at contact: forward / side / none / back), FIRE edges by the case's kind: 0 single (TJ), 1 tap-tap (TJ - 2, TJ),
+;      2 too slow (TJ - HD_N - 1, TJ), 3 early (TJ - 2 with the ball already NEAR: that press IS the jump; the 2nd does
+;      nothing). Case k = NC (0..111): c = k % 7 -> (kind, stick) in T7C; q = k / 7: spot = q % 4 (H5X / H5A's first
+;      four: box centre, box corner edge, 1 px outside by depth, 1 px outside by width), HEADING = (0, 7)[q / 4 & 1],
+;      position = (A, D)[q / 8]. The contact is the game's own (PAJH from the press, UpdatePlayers' contact).
+;      Entry 23: [k][position][HEADING][c][result 1 he / 2 another / 0 none][ball deltaZ d][w = spot | frames << 8].
+TJ equ 14
+TT_Z equ SM_TTZ                     ; (the ball's pinned z: 13; 17 misses as often, 20 is out of reach - 27/11)
+spm_tt:
+    cmp byte [dword ebp + ST - SPB], 2
+    je .window
+    cmp word [edi + GSP_O], 100         ; live play for >= 50 frames in a row (the first case right after a restart
+    jne .dl                             ;  missed: the restart's own state still on the human side)
+    cmp word [edi + GS_O], 100
+    jne .dl
+    cmp byte [dword ebp + LIVEC - SPB], 50
+    jae .lv
+    inc byte [dword ebp + LIVEC - SPB]
+    jmp spm_fend
+.dl:mov byte [dword ebp + LIVEC - SPB], 0
+    jmp spm_fend
+.lv:call spm_idle
+    jnz spm_fend
+    inc word [dword ebp + NF - SPB]
+    pushad
+    lea edx, [edi + TOPI_O]             ; the human team (TeamGeneralInfo playerNumber != 0: the harness picks the club
+    xor ecx, ecx                        ; as player-controlled in the menu - DF_CTL reaches only TeamFile.teamControls,
+    cmp word [edx + 4], 0               ; after the in-game init); its structure picks the attacked goal (top 0,
+    jne .h                              ; bottom 1: [top] = opponentsTeam = the bottom one)
+    mov edx, [edx]
+    inc ecx
+    cmp word [edx + 4], 0
+    je .f
+.h:
+ mov [dword ebp + WTEAM - SPB], edx
+    push ecx
+    call spm_man                        ; (cl bit 0 = the structure) esi = his sprite, eax = his record
+    pop ecx
+    jz .f
+    cmp word [esi + 0Ch], 0             ; (playerState PL_NORMAL, playerDownTimer 0: not still in the last case's
+    jne .wt                             ;  jump or landing - the case waits)
+    mov [dword ebp + WSPR - SPB], esi
+    mov ebx, ecx                        ; the attacked goal's direction: top structure 4 (down), bottom 0 (up)
+    xor bl, 1
+    shl bl, 2
+    mov [dword ebp + WDIR - SPB], bl
+    push eax
+    movzx eax, word [dword ebp + NC - SPB]
+    movzx eax, byte [dword ebp + KTAB - SPB + eax]  ; (case k = KTAB[NC]: identity, or the harness's list of cases
+    mov [dword ebp + WKK - SPB], al                 ;  to play again - those nobody touched: a placement miss)
+    xor edx, edx
+    mov ebx, 7
+    div ebx                             ; eax = q, edx = c
+    mov [dword ebp + WK + 3 - SPB], dl
+    mov [dword ebp + WK - SPB], al      ; (k below: NC low byte)
+    mov ebx, eax
+    and ebx, 3                          ; the spot
+    mov [dword ebp + WSPOT - SPB], bl
+    shr eax, 2
+    mov dl, 0
+    test al, 1
+    jz .hd
+    mov dl, 7
+.hd:mov [dword ebp + WK + 2 - SPB], dl
+    shr eax, 1
+    mov dl, [dword ebp + T7P - SPB + eax]
+    mov [dword ebp + WK + 1 - SPB], dl
+    pop eax
+    mov [eax + 2Eh], dl                 ; his record's position, HEADING
+    mov dl, [dword ebp + WK + 2 - SPB]
+    mov [eax + SHO + 1], dl
+    mov al, [dword ebp + WKK - SPB]
+    mov [dword ebp + WK - SPB], al
+    movzx eax, byte [dword ebp + WSPOT - SPB]
+    movzx ebx, word [dword ebp + H5A - SPB + eax * 2]
+    movzx eax, word [dword ebp + H5X - SPB + eax * 2]
+    test cl, 1
+    jz .tp
+    add ebx, 129                        ; the bottom structure attacks the top goal
+    jmp .y
+.tp:neg ebx
+    add ebx, 769
+.y: mov [dword ebp + WXY - SPB], ax
+    mov [dword ebp + WXY + 2 - SPB], bx
+    mov word [dword ebp + WU - SPB], 0
+    mov byte [dword ebp + WPH - SPB], 0
+    mov dword [edi + LPP_O], 0
+    call .pin
+    mov byte [dword ebp + ST - SPB], 2
+    mov eax, [dword ebp + DF_FRAMES - SPB]
+    mov [dword ebp + T0 - SPB], eax
+    popad
+    jmp spm_fend
+.wt:popad
+    dec word [dword ebp + NF - SPB]
+    jmp spm_fend
+.f: popad
+    inc word [dword ebp + NFAIL - SPB]
+    mov eax, [edi + TOPI_O + 4]         ; (entry 10: no human structure - both playerNumber / plCoachNum words)
+    mov [dword ebp + WK + 8 - SPB], eax
+    mov eax, [edi + TOPI_O]
+    mov eax, [eax + 4]
+    mov [dword ebp + WK + 12 - SPB], eax
+    mov al, 10
+    call spm_l5
+    jmp spm_cend
+.window:
+    xor ebx, ebx
+    mov eax, [edi + LPP_O]
+    test eax, eax
+    jz .w
+    inc ebx
+    cmp eax, [dword ebp + WSPR - SPB]
+    je .e
+    inc ebx
+    jmp .e
+.w: cmp word [dword ebp + WU - SPB], TJ + 20
+    jae .e
+    pushad
+    call .pin
+    popad
+    jmp spm_fend
+.e: mov [dword ebp + WK + 4 - SPB], bl
+    mov eax, [edi + BALL_O + 36h]
+    test bl, bl
+    jnz .e8
+    mov esi, [dword ebp + WSPR - SPB]   ; (timeout, TT diagnosis: his ballDistance | state << 16 | controlled << 24 |
+    movzx eax, word [esi + 4Ah]         ;  his team's playerHasBall << 25 | ball z << 26 - nobody headed it)
+    movzx ecx, byte [esi + 0Ch]
+    shl ecx, 16
+    or eax, ecx
+    mov edx, [dword ebp + WTEAM - SPB]
+    cmp [edx + 20h], esi
+    jne .e6
+    or eax, 1 << 24
+.e6:cmp word [edx + 28h], 0
+    je .e7
+    or eax, 1 << 25
+.e7:movzx ecx, word [edi + BALL_O + 28h]
+    and ecx, 3Fh
+    shl ecx, 26
+    or eax, ecx
+.e8:mov [dword ebp + WK + 8 - SPB], eax
+    mov eax, [dword ebp + DF_FRAMES - SPB]
+    sub eax, [dword ebp + T0 - SPB]
+    shl eax, 8
+    mov al, [dword ebp + WSPOT - SPB]
+    and eax, 0FFFFh
+    movzx ecx, word [dword ebp + WDG - SPB]
+    shl ecx, 16
+    or eax, ecx
+    mov word [dword ebp + WDG - SPB], 0
+    mov [dword ebp + WK + 12 - SPB], eax
+    mov al, 23
+    call spm_l5
+    jmp spm_cend
+.pin:                                   ; the man on his spot, the ball at WPH's place, the other 21 on the half-way line
+    movzx eax, word [dword ebp + WXY - SPB]
+    movzx ebx, word [dword ebp + WXY + 2 - SPB]
+    mov esi, [dword ebp + WSPR - SPB]
+    mov edx, [dword ebp + WTEAM - SPB]  ; (and he is player 1's controlled player: the press is his; neither team has
+    mov [edx + 20h], esi                ;  the ball - a restart's possession left over makes his press a kick)
+    mov word [edx + 28h], 0
+    mov dword [edx + 68h], 0            ; (passingKickingPlayer: still him from an earlier kick, UpdateControlledPlayer
+                                        ;  skips him and hands control to a team-mate - his press does nothing; 27/11)
+    mov edx, [edx]
+    mov word [edx + 28h], 0
+    shl eax, 16
+    shl ebx, 16
+    mov [esi + 1Eh], eax
+    mov [esi + 22h], ebx
+    mov ecx, 60                         ; FAR: 60 px behind (away from the goal)
+    neg ecx
+    cmp byte [dword ebp + WPH - SPB], 1
+    jb .b
+    mov ecx, 30                         ; NEAR: 30 px in front
+    je .b
+    mov ecx, 7                          ; CONTACT: 7 px in front
+.b: push eax
+    mov eax, ecx                        ; (his cached ballDistance = the placement's dx^2 + dy^2, as the game computes
+    imul eax, eax                       ;  it: moved by the pin it stays stale until the game refreshes it, and a
+    mov [esi + 4Ah], eax                ;  stale FAR value at the press kept plNotFarFromBall 0 - no jump; 27/11)
+    pop eax
+    cmp byte [dword ebp + WDIR - SPB], 0
+    jne .bd
+    neg ecx                             ; (facing up: in front = smaller y)
+.bd:shl ecx, 16
+    add ebx, ecx
+    lea esi, [edi + BALL_O]
+    mov [esi + 1Eh], eax
+    mov [esi + 22h], ebx
+    mov dword [esi + 26h], TT_Z << 16
+    xor eax, eax
+    mov [esi + 2Ch], ax
+    mov [esi + 2Eh], eax
+    mov [esi + 32h], eax
+    mov [esi + 36h], eax
+    lea esi, [edi + SPR0_O]
+    mov ecx, 22
+    mov eax, 80 << 16
+.o: cmp esi, [dword ebp + WSPR - SPB]
+    je .on
+    mov [esi + 1Eh], eax
+    mov dword [esi + 22h], 449 << 16
+    add eax, 22 << 16
+.on:add esi, 6Eh
+    loop .o
+    ret
+
+; ---- player 1's input while a case runs (DIFF_TC's feeder slot +10 -> here; else DIFF_HUMAN's own feeder)
+spm_feed:
+    push ebp
+    call .n
+.n: pop ebp
+    sub ebp, .n - SPB
+    cmp byte [dword ebp + ST - SPB], 2
+    je .c
+    pop ebp
+    call near TC_FEED_                              ; outside a case: DIFF_HUMAN's feeder + a FIRE edge every 16
+    pushad                                          ; updates (player 1 takes his kick-offs and restarts; >= TJ
+                                                    ;  updates before any case's jump: never arms it)
+    call .q
+.q: pop ebp
+    sub ebp, .q - SPB
+    mov edi, [ebp]
+    inc byte [dword ebp + DBC - SPB]
+    test byte [dword ebp + DBC - SPB], 15
+    jnz .z
+    mov byte [edi + PL1SF_O], 1
+    mov byte [edi + PL1F_O], 1
+.z: popad
+    ret
+.c: pop ebp
+    call near P1SP
+    pushad
+    call .m
+.m: pop ebp
+    sub ebp, .m - SPB
+    mov edi, [ebp]
+    mov edx, [dword ebp + WTEAM - SPB]              ; (he stays the controlled player: UpdateControlledPlayer ran
+    mov eax, [dword ebp + WSPR - SPB]               ;  just before this feeder and may have switched away from him)
+    mov [edx + 20h], eax
+    movzx ecx, word [dword ebp + WU - SPB]
+    inc word [dword ebp + WU - SPB]
+    movzx ebx, byte [dword ebp + WK + 3 - SPB]
+    mov ah, [dword ebp + T7C - SPB + ebx * 2]       ; kind
+    mov dh, [dword ebp + T7C + 1 - SPB + ebx * 2]   ; stick at contact
+    mov byte [dword ebp + WPH - SPB], 0             ; the ball's phase for this update
+    cmp ecx, TJ - 2                                 ; NEAR two updates before the jump press: the game's
+    jb .p0                                          ;  plNotFarFromBall / ball-height flags must be fresh at it
+    mov byte [dword ebp + WPH - SPB], 1
+    cmp ecx, TJ + 1                                 ; (CONTACT one update after the jump press: with the ball at
+    jb .p0                                          ;  7 px on the press's own update the game may hand him the
+    mov byte [dword ebp + WPH - SPB], 2             ;  ball - playerHasBall - and the press is a kick)
+.p0:cmp ah, 3                                       ; early: NEAR from TJ - 4, two updates before its first
+    jne .p1                                         ;  press (placed later the press does nothing and the pair
+    cmp ecx, TJ - 4                                 ;  IS a tap-tap)
+    jb .p1
+    cmp byte [dword ebp + WPH - SPB], 1
+    jae .p1
+    mov byte [dword ebp + WPH - SPB], 1
+.p1:cmp ecx, TJ + 1                                ; (TT diagnosis, the update after the jump press: the team's
+    jne .p2                                         ;  proximity / ball-height flags its UpdatePlayers used, his
+    push eax                                        ;  state and playerHasBall -> entry 23's w bits 16-31)
+    push edx
+    mov edx, [dword ebp + WTEAM - SPB]  ; (bit 0 fireThisFrame, 1 quickFire, 2 normalFire, 3 direction < 0,
+    xor eax, eax                        ;  4 wonTheBallTimer, 5 he is onScreen, 6 he is controlled, 7 he is passTo;
+    cmp byte [edx + 33h], 0             ;  bits 8-15 his state - as TJ's UpdatePlayers left them)
+    je .g0
+    or al, 1
+.g0:cmp byte [edx + 30h], 0
+    je .g1
+    or al, 2
+.g1:cmp byte [edx + 31h], 0
+    je .g2
+    or al, 4
+.g2:cmp word [edx + 2Ch], 0
+    jge .g3
+    or al, 8
+.g3:cmp word [edx + 8Ah], 0
+    je .g4
+    or al, 16
+.g4:mov ebx, [dword ebp + WSPR - SPB]
+    cmp word [ebx + 54h], 0
+    je .g5
+    or al, 32
+.g5:cmp [edx + 20h], ebx
+    jne .g6
+    or al, 64
+.g6:cmp [edx + 24h], ebx
+    jne .g7
+    or al, 128
+.g7:mov ebx, [dword ebp + WSPR - SPB]
+    mov ah, [ebx + 0Ch]
+.f1:mov [dword ebp + WDG - SPB], ax
+    pop edx
+    pop eax
+.p2:xor esi, esi                                    ; esi = 1: a FIRE edge this update
+    cmp ecx, TJ
+    je .ed
+    cmp ah, 0
+    je .ne
+    mov ebx, TJ - 2                                 ; early: TJ - 2 (the ball already near: the jump)
+    cmp ah, 1
+    jne .k2
+    mov ebx, TJ - 3                                 ; tap-tap: TJ - 3 (the ball still FAR: does nothing)
+.k2:cmp ah, 2
+    jne .k
+    mov ebx, TJ - HD_N - 1
+.k: cmp ecx, ebx
+    jne .ne
+.ed:inc esi
+.ne:movzx eax, byte [dword ebp + WDIR - SPB]        ; direction: toward the goal; after the jump the case's stick
+    cmp ecx, TJ
+    jbe .dd
+    cmp dh, 0
+    je .dd
+    cmp dh, 2
+    jne .ds
+    mov eax, -1                                     ; none
+    jmp .dd
+.ds:add al, 2                                       ; side (dh 1) / back (dh 3: + 4)
+    cmp dh, 3
+    jne .dm
+    add al, 2
+.dm:and eax, 7
+.dd:mov [edi + PL1DIR_O], ax
+    mov eax, esi
+    mov [edi + PL1SF_O], al                         ; pl1ShortFire (the edge) and pl1Fire (held this update only)
+    mov [edi + PL1F_O], al
+    popad
+    ret
+WTEAM: dd 0
+WDG: dw 0
+DBC: db 0
+LIVEC: db 0
+WKK: db 0
+align 4
+    db 'TTK7'                           ; (header_tt finds KTAB by this tag)
+KTAB:
+%assign i 0
+%rep 128
+    db i
+%assign i i + 1
+%endrep
+WDIR: db 0
+WSPOT: db 0
+WPH: db 0
+WU: dw 0
+T7C: db 0, 0,  1, 0,  1, 1,  1, 2,  1, 3,  2, 0,  3, 0   ; (kind, stick): single / tap-tap x 4 sticks / too slow / early
+T7P: db 7, 3                                    ; position A, D
+%if SM_MODE != 5
+H5X: dw 336, 193, 336, 192, 336
+H5A: dw 40, 87, 88, 40, 600
+%endif
+%endif
+
 ; ---- MODE 1: a foul on the attacking team's FKORD player, put at FKX[k / 4 % 3], FKD[k % 4 >> ...] px from the goal
 ;      line: kick k = NC; bit 0 = the goal (0 top: topTeamData fouls), (k >> 1) % 4 = the distance, (k >> 3) % 3 = x.
 ;      The game's pseudo registers are saved around the call (we run at the frame's end).
@@ -996,7 +1371,20 @@ spm_watch:
     call spm_logw
 .w5:lea esi, [edi + SPR0_O]             ; the 22 player sprites' playerState
     xor ecx, ecx
-.s: mov al, [esi + 0Ch]
+.s:
+%if SM_NEAR
+    cmp dword [esi + 4Ah], 2450         ; 4.3 SP_METER_NEAR (tap-tap usability, MC 26/11): frames in a row with the ball
+    ja .z0                              ;  in the jump header's range for this sprite (ballDistance <= 2450, the game's
+    cmp word [dword ebp + CURB + 4 - SPB], 8   ; plNotFarFromBall; ball z >= 8, ball8To12 and up)
+    jl .z0
+    cmp byte [dword ebp + NEARC - SPB + ecx], 255
+    je .z1
+    inc byte [dword ebp + NEARC - SPB + ecx]
+    jmp .z1
+.z0:mov byte [dword ebp + NEARC - SPB + ecx], 0
+.z1:
+%endif
+    mov al, [esi + 0Ch]
     cmp al, [dword ebp + PST - SPB + ecx]
     je .sn
     mov [dword ebp + PST - SPB + ecx], al
@@ -1013,6 +1401,24 @@ spm_watch:
     cmp al, 11
     jne .sn
 .sl:push ecx
+%if SM_NEAR
+    cmp al, 9                           ; entering the jump header: entry 22 first, byte 14 = that sprite's NEAR frames
+    jne .s8
+    cmp byte [dword ebp + ST - SPB], 0
+    je .s8
+    mov al, [dword ebp + NEARC - SPB + ecx]
+    push eax
+    mov al, 22
+    call spm_logw
+    pop eax
+    mov ecx, [dword ebp + LN - SPB]
+    test ecx, ecx
+    jz .s8
+    dec ecx
+    shl ecx, 4
+    mov [dword ebp + LOG - SPB + ecx + 14], al
+.s8:
+%endif
     mov al, 8
     call spm_logw
     pop ecx
@@ -1128,6 +1534,9 @@ PLKP: dd 0
 CURB: dw 0, 0, 0
 PREVB: dw 0, 0, 0
 PST: times 22 db 0FFh
+%if SM_NEAR
+NEARC: times 22 db 0
+%endif
 LOG equ $$ + LOG_AT
 """
 
@@ -1216,7 +1625,7 @@ def patch(p, lang):
     c = find(p)
     iv = lambda k, v: int(os.environ.get(k) or str(v), 0)
     sym = {**{k: (0, v) for k, v in c.items() if k != 'TESTFOUL'}, 'TESTFOUL': (1, c['TESTFOUL']), 'O2BASE': (2, 0),
-           'SM_MODE': (0, iv('SP_METER_MODE', 0)), 'DF_FRAMES': (4, df.LABELS['DF_FRAMES']),
+           'SM_MODE': (0, iv('SP_METER_MODE', 0)), 'SM_H5FLY': (0, iv('SP_METER_H5FLY', 0)), 'SM_NEAR': (0, iv('SP_METER_NEAR', 0)), 'SM_TTZ': (0, iv('SP_METER_TTZ', 13)), 'DF_FRAMES': (4, df.LABELS['DF_FRAMES']),
            'LOG_AT': (0, LOG_AT), 'LOGMAX': (0, LOGMAX), 'SM_GAP': (0, iv('SP_METER_GAP', 120)),
            'SM_WIN': (0, iv('SP_METER_WIN', 420)), 'SM_MAXC': (0, iv('SP_METER_MAXC', 200)),
            'SM_SH': (0, iv('SP_METER_SH', 0xFF)), 'SHO': (0, _sho(p)),
@@ -1249,17 +1658,41 @@ def patch(p, lang):
         sym.update(PHJH=(1, ph[0]), PAJH=(1, pa[0]), TRWF_ON=(0, int(wf is not None)), TRWF=(4, wf or 0))
         SITES5.clear()
         SITES5.update(PHJH=ph[0], PAJH=pa[0])
+    if mode == 7:                                       # (MODE 7: DIFF_HUMAN's feeder slot (DIFF_TC +10) -> spm_feed;
+        import hdtap                                    #  player 1's input fields after its `call Player1StatusProc`)
+        assert os.environ.get('DIFF_HUMAN') and os.environ.get('DIFF_TC') and hdtap.on(), 'MODE 7: DIFF_HUMAN + DIFF_TC + hdtap'
+        fd = df.feed_find(p)
+        d1 = p.le.obj_bytes(1)
+        seg = d1[fd['site']:fd['site'] + 0x80]
+        sf = [m.start() for m in re.finditer(rb'\xa0....\x8b\x35....\x88\x46\x33', seg, re.S)]
+        fr = [m.start() for m in re.finditer(rb'\xa0....\x8b\x35....\x88\x46\x32', seg, re.S)]
+        assert len(sf) >= 1 and len(fr) >= 1, ('MODE 7: pl1ShortFire / pl1Fire', seg.hex())
+        tsf, tfr, tdr = (p.target(1, fd['site'] + sf[0] + 1), p.target(1, fd['site'] + fr[0] + 1), fd['PL1DIR'])
+        assert tsf[0] == tfr[0] == tdr[0] == 2, (tsf, tfr, tdr)
+        slot = df.TCX_AT + 10
+        g = p.get(4, slot, 5)
+        assert g[0] == 0xE9, bytes(g).hex()
+        import hdtap as _h
+        import trhead
+        tcf = p.call_target(4, slot)                    # (tc_feed; its first instruction `call P1SP` holds the real
+        p1sp = p.call_target(4, tcf[1])                 #  Player1StatusProc - feed_find's site is hooked to the slot)
+        assert tcf[0] == 4 and p1sp[0] == 1, ('MODE 7: tc_feed / Player1StatusProc', tcf, p1sp)
+        sym.update(P1SP=p1sp, TC_FEED_=tcf,
+                   PL1DIR_O=(0, tdr[1]), PL1SF_O=(0, tsf[1]), PL1F_O=(0, tfr[1]), HD_N=(0, _h.HD_N),
+                   TOPI_O=(0, trhead.SYMS['TOP'][1]))
     code, fix, rel = nasmcave.assemble_obj(ASM, SPM_AT, sym, 4)
     lab = nasmcave.labels(ASM, SPM_AT, sym)
     assert lab['spm_frame'] == SPM_AT, 'spm_frame first (difficulty calls SPM_AT)'
-    assert len(fix) == 1 and len(rel) == (3 if whip else 2 if mode in (5, 6) else 1), \
-        ('spmeter: SPB + the TestFoul call only (MODE 4: + PlayerKickingBall, ApplyBallAfterTouch; 5 / 6: + one header routine)', fix, rel)
+    assert len(fix) == 1 and len(rel) == (3 if whip else 2 if mode in (5, 6, 7) else 1), \
+        ('spmeter: SPB + the TestFoul call only (MODE 4: + PlayerKickingBall, ApplyBallAfterTouch; 5 / 6: + one header routine; 7: + Player1StatusProc)', fix, rel)
     assert SPM_AT + len(code) <= SPM_AT + LOG_AT, 'spmeter: code + block under the log'
     p.put(4, SPM_AT, code)
     for o, t_obj, t_off in fix:
         p.add_ptr(4, SPM_AT + o, t_obj, t_off)
     for o, t_obj, t_off in rel:
         p.add_rel(4, SPM_AT + o, t_obj, t_off)
+    if mode == 7:
+        p.put(4, df.TCX_AT + 11, (lab['spm_feed'] - df.TCX_AT - 15).to_bytes(4, 'little', signed=True))
     blk = lab['TAGM']
     assert p.get(4, blk, 4) == TAG
     print(f'exe: SP_METER corner meter obj4+{SPM_AT:#x} ({len(code)} B, block +{blk - SPM_AT:#x}, log {LOGMAX} entries)')

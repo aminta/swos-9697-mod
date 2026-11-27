@@ -18,7 +18,8 @@ TEAM8 = next((p for p in (os.path.join(TOOLS, '..', 'orig', 'DATA', 'TEAM.008'),
 
 def _e(w=0, f=8, o=0, s=2, m=3, **k):
     return dict(world=w, file=f, ordinal=o, slot=s, pid=k.get('pid', D.NONE_PID), guard=k.get('guard', 0x12345678), mask=m,
-                name=k.get('name', b'NEW NAME'), skills=k.get('skills', b'\x11\x22\x33\x44'), price=k.get('price', 20), pos=k.get('pos', 0))
+                name=k.get('name', b'NEW NAME'), skills=k.get('skills', b'\x11\x22\x33\x44'), price=k.get('price', 20), pos=k.get('pos', 0),
+                look=k.get('look', 0), num=k.get('num', 0))
 
 
 def _rehash(b):
@@ -27,7 +28,24 @@ def _rehash(b):
     return bytes(b)
 
 
+def f3(b):
+    """the same bytes as a format 3 file (24-B header, same layout)"""
+    return b[:4] + struct.pack('<H', 3) + b[6:]
+
+
+def _t(f=8, o=0, s=0xFE, m=1, name=b'LEEDS', pin=0, g=0x1234):
+    return dict(world=0, file=f, ordinal=o, slot=s, cid=0, guard=g, mask=m if s == 0xFE else 1, name=name, pin=pin)
+
+
+def _tset(b, at, v):
+    """the first entry's bytes at +at replaced (the hash redone)"""
+    return _rehash(b[:D.HDR + at] + v + b[D.HDR + at + len(v):])
+
+
 def test_dbedit_format():
+    lkn = D.pack([_e(m=24, look=3, num=7)])
+    tm = D.pack([_t(m=3, pin=1)])
+    co = D.pack([_t(s=0xFD, name=b'JOE BLOGGS')])
     es = [_e(s=5), _e(s=2, m=1), _e(w=1, f=0x20, o=3, s=15, m=2, pid=77), _e(f=9, o=1, s=0)]
     b = D.pack(es)
     assert len(b) == D.HDR + 4 * D.ENT and len(D.pack([])) == D.HDR
@@ -45,7 +63,7 @@ def test_dbedit_format():
     f1, f2 = old(one, 1), old(posn, 2)                            # formats 1 / 2 (MC 24/11): read as before, the same entries
     assert D.read(f1) == D.read(one) and D.read(f1)[0] == D.OK, 'format 1 not read'
     assert D.read(f2) == D.read(posn) and D.read(f2)[0] == D.OK, 'format 2 not read'
-    assert D.pack(D.read(f1)[1]) == one and D.pack(D.read(f1)[1])[4:6] == struct.pack('<H', 3), 'written back as format 3'
+    assert D.pack(D.read(f1)[1]) == one and D.pack(D.read(f1)[1])[4:6] == struct.pack('<H', 4), 'written back as format 4'
     assert D.lineage(f2) == (0, 0) and D.lineage(one) == (0, 0), 'pack defaults: lineage 0 / pver 0'
     lv = D.pack([_e()], lineage=0xDEADBEEF, pver=9)
     assert D.lineage(lv) == (0xDEADBEEF, 9) and D.read(lv) == D.read(one), 'format 3 lineage / pver'
@@ -55,7 +73,7 @@ def test_dbedit_format():
         'format 3, u16 pad +22 != 0 (Difficolta 24/11)': (one[:22] + b'\x01\x00' + one[24:], D.E_FORMAT),
         'magic': (b'DBOW' + one[4:], D.E_MAGIC),
         'format 1 with mask 4 (no position in format 1)': (old(D.pack([_e(m=4, pos=1)]), 1), D.E_MASK),
-        'format 4': (one[:4] + struct.pack('<H', 4) + one[6:], D.E_FORMAT),
+        'format 5': (one[:4] + struct.pack('<H', 5) + one[6:], D.E_FORMAT),
         'format 2 header on a format 3 body': (one[:4] + struct.pack('<H', 2) + one[6:], D.E_COUNT),
         'file length field': (one[:8] + struct.pack('<I', len(one) + 1) + one[12:], D.E_FLEN),
         'cap': (_rehash(one[:6] + struct.pack('<H', D.CAP + 1) + one[8:]), D.E_CAP),
@@ -64,7 +82,29 @@ def test_dbedit_format():
         'world': (_rehash(one[:D.HDR] + b'\x02' + one[D.HDR + 1:]), D.E_WORLD),
         'slot': (_rehash(one[:D.HDR + 3] + b'\x10' + one[D.HDR + 4:]), D.E_SLOT),
         'mask 0': (_rehash(one[:D.HDR + 12] + b'\x00' + one[D.HDR + 13:]), D.E_MASK),
-        'mask > 7': (_rehash(one[:D.HDR + 12] + b'\x08' + one[D.HDR + 13:]), D.E_MASK),
+        'mask > 31': (_rehash(one[:D.HDR + 12] + b'\x20' + one[D.HDR + 13:]), D.E_MASK),
+        'format 3, mask 8 (look: format 4 only)': (f3(D.pack([_e(m=8, look=5)])), D.E_MASK),
+        'format 3, mask 16 (number: format 4 only)': (f3(D.pack([_e(m=16, num=9)])), D.E_MASK),
+        'format 3, team slot 0xFE': (f3(D.pack([_t()])), D.E_SLOT),
+        'format 3, coach slot 0xFD': (f3(D.pack([_t(s=D.S_COACH, name=b'JOE BLOGGS')])), D.E_SLOT),
+        'slot 0xFC': (_rehash(one[:D.HDR + 3] + b'\xfc' + one[D.HDR + 4:]), D.E_SLOT),
+        'slot 0xFF': (_rehash(one[:D.HDR + 3] + b'\xff' + one[D.HDR + 4:]), D.E_SLOT),
+        'bit 3, look 32': (_rehash(lkn[:D.HDR + 42] + b'\x20' + lkn[D.HDR + 43:]), D.E_MASK),
+        'bit 4, number 100': (_rehash(lkn[:D.HDR + 43] + b'\x64'), D.E_MASK),
+        'team: empty name': (_tset(tm, 13, b'\0' * 17), D.E_MASK),
+        'team: lower case': (_tset(tm, 13, b'Leeds'), D.E_MASK),
+        'team: char after the NUL': (_tset(tm, 13, b'LEEDS\0X'), D.E_MASK),
+        'team: 17 chars (no NUL)': (_tset(tm, 13, b'A' * 17), D.E_MASK),
+        'team: mask 4': (_tset(tm, 12, b'\x04'), D.E_MASK),
+        'team: pin 2': (_tset(tm, 30, b'\x02'), D.E_MASK),
+        'team: pin without bit 1': (_tset(D.pack([_t(m=1)]), 30, b'\x01'), D.E_MASK),
+        'team: pad +31': (_tset(tm, 31, b'\x01'), D.E_MASK),
+        'team: +7 != 0': (_tset(tm, 7, b'\x01'), D.E_MASK),
+        'team: name bytes without bit 0': (_tset(D.pack([_t(m=2, name=b'', pin=1)]), 13, b'X'), D.E_MASK),
+        'coach: mask 2': (_tset(co, 12, b'\x02'), D.E_MASK),
+        'coach: 23 chars (no NUL)': (_tset(co, 13, b'B' * 23), D.E_MASK),
+        'coach: pad +36': (_tset(co, 36, b'\x01'), D.E_MASK),
+        'coach: char 0x8E (only DE titles)': (_tset(co, 13, b'M\x8eLLER'), D.E_MASK),
         'position without bit 2': (_rehash(one[:D.HDR + 41] + b'\x03' + one[D.HDR + 42:]), D.E_MASK),
         'bit 2, position 0': (_rehash(posn[:D.HDR + 41] + b'\x00' + posn[D.HDR + 42:]), D.E_MASK),
         'bit 2, position 8': (_rehash(posn[:D.HDR + 41] + b'\x08' + posn[D.HDR + 42:]), D.E_MASK),
@@ -72,6 +112,12 @@ def test_dbedit_format():
         'pad +35': (_rehash(one[:D.HDR + 35] + b'\x01' + one[D.HDR + 36:]), D.E_MASK),
         'pad +43': (_rehash(one[:D.HDR + 43] + b'\x01'), D.E_MASK),
     }
+    # format 4 (MC 24/11): look / number on players; the coach / team entries after the team's players; '_' and an empty coach ok
+    f4 = [_e(s=3, m=8, look=0b11110), _e(s=4, m=16, num=99), _e(s=5, m=31, pos=2, look=1, num=0), _t(name=b'LEEDS_UTD', m=3, pin=1),
+          _t(s=D.S_COACH, name=b''), _t(f=9, name=b"ST. JOHN'S (A)")]
+    rc, got = D.read(D.pack(f4))
+    assert rc == D.OK and D.pack(got) == D.pack(f4) and [x['slot'] for x in got[:6]] == [3, 4, 5, 0xFD, 0xFE, 0xFE], (rc, got)
+    assert got[4]['pin'] == 1 and got[4]['name'] == b'LEEDS_UTD' and got[3]['name'] == b'' and got[0]['look'] == 30
     two = D.pack([_e(s=2), _e(s=3)])
     swapped = two[:D.HDR] + two[D.HDR + D.ENT:] + two[D.HDR:D.HDR + D.ENT]
     dup = two[:D.HDR] + two[D.HDR:D.HDR + D.ENT] * 2
@@ -176,7 +222,7 @@ def test_dbedit_diff():
     p = D.PL0 + 4 * D.PL
     ed[p + 3:p + 25] = b'NEW GUY'.ljust(22, b'\0')
     ed[D.PL0 + 9 * D.PL + 32] = 33
-    ed[D.PL0 + 11 * D.PL + 25] ^= 0x2F                      # (look / age byte: never an entry)
+    ed[D.PL0 + 11 * D.PL + 25] ^= 0x28                      # (Mercato's age bits 3-7 of +25: never an entry)
     es = D.diff(rec, bytes(ed), 0, 8, 0, pids={4: 1234})
     assert [(x['slot'], x['mask'], x['pid']) for x in es] == [(4, 1, 1234), (9, 2, D.NONE_PID)], es
     assert es[0]['guard'] == D.guard(rec[p:p + 38]) and es[0]['name'] == b'NEW GUY'.ljust(22, b'\0')
@@ -226,3 +272,41 @@ def test_dbedit_diff():
         assert 'cap' in str(x)
     return True, ('2 edits -> 2 entries (name mask 1 with its pid, price mask 2), +25 change -> none; apply(pristine) == page; '
                   'edit back -> none; RESET TEAM keeps the other team; keeper seed open + close -> none; cap 2048 packs, 2049 refused')
+
+
+def test_dbedit_fmt4_apply():
+    """format 4 (MC 24/11): look / number / coach / team name + PIN edits -> diff -> apply(pristine) == the page; a 22-letter
+    name with a look (the name zeroes +25, the look comes after it); team entries guarded by the ORIGINAL name (a renamed
+    record = miss, nothing written); Mercato's age bits never an entry"""
+    if not TEAM8:
+        return True, 'SKIP: orig/DATA/TEAM.008 not here'
+    d, _ = _team()
+    rec = d[2:2 + 684]
+    ed = bytearray(rec)
+    a, b, c = (D.PL0 + k * D.PL for k in (11, 6, 7))
+    ed[a + 25] = (ed[a + 25] & 0xF8) | ((ed[a + 25] & 7) + 1) % 8            # look +1
+    ed[a + 26] = (ed[a + 26] & 0xE7) | ((((ed[a + 26] >> 3) & 3) + 1) % 4) << 3   # face +1
+    ed[b + 2] = 77                                                         # number
+    ed[c + 3:c + 25] = b'ABCDEFGHIJKLMNOPQRSTUV'                           # 22 letters + a look
+    ed[c + 25] = 5
+    ed[5:22] = b'LEEDS_U. (NEW)'.ljust(17, b'\0')
+    ed[23] ^= 0x80
+    ed[36:59] = b'J. BLOGGS'.ljust(23, b'\0')
+    es = D.diff(rec, bytes(ed), 0, 8, 0)
+    assert [(x['slot'], x['mask']) for x in es] == [(6, 16), (7, 1 | (8 if rec[c + 25] & 7 != 5 else 0)), (11, 8),
+                                                     (0xFD, 1), (0xFE, 3)], es
+    rc, got = D.read(D.pack(es))
+    assert rc == D.OK and got == es, (rc, got)
+    team = bytearray(d[:2 + 684])
+    team[0:2] = struct.pack('>H', 1)
+    t, miss = D.apply(bytes(team), 0, got)
+    want = bytearray(ed)
+    want[c + 25] = 5                                                       # (+25 = 0 by the 22-letter name, then the look 5)
+    assert miss == 0 and t[2:] == bytes(want), [i for i in range(684) if t[2 + i] != want[i]]
+    t2, miss2 = D.apply(t, 0, got)                                         # twice: the team entries' guard is the ORIGINAL
+    assert miss2 == 3, miss2                                               # name -> renamed: 3 misses (slot 7, coach, team)
+    agedonly = bytearray(rec)
+    agedonly[a + 25] ^= 0xF8
+    assert D.diff(rec, bytes(agedonly), 0, 8, 0) == [], 'age bits made an entry'
+    return True, ('look+face / number / 22-letter name + look / coach / team name + PIN -> 5 entries, read == diff, '
+                  'apply(pristine) == page; re-apply on the renamed record: 3 misses (renamed slot, coach, team); age bits -> none')

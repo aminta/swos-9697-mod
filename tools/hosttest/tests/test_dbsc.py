@@ -44,6 +44,9 @@ def _team(r, f, o):
         nl = r.choice([3, 10, 21, 22])
         t[p + 3:p + 25] = bytes(r.randrange(65, 91) for _ in range(nl)) + bytes(22 - nl)
         t[p + 26] = (t[p + 26] & 0x1F) | ((0 if k in (0, 12) else r.randrange(1, 8)) << 5)
+    if r.random() < 0.5:                         # (clean texts; else garbage after the NUL: both sides cut it)
+        t[5:22] = b'SOME CLUB'.ljust(17, b'\0')
+        t[36:59] = b'A COACH'.ljust(23, b'\0')
     return t
 
 
@@ -51,7 +54,7 @@ def _edit(r, t):
     p = bytearray(t)
     for k in r.sample(range(16), r.randrange(0, 6)):
         q = 76 + 38 * k
-        what = r.randrange(5)
+        what = r.randrange(7)
         if what == 0:
             nl = r.randrange(1, 23)
             p[q + 3:q + 25] = bytes(r.randrange(65, 91) for _ in range(nl)) + bytes(22 - nl)
@@ -60,7 +63,21 @@ def _edit(r, t):
         elif what == 2 and p[q + 26] >> 5:
             p[q + 26] = (p[q + 26] & 0x1F) | ((p[q + 26] >> 5) % 7 + 1) << 5
         elif what == 3:
-            p[q + 25] ^= 0x40                    # (the look / age byte: never an entry)
+            p[q + 25] ^= 0x40                    # (Mercato's age bits: never an entry)
+        elif what == 4:                          # format 4: the look (+25 bits 0-2 / +26 bits 3-4)
+            p[q + r.choice([25, 26])] ^= r.choice([1, 2, 4, 8, 16])
+        elif what == 5:
+            p[q + 2] = r.randrange(100)          # the shirt number
+        else:
+            p[q + 26] ^= 0x04                    # (+26 bits 0-2: never an entry)
+    if r.random() < 0.3:                         # the coach / the team name / PIN
+        nl = r.randrange(0, 23)
+        p[36:59] = bytes(r.randrange(65, 91) for _ in range(nl)) + bytes(23 - nl)
+    if r.random() < 0.3:
+        nl = r.randrange(1, 17)
+        p[5:22] = bytes(r.randrange(65, 91) for _ in range(nl)) + bytes(17 - nl)
+    if r.random() < 0.3:
+        p[23] ^= r.choice([0x80, 0x01])
     return p
 
 
@@ -72,6 +89,12 @@ def _entries_other(r, n, avoid):
                  skills=bytes(r.randrange(256) for _ in range(4)), price=r.randrange(256), pos=0)
         if e['mask'] & 4:
             e['pos'] = r.randrange(1, 8)
+        if r.random() < 0.1:                     # format 4 team entries of other teams
+            e.update(slot=r.choice([D.S_COACH, D.S_TEAM]), mask=1, name=b'X', pin=0, cid=0)
+            if e['slot'] == D.S_TEAM:
+                e['mask'] = r.choice([1, 2, 3])
+                e['pin'] = e['mask'] >> 1 & r.randrange(2)
+                e['name'] = b'X' if e['mask'] & 1 else b''
         if (e['world'], e['file'], e['ordinal']) == avoid or D.key(e) in seen:
             continue
         seen.add(D.key(e))
@@ -113,6 +136,24 @@ def test_dbsc_okdiff():
                 break
         ents += mine
         resets += not mine and bool(old_team)
+    # M2: an imported format 4 team (look / number / coach / team name + PIN), OK with no change -> byte-identical
+    same = 0
+    for it in range(100):
+        f, o = r.randrange(256), r.randrange(256)
+        raw = _team(r, f, o)
+        page = _edit(r, raw)
+        page[5:22] = b'NEW NAME'.ljust(17, b'\0')
+        page[36:59] = b'NEW COACH'.ljust(23, b'\0')
+        page[23] ^= 0x80
+        page[76 + 38 * 3 + 2] = (raw[76 + 38 * 3 + 2] + 1) % 100
+        page[76 + 38 * 4 + 25] ^= 5
+        ovl = D.pack(D.merge(_entries_other(r, r.randrange(0, 30), (0, f, o)), D.diff(raw, page, 0, f, o), 0, f, o))
+        n0 = D.read(ovl)
+        rc, nn, buf, chg = _run(L, ovl, len(n0[1]), page, raw)
+        if n0[0] or buf[:len(ovl)] != ovl or chg or nn != len(n0[1]):
+            bad.append(f'fmt-4 import + OK no change {it}: read {n0[0]} identical {buf[:len(ovl)] == ovl} chg {chg}')
+            break
+        same += 1
     # 1984-85 (base world 4): -8, untouched
     L4 = _lib(4)
     raw = _team(r, 120, 3)
@@ -147,7 +188,8 @@ def test_dbsc_okdiff():
         return False, '; '.join(bad)
     return True, (f'400 teams: C == dbedit.merge(diff) packed ({ents} entries, {resets} resets removing the team\'s '
                   f'entries); 1984-85 -> -8 untouched; cap 2048 + 1 -> -11 untouched, own entry replaced at 2048 fits; '
-                  f'DBO_N 0 over garbage -> a fresh format 3 file (lineage 0)')
+                  f'DBO_N 0 over garbage -> a fresh format 4 file (lineage 0); {same} imported format 4 teams (look, number, coach, '
+                  f'team name + PIN) + OK with no change -> byte-identical, dbs_chg 0')
 
 
 def _grp(r):
@@ -299,7 +341,7 @@ def test_dbsc_save():
     if bad:
         return False, '; '.join(bad)
     return True, (f'SAVE: DBEDIT.EDT == DBO_BUF ({nn} entries), dbs_chg 0; a refused file kept as DBEDIT.BAD; a failed '
-                  f'write -> 13, the overlay kept in memory, dbs_chg 1; n 0 -> the 24-B format 3 file')
+                  f'write -> 13, the overlay kept in memory, dbs_chg 1; n 0 -> the 24-B format 4 file')
 
 
 if __name__ == '__main__':
@@ -371,7 +413,7 @@ def test_dbsc_pids():
                 bad.append(f'{tag}: pids {got} != {exp}')
             if lv != ((0xA5A5A5A5, 3) if has else (0, 0)):
                 bad.append(f'{tag}: lineage / pver {lv}')
-            if buf[4] != 3 or struct.unpack_from('<I', buf, 8)[0] != 24 + 44 * nn:
+            if buf[4] != 4 or struct.unpack_from('<I', buf, 8)[0] != 24 + 44 * nn:
                 bad.append(f'{tag}: header fmt {buf[4]} len {struct.unpack_from("<I", buf, 8)[0]}')
     finally:
         os.chdir(cwd)
@@ -430,11 +472,11 @@ def test_dbsc_io():
             cur_e = ents(r.randrange(0, 30), pool)
             cur = D.pack(cur_e, lineage=r.choice([0, 0x11]), pver=r.choice([0, 2]))
             imp_e = [dict(e) for e in ents(r.randrange(0, 30), pool)]
-            fmt = r.choice([1, 2, 3, 3])
+            fmt = r.choice([1, 2, 3, 4, 4])
             if fmt == 1:
                 imp_e = [dict(e, mask=e['mask'] & 3 or 1, pos=0) for e in imp_e]
             imp3 = D.pack(imp_e, lineage=0x22, pver=5)
-            imp = imp3 if fmt == 3 else old(imp3, fmt)
+            imp = imp3 if fmt == 4 else imp3[:4] + b'\3' + imp3[5:] if fmt == 3 else old(imp3, fmt)
             open('MYDB.EDT', 'wb').write(imp)
             merge = it % 2
             setup(cur)
@@ -443,10 +485,10 @@ def test_dbsc_io():
             if merge:
                 m = {D.key(e): e for e in cur_e}
                 m.update({D.key(e): e for e in imp_e})
-                lv = D.lineage(cur) if cur_e else ((0x22, 5) if fmt == 3 else (0, 0))
+                lv = D.lineage(cur) if cur_e else ((0x22, 5) if fmt >= 3 else (0, 0))
                 want = D.pack(list(m.values()), *lv)
             else:
-                want = D.pack(imp_e, *((0x22, 5) if fmt == 3 else (0, 0)))
+                want = D.pack(imp_e, *((0x22, 5) if fmt >= 3 else (0, 0)))
             disk = open('DBEDIT.EDT', 'rb').read()
             if rc != 0 or disk != want or bytes(buf[:len(want)]) != want or N() != (len(want) - D.HDR) // D.ENT:
                 bad.append(f'it {it} merge {merge} fmt {fmt}: rc {rc} disk ok {disk == want} buf ok {bytes(buf[:len(want)]) == want}')
@@ -455,7 +497,7 @@ def test_dbsc_io():
         # refusals: DBO_BUF + DBEDIT.EDT untouched
         cur = D.pack(ents(20, [7, 8]))
         good = D.pack(ents(5, [7, 9]))
-        crafted = {'magic': b'XBOV' + good[4:], 'format 4': good[:4] + b'\4' + good[5:], 'pad': good[:22] + b'\1' + good[23:],
+        crafted = {'magic': b'XBOV' + good[4:], 'format 5': good[:4] + b'\5' + good[5:], 'pad': good[:22] + b'\1' + good[23:],
                    'length': good[:8] + struct.pack('<I', len(good) + 44) + good[12:], 'count': good[:6] + b'\x09' + good[7:],
                    'hash': good[:-1] + bytes([good[-1] ^ 1]), 'too long': good + b'\0',
                    'order': _swap(good), 'mask': _mask0(good)}

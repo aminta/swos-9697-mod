@@ -158,6 +158,11 @@ league are about 6% less far ahead of the rest than at the start, and now and th
 
 Loans between computer clubs (in preparation) change this a little: with loans on, mid-table clubs get stronger,
 because they borrow good players the big clubs do not use; the big clubs' own teams are unchanged.
+The computer's clubs follow FIFA's loan rules (Regulations on the Status and Transfer of Players, article 10): a
+club can have at most 6 players out on loan and 6 in at any time, and at most 3 players on loan from one club to the
+same other club, at any age. A player is outside the 6 and 6 only if he is 21 or younger by the end of his club's
+season and club-trained, which the game takes as 3 seasons at that club in your career (players already there when
+the career starts count from its start; seasons before a loan are not counted).
 
 #### A computer club's squad on screen
 A computer club's squad screen shows its 16 best players by role, always with two goalkeepers, the first one in goal;
@@ -325,6 +330,12 @@ scendere di categoria.
 I prestiti tra squadre del computer (in preparazione) cambiano un po' le cose: con i prestiti attivi, le squadre di
 metà classifica diventano più forti, perché prendono in prestito buoni giocatori che le grandi non usano; le squadre
 delle grandi restano come sono.
+Le squadre del computer seguono le regole FIFA sui prestiti (Regolamento sullo status e i trasferimenti dei
+calciatori, articolo 10): una squadra può avere al massimo 6 giocatori in prestito ad altre e 6 in prestito da altre
+in ogni momento, e al massimo 3 giocatori in prestito da una squadra alla stessa altra squadra, a qualsiasi età. Un
+giocatore resta fuori dai 6 e 6 solo se ha 21 anni o meno alla fine della stagione della sua squadra ed è cresciuto
+nel club, che il gioco conta come 3 stagioni in quella squadra nella tua carriera (chi c'è già all'inizio della
+carriera conta da lì; le stagioni prima di un prestito non contano).
 
 #### La rosa di una squadra del computer sullo schermo
 La schermata della rosa di una squadra del computer mostra i suoi 16 migliori giocatori per ruolo, sempre con due

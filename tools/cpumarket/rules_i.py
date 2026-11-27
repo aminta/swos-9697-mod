@@ -215,6 +215,7 @@ CONSTS = {  # the scalar rules: swosmarket.h's #defines (checked against it by t
     'SM_LOAN_OC16': LOAN_OC16, 'SM_LOAN_RIGHT16': LOAN_RIGHT16, 'SM_LOAN_DEV_YOUNG': LOAN_DEV_YOUNG,
     'SM_LOAN_LEND_WIN': LOAN_LEND_WIN, 'SM_LOAN_KEEP_BEST': LOAN_KEEP_BEST, 'SM_LOAN_ROLE_KEEP': LOAN_ROLE_KEEP,
     'SM_LOAN_CASH_K16': LOAN_CASH_K16 or 0,
+    'SM_LOAN_TRAINED': LOAN_TRAINED,      # (FIFA-exact loans, MC 26/11: club-trained = >= this many seasons at the parent)
 }
 
 

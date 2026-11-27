@@ -71,7 +71,7 @@ TAB = ((16, 16, 0xFF, 8, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),
                                                           #  (26/11: CLASSICO had K6 only, kick share = NEUTRO's)
        (22, 13, 2, 60, 10, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0),       # CONTROPIEDE: x22/16 hold, x13/16 slides, W1 2 (COPERTURA), H2 60, K6 10, MIX off
                                                           #  (round 2 26/11: kick share 0.536 CLASSICO / 0.538 NUOVO vs 0.498 / 0.455)
-       (16, 24, 0xFF, 24, 15, 0, 0, 0, 255, 0, 0, 0, 0, 24, 16, 0),  # FISICO: slide radius x24/16 (NUOVO), speed 2040, H2 24; F2 reach x24/16 = 300 (CLASSICO), F3 angle 16 (MC 26/11)
+       (16, 24, 0xFF, 24, 15, 0, 0, 0, 255, 0, 0, 0, 0, 24, 16, 4),  # FISICO: slide radius x24/16 (NUOVO), speed 2040, H2 24; F2 reach x24/16 = 300 (CLASSICO), F3 angle 16 (MC 26/11), slq 4 (MC 27/11 round 2)
        (16, 16, 0xFF, 8, 15, 0, 220, 1, 0, 0x30, 0, 0, 0, 0, 0, 0),  # TIRO DA FUORI: range 44000, always in the outer band, facing +-30h = the two adjacent directions too (T1, MC 26/11)
        (16, 16, 0xFF, 2, 18, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))     # COSTRUZIONE: placeholder (H2 2, K6 18) until S1 + F1 (piece 3)
 H2_ORIG, K6_ORIG, SH_ORIG, SHM_ORIG, SL_ORIG, SHT_ORIG, K7M_ORIG, K7R_ORIG = 8, 15, 28800, 3, 1792, 0x0F, 0x0E, 800

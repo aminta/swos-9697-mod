@@ -81,6 +81,8 @@ STYLE_V = {'it': ('NO', 'PER CLUB', 'LANCIO LUNGO', 'PRESSING ALTO', 'CONTROPIED
            'en': ('NO', 'BY CLUB', 'LONG BALL', 'HIGH PRESS', 'COUNTER', 'PHYSICAL', 'POSSESSION'),
            'fr': ('NON', 'PAR CLUB', 'JEU LONG', 'PRESSING HAUT', 'CONTRE', 'PHYSIQUE', 'CONSTRUCTION'),
            'de': ('NEIN', 'NACH VEREIN', 'LANGE BAELLE', 'PRESSING', 'KONTER', 'KOERPERBETONT', 'SPIELAUFBAU')}
+STYLE_OUT = {'it': 'TIRO DA FUORI', 'en': 'LONG SHOTS', 'fr': 'TIRS DE LOIN', 'de': 'FERNSCHUESSE'}   # (out of the row 27/11:
+                                        #  test_styles_row asserts these are in no release exe)
 STYLE_NV = 7                            # (the row's values: 0 NO, 1 PER CLUB, 2.. = styles.NAMES[1..IN_ROW] forced; 4.3: TIRO DA
                                         #  FUORI out of the row, Davide 27/11 - its id is the last one, kept for a later version)
 ROLES = {'it': 'RUOLI', 'en': 'ROLES', 'fr': 'APTITUDES PAR POSTE', 'de': 'SPIELERTYPEN'}      # (Marco's position traits; fr / de: Regia's audit 19/11)

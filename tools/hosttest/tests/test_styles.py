@@ -6,7 +6,8 @@
   unless LANCIO LUNGO: ZF = 0 (MIX off).
 - SH (`cmp D6, 28800` / ja; `and word D0, 3` / jnz; `mov byte D1, 0Fh`), K7 (`cmp [esi + 4Ah], 800` / jb; `and word D1,
   0Eh` / jz) and SL (`mov ax, kPlayerTacklingSpeed`): the original elsewhere, the
-  style's range / share mask / speed on the opposition; every style 1..6 on one exe (ST_ACT poked; ST_TAB == styles.TAB).
+  style's range / share mask / speed on the opposition; every style 1..6 on one exe (ST_ACT poked; ST_TAB == styles.TAB):
+  the STYLE_FORCE=6 (TIRO DA FUORI) exe, the one build that links every row and knob (a release compiles TF out, MC 27/11).
 - The kick-off gate (st_kick): ST_ACT live with CLASSICO too, off for SWOS++ / training / GAMEPLAY ORIGINALE; BLK_O untouched
   when DF_DACT = 0.
 - Red twin: the original exe's K6 site run with a forced ST_ACT changes nothing (the stub is the only path).
@@ -29,10 +30,20 @@ ORIG = os.path.join(TOOLS, '..', 'orig')
 SENT = 0x1D00000                                                # (a return address nothing maps code at: emu stops there)
 
 
+_BUILT = {}                                                     # (lang, f) -> exe: one build each per process (the same
+                                                                #  patch_exe twice trips trpos' DIST0 site check)
+
+
 def _build(lang, f):
     d = os.environ.get('STYLE_EXE_DIR')
     if d:
         return os.path.join(d.replace('{lang}', lang).replace('{f}', str(f)), 'ITALIAN.EXE')
+    if (lang, f) not in _BUILT:
+        _BUILT[lang, f] = _build1(lang, f)
+    return _BUILT[lang, f]
+
+
+def _build1(lang, f):
     import patch
     out = tempfile.mkdtemp(prefix=f'sty_{lang}{f}_')
     os.makedirs(os.path.join(out, 'DATA'))
@@ -70,6 +81,8 @@ def _call(uc, at):
     return _flags(uc), uc.reg_read(UC_X86_REG_ESP) == td.STACK
 
 
+STY = st
+FT = len(st.NAMES) - 1                                          # (TIRO DA FUORI: forced = every row + SH / SHT linked)
 PAIRS = ((1, 0, 0, 0, 'opp'), (0, 0, 1, 0, 'human'), (0, 0, 0, 0, 'cc'), (1, 0, 1, 0, 'hh'))   # (pa, ca, pb, cb): A6 = TB
 
 
@@ -89,7 +102,7 @@ def test_styles():
         sites = st.find(p)
         uo, so, b2o, _ = td._load(os.path.join(ORIG, f'{name}.EXE'))
         ar, rp = bsym['AIRAND'][1], bsym['AIRPT'][1]
-        exe = _build(lang, 1)                   # (one exe: ST_ACT poked 1..6 reads the same table)
+        exe = _build(lang, FT)                  # (one exe: ST_ACT poked 1..6 reads the same table)
         un, sn, b2n, B4 = td._load(exe)
         lab, bo, dfd = _labels(exe)
         if bytes(un.mem_read(B4 + STYLE_AT, 4)) != st.TAG:
@@ -318,7 +331,7 @@ def test_styles():
                         ok = _call(un, B4 + lab['st_kick'])[1]
                         n += 1
                         sa, dact = un.mem_read(act, 1)[0], un.mem_read(B4 + dfd, 1)[0]
-                        want = 1 if pp == 0xFF and not tg and not gm else 0
+                        want = FT if pp == 0xFF and not tg and not gm else 0
                         if not ok or sa != want:
                             errs.append(f'{lang} kick DR {dr} SWOS++ {pp:#x} TRG {tg} GM {gm}: ST_ACT {sa}, want {want}')
                         if want and dact != dr:
@@ -381,22 +394,70 @@ def test_styles():
     return True, f'{n} cases, {len(langs)} languages, 6 styles: H2 / K6 x5 / SH range + share + facing / K7 mask + radius / SL / F3 angle gate / bu_opp as specified, the original elsewhere; F2 reach at K5 (CLASSICO, the opposition only, ST_F2 = the extra ring; NUOVO / others = df_slide); F3 sites fixup-free'
 
 
+def _tf_present(exe, lang, p, sites):
+    """What of TIRO DA FUORI a build carries (MC 27/11: none in a release): its row strings, its TAB row, the SH / SHM / SHT
+    stubs (labels) or hooks (obj1 bytes not the original's). [] = compiled out."""
+    import gameplay as gp
+    import lepatch
+    out = []
+    data = open(exe, 'rb').read()
+    if gp.STYLE_OUT[lang].encode('latin-1') in data:
+        out.append(f'string {gp.STYLE_OUT[lang]!r}')
+    lab = _labels(exe)[0]
+    out += [f'label {k}' for k in ('st_sh', 'st_shm', 'st_sht') if k in lab]
+    bp = lepatch.LEPatch(exe)
+    out += [f'{k} hooked' for k, nb in (('SH', 10), ('SHM', 8), ('SHT', 7)) if bp.get(1, sites[k], nb) != p.get(1, sites[k], nb)]
+    un, sn, b2n, B4 = td._load(exe)
+    tab = bytes(un.mem_read(B4 + lab['ST_TAB'], 16 * len(st.NAMES)))
+    row = lambda r: bytes(list(r) + [0] * (16 - st.NCOL))
+    if tab[:16 * (st.IN_ROW + 1)] != b''.join(row(r) for r in st.TAB[:st.IN_ROW + 1]):
+        out.append('ST_TAB rows 0..IN_ROW not styles.TAB')
+    if tab[16 * (st.IN_ROW + 1):16 * (st.IN_ROW + 2)] == row(st.TAB[FT]):
+        out.append('TAB row TIRO DA FUORI')
+    return out
+
+
 def test_styles_row():
     """The GAMEPLAY page 2 row STILE AVVERSARI (gameplay.py, STYLE=1, no STYLE_FORCE; one exe per language, STYLE_LANGS):
     - start: GM_S 0 (NO), the item's bits 4..6 clear;
-    - every value 0..7 x GAMEPLAY (gm_sync, then gm_apply as the OPTIONS row): GM_S kept, the item's byte 2 bits 4..6 and the session copy's = the value, RUOLI's bit and the parked CPU cards bit untouched;
+    - TIRO DA FUORI out of it (MC 27/11): no label string, no TAB row, no SH / SHM / SHT stub or hook in this exe (= the
+      release shape); red twins: the STYLE_FORCE=6 exe shows them all, the label string appended is seen;
+    - every value 0..STYLE_NV - 1 x GAMEPLAY (gm_sync, then gm_apply as the OPTIONS row): GM_S kept, the item's byte 2 bits 4..6 and the session copy's = the value, RUOLI's bit and the parked CPU cards bit untouched;
       back to PERSONALIZZATO the value comes back;
-    - gm_pg2 on the row: RIGHT x8 clamps at 7, LEFT steps back, FIRE wraps 7 -> 0;
-    - a load: the item's bits 4..6 -> GM_S (absolute; a zeroed item, an older save = NO); gm_new from the session copy;
+    - gm_pg2 on the row: RIGHT x8 clamps at the last value, LEFT steps back, FIRE wraps it -> 0;
+    - a load: the item's bits 4..6 -> GM_S (absolute; a zeroed item, an older save, a value past the row = NO); gm_new from the session copy;
       page 2's PREDEFINITI -> NO;
-    - the kick-off: ST_ACT = 0 for NO and PER CLUB (NEUTRO until the loader), 1..6 for the forced values, 0 with ORIGINALE."""
+    - the kick-off: ST_ACT = 0 for NO and PER CLUB (NEUTRO until the loader), 1..IN_ROW for the forced values, 0 with ORIGINALE."""
     import gameplay as gp
     import swreg
     import test_gameplay as tg
     errs, n = [], 0
     langs = os.environ.get('STYLE_LANGS', 'it,en,fr,de').split(',')
     for lang in langs:
+        exe_ft = _build(lang, FT)               # (test_styles' exe when both run)
         exe = _build(lang, 0)
+        # TIRO DA FUORI compiled out of the row's exe (= the release shape, MC 27/11); red twin: the STYLE_FORCE=6 exe
+        # carries all of it, and the row exe's bytes + the label string are flagged
+        import lepatch
+        po = lepatch.LEPatch(os.path.join(ORIG, f'{td.LANGS[lang]}.EXE'))
+        sit = STY.find(po)                      # (STY: `st` is test_styles_row's own state reader below)
+        got = _tf_present(exe, lang, po, sit)
+        n += 1
+        if got:
+            errs.append(f'{lang}: TIRO DA FUORI in the release-shape exe: {got}')
+        red = _tf_present(exe_ft, lang, po, sit)
+        n += 1
+        if not all(any(w in g for g in red) for w in ('label st_sh', 'label st_sht', 'SH hooked', 'SHT hooked', 'TAB row')):
+            errs.append(f'{lang} red twin (STYLE_FORCE=6): TIRO DA FUORI not all seen: {red}')
+        import gameplay as gp_
+        tmp = exe[:-4] + '_RED.EXE'
+        open(tmp, 'wb').write(open(exe, 'rb').read() + gp_.STYLE_OUT[lang].encode('latin-1') + b'\0')
+        import shutil
+        shutil.copy(exe[:-4] + '.syms.json', tmp[:-4] + '.syms.json')
+        red = _tf_present(tmp, lang, po, sit)
+        n += 1
+        if not any(g.startswith('string') for g in red):
+            errs.append(f'{lang} red twin (the label string appended): not flagged: {red}')
         m = tg._M(exe)
         if 'GM_S' not in m.g:
             errs.append(f'{lang}: no GM_S in the exe (the row not built)')
@@ -511,4 +572,4 @@ def test_styles_row():
                 if not ok or un.mem_read(act, 1)[0] != want:
                     errs.append(f'{lang} kick GM_S {v} GM {w}: ST_ACT {un.mem_read(act, 1)[0]}, want {want}')
     assert not errs, f'{len(errs)} errors in {n} cases: ' + '; '.join(errs[:12])
-    return True, f'{n} cases, {len(langs)} languages: STILE AVVERSARI start / {gp.STYLE_NV} values x GAMEPLAY / keys / load (past the row = NO) / new / PREDEFINITI / kick-off'
+    return True, f'{n} cases, {len(langs)} languages: TIRO DA FUORI out (+ red twins) / STILE AVVERSARI start / {gp.STYLE_NV} values x GAMEPLAY / keys / load (past the row = NO) / new / PREDEFINITI / kick-off'

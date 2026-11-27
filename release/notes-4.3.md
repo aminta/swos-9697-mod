@@ -203,6 +203,10 @@ the free-kick, penalty and corner takers you pick also apply when you only coach
 - **In the set-piece practices:** you choose the taker the same way when the ball is placed; he keeps taking the next attempts. Your saved takers list does not change.
 - **The goalkeeper can't be chosen as a taker** (neither on the TAKERS page nor in the list).
 
+
+#### Oceania, Asian and CONCACAF champions in their own cup again (thanks to Enzo)
+The holders of the Oceania / Asian / CONCACAF champions cup (OFC Champions League, AFC Champions League Elite, CONCACAF Champions Cup) no longer skip it the season after playing the Intercontinental Cup. Before, the winner played only the Intercontinental the next season and lost its league place in its own cup, so a club that kept winning could play that cup only every other season; now it plays both, when its league position qualifies it. Your club and the computer's clubs alike. Holders of the Libertadores, the Sudamericana and the African cups: unchanged. Careers in progress: from the next season end.
+
 #### Contrasts
 the 4.2 notes said that CPU defenders tackling more often would come in 4.3. That promise is withdrawn: the defenders keep pressing as in 4.2.
 
@@ -396,6 +400,10 @@ i tiratori di punizioni, rigori e calci d'angolo che scegli valgono anche quando
 - **CHI TIRA? in partita:** quando la tua squadra ha una punizione, un rigore o un calcio d'angolo e il pallone aspetta il tiro, il tasto della panchina apre la tua formazione (la lista della panchina, con il titolo per esempio "ANGOLO: CHI TIRA?"). Scegli un giocatore con su / giù e FUOCO: va lui sul pallone e batte questo calcio; dal successivo si torna alla tua lista dei tiratori. FUOCO sul titolo apre la panchina normale (sostituzioni, modulo); sinistra / destra, di nuovo il tasto della panchina o ESC chiudono la lista senza cambiare nulla. Mentre è aperta il gioco è fermo. Funziona solo con TIRATORI su SCELTI e solo per i calci della tua squadra.
 - **Negli allenamenti sui calci piazzati:** scegli il tiratore allo stesso modo quando il pallone è piazzato; continua a tirare lui anche nei tentativi successivi. La tua lista dei tiratori salvata non cambia.
 - **Il portiere non può essere scelto come tiratore** (né nella pagina TIRATORI né nella lista).
+
+
+#### Le campioni di Oceania, Asia e CONCACAF di nuovo nella loro coppa (grazie a Enzo)
+Chi detiene la coppa dei campioni di Oceania / Asia / CONCACAF (OFC Champions League, AFC Champions League Elite, CONCACAF Champions Cup) non la salta più nella stagione dopo aver giocato la Coppa Intercontinentale. Prima la vincitrice la stagione dopo giocava solo l'Intercontinentale e perdeva il suo posto da campionato nella propria coppa, così una squadra che continuava a vincere poteva giocare quella coppa solo una stagione sì e una no; ora le gioca tutte e due, quando la sua posizione in campionato la qualifica. Vale per la tua squadra e per quelle del computer. Chi detiene la Libertadores, la Sudamericana e le coppe africane: nessun cambiamento. Carriere in corso: dalla prossima fine stagione.
 
 #### Contrasti
 le note della 4.2 dicevano che i difensori CPU sarebbero entrati in contrasto più spesso con la 4.3. La promessa è ritirata: i difensori continuano a pressare come nella 4.2.

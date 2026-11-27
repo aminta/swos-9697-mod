@@ -805,8 +805,10 @@ def _native(extra=(), flags=()):
     return _native.last
 
 
-def test(confs=('conmebol',), seasons=3, seed=7, L=None, hook=None):
-    """hook(L, names, step) (4.0.6 ctview's test): after the season end and after each career club game."""
+def test(confs=('conmebol',), seasons=3, seed=7, L=None, hook=None, pre=None, win=False):
+    """hook(L, names, step) (4.0.6 ctview's test): after the season end and after each career club game. pre(L, b, clubs,
+    season) (4.3 rows 122/123): the season end's input bytes before ct_season (league tables to force); win: the career club
+    wins every game (no random results)."""
     import ctypes
     import random
     spec, assocs, cups = load(list(confs))
@@ -847,6 +849,8 @@ def test(confs=('conmebol',), seasons=3, seed=7, L=None, hook=None):
             for l in range(min(NL, len(mine))):
                 struct.pack_into('<H', b, o_league + 2 * (a * NL + l), mine[l] + 1)
             struct.pack_into('<H', b, o_cup + 2 * a, mine[rnd.randint(0, min(6, len(mine) - 1))] + 1)
+        if pre:
+            pre(L, b, clubs, season)
         ctypes.c_void_p.in_dll(L, 'CT_SPEC').value = ctypes.addressof(buf)
         L.ct_finish()                               # (the game: ct_begin, the season end's first country)
         ctypes.memmove(IN, bytes(b), s_in)
@@ -862,7 +866,7 @@ def test(confs=('conmebol',), seasons=3, seed=7, L=None, hook=None):
                     break
                 cn = cups[g[0]][1]
                 if g[2] & 0x40 or g[2] == 0x80:       # 4.1.1: a knockout of the game contest (slot 3): ct_daily's
-                    v = rnd.randint(0, 1)               # calendar reading -> ct_gamein (won: the next stage's round
+                    v = 1 if win else rnd.randint(0, 1)   # calendar reading -> ct_gamein (won: the next stage's round
                     cf = next(c for c in _read(cups[g[0]][0], 'format')['cups'] if c['key'] == cn)   # byte; lost /
                     _norm(cf)                                                                          # the final: none)
                     mr, fin = main_round(cf), g[1] == len(cf['rounds']) - 1
@@ -874,10 +878,10 @@ def test(confs=('conmebol',), seasons=3, seed=7, L=None, hook=None):
                     assert not g[2] & 0x40, f'{cn}:{g[1]} kind 40h: ct_gamein refused'
                 if g[2] == 0:
                     opp = struct.unpack_from('<H', g, 8 + 2 * (1 - g[7]))[0]
-                    v = rnd.randint(0, 1)
+                    v = 1 if win else rnd.randint(0, 1)
                     path.append(f'{cn}:{g[1]} v {opp:#x} {"W" if v else "L"}')
                 else:
-                    v = rnd.randint(1, 4)
+                    v = 1 if win else rnd.randint(1, 4)
                     path.append(f'{cn}:{g[1]} groups ({g[3]}) place {v}')
                 if os.environ.get('CONTI_TEST_REPLAY'):   # 4.0.6 view: the replay leaves the state as it was
                     snap = bytes(SEG), bytes(OUTB), bytes(IN)

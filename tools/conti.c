@@ -309,6 +309,7 @@ static int entered(int c, int club) {   /* the club already has an entry in cup 
     for (int r = 0; r < nrd[c]; r++) for (int i = 0; i < EN[c][r]; i++) if (E[c][r][i] == club) return 1;
     return 0;
 }
+static int holders_cup(int c, int r);
 static void access(void) {
     for (int c = 0; c <= NC; c++) taken[c] = own[c] = 0;
     for (int c = 0; c < NCUP; c++) hdk[c] = 0;
@@ -346,7 +347,11 @@ static void access(void) {
                 CT_IN.club[k - 1].str = CT_ST.hold[s].str; CT_IN.club[k - 1].pts = CT_ST.hold[s].pts;
             }
         }
-        if (k) { enter(e[1], e[2] & 0x1F, k, 0, e[3]); taken[k] = 1; if ((e[2] & 0x80) && e[0] == e[1]) { own[k] |= 1 << e[1]; hdk[e[1]] = k; } }
+        if (k) { enter(e[1], e[2] & 0x1F, k, 0, e[3]); if (!holders_cup(e[1], e[2] & 0x1F)) taken[k] = 1; if ((e[2] & 0x80) && e[0] == e[1]) { own[k] |= 1 << e[1]; hdk[e[1]] = k; } }
+        /* (rows 122/123, Enzo 25/11: a place in a holders' cup / holders-only round - the Intercontinental, the Recopa, the
+           CAF Super Cup - no longer marks the club as in: the OFC / AFC / CONCACAF champions-cup holder has no holder place
+           in its own cup and kept losing its league place there the season after - IC only, then its cup, alternating.
+           CONMEBOL / CAF holders keep `taken` from their own lib / cl / cc holder place in this same loop) */
         /* (a holder may hold places in two cups: the Recopa; own[]: CAF, the holder defending a cup - the CL holder in the CL, the
            CC holder in the CC, not the Super Cup entry a holder also has: a bit per cup, so one never erases the other) */
     }

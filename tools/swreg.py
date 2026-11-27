@@ -175,6 +175,14 @@ OBJ3_GP3 = (0xF000, 0x1F000)            # the GP3 band, obj3 pages 16-31: ALL of
 OBJ3_GP3_FLOOR = 512                    # x3all move (until then OBJ3_PAGES 15: unused); >= OBJ3_GP3_FLOOR B left
 OBJ1FREE_PAGES = 13                     # the last 13 of gplay's obj1 pages, FREE in place once gplay.c leaves obj1 (obj1 is not
                                         # shifted; patch.py prints the band and asserts it all-zero; a claim goes through MC)
+OBJ1FREE_USE = (                        # OBJ1FREE's claimed sub-bands, in order: (name, offset from its start, length)
+    ('MRECBYE', 0, 0x300),              # (MC 26/11: one table; patch.py walks it - each sub-band zero or exactly its
+    ('FRVIEW', 0x300, 0x600),           #  owner's bytes, all zero past the last; the modules take their offsets from
+)                                       #  here, never literals). Owner of both: Convergence (4.3) - MRECBYE mrecbye.py
+                                        #  (Enzo's REGISTRO GESTIONE bye), FRVIEW frview.py (the four friendlies' view)
+OBJ1FREE_SUB = {n: (o, ln) for n, o, ln in OBJ1FREE_USE}
+assert all(a[1] + a[2] <= b[1] for a, b in zip(OBJ1FREE_USE, OBJ1FREE_USE[1:])) and \
+    OBJ1FREE_USE[-1][1] + OBJ1FREE_USE[-1][2] <= OBJ1FREE_PAGES * 0x1000, 'swreg: OBJ1FREE_USE'
 assert OBJ3_LT % 0x1000 == 0 and OBJ3_GP3[0] == OBJ3_LT + 0x1000 and OBJ3_GP3[1] - OBJ3_GP3[0] == 0x10000 and \
     OBJ3_GP3[1] // 0x1000 <= OBJ3_MAX_PAGES and OBJ3_GP3_FLOOR >= 256, 'swreg: obj3 layout (MC 16/11 x3all)'
 MAGIC = b'SWRG'

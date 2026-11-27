@@ -2458,7 +2458,7 @@ def nat_callups(s, limit=120):
 # build's data gives THAT contest (by its id byte: its pack competition's names, long / short / fit_short; id FEh =
 # slot 4: the country's play-offs, the supercups, the Coppa D), else -- an id the data does not know (the continental
 # cups, the original game's contests) -- one of every known name (logged as a fallback). Errors FAIL the scenario.
-LABEL_ERRS, LABEL_STATS = [], {'rows': 0, 'keyed': 0, 'fallback': set()}
+LABEL_ERRS, LABEL_STATS = [], {'rows': 0, 'keyed': 0, 'fallback': set(), 'menus': 0}
 CTSD_ERRS, CTSD_STATS = [], {'sessions': 0, 'n': 0, 'nosyms': 0}
 CTSD_NEED = {'world_conti_q1q2', 'world_conti_drop_lib', 'world_conti_drop_acl', 'world_conti_drop_acl_add'}
 # (MC 17/11) scenarios whose verdict needs ctdraw's counters (CT_SDRAW_ERR / HIT): on a build without them (no
@@ -2695,8 +2695,9 @@ def ctsd_dump(s, r, sy, v):
         s.log.append(f'ctdraw: state dumped to {d}')
     except Exception as e:                      # (a dump never turns a FAIL into a crash)
         s.log.append(f'ctdraw: dump failed: {e!r}')
-CAL_CUR_AT, D8CAA_AT, D6CDC_AT, STR_BASE_AT = 0x1B52A, 0x18DF4, 0x16E26, 0x16F8   # (obj2, every language's exe)
-GLA_AT, ARR_AT = 0xB440C, 0x18E40                 # gameListArray, arrayOfPointers (CareerGameListCommon; every exe)
+CAL_CUR_AT, D8CAA_AT, D6CDC_AT, STR_BASE_AT = 0x1B52A, 0x18DF4, 0x16E26, 0x16F8   # (the Italian exe's obj2; other
+GLA_AT, ARR_AT = 0xB440C, 0x18E40                 # languages: obj2_xlat - EN / FR / DE differ; STR_BASE the same in all)
+                                                  # gameListArray, arrayOfPointers (CareerGameListCommon)
 _WORLD_AT = {}                                    # (game dir, exe, mtime, size) -> someLeaguesTable[1845] (cf_slt)
 _LABEL_DATA = {}
 
@@ -2799,7 +2800,8 @@ def obj2_xlat(exe, offs):
     -14Ah, FR -470h, DE -650h around the career calendar). By the code: every obj1 site whose fixup targets an offset in
     orig/ITALIAN.EXE, its bytes (10 before, the dword, 10 after; other fixup dwords wildcards) found once in exe's obj1 -
     that site's fixup target is a vote. An offset maps only when its votes agree; else None (the caller FAILs, never
-    guesses). Cached by the exe's file state."""
+    guesses). An offset no site targets exactly (an array's inside: gameListArray) maps by the sites targeting within
+    100h of it: their targets' shift, when every vote agrees. Cached by the exe's file state."""
     from le import LE
     def load(p):
         le = LE(open(p, 'rb').read())
@@ -2809,11 +2811,10 @@ def obj2_xlat(exe, offs):
         if 'it' not in _OBJ2_XLAT:
             _OBJ2_XLAT['it'] = load(os.path.join(ROOT, 'orig', 'ITALIAN.EXE'))
         (d1, fx), (e1, ex) = _OBJ2_XLAT['it'], load(exe)
-        out = []
-        for T in offs:
+        def shifts(T, win):
             votes = set()
             for at, t in fx.items():
-                if t != T or at < 10 or at + 14 > len(d1):
+                if abs(t - T) > win or at < 10 or at + 14 > len(d1):
                     continue
                 pat, i = b'', at - 10
                 while i < at + 14:
@@ -2823,8 +2824,12 @@ def obj2_xlat(exe, offs):
                         pat, i = pat + re.escape(d1[i:i + 1]), i + 1
                 ms = [m.start() + 10 for m in re.finditer(pat, e1, re.S)]
                 if len(ms) == 1 and ms[0] in ex:
-                    votes.add(ex[ms[0]])
-            out.append(votes.pop() if len(votes) == 1 else None)
+                    votes.add(ex[ms[0]] - t)
+            return votes
+        out = []
+        for T in offs:
+            v = shifts(T, 0) or shifts(T, 0x100)
+            out.append(T + v.pop() if len(v) == 1 else None)
         _OBJ2_XLAT[key] = out
     return _OBJ2_XLAT[key]
 
@@ -2918,16 +2923,40 @@ def cal_check(s, step, scr=None):
             CAL_ERRS.append(e)
 
 
+def label_offsets(r):
+    """(D6CDC_AT, GLA_AT, D8CAA_AT, ARR_AT, CAL_CUR_AT, CAL_AT) in the exe under test, or None (STR_BASE_AT: the same in
+    every language - patch.py asserts it). LABELXLAT_TWIN=1 (the red twin): another language's, as cal_offsets'."""
+    exe = next((os.path.join(r.game, x) for x in (UI_ORIG, 'ITALIAN.EXE', 'ENGLISH.EXE', 'FRENCH.EXE', 'GERMAN.EXE')
+                if os.path.isfile(os.path.join(r.game, x))), '')
+    if os.environ.get('LABELXLAT_TWIN'):
+        exe = os.path.join(ROOT, 'orig', 'ENGLISH.EXE' if UI == 'it' else 'ITALIAN.EXE')
+    if not os.path.isfile(exe):
+        return None
+    got = obj2_xlat(exe, (D6CDC_AT, GLA_AT, D8CAA_AT, ARR_AT, CAL_CUR_AT, CAL_AT))
+    return None if None in got else got
+
+
 def label_check(s, step):
     """The fixture list's competition labels of this career-menu screen (see LABEL_ERRS); errors go to LABEL_ERRS.
     The rows are the ones CareerGameListCommon draws: gameListArray (obj2 GLA_AT, 14 x (calendar entry, game) pointers, filled
     by cseg_3563E), not every calendar entry (rc7 gate: entries past the drawn rows hold contests not set up yet). The
     contest ids are World 2026-27's only in its careers (world byte 5); other worlds check the label offset only."""
-    try:
+    lo = label_offsets(s.result)                        # (backlog-43: each exe's own obj2 offsets - the Italian ones
+    if lo is None:                                      #  on EN / FR / DE read another block: a silent no-check)
+        e = f'label_check: the fixture-list offsets not found in {UI_ORIG} (obj2_xlat): no label check'
+        if e not in LABEL_ERRS:
+            LABEL_ERRS.append(e)
+        return
+    D6CDC_AT, GLA_AT, D8CAA_AT, ARR_AT, CAL_CUR_AT, CAL_AT = lo
+    LABEL_STATS['menus'] = LABEL_STATS.get('menus', 0) + 1   # (menus seen with no row read: the run loop FAILs it -
+    try:                                                #  wrong offsets read an empty gameListArray, the labelx twin)
         r = s.result
         b2 = r.base2
         div = struct.unpack('<H', bytes(r.obj2(D6CDC_AT, 2)))[0]
-        if div > 15:
+        if div > 15:                                    # (the fixture list shown with no division 0..15: wrong offsets -
+            e = f'label_check: division {div} at the fixture list (wrong obj2 offsets?)'   # another exe's skipped
+            if e not in LABEL_ERRS:                     #  silently: the labelx twin)
+                LABEL_ERRS.append(e)
             return
         gla = struct.unpack('<28I', bytes(r.obj2(GLA_AT, 112)))
         ptrs = struct.unpack('<5I', bytes(r.obj2(D8CAA_AT, 20)))
@@ -9204,6 +9233,44 @@ def classic_tourneys():
 
 
 @scenario
+def classic_fa1871_byes():
+    """4.3 (MC 26/11, row 3 OK 1 (b)): lib97 nc_adv's NC_KEEPL (round 1's losers kept after the byes on round 1 -> 2)
+    on a cup with byes of the 1996-97 game, CLASSIC TOURNEYS > FA CUP 1871-72 (BYE_TAB 0xC3: 15 clubs, 1 bye), played
+    to the final on the default build and on NCADV_NOKEEPL's (the 4.2 advance): both reach the final, every round's
+    clubs are the round before's (+ in round 2 the bye and the pack's walkover winners, never in round 1; 12 + 2 of 15: one club withdrew),
+    each club at most once a round, the same rounds and round-1 / joining clubs on both - no regression (the two runs' results differ: the matches are simulated)"""
+    out, good, shape = [], True, {}
+    for tag, env in (('keepl', {}), ('nokeepl', {'NCADV_NOKEEPL': '1'})):
+        exe = builds()['it'] if not env else build('classic_fa1871_nokeepl', env=env)
+        with Session('classic_fa1871_' + tag, exe, {}, 'dump:2', 900) as s:
+            s.wait()
+            ok, msg, rounds, coins = play_preset(s, 'FA CUP 1871-72', 600)
+        main = [(t, p) for t, p in rounds if 'REPLAY' not in t]
+        errs, joined = [], []
+        for (t0, p0), (t1, p1) in zip(main, main[1:]):
+            c0, c1 = [c for x in p0 for c in x], [c for x in p1 for c in x]
+            if len(set(c1)) != len(c1):
+                errs.append(f'{t1}: a club twice {c1}')
+            new = set(c1) - set(c0)
+            if t0 == main[0][0]:
+                joined = sorted(new)            # (round 2: the bye + the pack's walkovers, never played in round 1)
+            elif new:
+                errs.append(f'{t1}: {sorted(new)} not in {t0}')
+        r1 = [c for x in main[0][1] for c in x] if main else []
+        if len(set(r1)) + len(joined) > 15 or set(r1) & set(joined) or not joined:
+            errs.append(f'round 1 {len(r1)} clubs + joined {joined}: more than the 15, or a club in both, or no bye')
+        shape[tag] = ([(t, len(p)) for t, p in main], sorted(r1), joined)
+        ok = ok and not errs
+        good &= ok
+        out.append(f"{tag}: {'ok' if ok else 'FAIL'} {msg}; rounds {[(t[:24], len(p)) for t, p in main]}" +
+                   ''.join('; ' + e for e in errs))
+    if len(shape) == 2 and shape['keepl'] != shape['nokeepl']:
+        good = False
+        out.append(f"the bracket's shape differs: {shape['keepl']} vs 4.2's {shape['nokeepl']}")
+    return good, '; '.join(out)
+
+
+@scenario
 def uefa_name():
     """4.1.2 (Marco, 12/11): the UEFA Cup's name, 'EUFA' in the original exes (COPPA EUFA / EUFA CUP / COUPE EUFA /
     EUFA-CUP, two copies each in obj2). No game run: every exe of the build's dir (SWOSTEST_BUILD; its ../gog too)
@@ -15321,8 +15388,9 @@ def goal_slot_run(name, team, midtext, exe, want, real=False, screens=2, fill=No
             done = n
     errs = []
     check(ok, f'run: {msg}', errs)                 # (a one-match final shows one such screen: the season's end)
-    bad = [(t, e.hex()) for t, e in ents if e[4] != e[5] or e[1] > 3 or e[7] != (e[6] + e[2]) & 255
-           or (e[0] == 4 and e[3] == 4)]
+    fr = lambda e: e[3] == 5                      # (4.3: a friendly's goals - logged, written nowhere)
+    bad = [(t, e.hex()) for t, e in ents if e[4] != e[5] or (e[1] > 3 and not fr(e))
+           or e[7] != ((e[6] if fr(e) else e[6] + e[2]) & 255) or (e[0] == 4 and e[3] == 4)]
     check(not bad, f'bad writes (slot, counter, goals, class, +37 before / after, counter before / after): {bad[:6]}', errs)
     hit = [(t, e.hex()) for t, e in ents if e[3] == want[0] and e[1] == want[1]]
     cop = None
@@ -15410,6 +15478,38 @@ def goal_slot_po():
         'SEASON_PACKS': packs, ('GPLAY_FORCE' if gp else 'DPLAY_FORCE'): '5'})
     want = (0, 1) if os.environ.get('GOALSLOT_PO_TWIN') else (0, 0)   # (red twin: the wrong counter - a play-off of
     return goal_slot_run('goal_slot_po', 'EUROPA,ITALIA,SERIE B,MODENA', 'PLAY-OFF', exe, want)   # the league: LEGA)
+
+
+@scenario
+@probe.red_twin(env={'GOALSLOT_FR_TWIN': '1'}, why="fixture: a build without goalslot's friendly names (GS_FR_OFF): the "
+                "friendlies' goals go to LEGA again, as in 4.2", expect=r'no class-5 goal|bad writes')
+def goal_slot_fr():
+    """4.3 (Jacopo, Gianmarco, Pietro 24/11: Feyenoord / Liverpool players in the career's league
+    scorer list) a preseason friendly's goals go to no counter: a TORINO career, MONDO 2026-27 season 1, on a FRND=1
+    FRND_TEST=1 test build of world_data() (GOALSLOT_FR_BUILD: a given one), up to the second friendly result screen.
+    Goals forced: simdraw's table filled with 2-2 (W8485_FILL, every simulated result), as goal_slot_cd. Checks
+    (goal_slot_run): at least one class-5 write (the friendly: slot 4, counter field 4), and every class-5 write left
+    the counter and +37 as they were - the other writes as before."""
+    src = world_data()
+    if not os.path.isdir(src) and not os.environ.get('GOALSLOT_FR_BUILD'):
+        return True, f'SKIP: private data {src} missing'
+    twin = bool(os.environ.get('GOALSLOT_FR_TWIN'))
+    exe = (not twin and os.environ.get('GOALSLOT_FR_BUILD')) or None
+    if not exe:
+        order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+        exe = build('goal_slot_fr' + ('_twin' if twin else ''), env={
+            'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'FRND': '1',
+            'FRND_TEST': '1', **({'GS_FR_OFF': '1'} if twin else {})})
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import simdraw
+    from le import LE
+    tab = simdraw.table()
+    d2 = LE(open(os.path.join(exe, 'ITALIAN.EXE'), 'rb').read()).obj_bytes(2)
+    at = [m.start() for m in re.finditer(re.escape(tab), d2)]
+    if len(at) != 1:
+        return False, f'simdraw table found {len(at)} times in {exe}'
+    return goal_slot_run('goal_slot_fr', 'EUROPA,ITALIA,SERIE A,TORINO', 'AMICHEVOLE', exe, (5, 4),
+                         fill=f'{at[0]:x}:22:{len(tab)}')
 
 
 @scenario
@@ -18651,6 +18751,564 @@ def _season_world0(tag, career):
                     f'{cups.get("after", [])[5:12]} (a clean season: {cups.get("ref", [])[5:12]}; not compared, the career\'s '
                     f'state moves the draws)')
     return not errs, '; '.join(errs + info)
+
+
+def _recbye_exe(nohook=False, nonfix=False, nokeepl=False):
+    """record_bye_*'s build: world_data() (RECBYE_BUILD: a given one); nohook: MRECBYE_NOHOOK (the 4.2 record, lib97's
+    nc_adv as 4.2 too: NCADV_NOKEEPL); nonfix: MRECBYE_NONFIX (mrecbye without its round-number hook); nokeepl:
+    NCADV_NOKEEPL (round 1's losers overwritten by round 2, as 4.2)."""
+    exe = (not nohook and not nonfix and not nokeepl and os.environ.get('RECBYE_BUILD')) or None
+    if exe:
+        return exe
+    src = world_data()
+    if not os.path.isdir(src):
+        raise SetupError(f'private data {src} missing')
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    return build('record_bye_cup' + ('_twin' if nohook else '') + ('_nonfix' if nonfix else '') +
+                 ('_nokeepl' if nokeepl else '') + ('' if UI == 'it' else '_' + UI), env={
+        'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]),
+        'SIMDRAW_HOME': '1',                    # (a W8485_FILL byte = home << 4 | away goals: the fills force a side)
+        **({'MRECBYE_NOHOOK': '1', 'NCADV_NOKEEPL': '1'} if nohook else {}), **({'MRECBYE_NONFIX': '1'} if nonfix else {}),
+        **({'NCADV_NOKEEPL': '1'} if nokeepl else {})}, lang=UI)
+
+
+def _rec_texts(s):
+    """VISUAL. COMPETIZ. -> REGISTRO GESTIONE from a career menu: the record's texts (empty ones dropped), or a string."""
+    if press(s, s.screen(), 'VISUAL. COMPETIZ.', 3) is None:
+        return f'no career menu ({s.screen().texts()[:8]})'
+    vc = s.screen()
+    lab = next((x for x in ('REGISTRO GESTIONE', 'MANAGEMENT RECORD') if vc.find(x, exact=True) is not None), None)
+    if lab is None or press(s, vc, lab, 3) is None:
+        return f'no record entry ({vc.texts()[:12]})'
+    s.send('dump:1')
+    s.shot('record')
+    return [x for x in s.screen().texts() if x]
+
+
+def _recbye_line(t, word='CHATHAM'):
+    i = next((k for k, x in enumerate(t) if word in x), None) if isinstance(t, list) else None
+    return t[i:i + 2] if i is not None else None
+
+
+def _recbye_case(tag, exe, team, fill=None, after=False, cup='CHATHAM', nth=1, then='LGE'):
+    """The record's texts of a new MONDO 2026-27 career at team (selector path after the world): at the first career menu,
+    or (after) once the club's nth CHATHAM CUP match has been played (world8485: W8485_MIDTEXT CHATHAM:1:LGE - cup:nth:then -:
+    MIDTEXT counts the club's cup matches (one '- RISULTATO -' screen each), then stops at the next league match screen,
+    the cup round closed; a club out before its nth match never stops in season 1 and the record would read the next
+    season's; RECBYE_DIAG=1 dumps the cup slot), the stop's save
+    loaded; fill: W8485_FILL's byte, every simulated result; CAREER_TICK pinned: the same draws on every build).
+    Returns (texts or why, the CHATHAM result screen's home / away)."""
+    if not after:
+        with Session(tag, exe, {'SETUP.DAT': setup_file(tag, 1)}, 'dump:2', 900) as s:
+            if s.wait().outcome != 'dump':
+                return f'no first pause ({s.result})', None
+            set_world(s, 0)
+            for t in ('CARRIERA', 'SCEGLI SQUADRA'):
+                if press(s, s.screen(), t, 2) is None:
+                    return f'{t} not reached ({s.screen().texts()[:8]})', None
+            sc = s.screen()                     # ('A|B': the alternative on screen - pick_career takes one name)
+            team = [next((x for x in t.split('|') if sc.find(x, exact=True) is not None), t.split('|')[0])
+                    if '|' in t and k == len(team) - 2 else t.split('|')[0] for k, t in enumerate(team)]
+            if not pick_career(s, team, exe):
+                return f'career not started ({s.screen().texts()[:8]})', None
+            for _ in range(3):                  # (the president's letter)
+                if s.screen().find('CONTINUA', exact=True) is None:
+                    break
+                press(s, s.screen(), 'CONTINUA', 2)
+            return _rec_texts(s), None
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import simdraw
+    from le import LE
+    tab = simdraw.table()
+    d2 = LE(open(os.path.join(exe, 'ITALIAN.EXE'), 'rb').read()).obj_bytes(2)
+    at = [m.start() for m in re.finditer(re.escape(tab), d2)]
+    if len(at) != 1:
+        return f'simdraw table found {len(at)} times', None
+    keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_ONE',
+            'W8485_MIDTEXT', 'W8485_TMO', 'W8485_FILL', 'W8485_TAG')
+    keep = {k: os.environ.get(k) for k in keys}
+    os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM=','.join(team), W8485_WNUM='5',
+                      W8485_K='108+', W8485_NOSACK='1', W8485_ONE='1', W8485_MIDTEXT=f'{cup}:{nth}:{then}', W8485_TMO='1500',
+                      W8485_FILL=f'{at[0]:x}:{fill}:{len(tab)}', W8485_TAG=tag)
+    try:
+        ok, msg = world8485()
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    run = os.path.join(RUNS, tag + '_1')
+    if not os.path.isdir(run):
+        run = os.path.join(RUNS, w84_tag() + '_1')
+    lines = open(os.path.join(run, 'session.log'), errors='replace').read().splitlines()
+    ha = []                                     # (every cup result screen's home / away, in order)
+    for ln in lines:
+        if ln.startswith('[') and cup in ln.split('|')[0] and 'RISULTATO -' in ln:
+            t = [x.strip() for x in ln.split('|')]
+            if 'ESCI' in t and len(t) > t.index('ESCI') + 3:
+                x = tuple(t[t.index('ESCI') + 2:t.index('ESCI') + 4])
+                if x not in ha:
+                    ha.append(x)
+    ha = ha[0] if len(ha) == 1 else (tuple(ha) or None)
+    d = os.path.join(run, 'SWOS')
+    cars = sorted((f for f in os.listdir(d) if f.upper().endswith('.CAR')), key=lambda f: os.path.getmtime(os.path.join(d, f))) \
+        if os.path.isdir(d) else []
+    if not cars:
+        return f'no stop save ({msg[:160]})', ha
+    with Session(tag + '_rec', exe, {cars[-1]: os.path.join(d, cars[-1])}, 'dump:2', 300) as s:
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        if os.environ.get('RECBYE_DIAG'):           # (debug: the national cup slot after the load)
+            b = bytes(s.result.obj2(0x18E54, 0x443))
+            u = lambda o: struct.unpack_from('<H', b, o)[0]
+            nt = u(0x51)
+            open(os.path.join(RUNS, tag + '_diag.txt'), 'w').write(
+                f'id {b[0x2D]:#x} N {u(0x31)} 4F {u(0x4F)} 51 {nt} 57 {u(0x57)} 5B {u(0x5B)}\n'
+                f'list {list(b[0x2CD:0x2CD + u(0x31)])}\nwords {[hex(u(0x24D + 2 * i)) for i in range(u(0x31))]}\n'
+                f'flags {[hex(x) for x in b[0x89:0x89 + nt]]}\nscore {[hex(u(0xC9 + 2 * i)) for i in range(nt)]}\n')
+        return _rec_texts(s), ha
+
+
+AUCK = ['OCEANIA', 'NUOVA ZELANDA', 'NORTHERN LGE|NORTHERN LEAGUE', 'AUCKLAND CITY']
+
+
+@probe.red_twin(env={'MRECBYE_TWIN': '1'}, why="fixture: a build without mrecbye (MRECBYE_NOHOOK): the bye club's cup line "
+                "reads knocked out in round 1 again, as in 4.2", expect=r'cup line')
+@scenario
+def record_bye_cup():
+    """4.3 (Enzo 25/11, Auckland City): REGISTRO GESTIONE before the career club's first national-cup match,
+    when it has a first-round bye (mrecbye.py): a new AUCKLAND CITY career (MONDO 2026-27, the Chatham Cup's round 1:
+    4 ties + 4 byes, Auckland City one of them; RECBYE_BUILD: a given build); at the first career menu the record's
+    CHATHAM CUP line reads the exe's TO BE PLAYED (mrecbye.TEXTS), never knocked out ('SCON ALLA FASE'). Any
+    SWOSTEST_UI (the 4 languages: the lanes)."""
+    import mrecbye
+    exe = _recbye_exe(bool(os.environ.get('MRECBYE_TWIN')))
+    want = mrecbye.TEXTS[UI].decode('latin-1')
+    t, _ = _recbye_case('record_bye_cup', exe, AUCK)
+    line = _recbye_line(t)
+    ok = bool(line) and len(line) == 2 and line[1] == want
+    return ok, (f'cup line {line} (want {want!r})' if not ok else f'cup line {line}') + f'; record {t if isinstance(t, str) else t[:24]}'
+
+
+NZSC_CAR = os.path.join(MAIN, 'internal', 'user-reports', 'enzo-20261125', 'AUCKLAND.CAR')
+
+
+def _nzsc_addr():
+    """nzscorers' game data (obj2) from the original exe of the UI language: DIY, selTeams pointer, careerTeam."""
+    import lepatch
+    import nzscorers
+    f = {'it': 'ITALIAN', 'en': 'ENGLISH', 'fr': 'FRENCH', 'de': 'GERMAN'}[UI] + '.EXE'
+    s = nzscorers.sites(lepatch.LEPatch(open(os.path.join(ROOT, 'orig', f), 'rb').read()))
+    return s['DIY'], s['SELP'][1], s['CTEAM'][1]
+
+
+def _nzsc_view(s, entry):
+    """VISUAL. COMPETIZ. -> entry -> STAT -> ELENCO CANNONIERI: ([(player, club)], contest id, its clubs' records)."""
+    diy, selp, cteam = _nzsc_addr()
+    walk(s, 'VISUAL. COMPETIZ.', 3)
+    sc = s.screen()
+    i = entry(sc.texts())                       # (an index into texts(), which skips hidden entries: walk by its text)
+    if i is None:
+        return None, f'no entry on {sc.texts()[:20]}'
+    walk(s, sc.texts()[i], 3)
+    walk(s, 'STAT', 3)
+    walk(s, 'ELENCO CANNONIERI', 3)
+    r = s.result
+    d = bytes(r.obj2(diy, 0x2B3 + 0x12 * 64))
+    sel = struct.unpack('<I', r.obj2(selp, 4))[0]
+    clubs = []
+    for k in range(min(struct.unpack_from('<H', d, 0x31)[0], 64)):
+        a = (sel + struct.unpack_from('<I', d, 0x2B3 + 0x12 * k)[0]) & 0xFFFFFFFF
+        clubs.append(r.read(a, 684))
+    t = [x or '' for x in s.screen().texts()]
+    rows = [(t[k], t[k + 1][1:-1]) for k in range(len(t) - 1) if t[k + 1].startswith('(') and t[k + 1].endswith(')')]
+    return (rows, d[0x2D], clubs, t[0]), None
+
+
+def _nzsc_oracle(rows, clubs, errs, tag):
+    """(a) + (b): every listed scorer plays for one of the contest's clubs and has league (LEGA) goals; every player of
+    those clubs with more LEGA goals than the weakest listed one is listed; as many rows as players with goals (<= 15)."""
+    nm = lambda t: t[5:22].split(b'\0')[0].decode('latin-1')
+    lega = {}
+    for t in clubs:
+        for j in range(16):
+            p = t[76 + 38 * j:76 + 38 * (j + 1)]
+            name = p[3:25].split(b'\0')[0].decode('latin-1')
+            if name:
+                lega[(name, nm(t))] = p[33]
+    cn = {nm(t) for t in clubs}
+    out = [r for r in rows if r[1] not in cn]
+    check(not out, f'{tag}: scorers not of the contest\'s clubs: {out[:5]}', errs)
+    xtra = [r for r in rows if r not in lega and r[1] in cn]   # (the career club's squad past the record's 16: the mod's
+    #                                                            long squad - its LEGA not in the 684-B record, counted)
+    zero = [r for r in rows if lega.get(r) == 0]
+    check(not zero, f'{tag}: listed with no league goals: {zero[:5]}', errs)
+    shown = [lega[r] for r in rows if r in lega]
+    low = min(shown) if shown else 0
+    miss = sorted(((g, k) for k, g in lega.items() if g > low and k not in rows), reverse=True)
+    check(not miss, f'{tag}: more league goals than the last listed, not listed: {miss[:5]}', errs)
+    want = min(15, sum(1 for g in lega.values() if g) + len(xtra))
+    check(len(rows) == want, f'{tag}: {len(rows)} rows, {want} players with league goals', errs)
+    return f'{tag}: {len(rows)} scorers of {len(clubs)} clubs ({len(xtra)} of the long squad), top {max(shown) if shown else 0} goals'
+
+
+@scenario
+def nz_scorers():
+    """4.3 nzscorers (Enzo 25/11, AUCKLAND.CAR, MC 26/11 (a)+(b)): the NZ National League championship's CAPO CANNONIERI
+    DI COMPETIZIONE = league (LEGA) goals of the championship's own clubs (DIY +31h clubs, rows +2B3h), on NZSC_BUILD
+    (a release dir's SWOS: the gplay world; required) - the career played to FINISCI STAGIONE (advance). Case 3: the
+    Intercontinental (slot 3, an id outside FC..FE) at the save's load: the same rows as the twin. Red twin NZSC_TWIN
+    (default c/REL42/SWOS, 4.2): the oracle FAILs on the championship (it listed INT goals of the whole selection)."""
+    b = os.environ.get('NZSC_BUILD')
+    if not b:
+        raise SetupError('NZSC_BUILD (a release dir with the NZ gplay championship) not set')
+    twin = os.environ.get('NZSC_TWIN') or os.path.join(MAIN, 'c', 'REL42', 'SWOS')
+    if not os.path.exists(NZSC_CAR):
+        raise SetupError(f'{NZSC_CAR} missing')
+    errs, notes, ic = [], [], {}
+    for tag, exe in (('new', b), ('twin', twin)):
+        with Session(f'nz_scorers_{tag}', exe, {'AUCKLAND.CAR': NZSC_CAR}, 'dump:2', 3000) as s:
+            if s.wait().outcome != 'dump':
+                return False, f'{tag} START: {s.result}'
+            s.send('down down down down down fire dump:2')
+            s.send('fire dump:4')
+            v, why = _nzsc_view(s, lambda t: next((k for k, x in enumerate(t) if x and any(
+                w in x for w in ('INTERCONT', 'CLUB WORLD', 'MONDIALE', 'COUPE DU MONDE', 'KLUB-WM'))), None))
+            if v is None:
+                return False, f'{tag} Intercontinental: {why}'
+            ic[tag] = v[0]
+            check(not 0xFC <= v[1] <= 0xFE, f'{tag} Intercontinental id {v[1]:#x} in FC..FE', errs)
+            notes.append(f'{tag} {v[3]}: {len(v[0])} rows (id {v[1]:#x})')
+            s.shot(f'nz_scorers_{tag}_ic')
+            for _ in range(3):
+                s.send('fire dump:2')
+            lk = os.environ.get('SWOSTEST_LABELS')
+            if tag == 'twin':                           # (the 4.2 exe's own labels - its NL CHAMPIONS. row, 4.3 row 121 -
+                os.environ['SWOSTEST_LABELS'] = '0'     #  are 4.2's: the label check judges this checkout's exe only)
+            try:
+                ok, msg = advance(s, lambda scr: 'FINISCI STAGIONE' in ' '.join(x for x in scr.texts() if x), 600)
+            finally:
+                if lk is None:
+                    os.environ.pop('SWOSTEST_LABELS', None)
+                else:
+                    os.environ['SWOSTEST_LABELS'] = lk
+            if not ok:
+                return False, f'{tag} advance: {msg}'
+            v, why = _nzsc_view(s, lambda t: next((k for k, x in enumerate(t) if x and 'NL CHAMPIONSHIP' in x), None))
+            if v is None:
+                return False, f'{tag} championship: {why}'
+            s.shot(f'nz_scorers_{tag}_champ')
+            check(0xFC <= v[1] <= 0xFE, f'{tag} championship id {v[1]:#x} not in FC..FE', errs)
+            if tag == 'new':
+                notes.append(_nzsc_oracle(v[0], v[2], errs, 'new championship'))
+            else:
+                e2 = []
+                notes.append(_nzsc_oracle(v[0], v[2], e2, 'twin championship'))
+                check(e2, 'red twin: the 4.2 list passes the oracle', errs)
+                notes.append(f'red twin FAILs as it must: {"; ".join(e2)[:240]}')
+    check(ic.get('new') == ic.get('twin'), f'Intercontinental rows differ from the twin\'s: {ic.get("new")} / {ic.get("twin")}',
+          errs)
+    return not errs, '; '.join(errs + notes)
+
+
+
+@scenario
+def nz_scorers_poule():
+    """4.3 nzscorers on the Poule Scudetto (gplay slot 3, id FC..FE; MC 26/11 Poule twin): world_gplay_poule_save's
+    career (LIGORNA forced, saved inside the Poule: W8485_MIDSAVE on GP_STKO; NZSC_POULE_CAR: a given save) loaded on
+    this checkout's world_gplay_poule build and on its NZSCORERS_NONFIX twin: the POULE's CAPO CANNONIERI DI
+    COMPETIZIONE = league goals of the Poule's own clubs (nz_scorers' oracle); the twin (4.2's list) FAILs it."""
+    src = os.environ.get('W2627P_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-poule')
+    if not os.path.isdir(src):
+        return True, f'SKIP: private data {src} missing'
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'GPLAY_FORCE': '1'}
+    exe = build('nz_scorers_poule', env=env)            # (frview skips itself here: no vc5 FV_GO in this test build)
+    twin = build('nz_scorers_poule_twin', env=dict(env, NZSCORERS_NONFIX='1'))
+    car = os.environ.get('NZSC_POULE_CAR')
+    if not car:
+        log_at, st_at, log_n, st_n = gp_ptrs(exe)
+        keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_HEX',
+                'W8485_ONE', 'W8485_MIDSAVE', 'W8485_FROM')
+        keep = {k: os.environ.get(k) for k in keys}
+        try:
+            os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM='EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA',
+                              W8485_WNUM='5', W8485_K='108+', W8485_NOSACK='1', W8485_HEX=f'{log_at:x}:{log_n},{st_at:x}:{st_n}',
+                              W8485_ONE='1', W8485_MIDSAVE=f'{st_at + GP_STKO + 3:x}:3:6')
+            os.environ.pop('W8485_FROM', None)
+            ok, msg = world8485()
+        finally:
+            for k, v in keep.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        if not ok:
+            return False, f'the save inside the Poule: {msg}'
+        car = msg.split(': ', 1)[1]
+    errs, notes = [], [f'save {car}']
+    for tag, b in (('new', exe), ('twin', twin)):
+        with Session(f'nz_scorers_poule_{tag}', b, {'W84A.CAR': car}, 'dump:2', 600) as s:
+            if s.wait().outcome != 'dump':
+                return False, f'{tag} START: {s.result}'
+            s.send('down down down down down fire dump:2')
+            s.send('fire dump:4')
+            v, why = _nzsc_view(s, lambda t: next((k for k, x in enumerate(t) if x and 'POULE' in x), None))
+            if v is None:
+                return False, f'{tag} Poule: {why}'
+            s.shot(f'nz_scorers_poule_{tag}')
+            check(0xFC <= v[1] <= 0xFE, f'{tag} Poule id {v[1]:#x} not in FC..FE', errs)
+            if tag == 'new':
+                notes.append(_nzsc_oracle(v[0], v[2], errs, f'new {v[3]}'))
+            else:
+                e2 = []
+                notes.append(_nzsc_oracle(v[0], v[2], e2, 'twin Poule'))
+                check(e2, 'red twin: the 4.2 Poule list passes the oracle', errs)
+                notes.append(f'red twin FAILs as it must: {"; ".join(e2)[:240]}')
+    return not errs, '; '.join(errs + notes)
+
+
+
+@scenario
+def record_bye_cup_after():
+    """4.3 mrecbye, after the bye club's first match (Auckland City, round 2 of the Chatham Cup: 4 winners
+    + 4 byes = the last 8), forced both ways (SIMDRAW_HOME: W8485_FILL 0x10 = the home side 1-0, 0x01 = the away side):
+    STILL IN equals the 4.2 build's line (MRECBYE_NOHOOK) on the same pinned career; when the club lost, the line reads
+    the exe's REACHED QUARTER-FINAL (the round it played - 4.2 read KNOCKED OUT IN ROUND 1, logged). The home / away of
+    the result screen logged."""
+    import mrecbye
+    exe, old = _recbye_exe(), _recbye_exe(True)       # (no red twin: 4.2 reads this line right too - nc_adv's losers
+    os.environ.setdefault('CAREER_TICK', '0x1234')   # fix is record_bye_cup_r1's)
+    errs, out = [], []
+    for fill in ('10', '01'):
+        t, ha = _recbye_case(f'rba_{fill}', exe, AUCK, fill, after=True)
+        t0, _ = _recbye_case(f'rba_{fill}_old', old, AUCK, fill, after=True)
+        line, line0 = _recbye_line(t), _recbye_line(t0)
+        ui = [ui_it(x) for x in (line or [])]
+        check(len(ui) == 2 and (ui[1] in ('ANCORA IN GIOCO',) or line[1] == QF_TEXT[UI]),
+              f'fill {fill}: cup line {line} (want still in, or the last 8: {QF_TEXT[UI]!r})', errs)
+        if len(ui) == 2 and ui[1] == 'ANCORA IN GIOCO':
+            check(line == line0, f'fill {fill}: cup line {line} != the 4.2 build\'s {line0}', errs)
+        out.append(f'fill {fill}: {line} (4.2: {line0}; result screen {ha})')
+    check(len({o.split(': ', 1)[1].split(' (')[0] for o in out}) == 2, f'both fills gave the same line: {out}', errs)
+    return not errs, '; '.join(errs + out)
+
+
+QF_TEXT = {'it': 'AL QUARTO DI FINALE', 'en': 'REACHED QUARTER-FINAL', 'fr': 'QUALIFIE QUARTS DE FINALE',
+           'de': 'IM VIERTELFINALE'}            # (the game's -102: a club out in the round of the last 8)
+OUT_TEXT = {'it': 'SCON ALLA FASE ', 'en': 'KNOCKED OUT IN ROUND ', 'fr': 'ELIMINE AU NIVEAU ', 'de': 'AUSGESCH. IN RUNDE '}
+
+
+@probe.red_twin(env={'MRECBYE_NONFIX_TWIN': '1'}, why="fixture: mrecbye without its round-number hook (MRECBYE_NONFIX): "
+                "ALTAMURA beaten in its first match (round 2 of 17 clubs, 15 byes) reads round 1 again, the halving from N = 17",
+                expect=r"round 2: cup line")
+@scenario
+def record_bye_cup_ita():
+    """4.3 (MC 26/11, the right round in a cup with byes): COPPA ITALIA SERIE C (17 clubs: round 1 one tie, 15 byes;
+    the first season's real draw), an ALTAMURA career (a bye; round 2 at home v GUBBIO, round 3 away at SPEZIA), forced
+    (SIMDRAW_HOME: W8485_FILL 0x01 = the away side 1-0, 0x10 = the home side): fill 01, after its first match - lost in
+    round 2 -: the record reads the exe's KNOCKED OUT IN ROUND 2 (mb_n: the halving from the bracket, 32; 4.2: ROUND 1,
+    logged); fill 10, after its second match - round 2 won, round 3 (the last 8) lost -: REACHED QUARTER-FINAL. The
+    result screens' home / away checked (the forcing's premise)."""
+    exe, old = _recbye_exe(nonfix=bool(os.environ.get('MRECBYE_NONFIX_TWIN'))), _recbye_exe(True)
+    os.environ.setdefault('CAREER_TICK', '0x1234')
+    errs, out = [], []
+    team = ['EUROPA', 'ITALIA', 'SERIE C GIRONE C', 'ALTAMURA']
+    for fill, nth, want, ha_want in (('01', 1, OUT_TEXT[UI] + '2', [('ALTAMURA', 'GUBBIO')]),
+                                     ('10', 2, QF_TEXT[UI], [('ALTAMURA', 'GUBBIO'), ('SPEZIA', 'ALTAMURA')])):
+        rnd = 2 if fill == '01' else 3
+        t, ha = _recbye_case(f'rbi_{fill}', exe, team, fill, after=True, cup='COPPA ITALIA SERIE C', nth=nth, then='GIRONE')
+        t0, _ = _recbye_case(f'rbi_{fill}_old', old, team, fill, after=True, cup='COPPA ITALIA SERIE C', nth=nth, then='GIRONE')
+        line, line0 = _recbye_line(t, 'COPPA'), _recbye_line(t0, 'COPPA')
+        has = [ha] if ha and isinstance(ha[0], str) else list(ha or [])
+        check([tuple(x) for x in has] == ha_want, f'fill {fill}: result screens {has} (want {ha_want}: the forcing\'s '
+              f'venues)', errs)
+        check(bool(line) and len(line) == 2 and line[1] == want, f'round {rnd}: cup line {line} (want {want!r})', errs)
+        out.append(f'round {rnd} lost: {line} (4.2: {line0}; result screens {has})')
+    return not errs, '; '.join(errs + out)
+
+
+@probe.red_twin(env={'NCADV_NOKEEPL_TWIN': '1'}, why="fixture: lib97's nc_adv overwrites round 1's losers again "
+                "(NCADV_NOKEEPL): PETONE, out in round 1, is no longer in the cup's list - its record has no cup line, "
+                "as 4.2", expect=r"PETONE fill 01: cup line")
+@scenario
+def record_bye_cup_r1():
+    """4.3 mrecbye, the other clubs: PETONE (CENTRAL LEAGUE, a Chatham Cup round-1 tie, no bye) after its round-1
+    match, forced (SIMDRAW_HOME builds: W8485_FILL 0x01 - the away side 1-0 -, then 0x10 - the home side; PETONE at
+    home): once still in (= the 4.2 build's line), once knocked out in round 1 (the exe's text; lib97 nc_adv keeps round
+    1's losers in the list - 4.2 overwrote them, its line logged); and a PETROCUB career (Moldova: CUPA MOLDOVEI, a
+    cup with no byes; San Marino's TRE FIORI was off the EUROPA list's first page) - the whole record at the first career
+    menu equals the 4.2 build's, text for text."""
+    exe, old = _recbye_exe(nokeepl=bool(os.environ.get('NCADV_NOKEEPL_TWIN'))), _recbye_exe(True)
+    os.environ.setdefault('CAREER_TICK', '0x1234')
+    errs, out = [], []
+    pet = ['OCEANIA', 'NUOVA ZELANDA', 'CENTRAL LGE|CENTRAL LEAGUE', 'PETONE']
+    lines = []
+    for fill in ('01', '10'):
+        t, ha = _recbye_case(f'rbr_{fill}', exe, pet, fill, after=True)
+        t0, _ = _recbye_case(f'rbr_{fill}_old', old, pet, fill, after=True)
+        line, line0 = _recbye_line(t), _recbye_line(t0)
+        want = OUT_TEXT[UI] + '1' if fill == '01' else (line0[1] if line0 else None)   # (01: NAPIER CITY wins at
+        check(bool(line) and len(line) == 2 and line[1] == want,                       # PETONE; 10: still in, = 4.2)
+              f'PETONE fill {fill}: cup line {line} (want {want!r}; the 4.2 build\'s {line0})', errs)
+        lines.append(line)
+        out.append(f'PETONE fill {fill}: {line} (4.2: {line0}; result screen {ha})')
+    check(sum(bool(ln) and ln[1] == OUT_TEXT[UI] + '1' for ln in lines) == 1, f'PETONE not out in round 1 once: {lines}',
+          errs)
+    mda = ['EUROPA', 'MOLDAVIA', 'PETROCUB']            # (one division: the selector goes straight to the clubs)
+    t, _ = _recbye_case('rbr_mda', exe, mda)
+    t0, _ = _recbye_case('rbr_mda_old', old, mda)
+    check(isinstance(t, list) and 'PETROCUB' in t and any(x.startswith('(') for x in t), f'PETROCUB: no record ({t})',
+          errs)                                         # (the record screen: the club and '(country)')
+    check(isinstance(t, list) and t == t0, f'PETROCUB record {t} != the 4.2 build\'s {t0}', errs)
+    out.append(f'PETROCUB record = 4.2\'s ({len(t) if isinstance(t, list) else t} texts)')
+    return not errs, '; '.join(errs + out)
+
+
+def wbyte(s):
+    """The running career / season's world byte (cf_slt + 1845 of the exe in the game dir), or None."""
+    try:
+        exe = next(os.path.join(s.result.game, x) for x in ('ITALIAN.EXE', 'ENGLISH.EXE', 'FRENCH.EXE', 'GERMAN.EXE')
+                   if os.path.isfile(os.path.join(s.result.game, x)))
+        return s.result.obj2(cf_slt_exe(exe) + 1845, 1)[0]
+    except Exception:
+        return None
+
+
+def season_cal(s):
+    """The calendar (cal_offsets) of the SEASON / career menu now on screen: {slot: [weeks]} and {slot: contest short
+    name} (D8CAA's slot pointers, as label_check reads a contest's names)."""
+    r = s.result
+    offs = cal_offsets(r)
+    if offs is None:
+        return None, None
+    CAL, _cur, _fin, _over = offs
+    u16 = lambda off: struct.unpack('<H', bytes(r.obj2(off, 2)))[0]
+    cnt, o, wk = u16(CAL - 4), 0, {}
+    for _ in range(min(cnt, 400)):
+        h = bytes(r.obj2(CAL + o, 8))
+        ln = struct.unpack_from('<H', h, 2)[0]
+        wk.setdefault(h[0], []).append(h[1])
+        if ln < 8:
+            break
+        o += ln
+    names = {}
+    lo = label_offsets(r)
+    if lo:
+        ptrs = struct.unpack('<5I', bytes(r.obj2(lo[2], 20)))
+        for k, pt in enumerate(ptrs):
+            try:
+                c = bytes(r.read(pt, 0x80)) if pt else b''
+                if c and c[5]:
+                    rel = struct.unpack_from('<I', c, 5 + c[5] + 4)[0]
+                    names[k] = bytes(r.read(r.base2 + STR_BASE_AT + rel, 40)).split(b'\0')[0].decode('latin-1')
+                elif c:
+                    names[k] = f'(generic, id {c[0]:02X})'
+            except Exception:
+                names[k] = '?'
+    return wk, names
+
+
+@scenario
+def season_cal_2627():
+    """backlog-44 step 1 (verify only, Regia 26/11): SEASON mode with the 1996-97 game (JUVENTUS) and with World
+    2026-27 (the same club): the season menu's calendar by slot (0 league, 1 / 2 the cups, 3 the European cup, 4 the
+    mod's) and each slot's contest. Informational: PASS with both summaries (the 1996-97 one must hold cups)."""
+    out, errs = [], []
+    exe = os.environ.get('SEASON_CAL_BUILD')            # (a release build; else one of world_data(), no test switch)
+    if not exe:
+        src = world_data()
+        if not os.path.isdir(src):
+            return True, f'SKIP: private data {src} missing'
+        order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+        exe = build('season_cal' + ('' if UI == 'it' else '_' + UI), env={
+            'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order])}, lang=UI)
+    for w, lab in ((1, '1996-97'), (0, '2026-27')):
+        with Session(f'season_cal_{w}', exe, {'SETUP.DAT': setup_file(f'season_cal_{w}', 1)}, 'dump:2', 900) as s:
+            if s.wait().outcome != 'dump':
+                return False, f'{lab}: no first pause ({s.result})'
+            set_world(s, w)
+            press(s, s.screen(), 'STAGIONE', 2)
+            if s.screen().find('CONTINUA', exact=True) is not None:
+                press(s, s.screen(), 'CONTINUA', 2)
+            first = [x for x in s.screen().texts() if x][:12]
+            clubs, club = [], os.environ.get('SEASON_CAL_CLUB', 'JUVENTUS')   # (Regia 26/11: Davide's case = INTER)
+            upto = int(os.environ.get('SEASON_CAL_WEEK', '0'))   # (b: play on to that week - every club the computer's:
+            for t in ('EUROPA', 'ITALIA', 'SERIE A', club):     #  the rounds play themselves, no match to play)
+                if t == club:                           # (the club list tells the worlds apart: 18 vs 20 clubs)
+                    clubs = [x for x in s.screen().texts() if x][:24]
+                    if upto:
+                        break
+                if press(s, s.screen(), t, 2) is None:
+                    return False, f'{lab}: {t} not reached ({s.screen().texts()[:8]}; first list {first})'
+            sea_start(s)
+            for _ in range(8):
+                if 'VISUAL. COMPETIZ.' in s.screen().texts():
+                    break
+                s.send('fire dump:2')
+            s.shot(f'menu_{w}')
+            wk, nm = season_cal(s)
+            if wk is None:
+                errs.append(f'{lab}: no calendar offsets')
+                continue
+            menu = [x for x in s.screen().texts() if x][:14]
+            out.append(f'{lab} (world byte {wbyte(s)}; first list {first[:3]}; clubs {clubs}; menu {menu}): ' + '; '.join(f'slot {k} {nm.get(k, "-")!r} {len(v)} days (weeks {v[0]}..{v[-1]})'
+                                              for k, v in sorted(wk.items())))
+            vis = season_vis(s)
+            out[-1] += f'; VISUAL. COMPETIZ. {vis}'
+            if upto:                                            # (every slot seen, the club's fixture screens)
+                seen = {k: nm.get(k, '-') for k in wk}
+                news, ms, cl, ok_, m_ = [], set(), club.split('|')[0], False, ''
+                for step in range(1500):
+                    scr = s.screen()
+                    t = scr.texts()
+                    if 'VISUAL. COMPETIZ.' in t:
+                        wk2, nm2 = season_cal(s)
+                        for k in (wk2 or {}):
+                            if k not in seen:
+                                seen[k] = nm2.get(k, '-')
+                                news.append(f'slot {k} {seen[k]!r} at week {season_week(s)}')
+                        if (season_week(s) or 0) >= upto:
+                            ok_, m_ = True, f'{step} steps'
+                            break
+                    if cl in t and scr.entries:          # (a fixture / result screen with the club: its title)
+                        ms.add(scr.entries[0][1])
+                    if '- PARTITA -' in t:
+                        press(s, scr, '- PARTITA -', 2)
+                    elif 'PARTITA' in t:
+                        press(s, scr, 'PARTITA', 2)
+                    else:
+                        s.send('fire dump:2')
+                else:
+                    m_ = f'week {season_week(s)} after 1500 steps ({t[:8]})'
+                ms = sorted(ms)
+                out[-1] += (f'; played to week {season_week(s)} ({m_}): slots {seen}; new {news}; {cl} result screens '
+                            f'titled {ms}; VISUAL. COMPETIZ. then {season_vis(s)}')
+                if not ok_:
+                    errs.append(f'{lab}: advance {m_}')
+            if w == 1:
+                check(any(k in wk for k in (1, 2, 3)), f'1996-97 SEASON without a cup ({out[-1]})', errs)
+    return not errs, '; '.join(errs + out)
+
+
+def season_week(s):
+    """The season's current calendar week (the entry at CAL_CUR: its byte 1), or None."""
+    try:
+        CAL, CUR, _f, _o = cal_offsets(s.result)
+        cur = struct.unpack('<H', bytes(s.result.obj2(CUR, 2)))[0]
+        return s.result.obj2(CAL + cur, 2)[1]
+    except Exception:
+        return None
+
+
+def season_vis(s):
+    """VISUAL. COMPETIZ.'s list (the season menu on screen): its texts, then back with ESCI."""
+    if press(s, s.screen(), 'VISUAL. COMPETIZ.', 2) is None:
+        return None
+    t = [x for x in s.screen().texts() if x]
+    press(s, s.screen(), 'ESCI', 2)
+    return t
 
 
 @scenario
@@ -30005,6 +30663,9 @@ def frtext_label():
 
 @probe.red_twin(env={'CALPOKE_TWIN': '1'}, id='calpoke', why="fixture: a wrong calendar entry poked in the game (the "
                 "last entry's week -> 0) - the lane's own cal_check offsets must see it in every language", expect=r'C1 weeks out of order')
+@probe.red_twin(env={'LABELXLAT_TWIN': '1'}, id='labelx', why="fixture: label_check reads another language's fixture-list "
+                "offsets (EN / FR / DE read the Italian exe's: a silent no-check) - backlog-43 label_check per language",
+                expect=r'contest names: ')
 @probe.red_twin(env={'CALXLAT_TWIN': '1'}, id='calx', why="fixture: cal_check reads another language's calendar offsets "
                 "(the rc6 FR lane read the Italian exe's: garbage entries) - backlog-43 row 88", expect=r'calendar: ')
 @probe.red_twin(env={'FRDRAW_TWIN': '1'}, why="fixture: gplay.c's K_FR guard in gp_draw_c compiled out "
@@ -30073,6 +30734,223 @@ def world_friendlies_draw():
     if not hits:
         info.append(f'{len(res)} friendly result screens, no {UI} goes-through line ({len(pats)} texts) up to line {stop}')
     return not errs, '; '.join(errs + info) if errs else '; '.join(info) + f'; {msg[:80]}'
+
+
+def _frv_build(tag, extra=None):
+    """A World 2026-27 FRND=1 FRND_TEST=1 HOSTTEST_SYMS=1 test build (world_friendlies_draw's, no BPLACE_FORCE: real
+    scores) with frview (4.3); extra env (FRVIEW_NOHOOK / FRVIEW_COPYONLY: the twins)."""
+    src = world_data()
+    if not os.path.isdir(src):
+        return None
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'FRND': '1',
+           'HOSTTEST_SYMS': '1', 'FRND_TEST': '1', **(extra or {})}
+    return build(tag + ('' if UI == 'it' else '_' + UI), env=env, lang=UI)
+
+
+def frv_syms(exe):
+    """frview's labels in the build's syms.json ({} = none: a build without frview)."""
+    p = next((os.path.join(exe, x) for x in ('ITALIAN.syms.json', 'ENGLISH.syms.json') if os.path.isfile(os.path.join(exe, x))), None)
+    return {k: tuple(v) for k, v in (json.load(open(p)).get('frview') or {}).items()} if p else {}
+
+
+def _frv_saves(tag, exe):
+    """Two saves of a TORINO career (MONDO 2026-27) on exe: 2 friendlies played + 2 open (W8485_MIDSAVE on FR_ST[1] =
+    FR_OPEN | 2) and all 4 played (W8485_MIDTEXT: the first SERIE A result screen). {'2': path, '4': path} or a string."""
+    sy = fr_syms(exe)
+    if sy is None:
+        return f'no frnd test symbols in {exe}'
+    st = sy['FR_ST']
+    out = {}
+    for key, extra in (('2', dict(W8485_MIDSAVE=f'{st[1] + 1:x}:0x0A:1')), ('4', dict(W8485_MIDTEXT='SERIE A:1'))):
+        ok, msg, _ = sc_season('EUROPA,ITALIA,SERIE A,TORINO', dict(W8485_BUILD=exe, **extra))
+        car = os.path.join(RUNS, w84_tag() + '_1', 'SWOS', 'W84A.CAR')
+        if not (ok and os.path.exists(car)):
+            return f'save {key}: {msg[:200]}'
+        out[key] = os.path.join(RUNS, f'{tag}_{key}.CAR')
+        shutil.copy(car, out[key])
+    return out
+
+
+def _frv_view(tag, exe, car, zero_fg=False):
+    """The career of save car loaded on exe, VISUAL. COMPETIZ. > the friendlies' entry: (FR_ST, FR_FG, the view's texts,
+    the screen after ESCI) or a string. zero_fg: FR_FG zeroed after the load (as the engine loads a save without 'FG')."""
+    fv, sy = frv_syms(exe), fr_syms(exe)
+    lab = __import__('frtext').LABEL[UI]
+    with Session(tag, exe, {'W84A.CAR': car}, 'dump:2', 300) as s:
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        for _ in range(4):
+            if 'VISUAL. COMPETIZ.' in s.screen().texts():
+                break
+            s.send('fire dump:2')
+        r = s.result
+        if zero_fg:
+            if not fv:
+                return 'zero_fg: no frview symbols'
+            s.poke(r.lin(fv['FR_FG']), bytes(4))
+            s.send('dump:1')
+            r = s.result
+        st = bytes(r.obj2(sy['FR_ST'][1], 12))
+        fg = bytes(r.read(r.lin(fv['FR_FG']), 4)) if fv else b''
+
+        def state():                            # (MC 26/11: the team cache, lastLoadedExtNumber, teamsLoaded)
+            r_ = s.result
+            if not fv.get('SELPTR'):
+                return None
+            sp = struct.unpack('<I', r_.read(r_.lin(fv['SELPTR']), 4))[0]
+            n = struct.unpack('<H', r_.read(r_.lin(fv['NUMSEL']), 2))[0]
+            return (hashlib.sha1(bytes(r_.read(sp, n * 684))).hexdigest()[:12], n,
+                    r_.read(r_.lin(fv['LASTEXT']), 1)[0], struct.unpack('<H', r_.read(r_.lin(fv['TLOADED']), 2))[0])
+        st0 = state()
+        if press(s, s.screen(), 'VISUAL. COMPETIZ.', 2) is None:
+            return f'no VISUAL. COMPETIZ. ({s.screen().texts()[:8]})'
+        scr = s.screen()
+        k = next((i for i, e in enumerate(scr.entries) if lab in e[1]), None)
+        if k is None:
+            return f'no {lab} entry ({scr.texts()[:12]})'
+        walk(s, k, 2)
+        view = [e[1] for e in s.screen().entries if e[1]]
+        try:
+            fb = sy.get('FR_BUF')
+            view.append(f'[trace {s.result.read(s.result.lin(tuple(fb[:2])) + 0x43C, 20).hex()}]' if fb else '[no trace]')
+        except Exception as e:
+            view.append(f'[trace ? {e}]')
+        s.shot('view')
+        press(s, s.screen(), 'ESCI', 2)
+        back = s.screen().texts()
+        view.append(f'[state {st0} -> {state()}]')
+        s.state_pair = (st0, state())
+        return st, fg, view, back
+
+
+def frv_rows(view, club='TORINO'):
+    """The view's rows: [(left, sep, right)] where sep is 'V' (not played; the decoder reads the separator's V as 'C')
+    or '-' (played) - DIY_cupMenu's 8 entries a row (cseg_46589): separator, name, hidden, name, hidden, the two scores
+    (number entries, no text), the green line."""
+    rows = []
+    for i in range(1, len(view) - 1):
+        if view[i] in ('V', 'C', '-') and i + 1 < len(view) and club in (view[i + 1], view[i + 3] if i + 3 < len(view) else ''):
+            rows.append((view[i + 1], 'V' if view[i] == 'C' else view[i], view[i + 3]))
+    return rows
+
+
+@probe.red_twin(env={'FRVIEW_TWIN': '1'}, why="fixture: a build without frview (FRVIEW_NOHOOK): the friendlies' entry "
+                "shows only the last friendly, as in 4.2 (Enzo 25/11)", expect=r'rows')
+@probe.red_twin(env={'FRVGTP0_TWIN': '1'}, id='t2', why="fixture: GetTeamPointer gives nothing (FRVIEW_GTP0): the 2 + 2 "
+                "save's uncached opponent -> the native view (one row), the menu back, game state unchanged",
+                expect=r'\) 2: rows 1 played 0 \(want \(4, 2\)\)')
+@scenario
+def world_friendlies_view():
+    """4.3 (Enzo 25/11, MC design A 26/11): VISUAL. COMPETIZ.'s friendlies entry lists the season's four friendlies.
+    A TORINO career (MONDO 2026-27) on a FRND=1 FRND_TEST=1 test build, saved with 2 friendlies played + 2 open and with
+    all 4 played: (a) 2 + 2 -> 4 rows, 2 played ('-' and scores) and 2 'V'; (b) 4 played -> 4 rows, all played, their
+    W / D / L (the view's scores, ours first) = FR_ST's (fr_result's own count); (c) the 4-played save with FR_FG zeroed
+    (an old save, 'FG' missing) -> 4 rows, all 'V', the menu back after ESCI (no crash). Any SWOSTEST_UI."""
+    twin = bool(os.environ.get('FRVIEW_TWIN'))
+    gtp0 = bool(os.environ.get('FRVGTP0_TWIN'))
+    exe = _frv_build('world_friendlies_view' + ('_twin' if twin else '_gtp0' if gtp0 else ''),
+                     {'FRVIEW_NOHOOK': '1'} if twin else {'FRVIEW_GTP0': '1'} if gtp0 else None)
+    if exe is None:
+        return True, 'SKIP: private data missing'
+    saves = _frv_saves('frview', exe)
+    if isinstance(saves, str):
+        return False, saves
+    errs, info = [], []
+    for key, zero in (('2', False), ('4', False), ('4', True)):
+        got = _frv_view(f'frview_{key}{"z" if zero else ""}', exe, saves[key], zero)
+        if isinstance(got, str):
+            errs.append(f'{key}{"z" if zero else ""}: {got}')
+            continue
+        st, fg, view, back = got
+        stx = next((x for x in view if x.startswith('[state ')), '')
+        m_ = re.match(r"\[state (.*) -> (.*)\]$", stx)
+        if m_ and m_.group(1) != 'None':
+            a_, b_ = eval(m_.group(1)), eval(m_.group(2))
+            check(a_[:3] == b_[:3] and (a_[3] == b_[3] or b_[3] == 0), f'{key}: game state changed by the view: '
+                  f'(cache, n, lastext, teamsLoaded) {a_} -> {b_}', errs)
+            info.append(f'{key} state {a_} -> {b_}')
+        tr = next((x for x in view if x.startswith('[trace')), '')
+        info.append(f'{key}{"z" if zero else ""} {tr}')
+        trb = re.match(r'\[trace ([0-9a-f]{40})', tr)
+        if key == '2' and trb and (len(frv_rows(view)), sum(1 for r in frv_rows(view) if r[1] == '-')) == (4, 2):
+            nx = bytes.fromhex(trb.group(1))[18]      # (FR_BUF + 44Eh: the clubs named through GetTeamPointer)
+            check(nx >= 1, f'2: no club named through GetTeamPointer (trace {trb.group(1)}): the uncached path untested', errs)
+            info.append(f'2: {nx} club(s) named through GetTeamPointer')
+        rows = frv_rows(view)
+        played = sum(1 for r in rows if r[1] == '-')
+        want = (4, 0) if zero else (4, int(key))
+        pats = [re.compile('^' + re.escape(t).replace('%a', '(.+?)') + '$') for pr in __import__('bplace').TEXTS[UI]
+                for t in pr]
+        bp = [x for x in view if any(q.match(x) for q in pats)]
+        check(not bp, f'{key}: a goes-through line in the friendlies view {bp}', errs)
+        check((len(rows), played) == want, f'{key}{" FG zeroed" if zero else ""}: rows {len(rows)} played {played} '
+              f'(want {want}): {rows} | view {view[:40]} | FR_ST {st.hex()} FG {fg.hex()}', errs)
+        check('VISUAL. COMPETIZ.' in back or 'ESCI' in back, f'{key}: not back after ESCI ({back[:8]})', errs)
+        if key == '4' and not zero and fg:
+            fl = st[10] | st[11] << 8
+            wdl = (fl >> 4 & 7, fl >> 7 & 7, fl >> 10 & 7)
+            sc = [((fg[k] ^ 0xFF) >> 4, (fg[k] ^ 0xFF) & 15) for k in range(4)]
+            mine = (sum(a > b for a, b in sc), sum(a == b for a, b in sc), sum(a < b for a, b in sc))
+            check(mine == wdl, f'4: W/D/L from FG {sc} = {mine}, FR_ST {wdl}', errs)
+            info.append(f'4 played: scores (ours first) {sc}, W/D/L {wdl}')
+        info.append(f'{key}{"z" if zero else ""}: {len(rows)} rows, {played} played {rows}')
+    return not errs, '; '.join(errs + info)
+
+
+def _frv_after(tag, exe, car, at):
+    """Save car loaded on exe, VISUAL. COMPETIZ. > the friendlies' entry > ESCI: slot 4 and the work area (443h each,
+    at = frview's SLOT4 / WORK (obj, offset)) after the view, or a string."""
+    lab = __import__('frtext').LABEL[UI]
+    with Session(tag, exe, {'W84A.CAR': car}, 'dump:2', 300) as s:
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        for _ in range(4):
+            if 'VISUAL. COMPETIZ.' in s.screen().texts():
+                break
+            s.send('fire dump:2')
+        if press(s, s.screen(), 'VISUAL. COMPETIZ.', 2) is None:
+            return f'no VISUAL. COMPETIZ. ({s.screen().texts()[:8]})'
+        scr = s.screen()
+        k = next((i for i, e in enumerate(scr.entries) if lab in e[1]), None)
+        if k is None:
+            return f'no {lab} entry ({scr.texts()[:12]})'
+        walk(s, k, 2)
+        press(s, s.screen(), 'ESCI', 2)
+        r = s.result
+        return bytes(r.read(r.lin(at['SLOT4']), 0x443)), bytes(r.read(r.lin(at['WORK']), 0x443))
+
+
+@probe.red_twin(env={'FRVBYTE_TWIN': '1'}, why="fixture: the full frview with fv_done's work-area copy compiled out "
+                "(FRVIEW_NOWORK): DIY_competitionStart keeps the four-friendly list, not slot 4", expect=r'work area: \d+ bytes differ')
+@scenario
+def world_friendlies_view_byte():
+    """4.3 frview (MC 26/11): fv_done leaves slot 4 and the work area exactly as a native view does. One save (the 4
+    friendlies played, world_friendlies_view's TORINO career) loaded on a FRVIEW_COPYONLY build (fv_prep hands the view
+    slot 4's copy unchanged, then fv_done) and on a FRVIEW_NOHOOK build (the game's view of slot 4 itself): after
+    VISUAL. COMPETIZ. > the friendlies > ESCI, slot 4 (443h) and DIY_competitionStart (443h) byte for byte equal."""
+    twin = bool(os.environ.get('FRVBYTE_TWIN'))
+    cp = _frv_build('world_friendlies_view_copy' + ('_twin' if twin else ''),
+                    {'FRVIEW_NOWORK': '1'} if twin else {'FRVIEW_COPYONLY': '1'})
+    if cp is None:
+        return True, 'SKIP: private data missing'
+    nh = _frv_build('world_friendlies_view_nohook', {'FRVIEW_NOHOOK': '1'})
+    at = frv_syms(cp)
+    if not at.get('SLOT4') or not at.get('WORK'):
+        return False, f'no frview symbols in {cp}'
+    saves = _frv_saves('frvbyte', cp)
+    if isinstance(saves, str):
+        return False, saves
+    a = _frv_after('frvbyte_copy', cp, saves['4'], at)
+    b = _frv_after('frvbyte_native', nh, saves['4'], at)
+    if isinstance(a, str) or isinstance(b, str):
+        return False, f'copy {a if isinstance(a, str) else "ok"}; native {b if isinstance(b, str) else "ok"}'
+    errs = []
+    for nm, x, y in (('slot 4', a[0], b[0]), ('work area', a[1], b[1])):
+        d = [i for i in range(0x443) if x[i] != y[i]]
+        check(not d, f'{nm}: {len(d)} bytes differ (first {[hex(i) for i in d[:8]]}: copy {x[d[0]:d[0] + 4].hex() if d else ""} '
+              f'native {y[d[0]:d[0] + 4].hex() if d else ""})', errs)
+    return not errs, '; '.join(errs) or f'slot 4 and the work area equal after the view (443h each; +49h {a[0][0x49:0x4B].hex()})'
 
 
 @probe.red_twin(env={'FRNM_TWIN': '1'}, why="fixture: gplay.c's K_FR names refresh in gp_fixload_c compiled out "
@@ -46068,7 +46946,7 @@ def main(argv):
                 del LABEL_ERRS[:]
                 del CAL_ERRS[:]
                 CAL_STATS.update(checks=0, c4=0, c2l=0, c2b=0, c2b_last=None)
-                LABEL_STATS.update(rows=0, keyed=0, fallback=set())
+                LABEL_STATS.update(rows=0, keyed=0, fallback=set(), menus=0)
                 del CTSD_ERRS[:]
                 del X3_ERRS[:]
                 del STAMP_WARNS[:]
@@ -46079,6 +46957,10 @@ def main(argv):
                 FIELD_STATS.update(checks=0, notes=[])
                 CTSD_STATS.update(sessions=0, n=0, nosyms=0)
                 ok, msg = SCENARIOS[n]()
+                if LABEL_STATS['menus'] and not LABEL_STATS['rows']:   # (backlog-43: a check that read nothing)
+                    LABEL_ERRS.append(f"label_check: {LABEL_STATS['menus']} career menu(s), no fixture-list row read")
+                elif LABEL_STATS['menus']:
+                    msg += f" [labels: {LABEL_STATS['rows']} rows on {LABEL_STATS['menus']} menus]"
                 if ok and LABEL_ERRS:                       # (4.0.5: a wrong competition name FAILs the scenario)
                     ok, msg = False, f'contest names: {LABEL_ERRS[:3]}; ' + msg
                 if ok and CAL_ERRS:                         # (4.2 C3: a broken calendar invariant FAILs it)

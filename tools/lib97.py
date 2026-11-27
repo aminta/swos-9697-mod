@@ -18,6 +18,7 @@ Engine (notes/STATUS.md session 27):
 Both run only for contest id LIB_ID with 21 clubs (diyFileBufferCopy [31h]): an old 1.3 contest in a saved career keeps
 the old behaviour until its season ends.
 """
+import os
 import re
 import struct
 
@@ -308,6 +309,22 @@ nc_adv:                                 ; replaces `call 0x194A4` in the knockou
     inc ecx
     jmp .tc
 .fx:
+%if NC_KEEPL
+    mov ebx, [NC_B]                     ; (byes, round 1 -> 2) round 1's w losers, list[w .. 2w) after cseg_2ACAE,
+    test ebx, ebx                       ; -> list[w + b .. 2w + b): round 2 (T) takes list[0 .. w + b), the losers
+    jz .fl                              ; the N - w - b = w places after it - the list stays a permutation of the
+    mov ecx, [NC_W]                     ; contest's clubs, as the game's own advance leaves it (FindTeamInDIY's
+    lea esi, [NCW + 2CDh + ecx]         ; place gives the round a club went out in; before 4.3 T overwrote them
+.fl0:                                   ; and the byes stayed twice: a bye club beaten in round 2 read round 1)
+    dec ecx                             ; (dest > source: a descending copy)
+    js .fl
+    mov dl, [esi + ecx]
+    add ecx, ebx
+    mov [esi + ecx], dl
+    sub ecx, ebx
+    jmp .fl0
+.fl:
+%endif
     mov ecx, [NC_W]
     add ecx, [NC_B]                     ; the next round's clubs
     cmp dword [NC_DPP], 0               ; dplay's play-off: its own bracket (dplay.dp_perm)
@@ -655,6 +672,7 @@ def patch(p, cave, fin_pre):
                'FD_ON': (0, int(fd)), 'SEASONPLAYING': (2, cws['season']) if fd else (0, 0),
                'CF_ON': (0, int(historic.cf_on())),       # statespec's [2, file, ordinal] records in the draw table
                'FIN_PRE': (1, fin_pre),
+               'NC_KEEPL': (0, int(os.environ.get('NCADV_NOKEEPL') != '1')),   # (4.3; 1 = the losers kept: the twin's 0)
                'CAL': (2, ps['cal']), 'CAL_CUR': (2, ps['cal_cur']),
                'CAL_BYTES': (0, 'db ' + ', '.join(str(b) for b in calendar_bytes()))}
     code, fix = nasmcave.assemble(ASM, cave, symbols)
@@ -666,7 +684,7 @@ def patch(p, cave, fin_pre):
     LABELS.update(nc_adv=labels['nc_adv'], nc_adv_call=labels['nc_adv_call'], adv_site=adv_site,   # (chain_adv)
                   NC_DTAB=labels['NC_DTAB'], NC_WDON=labels['NC_WDON'], NC_WREC=labels['NC_WREC'], fd=fd,
                   NC_T=labels['NC_T'], NC_DPP=labels['NC_DPP'], NC_BYEP=labels['NC_BYEP'],
-                  cal_noreplay=labels['cal_noreplay'])
+                  cal_noreplay=labels['cal_noreplay'], bye_find=labels['bye_find'])   # (bye_find: mrecbye.py)
     p.remove(1, nc_site + 2)                                      # mov esi, [A5] (6 B) -> call nc_bye; nop
     p.put(1, nc_site, b'\xe8' + struct.pack('<i', labels['nc_bye'] - (nc_site + 5)) + b'\x90')
     p.remove(1, cal_site + 2)                                     # mov esi, [A0] (6 B) -> call lib_cal; nop

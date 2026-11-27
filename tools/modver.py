@@ -54,6 +54,20 @@ BUILD_SWITCHES += ('TR_HMASK', 'TR_DMASK', 'TR_RST', 'TR_WHB', 'TR_WHS', 'TR_WZ'
                    'TRHD_RUOLI', 'TRHD_NOLINK')     # (TRHD_RUOLI: the band's switch in a tree without GP_RUOLI; TRHD_NOLINK:
                                                     # the band not linked in a GP_RUOLI tree, trhd_structural's REF; build
                                                     # switches, not test ones - as GM_NOROLES the version line stays the release's)
+TEST_VARS += ('GS_FR_OFF',)                         # 4.3 goalslot: friendlies' goals back in LEGA (goal_slot_fr's red twin)
+BUILD_SWITCHES += ('GS_FR_OFF',)
+TEST_VARS += ('MRECBYE_NOHOOK',)                    # 4.3 mrecbye: the record as 4.2 (record_bye_cup's red twin)
+BUILD_SWITCHES += ('MRECBYE_NOHOOK',)
+TEST_VARS += ('MRECBYE_NONFIX',)                    # 4.3 mrecbye: the game's round number n (record_bye_cup_ita's twin)
+BUILD_SWITCHES += ('MRECBYE_NONFIX',)
+TEST_VARS += ('NZSCORERS_NONFIX',)                  # 4.3 nzscorers: not linked, 4.2's NZ championship scorers (nz_scorers' red twin)
+BUILD_SWITCHES += ('NZSCORERS_NONFIX',)
+TEST_VARS += ('SIMDRAW_HOME',)                      # 4.3 record_bye_*: simulated results' table side = the home club
+BUILD_SWITCHES += ('SIMDRAW_HOME',)
+TEST_VARS += ('NCADV_NOKEEPL',)                     # 4.3 lib97 nc_adv: round 1's losers overwritten again (the twin)
+BUILD_SWITCHES += ('NCADV_NOKEEPL',)
+TEST_VARS += ('FRVIEW_NOHOOK', 'FRVIEW_COPYONLY', 'FRVIEW_GTP0', 'FRVIEW_NOWORK')   # 4.3 frview: the friendlies view's
+BUILD_SWITCHES += ('FRVIEW_NOHOOK', 'FRVIEW_COPYONLY', 'FRVIEW_GTP0', 'FRVIEW_NOWORK')   # twins (world_friendlies_view*)
 
 RELEASE_ON = ('DBEDIT', 'STARS', 'DBSC')            # 4.3 (MC 24/11): switches the release recipe turns ON by default
 # (buildrel.sh exports NAME=1 unless the environment sets it; an explicit NAME=0 turns one off - DBSC=1 with STARS=0 is

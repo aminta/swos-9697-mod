@@ -176,6 +176,21 @@ with BY SKILLS a goalkeeper who has skills of his own plays by them instead of b
 #### Preseason friendly and play-off names after loading a career
 a career saved with another version, or in another language of the game, could show a wrong name on the fixture list for a preseason friendly or a one-match play-off after you loaded it (a few letters of another name, such as "AMPEONES" or "GIORN. 1"). After loading, the game now writes these names again in the language you are playing.
 
+#### Friendly goals no longer count as league goals (reported by Jacopo, Gianmarco and Pietro)
+the goals of the preseason friendlies were added to the league's top scorers, so the opponents' players could show up in your league's scorer list. Friendlies now count in no scorer list, as in the original game.
+
+#### The New Zealand National League final: a clearer name (reported by Enzo)
+on the fixture list the final of New Zealand's National League read "NL CHAMPIONS.", easy to take for the OFC Champions League. It now reads NATIONAL LGE.
+
+#### MANAGEMENT RECORD: TO BE PLAYED for a cup you have not entered yet (reported by Enzo)
+a club that skips the first round of a cup (a bye, such as AUCKLAND CITY in the Chatham Cup) was shown in the record as knocked out in round 1 before playing a match. It now reads TO BE PLAYED until its first match; after it, the record is the usual one (still in, or the round where it went out). A club with a first-round bye beaten later now shows the right round: knocked out in its first match, it read "KNOCKED OUT IN ROUND 1"; now it shows the round it really went out in (ROUND 2, or the quarter-final when the cup is down to its last 8). In a cup with byes, a club knocked out in round 1 now always has its cup line in the record: in 4.2 some of them (such as PETONE in the Chatham Cup) had none.
+
+#### All four preseason friendlies in VIEW COMPETITIONS (reported by Enzo)
+the friendlies entry of VIEW COMPETITIONS showed only the last friendly. It now lists the four friendlies of the season: those already played with their score, the others still to be played. A career saved with an older version shows that season's friendlies without their scores; from the next season the scores are back.
+
+#### New Zealand National League Championship scorers (reported by Enzo)
+LEADING COMPETITION GOAL SCORERS of the New Zealand NL CHAMPIONSHIP listed international cup goals (OFC, Intercontinental) of players from every loaded club, foreign ones too, instead of championship goals. It now lists only the players of the championship's clubs, with their league goals. The same applies to the Italian POULE SCUDETTO. One limit: the game has a single league goal counter, so the number also includes the season's regional league goals (NORTHERN, CENTRAL, SOUTHERN), not only the NL Championship's. The Intercontinental's top scorers list is unchanged.
+
 #### No trial players (career; TRANSFERS > BUY PLAYER)
 the TRIAL button has a tenth value, NONE (AUCUN / KEINE in the French and German games): while it is set no player joins your club on trial; players already on trial stay or leave as before. Saved with the career; a career saved with an older version starts with ANY, as before. The README now also describes the 4.2 TRIAL and QUALITY+ buttons and the YOUTH page (six boys of your club's youth team, one signing a month, no fee), which the 4.2 notes left out.
 
@@ -345,6 +360,21 @@ con DA ABILITA un portiere che ha abilità sue gioca in base a quelle invece che
 
 #### Nomi di amichevoli e spareggi dopo il caricamento di una carriera
 una carriera salvata con un'altra versione, o in un'altra lingua del gioco, poteva mostrare sul calendario un nome sbagliato per un'amichevole estiva o uno spareggio in partita unica dopo il caricamento (qualche lettera di un altro nome, come "AMPEONES" o "GIORN. 1"). Dopo il caricamento il gioco riscrive ora questi nomi nella lingua in cui giochi.
+
+#### I gol delle amichevoli non contano più come gol di campionato (segnalato da Jacopo, Gianmarco e Pietro)
+i gol delle amichevoli estive finivano nella classifica marcatori del campionato, così i giocatori delle avversarie potevano comparire tra i marcatori del tuo campionato. Ora le amichevoli non contano in nessuna classifica marcatori, come nel gioco originale.
+
+#### La finale della National League neozelandese: un nome più chiaro (segnalato da Enzo)
+nel calendario la finale della National League neozelandese si leggeva "NL CHAMPIONS.", facile da scambiare per la OFC Champions League. Ora si legge NATIONAL LGE.
+
+#### REGISTRO GESTIONE: DA GIOCARE per una coppa in cui non sei ancora entrato (segnalato da Enzo)
+una squadra che salta il primo turno di una coppa (esente, come l'AUCKLAND CITY in Chatham Cup) leggeva "SCON ALLA FASE 1" nel registro prima ancora di giocare. Ora legge DA GIOCARE fino alla sua prima partita; dopo, il registro è quello di sempre (ANCORA IN GIOCO, o il turno in cui è uscita). Una squadra esente al primo turno ed eliminata dopo ora mostra il turno giusto: battuta alla sua prima partita leggeva "SCON ALLA FASE 1"; ora mostra il turno in cui è davvero uscita (FASE 2, o i quarti quando la coppa è alle ultime 8). In una coppa con esenti, una squadra eliminata al primo turno ha ora sempre la sua riga di coppa nel registro: in 4.2 alcune (come il PETONE in Chatham Cup) non l'avevano.
+
+#### Tutte e quattro le amichevoli estive in VISUAL. COMPETIZ. (segnalato da Enzo)
+la voce delle amichevoli in VISUAL. COMPETIZ. mostrava solo l'ultima amichevole. Ora elenca le quattro amichevoli della stagione: quelle già giocate con il risultato, le altre da giocare. Una carriera salvata con una versione precedente mostra le amichevoli di quella stagione senza risultato; dalla stagione successiva i risultati tornano.
+
+#### Capocannonieri della National League Championship neozelandese (segnalato da Enzo)
+CAPO CANNONIERI DI COMPETIZIONE della NL CHAMPIONSHIP neozelandese elencava i gol nelle coppe internazionali (OFC, Intercontinentale) dei giocatori di tutte le squadre caricate, anche straniere, invece dei gol del campionato. Ora elenca solo i giocatori delle squadre del campionato, con i loro gol in campionato. Lo stesso vale per la POULE SCUDETTO. Un limite: il gioco ha un solo contatore per i gol di campionato, quindi il numero comprende anche i gol nella lega regionale della stagione (NORTHERN, CENTRAL, SOUTHERN), non solo quelli della NL Championship. La classifica marcatori dell'Intercontinentale resta quella di sempre.
 
 #### Nessun giocatore in prova (carriera; TRASFERIMENTI > ACQUISTA GIOCATORE)
 il pulsante PROVA ha un decimo valore, NESSUNO: finché è scelto nessun giocatore arriva in prova nella tua squadra; quelli già in prova restano o se ne vanno come prima. Si salva con la carriera; una carriera salvata con una versione precedente parte con QUALSIASI, come prima. Il README ora descrive anche i pulsanti PROVA e QUALITA'+ e la pagina PRIMAVERA della 4.2 (sei ragazzi delle giovanili della tua squadra, uno al mese, senza costo di cartellino), che le note della 4.2 non citavano.

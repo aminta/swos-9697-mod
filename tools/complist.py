@@ -212,6 +212,7 @@ FIT_SHORT = {(k, '*'): v for k, v in {   # hand-picked calendar labels (else ABB
     'EGYPT LEAGUE CUP': 'EGY LGE CUP', 'LIGA DE PRIMERA': 'LIGA PRIMERA', 'COPA DE LA LIGA': 'COPA LIGA',
     'P.NACIONAL FINAL': 'P. NAC. FINAL', 'CUPA MOLDOVEI': 'CUPA MOLDOVA', 'MALTA PREMIER': 'MALTA PREM.',
     'COPA COLOMBIA': 'COPA COL.', 'CYMRU PREMIER': 'CYMRU PREM.', 'LIGA PORTUGAL': 'LIGA PORT.',
+    'NL CHAMPIONSHIP': 'NATIONAL LGE',      # 4.3 (Enzo 25/11): the cut 'NL CHAMPIONS.' read as the OFC Champions League
 }.items()}
 ABBR = {'LEAGUE': 'LGE', 'DIVISION': 'DIV.', 'DIVISIO': 'DIV.', 'DIVISAO': 'DIV.', 'PREMIER': 'PREM.',
         'PROFESIONAL': 'PROF.', 'CHAMPIONS': 'CHAMP.', 'CHAMPIONNAT': 'CHAMP.', 'CAMPIONI': 'CAMP.', 'CAMPEONATO': 'CAMP.',

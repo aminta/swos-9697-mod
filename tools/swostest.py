@@ -9816,9 +9816,17 @@ def career_entry(s, t):
     return t
 
 
-def friendly_prematch(s, home, away, home_clicks=1, away_clicks=1):
+def friendly_prematch(s, home, away, home_clicks=1, away_clicks=1, seed=None, ctl=(3, 1)):
     """Main menu -> AMICHEVOLE with two Bundesliga clubs (player-controlled) -> pre-match screen. home_clicks /
-    away_clicks: fires on the club's entry (the team-select screen cycles a club's control per fire)."""
+    away_clicks: fires on the club's entry (the team-select screen cycles a club's control per fire).
+    seed (DIFF_TRACE builds, MC 26/11): DF_SEED (+ ctl) poked HERE, before the teams are chosen - ChooseTeamsMenu's
+    RandomlySwapTeams (which club is team 1) draws Rand2 at the team choice, and a DIFF_PINSWAP build pins that draw by
+    DF_SEED: poked only at the pre-match (too late), the order follows the build's default seed, not the scenario's.
+    Scenarios keep their own pre-match poke (the same value)."""
+    if seed is not None:
+        blk = diff_block(s.result)
+        if blk is not None:                 # (no DIFF block: the caller's own check reports it)
+            s.poke(blk + DIFF_OFF['SEED'], seed + bytes(ctl))
     w9697(s)                                # (a factory SETUP.DAT opens World 2026-27: 1. LIGA is 1996-97's)
     for t in ('AMICHEVOLE', 'OK', 'SCEGLI SQUADRE', 'SQUADRE CLUB', 'EUROPA', 'GERMANIA', '1. LIGA') + (home,) * home_clicks + (away,) * away_clicks:
         walk(s, t, 2)
@@ -44049,7 +44057,7 @@ def diff_match(name, build, home, away, ctl, seed, level_w=0, frames=13000, poll
     errs, out = [], {}
     with Session(name, build, {}, 'dump:3', 900, match=True) as s:
         s.wait()
-        scr = friendly_prematch(s, home, away)
+        scr = friendly_prematch(s, home, away, seed=seed, ctl=ctl)
         r = s.result
         blk = diff_block(r)
         if blk is None:
@@ -45218,7 +45226,7 @@ def diff_ab():
                 res = {}
                 with Session(tag, b, {}, 'dump:3', 900, match=True) as s:
                     s.wait()
-                    friendly_prematch(s, home, away)
+                    friendly_prematch(s, home, away, seed=seed, ctl=(2 if os.environ.get('DIFF_HUMAN') else 3, 1))
                     blk = diff_block(s.result)
                     s.poke(blk + DIFF_OFF['SEED'], seed + bytes((2 if os.environ.get('DIFF_HUMAN') else 3, 1)))
                     if knob:
@@ -45371,7 +45379,7 @@ def sp_corners():
             res = dict(variant=tagv, sp=int(sp), env=extra, pairing=pr, seed=seed.hex())
             with Session(tag, b, {}, 'dump:3', 900, match=True) as s:
                 s.wait()
-                friendly_prematch(s, home, away)
+                friendly_prematch(s, home, away, seed=seed)
                 blk = diff_block(s.result)
                 mb, lg = sp_meter_block(s.result)
                 if blk is None or mb is None:
@@ -45457,7 +45465,7 @@ def trhd_meter_match(tag, b, seed, frames, done, home, away, poke=None, ctl=(3, 
     res = dict(seed=seed.hex())
     with Session(tag, b, {}, 'dump:3', 900, match=True) as s:
         s.wait()
-        friendly_prematch(s, home, away, 2 if ctl[0] == 2 else 1, 2 if ctl[1] == 2 else 1)  # (a human team: picked twice -
+        friendly_prematch(s, home, away, 2 if ctl[0] == 2 else 1, 2 if ctl[1] == 2 else 1, seed=seed, ctl=ctl)  # (a human team: picked twice -
         #  DF_CTL alone reaches TeamFile.teamControls after the in-game init, playerNumber stays 0)
         blk = diff_block(s.result)
         mb, lg = sp_meter_block(s.result)
@@ -45871,7 +45879,7 @@ def trhd_whip():
             res = dict(ruoli=ru, sp=int(sp), k0=part, seed=seed.hex())
             with Session(tag, b, {}, 'dump:3', 900, match=True) as s:
                 s.wait()
-                friendly_prematch(s, home, away)
+                friendly_prematch(s, home, away, seed=seed)
                 blk = diff_block(s.result)
                 mb, lg = sp_meter_block(s.result)
                 if blk is None or mb is None:

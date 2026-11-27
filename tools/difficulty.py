@@ -907,6 +907,11 @@ df_tpre2:                               ; InitGameRestoreTeams' first Rand (play
 df_tpre:                                ; InitGameRestoreTeams' first call (before 0x61aa5's / 0x73ed3's Rands): pinned here
     call df_pin
     jmp PRET                            ; (the hooked call's own target)
+%if PINSWAP
+df_tswap:                               ; DIFF_PINSWAP (MC 26/11): ChooseTeamsMenu's `call RandomlySwapTeams` - its Rand2 (which club
+    call df_pin                         ;  is team 1 in a friendly) came before every pin: pinned by DF_SEED here too
+    jmp RSWAP
+%endif
 df_pin:
     pushad                              ; (teamPlayingUp / teamStarting / gameRandValue / playerCardChance come
     mov esi, DF_SEED                    ;  before the kick-off; the menus' Rand calls follow real time)
@@ -2196,6 +2201,29 @@ def _t(p, o):
         return None
 
 
+SWAP_AT = [None]
+SWAP_PAT = (rb'\xe8....\xf7\x05....\x01\x00\x00\x00\x74.\xa1....\xa3....\xa1....\x05\xac\x02\x00\x00\xa3....'
+            rb'\x66\xc7\x05....\x55\x01')       # RandomlySwapTeams: call Rand2 / test D0, 1 / jz / A0 = selTeamsPtr, A1 = +2ACh / D1 = 341
+
+
+def pinswap():
+    """DIFF_PINSWAP (test switch, MC 26/11): the friendly's team-1 draw pinned too (needs DIFF_TRACE)."""
+    if not os.environ.get('DIFF_PINSWAP'):
+        return False
+    assert os.environ.get('DIFF_TRACE'), 'DIFF_PINSWAP needs DIFF_TRACE (df_pin, DF_SEED)'
+    return True
+
+
+def swap_site(p, d):
+    """(ChooseTeamsMenu's `call RandomlySwapTeams` obj1 offset, (1, RandomlySwapTeams)): the one call, in d (the
+    original bytes); its first instruction calls Rand2, the generator df_pin pins."""
+    rs = _one(SWAP_PAT, d, 'RandomlySwapTeams')[0]
+    calls = [m.start() for m in re.finditer(rb'\xe8', d) if m.start() + 5 <= len(d)
+             and m.start() + 5 + struct.unpack_from('<i', d, m.start() + 1)[0] == rs]
+    assert len(calls) == 1, ('DIFF_PINSWAP: call RandomlySwapTeams', [hex(c) for c in calls])
+    return calls[0], (1, rs)
+
+
 def _hook(p, at, n, orig_len, label_off):
     """Drop the fixups inside obj1 at..at+n, then `call obj4:label_off` + nops."""
     for o in range(at, at + n):
@@ -2205,6 +2233,7 @@ def _hook(p, at, n, orig_len, label_off):
 
 
 def patch(p, lang):
+    pinswap()                                           # (DIFF_PINSWAP without DIFF_TRACE: refused here)
     if not on():
         return None
     import controls
@@ -2283,9 +2312,12 @@ def patch(p, lang):
         #  when AIL says the last one stopped - audio time, not frames: muted in trace builds, 13/11 hunt)            # (lastGameTick: pinned with currentGameTick, 13/11 hunt)
         gt = [m.start() for m in re.finditer(rb'\xa1....\xa3....\xa1....\xa3', d[s['KICK'] - 0x600:s['KICK']], re.S)]
         gt = [s['KICK'] - 0x600 + o for o in gt]
-        gt = [o for o in gt if p.target(1, o + 1) == sym['A1_'] and p.target(1, o + 11) == sym['A2_']]
+        import lp36                                     # (world builds: lp36 hooks `mov eax, [A1]; mov [gameTeam1], eax`
+        lpg = lp36.LABELS.get('GAMET1')                 #  - its +1 / +6 fixups removed, d = the original bytes - and
+        gt = [o for o in gt if _t(p, o + 11) == sym['A2_'] and (_t(p, o + 1) == sym['A1_'] or   # keeps gameTeam1 in
+              lpg and p.get(1, o, 1) == b'\xe8' and _t(p, o + 1) is None)]                       # its GAMET1)
         assert len(gt) == 1, ('gameTeam1 / gameTeam2', gt)
-        sym['GT1'], sym['GT2'] = p.target(1, gt[0] + 6), p.target(1, gt[0] + 16)
+        sym['GT1'], sym['GT2'] = _t(p, gt[0] + 6) or lpg, p.target(1, gt[0] + 16)
         bs = [m.start() for m in re.finditer(rb'\xc7\x05', d[s['PS'] + 10:s['PS'] + 0x80])]
         bs = [s['PS'] + 10 + o for o in bs if _t(p, s['PS'] + 12 + o) == sym['A1_']]
         assert bs, 'mov A1, offset ballSprite'
@@ -2296,6 +2328,8 @@ def patch(p, lang):
               and d[o - 2:o] == b'\x02\x00' and _t(p, o - 6) == sym['D1_']]   # (after D1 = GT_OWN_GOAL)
         assert len(pn) == 1, ('penalty', pn)
         sym['PEN'] = p.target(1, pn[0] + 2)
+        if pinswap():                                   # DIFF_PINSWAP: ChooseTeamsMenu's only `call RandomlySwapTeams`
+            SWAP_AT[0], sym['RSWAP'] = swap_site(p, d)
     orig = {k: p.get(1, s[k], n) for k, n in (('SC', 13), ('GK', 11), ('PS', 10), ('GL', 8), ('SL', 7), ('TU', 6),
                                               ('CAR', 37), ('KICK', 10))}
     assert orig['GL'][:3] == b'\x66\x83\x05' and orig['TU'] == b'\x66\x81\x46\x2c\x00\x01', 'sites already patched'
@@ -2318,7 +2352,7 @@ def patch(p, lang):
     sym['SPM_ENTRY'] = (4, spmeter.SPM_AT)
     bf = bu and 'BUFRAME' not in skips
     ag = int(bool(row and age_row()))                  # (4.3: the CPU market's COLONNA GIOCATORI row under GAMEPLAY)
-    src = (f'%define BUF {int(bf)}\n%define CKSH {int(os.environ.get("DIFF_CKSH", "11"))}\n%define STKZ {int(os.environ.get("DIFF_STKZ", "0") or 0)}\n%define DELAY {int(os.environ.get("DIFF_DELAY", "0") or 0)}\n%define STOPF {int(os.environ.get("DIFF_STOPF", "0"))}\n%define BU {int(bu)}\n%define DIFF_FORCE {int(force)}\n%define ROW {int(row)}\n%define DIFF_TRACE {int(tr)}\n%define SPM {int(bool(tr and os.environ.get("SP_METER")))}\n%define TC {int(bool(tr and os.environ.get("DIFF_TC")))}\n%define DF_START {start_w()}\n%define DR_START {start_dr()}\n'
+    src = (f'%define BUF {int(bf)}\n%define CKSH {int(os.environ.get("DIFF_CKSH", "11"))}\n%define STKZ {int(os.environ.get("DIFF_STKZ", "0") or 0)}\n%define DELAY {int(os.environ.get("DIFF_DELAY", "0") or 0)}\n%define STOPF {int(os.environ.get("DIFF_STOPF", "0"))}\n%define BU {int(bu)}\n%define DIFF_FORCE {int(force)}\n%define ROW {int(row)}\n%define DIFF_TRACE {int(tr)}\n%define PINSWAP {int(pinswap())}\n%define SPM {int(bool(tr and os.environ.get("SP_METER")))}\n%define TC {int(bool(tr and os.environ.get("DIFF_TC")))}\n%define DF_START {start_w()}\n%define DR_START {start_dr()}\n'
            f'%define GMODE {int(GMODE and row)}\n%define SP {int(SP_ROW and row)}\n%define AGEROW {ag}\n%define TOP {TOP - AGE_UP * ag}\n%define TOPS {TOPS}\n%define PITCH {PITCH}\n%define HEIGHT {HEIGHT}\n%define NB {NB}\n%define BR {BR}\n%define SRCP {SRCP}\n%define KMAX {KMAX + ag}\n' + ASM
            + (ASM_ROW if row else '') + (ASM_T if tr else '') + data_asm() + strs)
     if SP_ROW and row:                                  # (setpieces.py's band: its labels from a first pass)
@@ -2472,6 +2506,10 @@ def patch(p, lang):
     if tr:
         _hook(p, PRE_AT[0], 5, 5, lab['df_tpre'])
         _hook(p, PRE_AT[1], 5, 5, lab['df_tpre2'])
+        if pinswap():                                   # (the site's original call, asserted: a module that hooked
+            assert p.get(1, SWAP_AT[0], 5) == p.le.obj_bytes(1)[SWAP_AT[0]:SWAP_AT[0] + 5], 'DIFF_PINSWAP: site already patched'
+            _hook(p, SWAP_AT[0], 5, 5, lab['df_tswap'])  #  ChooseTeamsMenu first fails here, never silently)
+            print(f'exe: DIFF_PINSWAP: obj1+{SWAP_AT[0]:#x} call RandomlySwapTeams -> df_tswap (pinned by DF_SEED)')
         p.branch(1, sl['FLIP_AT'], 0xE8, 4, lab['df_frame'])
         p.remove(1, tp + 3)
         p.put(1, tp, b'\x90' * 7)

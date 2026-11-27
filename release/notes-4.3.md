@@ -151,6 +151,9 @@ Players the market creates (youngsters and the players a club signs to fill its 
 name and a surname of real players of their country, and a face to match. Within one club no two players ever have
 the same full name; now and then such a name can be the same as a famous player's at another club.
 
+#### Friendlies and the bench (reported by Enzo De Luca)
+the pre-season friendlies of a career in the World 2026-27 now use the bench of the two clubs' leagues, as the friendlies of the main menu do; an injured or suspended reserve no longer stops PLAY MATCH, he is just left out of the match. Friendlies between Serie D clubs use the Serie D bench of 9 (they played with 5 before).
+
 #### Players' ages on screen
 In the transfer lists, in other clubs' squads and on the offer screens, a player's age now follows his club, for
 example (JUVENTUS) 31. In OPTIONS, a new row **PLAYERS COLUMN** (COLONNA GIOCATORI, COLONNE JOUEURS,

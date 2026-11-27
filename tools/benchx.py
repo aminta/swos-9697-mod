@@ -282,10 +282,21 @@ bx_look:                                ; (phase 2) [bx_lkres] = the current com
     jmp .f
 .hit:
     mov ax, [edx]
+    cmp al, 0FEh                        ; (4.3, Enzo) the career friendly's entry (the label's title): the longer league
+    je .frc                             ; bench of its two clubs, as a main-menu friendly's (bx_frcar)
     mov [bx_lkkeep], ax
     mov al, [edx + 2]
     and al, 1
     mov [bx_lketk], al
+    jmp .found
+.frc:
+    call bx_frcar
+    mov ax, [bx_frkeep]
+    mov [bx_lkkeep], ax
+    mov al, [bx_fretk]
+    and al, 1
+    mov [bx_lketk], al
+    mov byte [bx_lkname], 0             ; (never cached: the next friendly has other clubs)
 .found:
     mov ax, [bx_lkkeep]
     mov [bx_lkres], ax
@@ -465,6 +476,15 @@ bx_frcalc:                              ; esi, edi -> the two team files
     pop esi
     call bx_frone
 .out:
+    ret
+
+bx_frcar:                               ; (4.3, Enzo) a career friendly: [bx_frkeep] / [bx_fretk] = the longer real bench of
+    mov word [bx_frkeep], 0             ; the two clubs (this match's PMT1 / PMT2: the career club's record + the opponent's
+    mov byte [bx_fretk], 0              ; team file), each one's (country, division) entry of bx_frtab as bx_frcalc's
+    mov esi, [PMT1]
+    call bx_frone
+    mov esi, [PMT2]
+    call bx_frone
     ret
 
 bx_frone:                               ; esi -> a team file: its entry's bench if longer than [bx_frkeep]'s
@@ -2518,6 +2538,15 @@ def bench_table(lang):
                 v = norm(x) or top
                 if v != top:
                     FR_TAB.append((cn, i, v[0], used, v[1]))
+        for fk, fv in (pk.get('files') or {}).items():           # (4.3, MC 26/11) a further league file of the pack (S7: Italy's
+            if fk == 'league' or not isinstance(fv, dict) or not fv.get('divisions') or not fv.get('file'):   # league_b = Serie D, file
+                continue                                        # 144): its clubs carry that file's countryNumber and a league byte =
+            vals = [norm(lvals[d]) or top if d < len(lvals) else top for d in fv['divisions']]   # the position in the file's divisions
+            if vals and vals[0] and not any(e[0] == fv['file'] for e in FR_TAB):
+                FR_TAB.append((fv['file'], 0xFF, vals[0][0], used, vals[0][1]))
+                for j, x in enumerate(vals):
+                    if x and x != vals[0]:
+                        FR_TAB.append((fv['file'], j, x[0], used, x[1]))
         for c in pk['competitions']:
             v, raw = ent.get(c['key']), []
             if c.get('type') == 'league':
@@ -2560,6 +2589,9 @@ def bench_table(lang):
                 if v.get('named') and t not in seen:
                     seen.add(t)
                     out.append((t, min(int(v['named']), 15), used, int(v.get('et') or 0)))
+    if pre:                                         # (4.3, Enzo) a career friendly (the slot-4 contest named by the label, frtext):
+        import frtext                               # named 0FEh = bx_look takes the longer league bench of its two clubs
+        out.insert(0, (frtext.LABEL[lang].encode('latin-1'), 0xFE, used, 0))
     return out + sorted(pre, key=lambda e: -len(e[0]))
 
 

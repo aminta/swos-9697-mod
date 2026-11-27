@@ -3268,6 +3268,7 @@ def season_case(name, build, car, out, timeout=120, extra=None):
 
 
 SCENARIOS = {}
+EXPLICIT_ONLY = {'info107_explore', 'fdup_41'}          # (4.3 row 107, MC 27/11: exploration helpers - run only when named, never in the default suite)
 
 
 def scenario(fn):
@@ -13070,6 +13071,121 @@ def info_subs(base=False):
 def info_subs_9697():
     """info_subs in the 1996-97 world (a base-game career): the record's 3 from 5, unchanged."""
     return info_subs(True)
+
+
+def fdup_sheet(b, car, errs, info, tag):
+    """(row 129, Foster) the pre-match sheet of the first match of a World 2026-27 career LOADED from `car` on build dir b (the human club is
+    player-coach: PARTITA > GIOCA PARTITA): both teams' order arrays (TeamFile.playerNumbers, 16 bytes at +0x3C: what the sheet lists as
+    first-choice keeper / outfield / bench) hold 16 DISTINCT players."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    exe = os.path.join(b, 'ITALIAN.EXE')
+    fs = fr_sites(exe)
+    if not fs:
+        return None
+    with Session(tag, b, {'W84A.CAR': car}, 'dump:2', 600, match=True) as s:
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        for _ in range(6):
+            if 'PARTITA' in s.screen().texts() and 'SQUADRA' in s.screen().texts():
+                break
+            s.send('fire:0.5 dump:1')
+        walk(s, 'PARTITA', 3)
+        for _ in range(8):
+            tx = s.screen().texts()
+            if 'MOD. TATTICA' in tx or 'GIOCA PARTITA' in tx:
+                break
+            s.send('fire:0.5 dump:1')
+        press(s, s.screen(), 'GIOCA PARTITA', 3)
+        for _ in range(22):                         # the pre-match screen: down to PLAY MATCH (9)
+            if s.screen().selected == 9:
+                break
+            s.send('down dump:0.5')
+        s.shot('fdup_prematch')
+        tx = s.screen().texts()
+        # (a surname twice is NOT a duplicate: INTER has two Martinez - the order arrays below are the identity check)
+        r = s.result
+        out = []
+        for k in (0, 1):
+            ptr = struct.unpack('<I', r.obj2(fs['PMT1'] + 4 * k, 4))[0]
+            order = list(r.read(ptr + 0x3C, 16)) if ptr else []
+            name = bytes(r.read(ptr + 5, 17)).split(b'\0')[0].decode('latin-1') if ptr else '?'
+            dup = sorted(x for x in set(order) if order.count(x) > 1)
+            out.append(f'{name} order {order}' + (f' DUPLICATES {dup}' if dup else ''))
+            check(len(order) == 16 and not dup, f'{tag}: {name}: the 16-place order has duplicates {dup}: {order}', errs)
+        info.append(f'{tag}: ' + ' | '.join(out))
+    return True
+
+
+@scenario
+def fdup_41():
+    """(backlog-43 row 129, David Foster 26/11) a career started and saved by the 4.1.2 exe (FDUP_OLD, default c/REL412c/SWOS: INTER,
+    World 2026-27, saved at the season's start) LOADED on the exe under test (BENCH_BUILD, default c/REL42/SWOS = the published 4.2) and
+    its first pre-match sheet checked (fdup_sheet: no duplicate player in either team's 16 places); FDUP_SEASON=1: the same save played to the
+    season end on that exe (world8485 from the save) and the sheet of the next season's first match checked again (the season-end rebuild)."""
+    old = os.environ.get('FDUP_OLD') or os.path.join(MAIN, 'c', 'REL412c', 'SWOS')
+    new_ = os.environ.get('BENCH_BUILD') or os.path.join(MAIN, 'c', 'REL42', 'SWOS')
+    for d in (old, new_):
+        if not os.path.isdir(d):
+            return True, f'SKIP: {d} missing'
+    old, new_ = ui_dir(old), ui_dir(new_)
+    club = os.environ.get('FDUP_CLUB', 'INTER')
+    path = ['EUROPA', 'ITALIA', 'SERIE A', club]
+    errs, info = [], []
+    with Session('fdup_old', old, {}, 'dump:2', 900) as s:
+        if s.wait().outcome != 'dump':
+            return False, 'START (4.1.2)'
+        scr = s.screen()
+        for _ in range(40):
+            if scr.find('CARRIERA') is not None:
+                break
+            s.send('dump:0.5')
+            scr = s.screen()
+        for t_ in ('CARRIERA', 'SCEGLI SQUADRA', 'CARR. STORICHE', 'MONDO 2026-27'):
+            if press(s, s.screen(), t_) is None:
+                return False, f'4.1.2: {t_} not reached'
+        if not pick_career(s, path, old):
+            return False, '4.1.2: career not started'
+        for _ in range(4):
+            if 'VISUAL. COMPETIZ.' in s.screen().texts():
+                break
+            s.send('fire:0.5 dump:1')
+        for _ in range(5):
+            scr = s.screen()
+            press(s, scr, 'CONTINUA' if scr.find('CONTINUA', exact=True) is not None else 'ESCI', wait=3)
+            if s.screen().find('SALVA CARRIERA', exact=True) is not None:
+                break
+        if press(s, s.screen(), 'SALVA CARRIERA') is None:
+            return False, f'4.1.2: no SALVA CARRIERA on {s.screen().texts()[:10]}'
+        s.send(name_entry('W84A') + ' dump:3')
+        car = os.path.join(s.run, 'SWOS', 'W84A.CAR')
+        if not os.path.exists(car):
+            return False, f'4.1.2: no save at {car}'
+        saved = os.path.join(RUNS, 'fdup_W84A.CAR')
+        shutil.copy(car, saved)
+    info.append(f'saved by 4.1.2 at {club}: {os.path.getsize(saved)} B')
+    r1 = fdup_sheet(new_, saved, errs, info, 'fdup_sheet1')
+    if r1 is None:
+        return False, 'build has no friendly sites (fr_sites): ' + '; '.join(errs + info)
+    if os.environ.get('FDUP_SEASON'):
+        keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_FROM', 'W8485_ONE')
+        keep = {k: os.environ.get(k) for k in keys}
+        os.environ.update(W8485_BUILD=new_, W8485_WORLD='MONDO 2026-27', W8485_TEAM=','.join(path), W8485_WNUM='5', W8485_K='108+',
+                          W8485_NOSACK='1', W8485_FROM=saved)
+        os.environ.pop('W8485_ONE', None)
+        try:
+            ok, msg = world8485()
+        finally:
+            for k, v in keep.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        car2 = os.path.join(RUNS, w84_tag() + '_2', 'SWOS', 'W84A.CAR')
+        if not ok or not os.path.exists(car2):
+            errs.append(f'the saved season on the exe under test: {msg}')
+        else:
+            fdup_sheet(new_, car2, errs, info, 'fdup_sheet2')
+    return not errs, '; '.join(errs + info)
 
 
 @scenario
@@ -49262,7 +49378,7 @@ def main(argv):
         return 0
     if argv[0] == 'run':
         rel_data_default()
-        names = [a for a in argv[1:] if not a.startswith('-j')] or list(SCENARIOS)
+        names = [a for a in argv[1:] if not a.startswith('-j')] or [n for n in SCENARIOS if n not in EXPLICIT_ONLY]
         jobs = int(next((a[2:] for a in argv[1:] if a.startswith('-j')), 1) or 4)
         if jobs > 1 and len(names) > 1:
             return run_parallel(names, jobs)

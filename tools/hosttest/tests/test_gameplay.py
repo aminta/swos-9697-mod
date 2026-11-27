@@ -166,6 +166,7 @@ def _rows_of(m):
     """(page 1's value rows incl. the opener, RUOLI's row index, page 2's rows): page 2 = HEADERS (GM_H), KEEPERS (GM_K)"""
     assert gameplay.keepers() == ('TAB_KX' in m.g), 'test_gameplay: run with the env the exe was built with (GKSK=1 for a KEEPERS exe)'
     assert gameplay.headers() == ('TAB_HX' in m.g), 'test_gameplay: run with the env the exe was built with (GM_NOHEAD)'
+    assert gameplay.oppstyle() == ('TAB_SX' in m.g), 'test_gameplay: run with the env the exe was built with (STYLE=1 for a STILE AVVERSARI exe: a release-shape fixture)'
     n1 = len(gameplay.present1())
     return n1 + bool(P2), n1 - 1, len(P2)
 

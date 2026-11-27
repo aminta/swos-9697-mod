@@ -12465,24 +12465,30 @@ def bench_world():
 
     def mark(text):
         open(os.path.join(RUNS, tag, 'progress.txt'), 'a').write(text + '\n')
+    loadcar = os.environ.get('BENCH_LOADCAR')       # (4.3 row 120, MC: a career saved by ANOTHER exe (REL42) loaded on this one)
+    if loadcar:
+        files['W84A.CAR'] = loadcar
     with Session(tag, b, files, 'dump:2', 900, match=True, timer=bool(files)) as s:   # (SWOS++: keys from
                                                                                                  # the timer, as controls_swospp)
         if s.wait().outcome != 'dump':
             return False, f'START: no first pause ({s.result})'
-        scr = s.screen()
-        car = 'CARRIERA'                    # (under SWOS++ the plain CAREER > SELECT TEAM opens the base game's list,
-        for _ in range(40):                 # (12/11: the first pause can come before the main menu is up - SWOS++,
-            if scr.find(car) is not None:   #  140 GetKey calls: 'CARRIERA not reached' with no key sent, runs-bl-i17.
-                break                       #  Wait for the menu itself, bounded)
-            s.send('dump:0.5')
+        if loadcar:
+            s.send(LOAD1 + ' dump:3')
+        else:
             scr = s.screen()
-        if press(s, scr, car) is None:      # no CLASSIC CAREERS - 4.0.2 too: W-modes, SETUP.DAT's default world
-            return False, f'{car} not reached ({s.result})'   # 2026-27 instead, its list at once)
-        for t in ['SCEGLI SQUADRA'] + ([] if os.environ.get('BENCH_BASE') or files else ['CARR. STORICHE', 'MONDO 2026-27']):
-            if press(s, s.screen(), t) is None:
-                return False, f'new career: {t} not reached ({s.result})'
-        if not pick_career(s, path, b):
-            return False, f'new career: {path} not reached ({s.result}) on {s.screen()}'
+            car = 'CARRIERA'                    # (under SWOS++ the plain CAREER > SELECT TEAM opens the base game's list,
+            for _ in range(40):                 # (12/11: the first pause can come before the main menu is up - SWOS++,
+                if scr.find(car) is not None:   #  140 GetKey calls: 'CARRIERA not reached' with no key sent, runs-bl-i17.
+                    break                       #  Wait for the menu itself, bounded)
+                s.send('dump:0.5')
+                scr = s.screen()
+            if press(s, scr, car) is None:      # no CLASSIC CAREERS - 4.0.2 too: W-modes, SETUP.DAT's default world
+                return False, f'{car} not reached ({s.result})'   # 2026-27 instead, its list at once)
+            for t in ['SCEGLI SQUADRA'] + ([] if os.environ.get('BENCH_BASE') or files else ['CARR. STORICHE', 'MONDO 2026-27']):
+                if press(s, s.screen(), t) is None:
+                    return False, f'new career: {t} not reached ({s.result})'
+            if not pick_career(s, path, b):
+                return False, f'new career: {path} not reached ({s.result}) on {s.screen()}'
         n = struct.unpack('<H', s.result.obj2(cnp, 2))[0]
         info.append(f'{club}: {n} players in the squad')
         tick = career_tick_read(s, b)       # (12/11: the draw follows randomSeed = the timer at CareerInitVars;
@@ -12637,6 +12643,59 @@ def bench_friendly_career():
                       BENCH_PATH=os.environ.get('FRBENCH_PATH') or 'EUROPA,ITALIA,SERIE A,LAZIO')
     try:
         return bench_world()
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+@scenario
+@spp_restore
+def bench_friendly_career_d():
+    """4.3 (backlog-43 row 120 map, Regia 27/11): the CAREER pre-season friendly of a SERIE D club (team file 144, FR_TAB's 7c97b21
+    entry): bench_friendly_career at CELLE VARAZZE (Serie D girone A, bench 9): kick-off named:used 9:5, place 12 injured and left
+    out, the bench substitution at place 15 (a Serie D bench has no place 21: the base case's walk would never reach it).
+    FRBENCH_REAL / FRBENCH_SUB change the case."""
+    keep = {k: os.environ.get(k) for k in ('FRBENCH_CLUB', 'FRBENCH_PATH', 'FRBENCH_REAL', 'BENCH_SUB')}
+    os.environ.update(FRBENCH_CLUB='CELLE VARAZZE', FRBENCH_PATH='EUROPA,ITALIA,SERIE D GIRONE A,CELLE VARAZZE',
+                      FRBENCH_REAL=os.environ.get('FRBENCH_REAL') or '9:5', BENCH_SUB=os.environ.get('FRBENCH_SUB') or '15')
+    try:
+        return bench_friendly_career()
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+
+
+@scenario
+@spp_restore
+def bench_friendly_oldsave():
+    """4.3 row 120 (MC 27/11): a 4.2 career save (FROLD_BUILD, default c/REL42/SWOS: LAZIO, season 1 played by the 4.2 release exe, saved at
+    season 2's start) loaded on the exe under test (BENCH_BUILD = a 43 build): its next pre-season friendly = bench_friendly_career's
+    run (bx_frcar reads the match's teams and the exe's FR_TAB, no saved bench state): kick-off named:used 15:5, place 12 injured out."""
+    old = os.environ.get('FROLD_BUILD') or os.path.join(MAIN, 'c', 'REL42', 'SWOS')
+    if not os.path.isdir(old):
+        return True, f'SKIP: {old} missing'
+    keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_ONE', 'BENCH_LOADCAR')
+    keep = {k: os.environ.get(k) for k in keys}
+    os.environ.update(W8485_BUILD=ui_dir(old), W8485_WORLD='MONDO 2026-27', W8485_TEAM='EUROPA,ITALIA,SERIE A,LAZIO', W8485_WNUM='5',
+                      W8485_K='108+', W8485_NOSACK='1', W8485_ONE='1')
+    try:
+        ok, msg = world8485()
+        car = os.path.join(RUNS, w84_tag() + '_1', 'SWOS', 'W84A.CAR')
+        if not ok or not os.path.exists(car):
+            return False, f'4.2 season: {msg}'
+        for k in ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_ONE'):
+            if keep[k] is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = keep[k]
+        os.environ['BENCH_LOADCAR'] = car
+        return bench_friendly_career()
     finally:
         for k, v in keep.items():
             if v is None:

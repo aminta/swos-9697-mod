@@ -215,23 +215,23 @@ bx_look:                                ; (phase 2) [bx_lkres] = the current com
     jmp .out
 .car:
     mov ax, [GAMETYPE]
-    cmp ax, 3                           ; (4.3 row 107) a SEASON match of the World 2026-27 (the current world, WCUR) takes the real rule too
-    je .ses
-    cmp ax, 4
-    jne .out
+    sub ax, 3                           ; (4.3 row 107) a SEASON match of the World 2026-27 (the current world, WCUR) takes the real rule too
+    jz .ses
+    dec ax
+    jnz .out                            ; (4 = a career)
     cmp word [TRAIN], 0                 ; (4.0.6, Marco) a training game (TRAINING on the squad screen) keeps the game's
     jne .out                            ; 2 from 2 (PlayTrainingGame): no league bench in the dugout / squad lists
-    cmp byte [SLT + WORLD_BYTE_], BXWORLD_   ; the career's world (careerworld's save byte): the 2026-27 one only (the
-    jne .out                            ; 1996-97 base game and the historic worlds keep the game's rule, same titles)
-    jmp .gw
+    mov al, [SLT + WORLD_BYTE_]         ; the career's world (careerworld's save byte): the 2026-27 one only (the
+    jmp .gw                             ; 1996-97 base game and the historic worlds keep the game's rule, same titles)
 .ses:
 %if WCURV_
-    cmp byte [WCURV], BXWORLD_
-    jne .out
+    mov al, [WCURV]
 %else
     jmp .out
 %endif
 .gw:
+    cmp al, BXWORLD_
+    jne .out
 %if GPB_
     call GP_BDIV                        ; (4.2) a play-off of ours (gplay): the bench of its clubs' division (the lowest
     cmp eax, 0FFFFh                     ; if mixed) from bx_frtab, as a friendly club's - one entry per division, not one
@@ -318,30 +318,27 @@ bx_look:                                ; (phase 2) [bx_lkres] = the current com
     popad
     ret
 
-bx_info:                                ; (4.3 row 107) ShowLeagueInfo's first instruction (the competition info screen, look-only DIY league menu):
-    mov word [DLOOK], 1                 ; the original's own `mov diyLeagueLookOnly, 1`, then the real bench of the viewed competition (bx_look:
-    mov edx, DMIN                       ; its title = DIYNAME) as SOSTITUTI [used] DA [named] - the record's 3 from 5 otherwise
-    mov edi, DMAX
-    jmp bx_infot
-bx_infoc:                               ; the same for ShowCupInfo (the cups' info screen: its own variables)
-    mov word [CLOOK], 1
-    mov edx, CMIN
-    mov edi, CMAX
-    jmp bx_infot
-bx_infot3:                              ; ... and the tournaments' (UEFA CL / EL / Conference, ShowTournamentInfo)
-    mov word [TLOOK], 1
-    mov edx, TMIN
-    mov edi, TMAX
-bx_infot:
-    pushad
-    call bx_look
-    movzx eax, byte [bx_lkres]
-    test eax, eax
+bx_info:                                ; (4.3 row 107) CompetitionInfo's first instruction (`cmp diyCompetitionType, 2`: the competition info screen of a
+    pushad                              ; table's STAT, league / cup / tournament, dispatched on that type): the real bench of the viewed competition
+    mov bx, [DTYPE]                     ; (bx_look: its title = DIYNAME) written into the look-only menu's own variables, SOSTITUTI [used] DA [named]
+    call bx_look                        ; (the record's 3 from 5 otherwise); each type's pair = (min substitutes, the 'from' word right after it)
+    mov ax, [bx_lkres]
+    test al, al
     jz .o
-    movzx ecx, byte [bx_lkres + 1]
-    mov [edi], ax
+    movzx ecx, ah
+    movzx eax, al
+    mov edx, DMIN
+    test bx, bx
+    jz .w
+    mov edx, CMIN
+    cmp bx, 2
+    jne .w
+    mov edx, TMIN
+.w:
+    mov [edx + 2], ax
     mov [edx], cx
 .o:
+    cmp bx, 2                           ; the replaced instruction `cmp [type], 2`: its flags for the game's jz that follows (popad keeps them)
     popad
     ret
 
@@ -573,10 +570,12 @@ bx_frfind:                              ; al = a team file (countryNumber), ah =
 
 bx_xnamed:                              ; ax = team word -> eax = the players of its XTRA block (a career's CPU club;
 %if HASX_                               ; the ones the managed club bought are blanked there), else 0
-    cmp word [GAMETYPE], 4              ; (4.0.6) or a friendly / DIY club with a long bench (bx_frset's)
-    je .gt
-    cmp word [GAMETYPE], 3              ; (4.3 row 107) a SEASON match's club
-    je .gt
+    push eax                            ; (4.0.6) or a friendly / DIY club with a long bench (bx_frset's); (4.3 row 107) 3 / 4 = a SEASON match's / a career's club
+    mov ax, [GAMETYPE]
+    sub ax, 3
+    cmp ax, 1
+    pop eax
+    jbe .gt
     cmp word [GAMETYPE], 1
     ja .no
     cmp byte [bx_frkeep], 5
@@ -2716,20 +2715,20 @@ def patch(p, at, ns_at, lang='it'):
     import gplay                                    # (4.2) bx_look: a play-off of ours by its division (gp_bdiv)
     gpb = 'gp_bdiv' in gplay.LABELS and bool(tab)
     sym.update({'GPB_': (0, int(gpb)), 'GP_BDIV': (1, gplay.LABELS['gp_bdiv']) if gpb else (0, 0)})
-    d_ = p.le.obj_bytes(1)                          # (4.3 row 107) the competition info screens (look-only DIY menus): ShowLeagueInfo = mov
-    li = list(re.finditer(rb'\x66\xc7\x05(....)\x01\x00\x66\xc7\x05(....)\x00\x00\xc7\x05(....)(....)\xe9', d_, re.S))   # diyLeagueLookOnly, 1 /
-    ci = list(re.finditer(rb'\x66\xc7\x05(....)\x01\x00\x66\xc7\x05(....)\x00\x00\xc7\x05(....)(....)\xe8....\xc3', d_, re.S))   # ... jmp ShowMenu;
+    d_ = p.le.obj_bytes(1)                          # (4.3 row 107) the competition info screens (look-only DIY menus). Each type keeps its own pair of
+    li = list(re.finditer(rb'\x66\xc7\x05(....)\x01\x00\x66\xc7\x05(....)\x00\x00\xc7\x05(....)(....)\xe9', d_, re.S))   # variables (min substitutes,
+    ci = list(re.finditer(rb'\x66\xc7\x05(....)\x01\x00\x66\xc7\x05(....)\x00\x00\xc7\x05(....)(....)\xe8....\xc3', d_, re.S))   # the 'from' word at +2): the last
     mm = list(re.finditer(rb'\x66\xa1(....)\x66\xa3' + re.escape(struct.pack('<I', regs['D7'] - 28)) + rb'\x66\x0b\xc0\x74.\x66\x83\x05(....)\x01',
-                          d_, re.S))                # ShowCupInfo (the 2nd of the two `... call ShowMenu / retn`, the 1st = the tournament's) = the same with call
-    assert len(li) == 1 and len(ci) == 2, ('ShowLeagueInfo / ShowCupInfo', len(li), len(ci))   # (the Min/Max substitutes pairs: the last one before each site)
-    ti, ci = ci
+                          d_, re.S))                # `Change...Substitutes` (mov ax, [from] / ... / add [min], 1) before ShowLeagueInfo / ShowCupInfo /
+    assert len(li) == 1 and len(ci) == 2, ('ShowLeagueInfo / ShowCupInfo', len(li), len(ci))   # ShowTournamentInfo (the two `call ShowMenu / retn` ones, in address order)
     def mmv(site):
         x = max((x for x in mm if x.start() < site.start()), key=lambda x: x.start())
-        return p.target(1, x.start(2)), p.target(1, x.start(1))        # (diy...MinSubstitutes, the 'from' variable that follows it / the cup's own)
-    (lmin, lmax), (cmin, cmax), (tmin, tmax) = mmv(li[0]), mmv(ci), mmv(ti)
-    sym.update({'DLOOK': p.target(1, li[0].start(1)), 'DMIN': lmin, 'DMAX': lmax,
-                'CLOOK': p.target(1, ci.start(1)), 'CMIN': cmin, 'CMAX': cmax,
-                'TLOOK': p.target(1, ti.start(1)), 'TMIN': tmin, 'TMAX': tmax})
+        assert p.target(1, x.start(1))[1] == p.target(1, x.start(2))[1] + 2, 'min / from words'
+        return p.target(1, x.start(2))
+    ci_ = list(re.finditer(rb'\x66\x83\x3d(....)\x02\x74.\x66\xa1(....)\x66\x0b\xc0\x75.\xe8....\xc3\xe8....\xc3\xe8....\xc3', d_, re.S))
+    assert len(ci_) == 1, ('CompetitionInfo', len(ci_))
+    ci_ = ci_[0]
+    sym.update({'DMIN': mmv(li[0]), 'CMIN': mmv(ci[1]), 'TMIN': mmv(ci[0]), 'DTYPE': p.target(1, ci_.start(1))})
     pk = lambda x: re.escape(struct.pack('<I', x))           # ShowPlayMatchMenu: mov ax, [D6] / mov [squadChanges..], ax /
                                                              # mov eax, [A1] / mov [playMatchTeam1Ptr],
     pm = list(re.finditer(b'\x66\xa1' + pk(regs['D7'] - 4) + b'\x66\xa3....\xa1' + pk(regs['A0'] + 4) + b'\xa3(....)\xa1' + pk(regs['A0'] + 8) + b'\xa3(....)\x66\xa1'
@@ -2777,9 +2776,7 @@ def patch(p, at, ns_at, lang='it'):
     def call9(o, n, lbl, fixat):                     # an n-byte instruction with an address at o + fixat -> call + nops
         p.remove(1, o + fixat)
         go(o, lbl, n)
-    call9(li[0].start(), 9, 'bx_info', 3)           # (4.3 row 107) ShowLeagueInfo: mov word [diyLeagueLookOnly], 1 (66 C7 05 addr 01 00)
-    call9(ci.start(), 9, 'bx_infoc', 3)             # ShowCupInfo: mov word [diyCupLookOnly], 1
-    call9(ti.start(), 9, 'bx_infot3', 3)            # ShowTournamentInfo: mov word [diyTournamentLookOnly], 1
+    call9(ci_.start(), 8, 'bx_info', 3)             # (4.3 row 107) CompetitionInfo: cmp word [diyCompetitionType], 2 (66 83 3D addr 02)
     call9(s2['c5'], 8, 'bx_cmp_last', 3)            # cmp word [IDX], 5 (66 83 3D addr 05)
     call9(s2['c6'], 8, 'bx_cmp_last1', 3)
     call9(s2['d7e'], 8, 'bx_win_end', 3)            # cmp word [D7], 6 (66 83 3D addr 06)

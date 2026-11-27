@@ -12991,6 +12991,19 @@ def info107_explore():
     return True, 'see info107.txt'
 
 
+def row107_build(name):
+    """(4.3 row 107) the World 2026-27 test build of the info / SEASON scenarios when BENCH_BUILD is not set: the release data's packs
+    (rc_data), a scenario build (GPLAY_FORCE: not a release recipe - 43-int's market band is for the release dir); R107_BRANCH = a branch /
+    tag to build instead of this tree (the red twin: 43-int without row 107)."""
+    src = rc_data().rstrip('/')
+    if not os.path.isdir(src):
+        return None
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    br = os.environ.get('R107_BRANCH')
+    return build('row107_' + name + ('_' + br if br else ''), env={
+        'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'GPLAY_FORCE': '1'}, branch=br)
+
+
 def info_numbers(texts):
     """(subs used, named) of a competition info screen's texts: a league's 'SOSTITUTI | DA | - | X 2 | 5 | 15' (the two numbers after the
     'X n' play-each-team box) or a cup's 'SOSTITUTI | 5 | DA | 15'."""
@@ -13006,14 +13019,14 @@ def info_numbers(texts):
 @scenario
 def info_subs(base=False):
     """4.3 row 107 (1): the COMPETITION INFO screen (a table's STAT > INFO SU COMPETIZIONE) of a World 2026-27 career shows the real bench of
-    the competition, SOSTITUTI [used] DA [named]: ITALIA SERIE A 5 from 15 and ITALIA COPPA ITALIA 5 from 15 (the league's and the cup's
-    screens are two hooks: bx_info / bx_infoc), not the record's 3 from 5 (red twin = a build without bx_info: 3 / 5). base (INFO_BASE=1,
+    the competition, SOSTITUTI [used] DA [named]: ITALIA SERIE A 5 from 15, ITALIA COPPA ITALIA 5 from 15 and UEFA CHAMPIONS LEAGUE 5 from 12 (the league's, the cup's and the tournament's
+    screens: one hook, bx_info, on CompetitionInfo's dispatch), not the record's 3 from 5 (red twin = a build without bx_info: 3 / 5). base (INFO_BASE=1,
     or the scenario info_subs_9697): a 1996-97 career keeps the record's 3 from 5 (red twin of an exe that reads the table without its world gate).
     INFO_COMPS = 'COMP=used:named,...' to change the list; BENCH_BUILD = a World 2026-27 build."""
-    b = os.environ.get('BENCH_BUILD') or builds()['it']
+    b = os.environ.get('BENCH_BUILD') or row107_build('info') or builds()['it']
     b = ui_dir(b)
     base = base or bool(os.environ.get('INFO_BASE'))
-    spec = os.environ.get('INFO_COMPS') or ('ITALIA SERIE A=3:5' if base else 'ITALIA SERIE A=5:15,ITALIA COPPA ITALIA=5:15')
+    spec = os.environ.get('INFO_COMPS') or ('ITALIA SERIE A=3:5' if base else 'ITALIA SERIE A=5:15,ITALIA COPPA ITALIA=5:15,UEFA CHAMPIONS LEAGUE=5:12')
     comps = [(x.rsplit('=', 1)[0], tuple(int(v) for v in x.rsplit('=', 1)[1].split(':'))) for x in spec.split(',')]
     path = os.environ.get('INFO_PATH', 'EUROPA,ITALIA,SERIE A,INTER').split(',')
     errs, info = [], []
@@ -13068,7 +13081,7 @@ def bench_season(world=0, path=('STAGIONE', 'EUROPA', 'ITALIA', 'SERIE A'), want
     the 1996-97 world (SEASON_W=1, SEASON_WANT, default '5:3' = the game's rule: red twin, unchanged). BENCH_BUILD = a World 2026-27 build."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import lepatch
-    b = os.environ.get('BENCH_BUILD') or builds()['it']
+    b = os.environ.get('BENCH_BUILD') or row107_build('season') or builds()['it']
     b = ui_dir(b)
     world = int(os.environ.get('SEASON_W', world))
     want = os.environ.get('SEASON_WANT', want if world == 0 else '5:3')

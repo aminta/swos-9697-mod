@@ -218,7 +218,7 @@ def test_cal_rc_dir_windows():
     pack.json, the shipped data must equal what the suites ran on). Skipped when HT_TW_RC is unset."""
     d = os.environ.get('HT_TW_RC')
     if not d:
-        return 'skip: HT_TW_RC not set'
+        return True, 'SKIP: HT_TW_RC not set'
     data = json.load(open(os.path.join(MAIN, 'notes', 'data', 'transfer-windows-2627.json')))
     bad, n = [], 0
     for cc in sorted(os.listdir(d)):

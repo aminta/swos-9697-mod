@@ -12053,6 +12053,9 @@ def oppl_vars():
 KITS_CTX = []                               # (4.2 kits: bench_world's (kits block, g_spriteGraphicsPtr, want w27))
 
 
+BP_EXE = None                               # (bench_world's exe dir, for BENCH_PMT)
+
+
 def bench_play(s, gmax, top, bot, wants, errs, info, mark, sub=None, icons=None, squad=None, stad=None):
     """benchx scenarios: from a career menu to a match played for real (PARTITA on the career menu and the squad
     screen: a player-coach), the kick-off checks (gameMaxSubstitutes = 15, each in-match team's named players =
@@ -12178,6 +12181,12 @@ def bench_play(s, gmax, top, bot, wants, errs, info, mark, sub=None, icons=None,
     teams = [ingame_team(r, top), ingame_team(r, bot)]
     gm = struct.unpack('<HH', r.obj2(gmax - 2, 4))      # (phase 2) gameMinSubstitutes, gameMaxSubstitutes
     info.append(f'kick-off named:used {gm[1]}:{gm[0]}')
+    if os.environ.get('BENCH_PMT') and BP_EXE:        # (4.3 row 120 diag: the match's two team files' headers - bx_frone reads [0] country, [25] league)
+        fs_ = fr_sites(BP_EXE)
+        for k_ in (0, 1):
+            ptr_ = struct.unpack('<I', r.obj2(fs_['PMT1'] + 4 * k_, 4))[0]
+            hd_ = bytes(r.read(ptr_, 48)) if ptr_ else b''
+            info.append(f'PMT{k_ + 1} {ptr_:#x}: country {hd_[0] if hd_ else None} league {hd_[25] if hd_ else None} head {hd_[:34].hex()}')
     if KITS_CTX:                            # (4.2 kits, KITS_CHECK=1: the career's referee / keepers at the kick-off;
         for _ in range(12):                 #  under SWOS++ this pause comes before the match's sprites are loaded:
             k_ = kits_read(s, KITS_CTX[0])  # wait for kt_chain and the keeper loops after it, no key - the timer's
@@ -12433,6 +12442,8 @@ def bench_world():
     club = os.environ.get('BENCH_CLUB', 'CELLE VARAZZE')
     path = os.environ.get('BENCH_PATH', 'EUROPA,ITALIA,SERIE D GIRONE A,' + club).split(',')
     exe = os.path.join(b, 'ITALIAN.EXE')
+    global BP_EXE
+    BP_EXE = exe
     files = {}
     if os.environ.get('BENCH_SPP'):         # (4.0.6) under SWOS++ (SWOSTEST_UI=en, an English build): installed on the
         import swospp                       # copy's exe (the sites below are read from it, as SWOS++ leaves the file)
@@ -12674,7 +12685,7 @@ def bench_friendly_career_d():
 @scenario
 @spp_restore
 def bench_friendly_oldsave():
-    """4.3 row 120 (MC 27/11): a 4.2 career save (FROLD_BUILD, default c/REL42/SWOS: LAZIO, season 1 played by the 4.2 release exe, saved at
+    """4.3 row 120 (MC 27/11): a 4.2 career save (FROLD_BUILD, default c/REL42/SWOS: INTER (FROLD_CLUB), season 1 played by the 4.2 release exe, saved at
     season 2's start) loaded on the exe under test (BENCH_BUILD = a 43 build): its next pre-season friendly = bench_friendly_career's
     run (bx_frcar reads the match's teams and the exe's FR_TAB, no saved bench state): kick-off named:used 15:5, place 12 injured out."""
     old = os.environ.get('FROLD_BUILD') or os.path.join(MAIN, 'c', 'REL42', 'SWOS')
@@ -12682,7 +12693,7 @@ def bench_friendly_oldsave():
         return True, f'SKIP: {old} missing'
     keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_ONE', 'BENCH_LOADCAR')
     keep = {k: os.environ.get(k) for k in keys}
-    os.environ.update(W8485_BUILD=ui_dir(old), W8485_WORLD='MONDO 2026-27', W8485_TEAM='EUROPA,ITALIA,SERIE A,LAZIO', W8485_WNUM='5',
+    os.environ.update(W8485_BUILD=ui_dir(old), W8485_WORLD='MONDO 2026-27', W8485_TEAM='EUROPA,ITALIA,SERIE A,' + os.environ.get('FROLD_CLUB', 'INTER'), W8485_WNUM='5',
                       W8485_K='108+', W8485_NOSACK='1', W8485_ONE='1')
     try:
         ok, msg = world8485()
@@ -12695,7 +12706,13 @@ def bench_friendly_oldsave():
             else:
                 os.environ[k] = keep[k]
         os.environ['BENCH_LOADCAR'] = car
-        return bench_friendly_career()
+        club = os.environ.get('FROLD_CLUB', 'INTER')     # (a club the 4.2 season did not relegate: its league byte in the saved record is its CURRENT division's)
+        os.environ.update(FRBENCH_CLUB=club, FRBENCH_PATH='EUROPA,ITALIA,SERIE A,' + club, BENCH_PMT='1')
+        ok, msg = bench_friendly_career()
+        # (a loaded career's draw puts the human on the other dugout / skips the line-ups pages the base case's in-match UI checks
+        #  assume for a fresh career: the old-save claim is the kick-off bench + the club's CURRENT division in its record)
+        good = 'kick-off named:used 15:5' in msg and re.search(r'PMT1 0x[0-9a-f]+: country 102 league 0', msg) is not None
+        return good, ('kick-off bench only: ' if good else 'FAIL: ') + msg[:1200]
     finally:
         for k, v in keep.items():
             if v is None:

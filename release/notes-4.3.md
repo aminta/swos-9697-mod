@@ -4,6 +4,13 @@
 
      DECISIONS CHECKLIST (regia checks it before the rc; [x] = in the game and in notes + README, [~] = text written,
      the feature lands later)
+     [x] A' (Davide 27/11 via Regia, A'-ON; MC's ruling + Mercato's M quote): no CPU window / season-end driver in
+         4.3, so the CPU MARKET and AGEING rows are NOT shown (mkthook.ROWS False); every new World 2026-27 career
+         starts REALISTICO + AGEING NO (as SWOS++); a career saved with the market OFF stays off. Texts: the CPU
+         market's own claims (CPU buying / selling, ageing, big clubs stay big, loans) removed; the no-6+6 limit, the
+         windows and the ages kept. The removed texts are kept for the driver release in
+         internal/handoff/mercato-aprime-removed-texts.md. Harness mkt_rows_absent (+ _red), mkt_oldsave_win 4.3off.
+         The items below on the rows / ageing / big clubs / loans are superseded by this.
      [x] CPU MARKET / MERCATO CPU row: REALISTIC, CALM, OFF; OFF (DISATTIVATO / DESACTIVE / AUS) is the default
          (Davide 14/11, M-c 2666922)
      [x] careers started before 4.3 load without the market, no message (Davide 14/11)
@@ -77,106 +84,33 @@
 #### Database editor (EDIT CUSTOM TEAMS > DATABASE)
 edits the players of the real teams, 1996-97 or World 2026-27 (the main menu's world setting): names, value and skills as in EDIT CUSTOM TEAMS, and the role of an outfield player: FIRE on his face gives the next of RB LB D RW LW M A. A goalkeeper stays a goalkeeper and an outfield player never becomes one. A new role changes where the player plays when ROLES is on and how the computer uses him; value, skills and stars stay the same. Every team keeps at least 2 defenders (RB LB D), 2 midfielders (RW LW M) and 2 forwards (A) among its 16: a change that would leave fewer is refused with a message, and the player goes back to his line's first role. Team name, coach, kits, faces and shirt numbers stay as they are there; RESET TEAM brings the team back as the game has it, and DB in the top right corner shows you are editing the database. Leaving the editor with unsaved changes asks SAVE or ABORT: SAVE writes DBEDIT.EDT in one safe step (a damaged old file is kept as DBEDIT.BAD); when 2048 players are already changed the database is full and OK says so. EXPORT, IMPORT and MERGE, in the same menu, share the database as a NAME.EDT file in the game folder: EXPORT saves it under a name you choose, IMPORT replaces your changes with the file's (after a confirmation), MERGE adds the file's changes to yours (where both change the same player, the file's version wins; if the two together pass 2048 players nothing is merged and DATABASE FULL says so). A damaged or unknown file is refused with INVALID FILE and nothing changes; the names DBEDIT and CUSTOMS are reserved (the game's own files).
 
-#### The CPU transfer market (World 2026-27)
-The clubs run by the computer now buy, sell and release players during the season, the way real clubs do (the CPU
-market). It works in World 2026-27 careers.
+#### The transfer market in World 2026-27 careers
+Every new World 2026-27 career now starts with the transfer market of this version: your club has no limit of 6
+purchases and 6 sales, buys only in the real transfer windows, and players' ages show on screen (all below). It is on
+by itself; there is nothing to choose when you start a career. The computer's clubs still trade among themselves as
+in 4.2. Careers started before 4.3 keep playing as before, without it, with no message. Under SWOS++ it works the
+same way.
 
 #### Your own transfers: no limit of 6 purchases + 6 sales
-With the CPU market on, your club no longer has a limit of 6 purchases and 6 sales a season: the chairman's message
+In a World 2026-27 career your club no longer has a limit of 6 purchases and 6 sales a season: the chairman's message
 refusing more purchases or sales no longer comes, and offers for your players, and players offered to you, keep
-coming all season. Real football has no such count. Your squad still holds at most 30 players. With CPU MARKET OFF or
-GAMEPLAY ORIGINAL the original limit stays.
+coming all season. Real football has no such count. Your squad still holds at most 30 players. With GAMEPLAY ORIGINAL
+the original limit stays.
 
 #### Transfer windows
-With the CPU market on, you can buy players only while your country's transfer window is open: summer and winter, with
-the real 2026-27 dates. Outside it the chairman tells you the transfer window is closed. Offers for your players come
-only from clubs whose own window is open, so you can sell abroad while the buying club's window is open (FIFA rules:
-only the buying club's window counts). Youth signings are allowed in any week. The computer's clubs still trade among
-themselves as in 4.2; their own windows will come in a later version. The windows can be switched off in OPTIONS
-(TRANSFER WINDOWS = NO, shown with the CPU market on). With CPU MARKET OFF or GAMEPLAY ORIGINAL there are no windows,
-as in the original game.
-
-#### A new row when you start a career: CPU MARKET
-When you start a new career, the screen with your name and START CAREER AS has a new row, **CPU MARKET**, with three
-choices:
-- **OFF** (the default): no CPU market, the computer's clubs keep their squads as in earlier versions.
-- **REALISTIC**: the computer's clubs trade as busily as real clubs do.
-- **CALM**: fewer moves, squads stay closer to the ones you know.
-
-Press FIRE on the value to go to the next one. The choice is saved with the career and cannot be changed later.
-Careers started before 4.3 keep playing without the CPU market. In the other languages the row reads MERCATO CPU
-(Italian, French) and CPU-TRANSFERMARKT (German); OFF reads DISATTIVATO, DESACTIVE and AUS.
-
-#### With SWOS++
-SWOS++ uses its own menus, so the CPU MARKET row is not shown there. The market still runs, always on REALISTIC.
-
-#### A second new row: AGEING
-The same screen has a second new row, **AGEING**, with **NO** (the default) and **YES**. It is chosen when you start
-the career and cannot be changed later, and it counts for every club, yours too. With NO nobody gets older, retires
-or comes up from a youth team: every player keeps his age, his level and his value. In the other languages the row reads
-INVECCHIAMENTO (SI / NO), VIEILLISSEMENT (OUI / NON) and ALTERN (JA / NEIN).
-
-#### Players who age
-A player who ages keeps his strengths; his ratings move by the game's own steps.
-
-#### Older players, retirements and youngsters
-With AGEING on YES, at the end of every season:
-- every player gets older, yours too: they improve until about 25, then slowly decline, faster after 30 (goalkeepers
-  two years later);
-- nobody retires before 33; from 33 the chance grows every season (1 in 10 at 33, 4 in 10 at 35) and everybody has
-  stopped by 38 (goalkeepers two years later); one of your players waits while your squad would drop below its
-  minimum;
-- every computer club brings 1 to 3 youngsters aged 17 to 19 up from its youth team: they start well below the first
-  team and grow over the seasons, and a big club's youth team brings better ones;
-- some players outside a computer club's best eleven leave on a free when their contract ends (about 1 in 8 a season
-  on REALISTIC, 1 in 20 on CALM), and other clubs can sign them.
-
-#### Every country ends its season on its own date
-With AGEING on YES, the clubs of each country do their end of season (older players, retirements, youngsters,
-contracts that end) when that country's league ends: in May for most of Europe, in December for the leagues that
-follow the calendar year (Brazil, Argentina, the Nordic countries, Japan and others). Every player still gets
-exactly one year older each season, also a player who moves to a country whose season has already ended, or not
-ended yet. Free agents, and clubs that play no league, do theirs at the end of your own season. The level of the
-youngsters a youth team brings up is set against the world as it stands at the end of your season; a country whose
-league ends at another time uses the world as it stood at the end of your last season.
-
-#### The big clubs stay big
-With AGEING on YES, over a long career the big clubs keep their place: their youth teams bring through players that
-match the club, so a top club stays among the best of its league season after season. A big club can have a bad
-spell, and very rarely one drops into the second division, but it comes straight back up. Only in Brazil and
-Argentina, as in real life, can a big club be relegated now and then (think of Palmeiras, Corinthians or River
-Plate).
-
-A club's starting money comes half from its real income and half from the value of its squad. The income is
-taken from the clubs' 2024-25 accounts in England, Spain, France, Brazil (its 2024) and Italy, without the money
-from selling players. The squad half keeps a club whose owners spend more than it earns, such as Como, from being
-left poor. Everywhere else a club's money comes from its squad, as before.
-
-With AGEING on NO nobody gets older and no youngsters come up, so a big club can only lose players, never renew
-them. Over a long career the big clubs slowly lose a little of their edge: after 20 seasons the top four of a
-league are about 6% less far ahead of the rest than at the start, and now and then one can drop a division.
-
-Loans between computer clubs (in preparation) change this a little: with loans on, mid-table clubs get stronger,
-because they borrow good players the big clubs do not use; the big clubs' own teams are unchanged.
-The computer's clubs follow FIFA's loan rules (Regulations on the Status and Transfer of Players, article 10): a
-club can have at most 6 players out on loan and 6 in at any time, and at most 3 players on loan from one club to the
-same other club, at any age. A player is outside the 6 and 6 only if he is 21 or younger by the end of his club's
-season and club-trained, which the game takes as 3 seasons at that club in your career (players already there when
-the career starts count from its start; seasons before a loan are not counted).
+In a World 2026-27 career you can buy players only while your country's transfer window is open: summer and winter,
+with the real 2026-27 dates. Outside it the chairman tells you the transfer window is closed. Offers for your players
+come only from clubs whose own window is open, so you can sell abroad while the buying club's window is open (FIFA
+rules: only the buying club's window counts). Youth signings are allowed in any week. The computer's clubs still trade
+among themselves as in 4.2. The windows can be switched off in OPTIONS (TRANSFER WINDOWS = NO). With GAMEPLAY ORIGINAL
+there are no windows, as in the original game.
 
 #### A computer club's squad on screen
-A computer club's squad screen shows its 16 best players by role, always with two goalkeepers, the first one in goal;
-the others stay in the club and can come into the 16 later. A player keeps his place in the list while he stays; a
-new one takes the place, and the shirt number, of the player he replaces. A new player in a place that was empty
-takes number 1 if he is a goalkeeper and 1 is free, otherwise the first free number from 12 up. A computer club
-always shows 16 players, two of them goalkeepers, with youth players filling any gaps: if retirements or sales leave
-it short, youngsters come up from its youth team at the season end; during the season the club signs a free player
-or, if none fits, brings up a youngster. A computer club also never sells an outfield player when that would leave it
-with fewer than 14.
-
-Players the market creates (youngsters and the players a club signs to fill its squad) get a name made of a first
-name and a surname of real players of their country, and a face to match. Within one club no two players ever have
-the same full name; now and then such a name can be the same as a famous player's at another club.
+In a World 2026-27 career a computer club's squad screen shows its 16 best players by role, always with two
+goalkeepers, the first one in goal; the others stay in the club and can come into the 16 later, for example when you
+buy one of its players. A player keeps his place in the list while he stays; a new one, such as a player you sell to
+that club, takes the place, and the shirt number, of the player he replaces. A new player in a place that was empty
+takes number 1 if he is a goalkeeper and 1 is free, otherwise the first free number from 12 up.
 
 #### Friendlies and the bench (reported by Enzo De Luca)
 the pre-season friendlies of a career in the World 2026-27 now use the bench of the two clubs' leagues, as the friendlies of the main menu do; an injured or suspended reserve no longer stops PLAY MATCH, he is just left out of the match. Friendlies between Serie D clubs use the Serie D bench of 9 (they played with 5 before).
@@ -188,11 +122,10 @@ SPIELERSPALTE) switches the right-hand column of your squad, of the squad screen
 between **VALUE** and **AGE** (VALORE / ETA', VALEUR / AGE, WERT / ALTER). You can also switch it right on your
 squad screen or on the screen before a match: press FIRE on your team's name at the top (with the joystick or pad, go
 up from the first player; before a match, up to the kits button and then right). It is the same setting as the row in
-OPTIONS. The choice is saved with the career; a new career starts with the one set in OPTIONS. With AGEING on NO every player shows the age he had at the
-start of the career, season after season, and his value does not change with the years either. Ages are shown in
-World 2026-27 careers with the CPU market on, never for players whose birth year is not known or that the
-game itself makes up. The age is kept in a spare
-byte of each player's record, so saves do not grow.
+OPTIONS. The choice is saved with the career; a new career starts with the one set in OPTIONS. A player's age is the
+one he reaches in 2026, the career's first year, and it stays the same season after season. Ages are shown in World
+2026-27 careers started with 4.3, never for players whose birth year is not known or that the game itself makes up.
+The age is kept in a spare byte of each player's record, so saves do not grow.
 
 #### Player strength in EDIT CUSTOM TEAMS (idea of Gianfranco)
 every player now shows his value as the game's own stars (the ones on the squad screens of friendlies and cups, half a star to five). RIGHT on a player's name lights his stars: UP / DOWN raise or lower him by half a star, and his seven skills follow together, so he really plays better or worse, not just costs more. FIRE on the lit stars opens a panel with the seven skills one by one (UP / DOWN choose a skill, LEFT / RIGHT set it from 0 to 7, his key skills in yellow stay key skills); the value is always the sum of the skills, as in the original game. A goalkeeper has seven skills of his own instead (distribution, kicking, high balls, one on one, handling, diving, reflexes): his panel opens on his value, DOWN reaches his skills. The first time you change one, all seven start from his value, so he plays the same until you move them; his value stays as you set it, and once he has skills UP / DOWN on his stars move all seven by one. They count with GAMEPLAY > KEEPERS: BY SKILLS; with BY PRICE (the default) his saves follow his value, as in the original game (his kicking and passing follow his skills either way, as they always did). ENTER keeps the change, ESC undoes it. The edits are saved with the team as usual (CUSTOMS.EDT, same file format). A custom team can also be picked in a career, so an edited team is stronger there too.
@@ -252,22 +185,21 @@ When a club has more players than fit on the squad screen, a yellow "+N" (for ex
 Real 2026-27 transfer window dates for every country (Kosovo's summer window provisional).
 
 ### Good to know
-- A career save now writes a second file next to the .CAR with the same name and the extension .MKT: it holds the
-  CPU market. Keep the two files together when you copy a save.
-- If the .MKT of a career with the CPU market is missing or does not belong to that save (for example a .CAR copied
-  without it), the career still loads: a message says the CPU market data are missing, the CPU clubs keep their
-  squads as they are, and the market starts again by itself at the end of the season.
-- Saving or loading a World 2026-27 career with the CPU market takes a few seconds more on a real PC or a MiSTer: a
+- A World 2026-27 career save now writes a second file next to the .CAR with the same name and the extension .MKT: it
+  holds the transfer market's data. Keep the two files together when you copy a save.
+- If the .MKT of a career is missing or does not belong to that save (for example a .CAR copied without it), the
+  career still loads: a message says the CPU market data are missing, the computer's clubs keep their squads as they
+  are, and the market starts again by itself at the end of the season.
+- Saving or loading a World 2026-27 career started with 4.3 takes a few seconds more on a real PC or a MiSTer: a
   line at the bottom of the screen says PLEASE WAIT: SAVING or PLEASE WAIT: LOADING meanwhile (ATTENDERE in Italian,
   PATIENTEZ in French, BITTE WARTEN in German).
-- Starting a new World 2026-27 career with the CPU market on takes a few seconds too: the line says PLEASE WAIT:
+- Starting a new World 2026-27 career takes a few seconds too: the line says PLEASE WAIT:
   PREPARING MARKET (ATTENDERE: PREPARAZIONE MERCATO, PATIENTEZ: PREPARATION MERCATO, BITTE WARTEN: MARKT WIRD
   VORBEREITET).
-- The CPU transfer market needs at least 16 MB of memory (the DOSBox and MiSTer default). With less, the game runs
-  with the market off, with no message; it starts by itself at a season end on a machine with enough memory.
-- When you take a job at another club, the club you leave keeps the players you had (the ones you sold are gone),
-  and from then on the computer's market runs it like any other club. A job at a club outside the World 2026-27
-  clubs keeps the market going for everybody else. A B team is a normal computer club for the market in 4.3.
+- The transfer market needs at least 16 MB of memory (the DOSBox and MiSTer default). With less, the game runs
+  with the market off (no windows, the limit of 6 + 6 as before), with no message; it starts by itself at a season
+  end on a machine with enough memory.
+- When you take a job at another club, the club you leave keeps the players you had (the ones you sold are gone).
 
 #### Names with a real joystick
 in 4.2 the stick's directions did nothing while typing a name with a real joystick or pad (MiSTer z486 / ao486, DOSBox with a joystick): only FIRE worked. Now UP / DOWN / LEFT / RIGHT work there too, as on the keyboard arrows.
@@ -282,114 +214,35 @@ in 4.2 the stick's directions did nothing while typing a name with a real joysti
 #### Editor del database (MODIFICA SQUADRE > DATABASE)
 modifica i giocatori delle squadre vere, 1996-97 o Mondo 2026-27 (l'impostazione del mondo nel menu principale): nomi, valore e abilità come in MODIFICA SQUADRE, e il ruolo di un giocatore di movimento: FUOCO sulla sua faccia dà il successivo tra TD TS D AD AS C A. Un portiere resta portiere e un giocatore di movimento non diventa mai portiere. Il nuovo ruolo cambia dove il giocatore gioca con RUOLI acceso e come lo usa il computer; valore, abilità e stelle restano gli stessi. Ogni squadra tiene almeno 2 difensori (TD TS D), 2 centrocampisti (AD AS C) e 2 attaccanti (A) tra i suoi 16: un cambio che ne lascerebbe meno viene rifiutato con un messaggio e il giocatore torna al primo ruolo del suo reparto. Nome della squadra, allenatore, divise, facce e numeri di maglia lì restano come sono; RIPRISTINA riporta la squadra com'è nel gioco, e DB in alto a destra ricorda che stai modificando il database. Uscendo dall'editor con modifiche non salvate il gioco chiede SALVA o ABBANDONA: SALVA scrive DBEDIT.EDT in un solo passo sicuro (un vecchio file danneggiato resta come DBEDIT.BAD); con 2048 giocatori già modificati il database è pieno e OK lo dice. ESPORTA, IMPORTA e UNISCI, nello stesso menu, condividono il database come file NOME.EDT nella cartella del gioco: ESPORTA lo salva con un nome a tua scelta, IMPORTA sostituisce le tue modifiche con quelle del file (dopo una conferma), UNISCI aggiunge le modifiche del file alle tue (se entrambi cambiano lo stesso giocatore vince la versione del file; se insieme superano 2048 giocatori non si unisce nulla e DATABASE PIENO lo dice). Un file danneggiato o sconosciuto viene rifiutato con FILE NON VALIDO e non cambia nulla; i nomi DBEDIT e CUSTOMS sono riservati (i file del gioco).
 
-#### Il mercato delle squadre del computer (Mondo 2026-27)
-Le squadre guidate dal computer ora comprano, vendono e svincolano giocatori durante la stagione, come le squadre
-vere (il mercato CPU). Funziona nelle carriere del Mondo 2026-27.
+#### Il mercato nelle carriere del Mondo 2026-27
+Ogni nuova carriera del Mondo 2026-27 ora parte con il mercato di questa versione: la tua squadra non ha il limite di 6
+acquisti e 6 cessioni, compra solo nelle finestre di mercato reali, e l'età dei giocatori si vede sullo schermo (tutto
+qui sotto). È attivo da solo; quando inizi una carriera non c'è niente da scegliere. Le squadre del computer
+continuano a scambiarsi giocatori come nella 4.2. Le carriere iniziate prima della 4.3 continuano come prima, senza,
+e senza messaggi. Con SWOS++ funziona allo stesso modo.
 
 #### I tuoi trasferimenti: nessun limite di 6 acquisti + 6 cessioni
-Con il mercato CPU attivo la tua squadra non ha più il limite di 6 acquisti e 6 cessioni a stagione: il messaggio
-del presidente che rifiuta altri acquisti o cessioni non arriva più, e le offerte per i tuoi giocatori, e i
+In una carriera del Mondo 2026-27 la tua squadra non ha più il limite di 6 acquisti e 6 cessioni a stagione: il
+messaggio del presidente che rifiuta altri acquisti o cessioni non arriva più, e le offerte per i tuoi giocatori, e i
 giocatori proposti a te, continuano ad arrivare per tutta la stagione. Nel calcio vero questo limite non esiste. La
-tua rosa resta di massimo 30 giocatori. Con MERCATO CPU DISATTIVATO o GAMEPLAY ORIGINALE il limite resta quello
-originale.
+tua rosa resta di massimo 30 giocatori. Con GAMEPLAY ORIGINALE il limite resta quello originale.
 
 #### Finestre di mercato
-Con il mercato CPU attivo puoi comprare giocatori solo quando è aperta la finestra di mercato del tuo paese: estiva e
-invernale, con le date reali 2026-27. Fuori dalla finestra il presidente ti dice che la finestra di mercato è chiusa.
-Le offerte per i tuoi giocatori arrivano solo da club con la loro finestra aperta, quindi puoi vendere all'estero
-mentre la finestra del club acquirente è aperta (regole FIFA: conta solo la finestra di chi compra). I ragazzi del
-settore giovanile si possono tesserare in qualsiasi settimana. I club del computer continuano a scambiarsi giocatori
-come nella 4.2; le loro finestre arriveranno in una versione successiva. Le finestre si possono disattivare in OPZIONI
-(FINESTRE MERCATO = NO, visibile con il mercato CPU attivo). Con MERCATO CPU DISATTIVATO o GAMEPLAY ORIGINALE non ci
-sono finestre, come nel gioco originale.
-
-#### Una riga nuova quando inizi una carriera: MERCATO CPU
-Quando inizi una nuova carriera, la schermata con il tuo nome e INIZIA CARRIERA COME ha una riga nuova, **MERCATO
-CPU**, con tre scelte:
-- **DISATTIVATO** (quella di partenza): niente mercato CPU, le squadre del computer tengono le loro rose come nelle
-  versioni precedenti.
-- **REALISTICO**: le squadre del computer trattano tanto quanto le squadre vere.
-- **TRANQUILLO**: meno trasferimenti, le rose restano più vicine a quelle che conosci.
-
-Premi FIRE sul valore per passare al successivo. La scelta resta salvata con la carriera e non si cambia più. Le
-carriere iniziate prima della 4.3 continuano senza il mercato CPU. Nelle altre lingue la riga si chiama CPU MARKET
-(inglese), MERCATO CPU (francese) e CPU-TRANSFERMARKT (tedesco); DISATTIVATO diventa OFF, DESACTIVE e AUS.
-
-#### Con SWOS++
-SWOS++ usa menu suoi, quindi lì la riga MERCATO CPU non c'è. Il mercato funziona lo stesso, sempre su REALISTICO.
-
-#### Una seconda riga nuova: INVECCHIAMENTO
-La stessa schermata ha una seconda riga nuova, **INVECCHIAMENTO**, con **NO** (quella di partenza) e **SI**. Si
-sceglie quando inizi la carriera e non si cambia più, e vale per tutte le squadre, anche la tua. Con NO nessuno
-invecchia, si ritira o arriva dal settore giovanile: ogni giocatore resta con la sua età, il suo livello e il suo valore. Nelle
-altre lingue la riga si chiama AGEING (YES / NO), VIEILLISSEMENT (OUI / NON) e ALTERN (JA / NEIN).
-
-#### I giocatori che invecchiano
-Un giocatore che invecchia conserva i suoi punti di forza; i suoi valori cambiano a passi, come fa il gioco.
-
-#### Giocatori che invecchiano, ritiri e giovani
-Con INVECCHIAMENTO su SI, alla fine di ogni stagione:
-- tutti i giocatori invecchiano, anche i tuoi: migliorano fino a circa 25 anni, poi calano piano, più in fretta dopo
-  i 30 (i portieri due anni più tardi);
-- nessuno si ritira prima dei 33 anni; dai 33 la probabilità cresce ogni stagione (1 su 10 a 33 anni, 4 su 10 a 35)
-  e a 38 hanno smesso tutti (i portieri due anni più tardi); uno dei tuoi aspetta se la tua rosa scenderebbe sotto
-  il minimo;
-- ogni squadra del computer promuove dal settore giovanile da 1 a 3 ragazzi di 17-19 anni: partono molto sotto la
-  prima squadra e crescono con le stagioni, e il vivaio di una grande sforna ragazzi migliori;
-- alcuni giocatori fuori dai migliori undici di una squadra del computer se ne vanno a parametro zero a fine
-  contratto (circa 1 su 8 a stagione con REALISTICO, 1 su 20 con TRANQUILLO) e le altre squadre possono ingaggiarli.
-
-#### Ogni paese chiude la stagione nella sua data
-Con INVECCHIAMENTO su SI, le squadre di ogni paese fanno la loro fine stagione (giocatori più vecchi, ritiri,
-giovani, contratti che scadono) quando finisce il campionato di quel paese: a maggio per quasi tutta l'Europa, a
-dicembre per i campionati che seguono l'anno solare (Brasile, Argentina, paesi nordici, Giappone e altri). Ogni
-giocatore invecchia comunque esattamente di un anno a stagione, anche se passa a un paese che ha già chiuso la
-stagione o non l'ha ancora chiusa. Gli svincolati e le squadre senza campionato la fanno alla fine della tua
-stagione. Il livello dei ragazzi che un vivaio promuove si misura sul mondo com'è alla fine della tua stagione; un
-paese il cui campionato finisce in un altro momento usa il mondo com'era alla fine della tua ultima stagione.
-
-#### Le grandi squadre restano grandi
-Con INVECCHIAMENTO su SI, in una carriera lunga le grandi squadre tengono il loro posto: i loro settori giovanili
-sfornano giocatori all'altezza del club, quindi una squadra di vertice resta tra le migliori del suo campionato
-stagione dopo stagione. Una grande può avere un periodo nero e, molto di rado, finire in serie B, ma risale subito.
-Solo in Brasile e in Argentina, come nella realtà, una grande può retrocedere ogni tanto (pensate al Palmeiras, al
-Corinthians o al River Plate).
-
-I soldi di partenza di una squadra vengono per metà dai suoi ricavi veri e per metà dal valore della sua rosa. I
-ricavi sono quelli dei bilanci 2024-25 dei club di Inghilterra, Spagna, Francia, Brasile (il suo 2024) e Italia,
-senza i soldi delle cessioni di giocatori. La metà legata alla rosa evita che una squadra i cui proprietari
-spendono più di quanto incassa, come il Como, resti povera. Altrove i soldi di una squadra vengono dalla sua rosa,
-come prima.
-
-Con INVECCHIAMENTO su NO nessuno invecchia e non arrivano giovani, quindi una grande può solo perdere giocatori,
-mai rinnovarli. In una carriera lunga le grandi perdono piano un po' del loro vantaggio: dopo 20 stagioni le prime
-quattro di un campionato sono circa il 6% meno avanti rispetto alle altre che all'inizio, e ogni tanto una può
-scendere di categoria.
-
-I prestiti tra squadre del computer (in preparazione) cambiano un po' le cose: con i prestiti attivi, le squadre di
-metà classifica diventano più forti, perché prendono in prestito buoni giocatori che le grandi non usano; le squadre
-delle grandi restano come sono.
-Le squadre del computer seguono le regole FIFA sui prestiti (Regolamento sullo status e i trasferimenti dei
-calciatori, articolo 10): una squadra può avere al massimo 6 giocatori in prestito ad altre e 6 in prestito da altre
-in ogni momento, e al massimo 3 giocatori in prestito da una squadra alla stessa altra squadra, a qualsiasi età. Un
-giocatore resta fuori dai 6 e 6 solo se ha 21 anni o meno alla fine della stagione della sua squadra ed è cresciuto
-nel club, che il gioco conta come 3 stagioni in quella squadra nella tua carriera (chi c'è già all'inizio della
-carriera conta da lì; le stagioni prima di un prestito non contano).
+In una carriera del Mondo 2026-27 puoi comprare giocatori solo quando è aperta la finestra di mercato del tuo paese:
+estiva e invernale, con le date reali 2026-27. Fuori dalla finestra il presidente ti dice che la finestra di mercato è
+chiusa. Le offerte per i tuoi giocatori arrivano solo da club con la loro finestra aperta, quindi puoi vendere
+all'estero mentre la finestra del club acquirente è aperta (regole FIFA: conta solo la finestra di chi compra). I
+ragazzi del settore giovanile si possono tesserare in qualsiasi settimana. Le squadre del computer continuano a
+scambiarsi giocatori come nella 4.2. Le finestre si possono disattivare in OPZIONI (FINESTRE MERCATO = NO). Con
+GAMEPLAY ORIGINALE non ci sono finestre, come nel gioco originale.
 
 #### La rosa di una squadra del computer sullo schermo
-La schermata della rosa di una squadra del computer mostra i suoi 16 migliori giocatori per ruolo, sempre con due
-portieri, il primo in porta; gli altri restano nella squadra e possono entrare nei 16 più avanti. Un giocatore tiene
-il suo posto nell'elenco finché resta; uno nuovo prende il posto, e il numero di maglia, di quello che sostituisce. Un
-giocatore nuovo in un posto che era vuoto prende il numero 1 se è un portiere e l'1 è libero, altrimenti il primo
-numero libero dal 12 in su. Una squadra del computer mostra sempre 16 giocatori, due dei quali portieri, e i buchi li
-riempiono i giovani: se ritiri o cessioni la lasciano corta, a fine stagione salgono ragazzi dal suo settore giovanile;
-durante la stagione la squadra prende uno svincolato o, se nessuno va bene, fa salire un ragazzo. Una squadra del
-computer inoltre non vende mai un giocatore di movimento se così ne resterebbe con meno di 14.
-
-I giocatori creati dal mercato (i ragazzi e quelli che una squadra prende per completare la rosa) ricevono un nome
-fatto di un nome e un cognome di giocatori veri del loro paese, e un aspetto adatto. Nella stessa squadra non ci sono
-mai due giocatori con lo stesso nome completo; ogni tanto un nome così può coincidere con quello di un giocatore
-famoso di un'altra squadra.
+In una carriera del Mondo 2026-27 la schermata della rosa di una squadra del computer mostra i suoi 16 migliori
+giocatori per ruolo, sempre con due portieri, il primo in porta; gli altri restano nella squadra e possono entrare nei
+16 più avanti, per esempio quando compri uno dei suoi giocatori. Un giocatore tiene il suo posto nell'elenco finché
+resta; uno nuovo, come un giocatore che vendi a quella squadra, prende il posto, e il numero di maglia, di quello che
+sostituisce. Un giocatore nuovo in un posto che era vuoto prende il numero 1 se è un portiere e l'1 è libero,
+altrimenti il primo numero libero dal 12 in su.
 
 #### L'età dei giocatori sullo schermo
 Negli elenchi del mercato, nelle rose delle altre squadre e nelle schermate delle offerte, l'età di un giocatore ora
@@ -399,11 +252,11 @@ dell'elenco della tattica tra **VALORE** ed **ETA'** (VALUE / AGE, VALEUR / AGE,
 direttamente dalla schermata della tua rosa o da quella prima di una partita: premi FIRE sul nome della tua squadra in
 alto (con joystick o pad, sali dal primo giocatore; prima di una partita, sali fino al pulsante delle maglie e poi vai a
 destra). È la stessa impostazione della riga in OPZIONI. La scelta si salva con la carriera; una carriera nuova parte
-con quella impostata in OPZIONI. Con
-INVECCHIAMENTO su NO ogni giocatore mostra l'età che aveva all'inizio della carriera, stagione dopo stagione, e
-nemmeno il suo valore cambia con gli anni. Le età si vedono nelle carriere del Mondo 2026-27 con il mercato CPU
-acceso, mai per i giocatori di cui non si conosce l'anno di nascita o inventati dal gioco stesso. L'età sta in un byte libero della scheda di ogni giocatore,
-quindi i salvataggi non crescono.
+con quella impostata in OPZIONI. L'età di un
+giocatore è quella che compie nel 2026, il primo anno della carriera, e resta la stessa stagione dopo stagione. Le età
+si vedono nelle carriere del Mondo 2026-27 iniziate con la 4.3, mai per i giocatori di cui non si conosce l'anno di
+nascita o inventati dal gioco stesso. L'età sta in un byte libero della scheda di ogni giocatore, quindi i salvataggi
+non crescono.
 
 #### Forza dei giocatori in MODIFICA SQUADRE (idea di Gianfranco)
 ogni giocatore mostra ora il suo valore con le stelle del gioco (quelle delle schermate della rosa in amichevoli e coppe, da mezza stella a cinque). DESTRA sul nome di un giocatore accende le sue stelle: SU / GIÙ lo alzano o abbassano di mezza stella e le sue sette abilità cambiano insieme, quindi gioca davvero meglio o peggio, non costa solo di più. FUOCO sulle stelle accese apre un pannello con le sette abilità una per una (SU / GIÙ scelgono l'abilità, SINISTRA / DESTRA la portano da 0 a 7, le abilità chiave in giallo restano tali); il valore è sempre la somma delle abilità, come nel gioco originale. Un portiere ha invece sette abilità sue (rilancio, rinvio, uscite alte, uno contro uno, presa, tuffo, riflessi): il suo pannello si apre sul valore, GIÙ porta alle abilità. La prima volta che ne cambi una, tutte e sette partono dal suo valore, quindi gioca uguale finché non le sposti; il valore resta quello che hai impostato e, quando ha le sue abilità, SU / GIÙ sulle stelle le spostano tutte e sette di uno. Contano con GAMEPLAY > PORTIERI: DA ABILITA; con DA PREZZO (il valore di partenza) le sue parate dipendono dal valore, come nel gioco originale (rinvii e passaggi seguono le abilità in entrambi i casi, come sempre). INVIO conferma, ESC annulla. Le modifiche si salvano con la squadra come sempre (CUSTOMS.EDT, stesso formato del file). Una squadra personalizzata si può scegliere anche in carriera, quindi una squadra modificata è più forte anche lì.
@@ -463,24 +316,22 @@ Quando una squadra ha più giocatori di quanti ne entrino nello schermo della ro
 Date reali delle finestre di mercato 2026-27 per ogni paese (la finestra estiva del Kosovo è provvisoria).
 
 ### Da sapere
-- Il salvataggio di una carriera ora scrive accanto al .CAR un secondo file con lo stesso nome e l'estensione .MKT:
-  contiene il mercato CPU. Quando copi un salvataggio, tieni insieme i due file.
-- Se il .MKT di una carriera con il mercato CPU manca o non è di quel salvataggio (per esempio un .CAR copiato
-  senza), la carriera si carica lo stesso: un messaggio avvisa che mancano i dati del mercato CPU, le squadre del
-  computer restano come sono e il mercato riparte da solo a fine stagione.
-- Salvare o caricare una carriera del Mondo 2026-27 con il mercato CPU richiede qualche secondo in più su un PC vero
+- Il salvataggio di una carriera del Mondo 2026-27 ora scrive accanto al .CAR un secondo file con lo stesso nome e
+  l'estensione .MKT: contiene i dati del mercato. Quando copi un salvataggio, tieni insieme i due file.
+- Se il .MKT di una carriera manca o non è di quel salvataggio (per esempio un .CAR copiato senza), la carriera si
+  carica lo stesso: un messaggio avvisa che mancano i dati del mercato CPU, le squadre del computer restano come sono
+  e il mercato riparte da solo a fine stagione.
+- Salvare o caricare una carriera del Mondo 2026-27 iniziata con la 4.3 richiede qualche secondo in più su un PC vero
   o sul MiSTer: intanto una riga in fondo allo schermo dice ATTENDERE: SALVATAGGIO o ATTENDERE: CARICAMENTO (PLEASE
   WAIT in inglese, PATIENTEZ in francese, BITTE WARTEN in tedesco).
-- Anche iniziare una nuova carriera del Mondo 2026-27 con il mercato CPU attivo richiede qualche secondo: la riga
+- Anche iniziare una nuova carriera del Mondo 2026-27 richiede qualche secondo: la riga
   dice ATTENDERE: PREPARAZIONE MERCATO (PLEASE WAIT: PREPARING MARKET, PATIENTEZ: PREPARATION MERCATO, BITTE WARTEN:
   MARKT WIRD VORBEREITET).
-- Il mercato CPU ha bisogno di almeno 16 MB di memoria (quella predefinita di DOSBox e del MiSTer). Con meno, il
-  gioco va con il mercato spento, senza messaggi; il mercato parte da solo a una fine stagione su una macchina con
-  abbastanza memoria.
+- Il mercato ha bisogno di almeno 16 MB di memoria (quella predefinita di DOSBox e del MiSTer). Con meno, il gioco va
+  con il mercato spento (niente finestre, il limite di 6 + 6 come prima), senza messaggi; il mercato parte da solo a
+  una fine stagione su una macchina con abbastanza memoria.
 - Quando accetti un'offerta di un'altra squadra, quella che lasci tiene i giocatori che avevi (quelli che hai venduto
-  non ci sono più), e da lì in poi il mercato del computer la gestisce come tutte le altre. Se vai in una squadra
-  fuori dal Mondo 2026-27 il mercato continua per tutte le altre. Una squadra B, nella 4.3, per il mercato è una
-  squadra del computer come le altre.
+  non ci sono più).
 
 #### Nomi con un joystick vero
 nella 4.2 le direzioni dello stick non facevano nulla mentre si scriveva un nome con un joystick o un pad vero (MiSTer z486 / ao486, DOSBox con un joystick): funzionava solo FUOCO. Ora SU / GIÙ / SINISTRA / DESTRA funzionano anche lì, come le frecce della tastiera.

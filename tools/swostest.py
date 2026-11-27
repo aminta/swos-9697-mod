@@ -1459,6 +1459,7 @@ class Session:
             raise SetupError(why)                       #  passes - a syms build not made from this tree is refused)
         self.rate = TICKS if timer else None           # (timer: SWOS++, keys fed from TimerProc at 70 Hz)
         self.run, self.info = prepare(name, exe_dir, cars, steps_of(keys, self.rate), match, timer)
+        self.exe_dir = exe_dir                           # (4.3 A': mkt_rows_poke reads the build's mkthook symbols)
         timeout = int(timeout * float(os.environ.get('SWOSTEST_TIMEOUT_MUL', 1)))   # (02/11: both Macs' slots full,
         self.timeout = timeout                          # bench_world BENCH_VIEW ran out of its 900 s at 90 pauses)
         self.box = Dosbox(self.run, timeout, shots)
@@ -44213,11 +44214,46 @@ def mkt_hpid_check(car, hpid, errs, tag):
     return f'hpid {len(used)}/{n} slots = their PIDMAP records'
 
 
-def mkt_menu_check(s, errs, info, want_row=True, toggles=0):
-    """menu(s) for new_career: the row there (want_row) at y 125 showing DISATTIVATO (the default, M-c), then `toggles`
-    FIREs, each one the next of REALISTICO -> TRANQUILLO -> DISATTIVATO; or no row (SWOS++)"""
+def mkt_rows_seen(s):
+    """4.3 A': what of the NEW CAREER rows MERCATO CPU / INVECCHIAMENTO the screen shows - the drawn texts equal to any
+    language's row label or market value (mkthook.ROW / AGE: an exe's own words), and the entry count when it is not
+    careerMenu's own NE. [] = no row (the game's screen as before 4.3)."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import mkthook
+    words = {t for v in mkthook.ROW.values() for t in v} | {v[0] for v in mkthook.AGE.values()}
+    scr = s.screen()
+    got = [raw.decode('latin-1') for raw in scr.raw if raw.decode('latin-1') in words]
+    if len(scr.raw) != mkthook.NE:
+        got.append(f'{len(scr.raw)} entries (careerMenu has {mkthook.NE})')
+    return got
+
+
+def mkt_rows_poke(s, profile=None, ageing=None):
+    """4.3 A' (no rows): a test's market profile / AGEING SI set as the rows would have, by poking the rows' own words
+    mkt_profile / mkt_ageing (mkthook.c; nothing else writes them with mkthook.ROWS False) at the NEW CAREER screen"""
+    sy = mkt_syms(s.exe_dir)
+    if profile is not None:
+        s.poke(s.result.lin(sy['mkt_profile']), struct.pack('<H', profile))
+    if ageing is not None:
+        s.poke(s.result.lin(sy['mkt_ageing']), struct.pack('<H', int(bool(ageing))))
+
+
+def mkt_menu_check(s, errs, info, want_row=True, toggles=0):
+    """menu(s) for new_career: the row there (want_row) at y 125 showing DISATTIVATO (the default, M-c), then `toggles`
+    FIREs, each one the next of REALISTICO -> TRANQUILLO -> DISATTIVATO; or no row (SWOS++).
+    4.3 A' (mkthook.ROWS False) on a build without the rows (this checkout's): no row in any case (mkt_rows_seen []);
+    `toggles` FIREs' value poked instead (mkt_rows_poke: 1 REALISTICO, 2 TRANQUILLO, 3 DISATTIVATO; 0: the build's own
+    default, untouched). An older 4.3 exe that shows the rows (mkt_oldsave_win's MKT_OLD43) keeps the FIRE path.
+    mkt_rows_absent is the gate that this checkout's build has none."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkthook
+    if not mkthook.ROWS and mkt_row(s) is None:
+        seen = mkt_rows_seen(s)
+        check(not seen, f'A\': a NEW CAREER row shown: {seen}', errs)
+        if toggles:
+            mkt_rows_poke(s, profile=(toggles - 1) % 3)
+        info.append(f'{UI}: no rows' + (f', profile {(toggles - 1) % 3} poked' if toggles else ''))
+        return
     _, v0, v1, v2 = mkthook.ROW[UI]
     row = mkt_row(s)
     if not want_row:
@@ -44262,6 +44298,10 @@ def mkt_age_check(s, errs, info, toggles=0, want=None):
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import complist
     import mkthook
+    if not mkthook.ROWS and mkt_row(s, mkthook.AGE[UI][0], 2) is None:   # (4.3 A': no row; the value `toggles`
+        mkt_rows_poke(s, ageing=toggles % 2)    #  FIREs give, poked)
+        info.append(f'{UI}: no ageing row, ageing {toggles % 2} poked')
+        return None
     lbl, a0, a1 = mkthook.AGE[UI]
     for t in sum(mkthook.AGE.values(), ()):
         check(complist.px(t) <= mkthook.ROW_W and not complist.font_odd(t), f'ageing text {t!r}: {complist.px(t)} px', errs)
@@ -44314,7 +44354,7 @@ def mkt_career(name, b, files, profile, keep, errs, info, timeout=900, spp=False
                 before(s)
             ct, lg, tm = MKT_TEAM               # (SWOS++: ITALY lists its clubs at once, no league step)
             def menu(s):
-                mkt_menu_check(s, errs, info, not spp, 0 if spp else profile + 1)
+                mkt_menu_check(s, errs, info, not spp, 0 if spp or profile is None else profile + 1)
                 if ageing:                      # (the INVECCHIAMENTO row on SI: one FIRE)
                     mkt_age_check(s, errs, info, 1)
             new_career(s, ct, None if spp else lg, tm, menu=menu)
@@ -44454,6 +44494,92 @@ def mkt_ageing_row():
                       f'ageing {int(age)})', errs)
                 info.append(f'{tag}: .MKT ageing flipped: box, off (restarts at season end), the .CAR\'s ageing '
                             f'{it[6]} kept')
+    return not errs, '; '.join(errs + info)
+
+
+def mkt_rows_untouched(name, b, files, errs, info, stale_ok=False):
+    """the A' check on the NEW CAREER screen of build b (SWOSTEST_UI): mkt_rows_seen (the rows' texts / an entry count
+    other than careerMenu's) and the rows' words in memory (mkt_profile = mkthook.PROFILE0, mkt_ageing 0). Returns
+    (seen, profile, ageing) or None (no screen); profile / ageing None when b has no ITALIAN.syms.json (the red
+    twin's foreign-language copy of a release without that language's symbols)."""
+    sy = mkt_syms(b) if os.path.isfile(os.path.join(b, 'ITALIAN.syms.json')) else None
+    with Session(name, b, files, 'dump:3', 300, stale_ok=stale_ok) as s:   # (stale_ok: the red twin's older build)
+        if s.wait().outcome != 'dump':
+            errs.append(f'{name}: no first pause ({s.result})')
+            return None
+        walk(s, 'CARRIERA', 3)
+        seen = mkt_rows_seen(s)
+        rd = lambda k: struct.unpack('<H', s.result.read(s.result.lin(sy[k]), 2))[0] if sy else None
+        prof, age = rd('mkt_profile'), rd('mkt_ageing')
+        s.shot(f'{name}')
+        info.append(f'{UI}: NEW CAREER {len(s.screen().raw)} entries, rows seen {seen or "none"}, '
+                    f'mkt_profile {prof}, mkt_ageing {age}')
+        return seen, prof, age
+
+
+@scenario
+def mkt_rows_absent():
+    """4.3 A' (Davide 27/11 via Regia, MC's ruling + Mercato's M quote: no CPU driver in 4.3, so no inert rows):
+    the NEW CAREER screen shows neither MERCATO CPU nor INVECCHIAMENTO (CPU MARKET / AGEING, MERCATO CPU /
+    VIEILLISSEMENT, CPU-TRANSFERMARKT / ALTERN: any language's row words, mkthook.ROW / AGE) and keeps careerMenu's own
+    12 entries; the rows' words hold mkthook.PROFILE0 and ageing NO. Every SWOSTEST_UI (run it with it, en, fr, de).
+    IT also: a career started with nothing touched and saved: MKT0 / NAME.MKT as PROFILE0 says (OFF: MKT0 {0, 0, on 0},
+    no NAME.MKT; a profile: mkt_check_pair with that profile, ageing NO). Red twin: mkt_rows_absent_red."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkthook
+    errs, info = [], []
+    if mkthook.ROWS:
+        return False, 'mkthook.ROWS is True: the rows are shown in this checkout (not A\')'
+    b = ui_build(mkt_build())
+    files = mkt_files(b)
+    got = mkt_rows_untouched(f'mkt_rows_{UI}', b, files, errs, info)
+    if got:
+        seen, prof, age = got
+        check(not seen and prof == mkthook.PROFILE0 and age == 0,
+              f'{UI}: rows {seen}, mkt_profile {prof} (want {mkthook.PROFILE0}), mkt_ageing {age} (want 0)', errs)
+    if UI == 'it' and not errs:
+        r = mkt_career('mkt_rows_new', b, files, None, None, errs, info)
+        if r:
+            car = r[1]
+            if mkthook.PROFILE0 == mkthook.OFF:
+                it = mkt_item_of(car)
+                check(it == (0, 0, 0) and not os.path.exists(car[:-4] + '.MKT'),
+                      f'new career: MKT0 {it}, .MKT {os.path.exists(car[:-4] + ".MKT")} (want off, no .MKT)', errs)
+                info.append(f'new career: MKT0 {it}, no .MKT (market off, as before 4.3)')
+            else:
+                info.append(mkt_check_pair(car, mkthook.PROFILE0, errs, 'new career'))
+                sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
+                import mkt
+                mk = car[:-4] + '.MKT'
+                h = mkt.parse(open(mk, 'rb').read())['head'] if os.path.exists(mk) else {}
+                check(h.get('ageing') == mkt.AGEING_NO, f'new career: .MKT ageing {h.get("ageing")} (want NO)', errs)
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+def mkt_rows_absent_red():
+    """mkt_rows_absent's red twin: an MKT_TEST build with MKT_ROWS=1 (mkthook.ROWS True: the rows as before A', test
+    builds only) must FAIL the same check - MERCATO CPU / INVECCHIAMENTO (that UI's words) seen, 16 entries. PASS = the
+    check caught them. Every SWOSTEST_UI. MKT_ROWS_BUILD: a ready build that shows the rows instead (a 4.3 release
+    from before A' with ITALIAN.syms.json, e.g. c/REL43lv/SWOS; the server has no world .txt to build one)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkthook
+    errs, info = [], []
+    b = os.environ.get('MKT_ROWS_BUILD')
+    if not b:
+        src = world_data()
+        order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+        b = build('mkt43rows', env={'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]),
+                                    'MKT_TEST': '1', 'MKT_ROWS': '1'}, lang=UI)
+    b = ui_build(b)
+    got = mkt_rows_untouched(f'mkt_rows_red_{UI}', b, mkt_files(b), errs, info,
+                             stale_ok=bool(os.environ.get('MKT_ROWS_BUILD')))
+    if not got:
+        return False, '; '.join(errs + info)
+    seen = got[0]
+    want = {mkthook.ROW[UI][0], mkthook.AGE[UI][0]}
+    check(want <= set(seen) and f'{mkthook.NE + 4} entries (careerMenu has {mkthook.NE})' in seen,
+          f'red twin: the check did not catch the rows: seen {seen} (want {sorted(want)} + {mkthook.NE + 4} entries)', errs)
     return not errs, '; '.join(errs + info)
 
 
@@ -44890,11 +45016,15 @@ def mkt_oldsave_win():
     errs, info = [], []
     b = mkt_build()
     files = mkt_files(b)
-    for tag, env, dflt, prof in (('4.2', 'MKT_OLD42', 'REL42', None), ('4.3', 'MKT_OLD43', 'REL43g4', 0)):
+    for tag, env, dflt, prof in (('4.2', 'MKT_OLD42', 'REL42', None), ('4.3', 'MKT_OLD43', 'REL43g4', 0),
+                                 ('4.3off', 'MKT_OLD43', 'REL43g4', 2)):   # (A'-ON twin, Davide 27/11: an old 4.3
+        #  career saved with the market OFF - the row cycled back to DISATTIVATO on its own exe - stays off here, though
+        #  every new career starts REALISTICO: MKT0 {0, 0, on 0}, no .MKT, rc 3 on both loads, no .MKT written)
+        off = prof is None or prof == 2
         old = os.environ.get(env) or os.path.join(MAIN, 'c', dflt, 'SWOS')
         if not check(os.path.isdir(old), f'{tag}: old build {old} missing', errs):
             continue
-        nm = 'OSW' + tag.replace('.', '')
+        nm = 'OSW' + tag.replace('.', '').replace('off', 'F')     # (OSW42, OSW43, OSW43F: + 'B' within 8.3)
         if prof is None:                        # (4.2: no market row - the plain career start, as mkt_oldcar)
             with Session(f'mkt_oldsave_{nm}_make', old, {'SETUP.DAT': setup_file(f'mkt_oldsave_{nm}', 0)}, 'dump:3',
                          900) as s:
@@ -44915,17 +45045,18 @@ def mkt_oldsave_win():
         if not check(car and os.path.exists(car), f'{tag}: the old save was not written ({car})', errs):
             continue
         mk = car[:-4] + '.MKT'
-        if prof is None:
-            check(mkt_item_of(car) is None and not os.path.exists(mk), f'{tag}: the old save has MKT0 '
-                  f'{mkt_item_of(car)} / a .MKT', errs)
+        if off:
+            check(mkt_item_of(car) == (None if prof is None else (0, 0, 0)) and not os.path.exists(mk),
+                  f'{tag}: the old save has MKT0 {mkt_item_of(car)} / a .MKT', errs)
+            info.append(f'{tag} old save: MKT0 {mkt_item_of(car)}, no .MKT')
         else:
             if not check(os.path.exists(mk), f'{tag}: no old NAME.MKT', errs):
                 continue
             h = mkt.parse(open(mk, 'rb').read())['head']
             check(h['nln'] == 0, f'{tag}: the old NAME.MKT already holds {h["nln"]} loans', errs)
             info.append(f'{tag} old save: .MKT format {h["format"]}, nln {h["nln"]}')
-        load = dict(files, **{f'{nm}.CAR': car}, **({f'{nm}.MKT': mk} if prof is not None else {}))
-        want_rc = 3 if prof is None else 0
+        load = dict(files, **{f'{nm}.CAR': car}, **({f'{nm}.MKT': mk} if not off else {}))
+        want_rc = 3 if off else 0
         with Session(f'mkt_oldsave_{nm}_play', b, load, 'dump:3', 3600) as s:
             if s.wait().outcome != 'dump':
                 errs.append(f'{tag} play: no first pause ({s.result})')
@@ -44954,7 +45085,7 @@ def mkt_oldsave_win():
         if not check(os.path.exists(car2), f'{tag}: the new save {car2} not written', errs):
             continue
         mk2 = car2[:-4] + '.MKT'
-        if prof is None:
+        if off:
             check(not os.path.exists(mk2), f'{tag}: a .MKT written for a career without the market', errs)
         elif check(os.path.exists(mk2), f'{tag}: no NAME.MKT after the window', errs):
             d = mkt.parse(open(mk2, 'rb').read())
@@ -44966,7 +45097,7 @@ def mkt_oldsave_win():
                         f"{h['season']}")
         n2 = nm + 'B'
         with Session(f'mkt_oldsave_{nm}_reload', b, dict(files, **{f'{n2}.CAR': car2},
-                                                         **({f'{n2}.MKT': mk2} if prof is not None else {})),
+                                                         **({f'{n2}.MKT': mk2} if not off else {})),
                      'dump:3', 900) as s:
             if s.wait().outcome != 'dump':
                 errs.append(f'{tag} reload: no first pause ({s.result})')
@@ -45864,7 +45995,7 @@ def mkt_spp_career():
         return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
     import swospp
     errs, info = [], []
-    b = mkt_build()
+    b = ui_build(mkt_build())                   # (MKT_BUILD = a release dir: its ENGLISH.EXE, 4.3 A')
     files = mkt_files(b)
     d = xdir('mkt_spp')
     shutil.rmtree(d, ignore_errors=True)

@@ -146,10 +146,11 @@ class C:
 class L:
     """4.3 loans (MC 22/11 step 1): one loan record (the engine's SmLoan): parent / borrower club indices, kind
     (STRAIGHT / OBLIG_COND / RIGHT), cond (STAY_UP / PLACE, arg = the place, 1-based), price (the buy price fixed at
-    the deal), young (<= LOAN_AGE_FREE at the deal: outside the caps for the whole loan), ws (the deal's career season
+    the deal), free (World.loan_free at the deal: outside the 6 / 6 for the whole loan - the engine's SM_LK_YOUNG; never
+    outside the pair cap), ws (the deal's career season
     = wno >> 1), armed (its window instance closed: it settles at the borrower's next season end), win (the instance
     while open)"""
-    __slots__ = ('pid', 'parent', 'borrower', 'kind', 'cond', 'arg', 'price', 'young', 'ws', 'armed', 'win')
+    __slots__ = ('pid', 'parent', 'borrower', 'kind', 'cond', 'arg', 'price', 'free', 'ws', 'armed', 'win')
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -191,8 +192,9 @@ class World:
         self.ygk = True                             # (youth_gk on; tests switch it off for the before / after proof)
         self.loans_on = bool(I.LOANS) or os.environ.get('CPUM_LOANS', '') == '1'   # 4.3 loans (OFF: v3i exactly)
         self.loans, self.onloan = [], {}            # (the records in deal order; pid -> record)
-        self.lcnt = Counter()                       # (the caps' counts, derived from the records: ('o', parent),
-        #   ('i', borrower), ('p', parent, borrower, ws) of the over-21 loans - an index, the same as counting them)
+        self.lcnt = Counter()                       # (the caps' counts, derived from the records: ('o', parent) and
+        #   ('i', borrower) of the loans not free, ('p', parent, borrower) of every live loan - an index, the same as
+        #   counting them)
         self.loan_peak, self.loan_n, self._down = 0, 0, set()
         self.loan_full_log = []                     # (the windows that met a full loans table)
         self.load(world)
@@ -206,6 +208,9 @@ class World:
         self.agelog = None                                          # (tests: a Counter of (pid, cs) ageings)
         for p in self.players:
             p.aged = (start - 1) & 1                                # season start's first end ages everyone
+            p.fa_since = start if self.loans_on else 0              # (at a club: since = the season his registration
+            #   there began - 4.3 FIFA loans, MC 26/11 option A: world-start players count from the career start; kept
+            #   only with loans on, so a loans-off world is the same bytes as before)
         self.season = start                         # (C: sm_init's season, ABI 5, MC 13/11 S2: a fresh market from
         #   season S = the shipped world, its ages advanced to S - born years kept -, no history; 1 = a new career)
         self.names = self._names()
@@ -232,7 +237,7 @@ class World:
                 p = P(id=len(self.players), name=r['name'], nat=int(r['nat']), role=r['role'],
                       born=int(r['born']) if r['born'].isdigit() else I.BORN_MISSING,
                       q=min(I.Q_MAX16, int(r['price']) * I.Q16), club=c.idx, orig=c.idx, gen=False, filler=False,
-                      fa_since=0, moved_w=-1)
+                      fa_since=0, moved_w=-1)       # (fa_since at a club = since: __init__ sets the career start)
                 self.players.append(p)
                 self.add(c, p.id)
         self.n_orig = len(self.players)
@@ -354,7 +359,7 @@ class World:
         c = self.clubs[club]
         assert len(c.players) < I.SQUAD_MAX + 2       # (C: SM_SQUAD_CAP)
         p = P(id=len(self.players), name=None, nat=nat, role=role, born=born, q=q, club=club, orig=None, gen=True,
-              filler=False, fa_since=0, moved_w=-1, aged=(self.season - 1) & 1)
+              filler=False, fa_since=self.season if self.loans_on else 0, moved_w=-1, aged=(self.season - 1) & 1)
         self.players.append(p)
         self.add(c, p.id)
         if self.wopen:                              # (C: SM_F_NEW - out of the role lists till the next begin)
@@ -679,7 +684,8 @@ class World:
             q = med - I.FILLER_BELOW16 + pr.ih(I.FILLER_K)
             age = I.FILLER_AGE0 + pr.below(I.FILLER_AGEN)
         p = P(id=slot, name=None, nat=c.nat, role=role, born=self.year(season) - age,
-              q=max(0, min(I.Q_MAX16, q)), club=c.idx, orig=None, gen=True, filler=not youth, fa_since=0,
+              q=max(0, min(I.Q_MAX16, q)), club=c.idx, orig=None, gen=True, filler=not youth,
+              fa_since=season if self.loans_on else 0,
               moved_w=-1, aged=(season - 1) & 1)
         self.players.append(p)
         self.add(c, p.id)
@@ -882,8 +888,8 @@ class World:
             self.add(c, p.id)
             c.cash -= price
             c.arrivals += 1
-        else:
-            p.fa_since = self.season
+        if to < 0 or self.loans_on:
+            p.fa_since = self.season                # (a free agent's since, or the new registration's: loans on)
         p.club, p.moved_w = to, wno
         self.listed.discard(p.id)
 
@@ -971,6 +977,8 @@ class World:
             c.cash -= price
             c.arrivals += 1
             p.club, p.moved_w = c.idx, wno
+            if self.loans_on:
+                p.fa_since = self.season
             self.moves.append((self.season, kind + '-free', why, p.id, FA, c.idx, price))
         else:
             s = self.clubs[p.club]
@@ -984,20 +992,40 @@ class World:
             c.cash -= price
             c.arrivals += 1
             p.club, p.moved_w = c.idx, wno
+            if self.loans_on:
+                p.fa_since = self.season
             listed.discard(p.id)
             self.moves.append((self.season, kind, why, p.id, s.idx, c.idx, price))
         if len(c.players) > I.SQUAD_MAX:
             self.release(c)
 
-    def loan_counts(self, s, c, ws):
+    def loan_counts(self, s, c):
         """MC 22/11 Q-L5: the caps counted from the records (no counters, nothing extra in NAME.MKT): the parent's
-        loans out, the borrower's loans in, this pair's loans of career season ws - the over-21s only"""
-        return self.lcnt['o', s], self.lcnt['i', c], self.lcnt['p', s, c, ws]
+        loans out and the borrower's loans in (not free), the live loans from s to c (all: RSTP art. 10 para 8)"""
+        return self.lcnt['o', s], self.lcnt['i', c], self.lcnt['p', s, c]
 
     def loan_index(self, ln, d):
-        if not ln.young:
-            for k in (('o', ln.parent), ('i', ln.borrower), ('p', ln.parent, ln.borrower, ln.ws)):
+        self.lcnt['p', ln.parent, ln.borrower] += d
+        if not ln.free:
+            for k in (('o', ln.parent), ('i', ln.borrower)):
                 self.lcnt[k] += d
+
+    def loan_free(self, p, s):
+        """RSTP art. 10 para 7 (FIFA explanatory notes Q J; MC 26/11): outside the 6 / 6 of both clubs iff loaned
+        before the end of the former club's season in which he turns 21 - 21 or younger by the end of parent s's
+        current season: his age in the career season that end belongs to (s's league country cn: c6[cn] + 1; no league:
+        the native end of this season; the ages' year frozen with AGEING NO) - AND club-trained with s (approximation,
+        option A: >= LOAN_TRAINED seasons since his registration there began, fa_since at a club; a loan's return
+        restarts it, so seasons before a loan are not counted). The two conditions are cumulative."""
+        cn = self.lcountry(s)
+        cs_e = self.season if cn is None else self.c6[cn] + 1
+        return self.year(cs_e) - p.born <= I.LOAN_AGE_FREE and self.season - p.fa_since >= I.LOAN_TRAINED
+
+    def loan_caps_ok(self, p, s, c):
+        """the caps for a loan of p from s to c: the pair (any age), then the 6 / 6 unless loan_free -> (ok, free)"""
+        out, inn, pair = self.loan_counts(s.idx, c.idx)
+        free = self.loan_free(p, s)
+        return pair < I.LOAN_PAIR_MAX and (free or (out < I.LOAN_OUT_MAX and inn < I.LOAN_IN_MAX)), free
 
     def loan_drop(self, ln):
         self.loans.remove(ln)
@@ -1007,7 +1035,7 @@ class World:
     def loan_try(self, win, c, role, lo, hi):
         """4.3 loans: buyer c's role need that no buy filled asks for a loan. Lenders: players of the role at other
         clubs, outside their best XI, q in [lo, hi], not moved in this window kind, not on loan, the lender keeping
-        its minimums (as a sale), the caps (6 out / 6 in / 3 a pair a season for the over-21s, from the records); the
+        its minimums (as a sale), the caps (loan_caps_ok: 3 live a pair at any age, 6 out / 6 in unless loan_free); the
         young (<= LOAN_AGE_FREE) first, then the best q, ties by the window's stream. Kind and condition by the same
         stream. Returns 1 when a loan was made."""
         rng, wno, lst, negq = win.rng, win.wno, self.byrole[role], self.negq[role]
@@ -1042,22 +1070,21 @@ class World:
                 continue
             if not self.loan_ok(win, s, c, xs):
                 continue
-            young = self.age(p) <= I.LOAN_AGE_FREE
-            if not young:
-                out, inn, pair = self.loan_counts(s.idx, c.idx, ws)
-                if out >= I.LOAN_OUT_MAX or inn >= I.LOAN_IN_MAX or pair >= I.LOAN_PAIR_MAX:
-                    continue
+            ok, free = self.loan_caps_ok(p, s, c)
+            if not ok:
+                continue
+            young = self.age(p) <= I.LOAN_AGE_FREE  # (no fee, STRAIGHT, first choice: L2 - the age now, as before)
             fee = 0 if young else self.val(p) * I.LOAN_FEE256 >> 8
             if fee > c.cash:
                 continue
             key = (young, p.q)
             if bk is None or key > bk:
-                best, bk = [(p, fee, young)], key
+                best, bk = [(p, fee, young, free)], key
             elif key == bk:
-                best.append((p, fee, young))
+                best.append((p, fee, young, free))
         if not best:
             return 0
-        p, fee, young = best[rng.below(len(best))] if len(best) > 1 else best[0]
+        p, fee, young, free = best[rng.below(len(best))] if len(best) > 1 else best[0]
         kind, cond, arg = 0, 0, 0
         r = 65535 if young else rng.below(65536)    # (L2, MC 23/11: a player <= LOAN_AGE_FREE always comes back -
         if r < I.LOAN_OC16:                         #  STRAIGHT, no draw)
@@ -1068,7 +1095,7 @@ class World:
             kind = 2
         assert cond != 3, 'a CPU loan with a Europe clause (MC 22/11 Q-L3)'
         price = I.loan_price4(self.val(p) * I.LOAN_BUY256 >> 8) if kind else 0
-        self.loan_new(win, p, self.clubs[p.club], c, kind, cond, arg, price, young, ws, fee, LOAN_KINDS[kind])
+        self.loan_new(win, p, self.clubs[p.club], c, kind, cond, arg, price, free, ws, fee, LOAN_KINDS[kind])
         return 1
 
     def loan_ok(self, win, s, c, xs):
@@ -1100,7 +1127,8 @@ class World:
         """MC 22/11 development loan: buyer c with more than LOAN_DEV_YOUNG players <= LOAN_AGE_FREE outside its
         best XI lends its best one (q, then the lowest id) to a club of a lower level of its own country, not human,
         with a squad slot and that role under its target, in the group (its window open); the borrower drawn from the
-        instance's stream among them in index order. STRAIGHT, no fee, outside the caps (young). Returns 1 if made"""
+        instance's stream among them in index order, the caps holding (loan_caps_ok: the pair always, the 6 / 6 unless
+        loan_free - FIFA-exact, MC 26/11). STRAIGHT, no fee. Returns 1 if made"""
         if self.is_h(c.idx) or not self.loan_room(win):
             return 0
         lk = self.level_keys[c.level]
@@ -1118,14 +1146,15 @@ class World:
         xs = {}
         bs = [b for b in self.clubs if b.country == c.country and not self.is_h(b.idx) and self.wgroup(b, win) and
               self.level_keys[b.level][0] == lk[0] and self.level_keys[b.level][1] > lk[1] and
-              len(b.players) < I.SQUAD_MAX and b.rc[p.role] < I.TARGETS[p.role] and self.loan_ok(win, c, b, xs)]
+              len(b.players) < I.SQUAD_MAX and b.rc[p.role] < I.TARGETS[p.role] and self.loan_ok(win, c, b, xs) and
+              self.loan_caps_ok(p, c, b)[0]]
         if not bs:
             return 0
         b = bs[win.rng.below(len(bs))] if len(bs) > 1 else bs[0]
-        self.loan_new(win, p, c, b, 0, 0, 0, 0, True, (win.wno >> 1) & 3, 0, 'dev')
+        self.loan_new(win, p, c, b, 0, 0, 0, 0, self.loan_free(p, c), (win.wno >> 1) & 3, 0, 'dev')
         return 1
 
-    def loan_new(self, win, p, s, c, kind, cond, arg, price, young, ws, fee, why):
+    def loan_new(self, win, p, s, c, kind, cond, arg, price, free, ws, fee, why):
         """a loan of p from parent s to borrower c (the record, the move, the squads)"""
         wno = win.wno
         self.rem(s, p.id)
@@ -1135,7 +1164,7 @@ class World:
         c.arrivals += 1
         p.club, p.moved_w = c.idx, wno
         self.listed.discard(p.id)
-        ln = L(pid=p.id, parent=s.idx, borrower=c.idx, kind=kind, cond=cond, arg=arg, price=price, young=young,
+        ln = L(pid=p.id, parent=s.idx, borrower=c.idx, kind=kind, cond=cond, arg=arg, price=price, free=free,
                ws=ws, armed=False, win=win)
         self.loans.append(ln)
         self.onloan[p.id] = ln
@@ -1172,12 +1201,13 @@ class World:
             if met:
                 b.cash -= ln.price
                 par.cash += ln.price
+                p.fa_since = self.season            # (a new registration: club-trained restarts)
                 self.moves.append((cs, 'loan-buy', LOAN_CONDS[ln.cond] if ln.kind == 1 else 'right', ln.pid,
                                    par.idx, b.idx, ln.price))
             else:
                 self.rem(b, ln.pid)
                 self.add(par, ln.pid)
-                p.club = par.idx
+                p.club, p.fa_since = par.idx, self.season   # (option A: back at the parent, the count restarts)
                 self.moves.append((cs, 'loan-end', 'return', ln.pid, b.idx, par.idx, 0))
                 if len(par.players) > I.SQUAD_MAX:
                     self.release(par)
@@ -1220,6 +1250,8 @@ class World:
                 best = p
         if best is not None:
             best.club = c.idx
+            if self.loans_on:
+                best.fa_since = self.season
             self.add(c, best.id)
             self.moves.append((self.season, 'free', why, best.id, FA, c.idx, 0))
         else:

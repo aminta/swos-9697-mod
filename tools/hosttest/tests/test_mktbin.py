@@ -267,15 +267,65 @@ def test_mktbin_start_exact():
     return True, msg
 
 
+def _snap_end(b):
+    """SMW5: the snapshot's end (format 5: WINH + CODEH follow it)"""
+    import mksmw5
+    nc, ns = struct.unpack_from('<II', b, 16)
+    return mksmw5.HEADER + mksmw5.FILE_ENTRY * mksmw5.SLOTS + 4 * (nc + mksmw5.IDX) + ns
+
+
+def test_mktbin_winh():
+    """4.3 player windows (MC 26/11): SMW5 format 5's WINH + CODEH = cal.winh / mksmw5.codeh over the world (one
+    source), read by the exe's start into MktCtx (nh, winh, codeh); the same file as format 4 (no WINH, nh 0, its FNV
+    redone) starts as before with nh 0 (every window open: the 4.2 behaviour); a format 5 file one byte short: refused"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    import cal
+    import mkthook
+    import mksmw5
+    import pidmap
+    b = _w5()['SMW5.DAT']
+    end = _snap_end(b)
+    nh = struct.unpack_from('<I', b, 24)[0]
+    w = O.World(1, 'calm', WORLD)
+    hs = mksmw5.homes(w)
+    assert nh == len(hs) and len(b) == end + 4 * nh + mksmw5.IDX, (nh, len(hs), len(b) - end)
+    assert b[end:end + 4 * nh] == cal.winh(cal.world(WORLD), hs), 'WINH != cal.winh'
+    codeh = b[end + 4 * nh:]
+    off = mkthook.ctx_off('nh', 'winh', 'codeh')
+    h = _host()
+    r, x = h.start(_w5(), seed=1, profile=1)
+    assert r == 0 and x, B.MKT_ERR.get(r, r)
+    assert h.u32(x + off['nh']) == nh and bytes(h.rd(x + off['winh'], 4 * nh)) == b[end:end + 4 * nh] \
+        and bytes(h.rd(x + off['codeh'], 256)) == codeh, 'the start\'s WINH / CODEH'
+    hp = _hash(h, x)
+    b4 = bytearray(b[:end])
+    struct.pack_into('<H', b4, 4, 4)
+    struct.pack_into('<I', b4, 24, 0)
+    struct.pack_into('<I', b4, 8, pidmap.fnv1a(bytes(b4[32:])))
+    h = _host()
+    r, x = h.start(dict(_w5(), **{'SMW5.DAT': bytes(b4)}), seed=1, profile=1)
+    assert r == 0 and x and h.u32(x + off['nh']) == 0, ('format 4', B.MKT_ERR.get(r, r))
+    assert _hash(h, x) == hp, 'format 4: another world'
+    bs = bytearray(b[:-1])
+    struct.pack_into('<I', bs, 8, pidmap.fnv1a(bytes(bs[32:])))
+    h = _host()
+    r, x = h.start(dict(_w5(), **{'SMW5.DAT': bytes(bs)}), seed=1, profile=1)
+    assert r != 0, 'a short format 5 file accepted'
+    return True, f'{nh} homes: WINH = cal.winh, CODEH {sum(c != 0xFF for c in codeh)} codes; the start reads them; ' \
+                 f'format 4: nh 0, same world; one byte short: {B.MKT_ERR.get(r, r)}'
+
+
 def test_mktbin_start_season():
     """the fallback's restart (MC 13/11 S2): mkt_start at season 3 = oracle_i's World(start=3) init hashes (the shipped
     world, ages advanced to season 3: the clubs' money / brands move, the players do not); season 1 = start(1)'s"""
     if not _have_w5():
         return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
     smw5 = _w5()['SMW5.DAT']                # (MC 15/11: rv + start > 1 covered: SMW5 with option 2's BRD0 table, real
-    k = smw5.rfind(b'BRD0')                 #  brands in it; a restart keeps the shipped table, oracle and C alike)
+    end = _snap_end(smw5)                   #  brands in it; a restart keeps the shipped table, oracle and C alike)
+    k = smw5.rfind(b'BRD0', 0, end)         # (format 5: WINH + CODEH after the snapshot)
     assert O.REVENUE and k > 0, 'SMW5.DAT without BRD0: option 2 off, this case would not cover rv + start > 1'
-    brd = struct.unpack_from(f'<{(len(smw5) - k - 4) // 2}h', smw5, k + 4)
+    brd = struct.unpack_from(f'<{(end - k - 4) // 2}h', smw5, k + 4)
     nrv = sum(1 for x in brd if x != -32768)
     assert nrv > 0, 'BRD0 with no club from revenue'
     out = [f'BRD0 {nrv} clubs from revenue']
@@ -475,7 +525,7 @@ def test_mktbin_smw5_index():
         return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
     import mksmw5
     b = _w5()['SMW5.DAT']
-    assert struct.unpack_from('<HB', b, 4) == (mksmw5.FMT, 5) and mksmw5.FMT == 4
+    assert struct.unpack_from('<HB', b, 4) == (mksmw5.FMT, 5) and mksmw5.FMT == 5
     nc = struct.unpack_from('<I', b, 16)[0]
     cm = mksmw5.HEADER + mksmw5.FILE_ENTRY * mksmw5.SLOTS
     keys = [code | o << 16 for code, _, o in struct.iter_unpack('<BBH', b[cm:cm + 4 * nc])]

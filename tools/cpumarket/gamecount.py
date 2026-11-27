@@ -84,7 +84,8 @@ class Count:
             qs = sorted(w.players[x].q for x in c.players) or [0]
             p = O.P(id=len(w.players), name=None, nat=c.nat, role=w.players[pid].role,
                     born=rules.BORN_MISSING + w.season - 1, q=qs[len(qs) // 2], club=fs, orig=None, gen=True,
-                    filler=False, fa_since=0, moved_w=-1, aged=(w.season - 1) & 1)
+                    filler=False, fa_since=w.season if w.loans_on else 0,   # (4.3 FIFA loans: since, loans on - C sm_note_game)
+                    moved_w=-1, aged=(w.season - 1) & 1)
             w.players.append(p)
             w.add(c, p.id)
             self.game.append(p.id)

@@ -126,6 +126,7 @@ EXODUS_STREAK = R.EXODUS_STREAK
 LOANS = R.LOANS                                              # (4.3 loans: the oracle's default; the engine's is SmWorld.loans)
 LOAN_OUT_MAX, LOAN_IN_MAX, LOAN_PAIR_MAX = R.LOAN_OUT_MAX, R.LOAN_IN_MAX, R.LOAN_PAIR_MAX
 LOAN_AGE_FREE = R.LOAN_AGE_FREE
+LOAN_TRAINED = R.LOAN_TRAINED
 LOAN_FEE256, LOAN_BUY256 = x256(R.LOAN_FEE), x256(R.LOAN_BUY)
 LOAN_OC16, LOAN_RIGHT16 = p16(R.LOAN_OBLIG_COND), p16(R.LOAN_RIGHT)
 LOAN_DEV_YOUNG = R.LOAN_DEV_YOUNG
@@ -214,6 +215,7 @@ CONSTS = {  # the scalar rules: swosmarket.h's #defines (checked against it by t
     'SM_LOAN_OC16': LOAN_OC16, 'SM_LOAN_RIGHT16': LOAN_RIGHT16, 'SM_LOAN_DEV_YOUNG': LOAN_DEV_YOUNG,
     'SM_LOAN_LEND_WIN': LOAN_LEND_WIN, 'SM_LOAN_KEEP_BEST': LOAN_KEEP_BEST, 'SM_LOAN_ROLE_KEEP': LOAN_ROLE_KEEP,
     'SM_LOAN_CASH_K16': LOAN_CASH_K16 or 0,
+    'SM_LOAN_TRAINED': LOAN_TRAINED,      # (FIFA-exact loans, MC 26/11: club-trained = >= this many seasons at the parent)
 }
 
 

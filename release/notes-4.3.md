@@ -48,7 +48,24 @@
          free agent at any begin (CHOSEN, MC 22/11: no club, no federation; twin test_row13_moved_other_window);
          Q5 = B (Davide 22/11 "1B"): real dates, no clip - windows open across the career's season roll, a country's
          own season end allowed mid-window (MC's C6 ruling); open groups at once 53 on 403c20 (cap 64, MC 22/11);
-         one season end per country per career season asserted (oracle check_ends, red twin)
+         one season end per country per career season asserted (oracle check_ends, red twin).
+         NOT IN 4.3 (MC 26/11): CPU-CPU keeps the 4.2 rules; the in-season window driver = 4.3.x / 5.0 (owner Mercato);
+         README + notes say "their own windows will come in a later version"
+     [~] the player's transfer windows (Davide 26/11, MC 26/11 rulings): SMW5 format 5 (WINH per home + CODEH, from
+         cal.winh), purchases outside the home's window -> the chairman's WIN_MSG (4 langs, cseg_584D7 message 2),
+         weekly offers only from clubs with an open window (FIFA: the buyer's window), youth any week (BuyPlayerMenu
+         exempt), mkt_win_on (default 1) for Shaved's OPZIONI row (labels PROVISIONAL: FINESTRE MERCATO / TRANSFER
+         WINDOWS / FENETRES MERCATO / TRANSFERFENSTER = SI|NO ...). Twins test_cal_winh, test_mktbin_winh,
+         test_mktmoves_windows / _winmsg; DOSBox mkt_win_closed + mkt_moves_lift. RELEASE GATE (MC 26/11): real
+         windows (tw_apply, Panchina) - cal.py --release-gate in buildrel.sh aborts the final build on a default window
+         / Italy's summer not 47..64 / Italy closed at week 48 (test_cal_release_gate)
+     [x] item 1 / 7a (MC 26/11; Davide 26/11 via Regia "follow the real world"): deals with a market club write no
+         entry in the game's list of CPU squad changes (careerForeignMarketPlayers; a sale of a player with cards /
+         injuries still does: +27 kept) - not visible. The player's own 6 purchases + 6 sales a season and the weekly
+         offers' cut-off are LIFTED with the market on (mkt_unration 1; market OFF / GAMEPLAY ORIGINALE = the
+         original); squad max 30 (cseg_584D7) unchanged; the player's club has no windows (as the original; human
+         windows = an option for Davide, Regia 26/11). README + notes section. Host twins test_mktmoves; DOSBox
+         mkt_moves_lift (buy past the ration, squad 30 refused, DISATTIVATO red twin); 8+8 / 5 / 5 after 43-mktx
      [ ] 1996-97 ages from benefactor_r's table (OpenSWOS Career+ fork; measure only, internal/ages9697): credit in
          README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it -->
 ## English
@@ -64,15 +81,20 @@ edits the players of the real teams, 1996-97 or World 2026-27 (the main menu's w
 The clubs run by the computer now buy, sell and release players during the season, the way real clubs do (the CPU
 market). It works in World 2026-27 careers.
 
-#### Each country's own transfer windows
-A computer club buys and sells only while its country's transfer windows are open, on the real 2026-27 dates of each
-federation: a European summer window and a South American one run at different times, side by side. A club follows
-the windows of its own country even when it plays in another country's league (clubs register with their own
-federation: our choice). Clubs of countries without a league in the game follow the standard summer and January
-windows. A player the computer has bought cannot move again until his new club's country opens its next window; a
-free agent can sign in any country's window (he belongs to no federation: our choice). Windows follow each country's
-real dates even when one spans your career's season start (e.g. Europe's January window in an Argentine career): it
-stays open across it. With AGEING on YES, contracts can end and players retire while a window is open, as in reality.
+#### Your own transfers: no limit of 6 purchases + 6 sales
+With the CPU market on, your club no longer has a limit of 6 purchases and 6 sales a season: the chairman's message
+refusing more purchases or sales no longer comes, and offers for your players, and players offered to you, keep
+coming all season. Real football has no such count. Your squad still holds at most 30 players. With CPU MARKET OFF or
+GAMEPLAY ORIGINAL the original limit stays.
+
+#### Transfer windows
+With the CPU market on, you can buy players only while your country's transfer window is open: summer and winter, with
+the real 2026-27 dates. Outside it the chairman tells you the transfer window is closed. Offers for your players come
+only from clubs whose own window is open, so you can sell abroad while the buying club's window is open (FIFA rules:
+only the buying club's window counts). Youth signings are allowed in any week. The computer's clubs still trade among
+themselves as in 4.2; their own windows will come in a later version. The windows can be switched off in OPTIONS
+(TRANSFER WINDOWS = NO, shown with the CPU market on). With CPU MARKET OFF or GAMEPLAY ORIGINAL there are no windows,
+as in the original game.
 
 #### A new row when you start a career: CPU MARKET
 When you start a new career, the screen with your name and START CAREER AS has a new row, **CPU MARKET**, with three
@@ -136,6 +158,11 @@ league are about 6% less far ahead of the rest than at the start, and now and th
 
 Loans between computer clubs (in preparation) change this a little: with loans on, mid-table clubs get stronger,
 because they borrow good players the big clubs do not use; the big clubs' own teams are unchanged.
+The computer's clubs follow FIFA's loan rules (Regulations on the Status and Transfer of Players, article 10): a
+club can have at most 6 players out on loan and 6 in at any time, and at most 3 players on loan from one club to the
+same other club, at any age. A player is outside the 6 and 6 only if he is 21 or younger by the end of his club's
+season and club-trained, which the game takes as 3 seasons at that club in your career (players already there when
+the career starts count from its start; seasons before a loan are not counted).
 
 #### A computer club's squad on screen
 A computer club's squad screen shows its 16 best players by role, always with two goalkeepers, the first one in goal;
@@ -257,17 +284,22 @@ modifica i giocatori delle squadre vere, 1996-97 o Mondo 2026-27 (l'impostazione
 Le squadre guidate dal computer ora comprano, vendono e svincolano giocatori durante la stagione, come le squadre
 vere (il mercato CPU). Funziona nelle carriere del Mondo 2026-27.
 
-#### Le finestre di mercato di ogni paese
-Una squadra del computer compra e vende solo mentre sono aperte le finestre di mercato del suo paese, con le date vere
-2026-27 di ogni federazione: una finestra estiva europea e una sudamericana vanno in momenti diversi, una accanto
-all'altra. Una squadra segue le finestre del proprio paese anche se gioca nel campionato di un altro (le squadre sono
-iscritte alla propria federazione: è una nostra scelta). Le squadre dei paesi senza un campionato nel gioco seguono le
-finestre normali, estiva e di gennaio. Un giocatore comprato dal computer non può cambiare di nuovo squadra finché il
-paese del suo nuovo club non apre la finestra successiva; uno svincolato può firmare nella finestra di qualsiasi paese
-(non appartiene a nessuna federazione: è una nostra scelta). Le finestre seguono le date vere di ogni paese anche
-quando una scavalca l'inizio della stagione della tua carriera (per esempio la finestra europea di gennaio in una
-carriera argentina): resta aperta a cavallo. Con INVECCHIAMENTO su SI i contratti possono scadere e i giocatori
-ritirarsi mentre una finestra è aperta, come nella realtà.
+#### I tuoi trasferimenti: nessun limite di 6 acquisti + 6 cessioni
+Con il mercato CPU attivo la tua squadra non ha più il limite di 6 acquisti e 6 cessioni a stagione: il messaggio
+del presidente che rifiuta altri acquisti o cessioni non arriva più, e le offerte per i tuoi giocatori, e i
+giocatori proposti a te, continuano ad arrivare per tutta la stagione. Nel calcio vero questo limite non esiste. La
+tua rosa resta di massimo 30 giocatori. Con MERCATO CPU DISATTIVATO o GAMEPLAY ORIGINALE il limite resta quello
+originale.
+
+#### Finestre di mercato
+Con il mercato CPU attivo puoi comprare giocatori solo quando è aperta la finestra di mercato del tuo paese: estiva e
+invernale, con le date reali 2026-27. Fuori dalla finestra il presidente ti dice che la finestra di mercato è chiusa.
+Le offerte per i tuoi giocatori arrivano solo da club con la loro finestra aperta, quindi puoi vendere all'estero
+mentre la finestra del club acquirente è aperta (regole FIFA: conta solo la finestra di chi compra). I ragazzi del
+settore giovanile si possono tesserare in qualsiasi settimana. I club del computer continuano a scambiarsi giocatori
+come nella 4.2; le loro finestre arriveranno in una versione successiva. Le finestre si possono disattivare in OPZIONI
+(FINESTRE MERCATO = NO, visibile con il mercato CPU attivo). Con MERCATO CPU DISATTIVATO o GAMEPLAY ORIGINALE non ci
+sono finestre, come nel gioco originale.
 
 #### Una riga nuova quando inizi una carriera: MERCATO CPU
 Quando inizi una nuova carriera, la schermata con il tuo nome e INIZIA CARRIERA COME ha una riga nuova, **MERCATO
@@ -335,6 +367,12 @@ scendere di categoria.
 I prestiti tra squadre del computer (in preparazione) cambiano un po' le cose: con i prestiti attivi, le squadre di
 metà classifica diventano più forti, perché prendono in prestito buoni giocatori che le grandi non usano; le squadre
 delle grandi restano come sono.
+Le squadre del computer seguono le regole FIFA sui prestiti (Regolamento sullo status e i trasferimenti dei
+calciatori, articolo 10): una squadra può avere al massimo 6 giocatori in prestito ad altre e 6 in prestito da altre
+in ogni momento, e al massimo 3 giocatori in prestito da una squadra alla stessa altra squadra, a qualsiasi età. Un
+giocatore resta fuori dai 6 e 6 solo se ha 21 anni o meno alla fine della stagione della sua squadra ed è cresciuto
+nel club, che il gioco conta come 3 stagioni in quella squadra nella tua carriera (chi c'è già all'inizio della
+carriera conta da lì; le stagioni prima di un prestito non contano).
 
 #### La rosa di una squadra del computer sullo schermo
 La schermata della rosa di una squadra del computer mostra i suoi 16 migliori giocatori per ruolo, sempre con due

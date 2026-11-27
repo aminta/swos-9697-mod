@@ -254,3 +254,64 @@ def test_cal_rc_dir_windows():
     assert not dflt, ('windows still on the default values', dflt[:10])
     assert ita == (47, 64) and ita[0] <= 48 <= ita[1], ('Italy summer window', ita)
     return True, f'{n} packs, no default window; Italy summer {ita}, week 48 open'
+
+
+def test_cal_winh():
+    """4.3 player windows (MC 26/11): cal.winh / winh_open (the exe's rule, week of the year) = the oracle's placed
+    windows (cal.place, Q5 = B, every frame) for every home of a world with real windows (world5tm-403c20 / -43), every
+    week of two career seasons, career starts 4 / 8 / 56 / the country's own S. Twins: a window across the year end
+    (B > E: Italy's winter, a synthetic southern summer 01/12 .. 28/02+1), a kind a country lacks and a home with no
+    pack = FFh (never open)"""
+    import cal
+    src = next((d for d in (os.path.join(MAIN, 'internal', 'world2526', n) for n in ('world5tm-403c20',))
+                if os.path.isdir(d)), None)
+    if not src:
+        return True, 'SKIP: no world with real transfer windows'
+    w = cal.world(src)
+    t = cal.winh(w, [cc.upper() for cc in w] + ['ZZZ'])
+    bad = n = 0
+    wrap = []
+    for i, cc in enumerate(w):
+        ent = t[4 * i:4 * i + 4]
+        wrap += [cc] if (ent[0] != 0xFF and ent[0] > ent[1]) or (ent[2] != 0xFF and ent[2] > ent[3]) else []
+        for s in sorted({w[cc]['S'] or 56, 4, 8, 56}):
+            pl = [cal.place(b, e, s) for _, b, e, _ in w[cc]['transfer']]
+            for x in range(s, s + 192):
+                n += 1
+                bad += any(b <= x + 96 * k <= e for b, e in pl for k in range(-3, 4)) != cal.winh_open(ent, x)
+    assert not bad, (bad, n)
+    assert 'ita' in wrap, ('Italy\'s winter window should cross the year end', wrap)
+    assert t[-4:] == b'\xff' * 4 and not any(cal.winh_open(t[-4:], x) for x in range(192)), 'a home with no pack'
+    pk = {'id': 'zz', 'transfer_windows': {'summer': {'from': '01/12', 'to': '28/02+1'}}}
+    tw = cal.transfer_windows(pk)
+    e = cal.winh({'zz': {'transfer': tw}}, ['ZZ'])
+    assert e[0] > e[1] and e[2:] == b'\xff\xff', list(e)
+    op = [x for x in range(96) if cal.winh_open(e, x)]
+    assert op == list(range(0, e[1] + 1)) + list(range(e[0], 96)), op
+    return True, f'{len(w)} homes, {n} weeks = the placed windows; across the year end: {wrap}; southern summer ' \
+                 f'B {e[0]} > E {e[1]}; FFh never open'
+
+
+def test_cal_release_gate():
+    """MC 26/11 release gate (4.3 player windows): cal.release_gate on the real windows (world5tm-403c20) leaves only its
+    countries without data (fro, kos: no default allowed in a release); a synthetic copy with Italy's summer on the
+    default 56..63 is red twice (summer + closed at the career start, week 48); the release-shape data (world5tm-43
+    today: all windows default, until tw_apply) reported, red by design - buildrel.sh aborts on it"""
+    import copy
+    import cal
+    rel = os.path.join(MAIN, 'internal', 'world2526')
+    real, cur = os.path.join(rel, 'world5tm-403c20'), os.path.join(rel, 'world5tm-43')
+    if not os.path.isdir(real):
+        return True, f'SKIP: {real} missing'
+    w = cal.world(real)
+    bad = cal.release_gate(w)
+    ok = all(b.endswith(' default') and b.split()[0] in ('fro', 'kos') for b in bad)
+    w2 = copy.deepcopy(w)
+    w2['ita']['transfer'] = [(k, 56, 63, 'data') if k == 'summer' else (k, b, e, s) for k, b, e, s in w['ita']['transfer']]
+    red = [b for b in cal.release_gate(w2) if b.startswith('ita')]
+    ok &= len(red) == 2
+    facts = [f'403c20: {bad}', f'ita summer 56..63 (red twin): {red}']
+    if os.path.isdir(cur):
+        n = cal.release_gate(cal.world(cur))
+        facts.append(f'world5tm-43 now: {len(n)} problems ({"red: tw_apply missing" if n else "green"})')
+    return ok, '; '.join(facts)

@@ -206,6 +206,11 @@ int mkt_file_ok(const uint8_t *e, uint8_t *win, MktCut *c, uint32_t nc)    /* wh
            ? 0 : MKT_E_SRC;
 }
 
+static uint32_t mkt_whn(const MktCtx *x)   /* format 5's WINH + CODEH bytes (format 4: 0) */
+{
+    return x->nh ? 4u * x->nh + MKT_IDX : 0;
+}
+
 /* SMW5.DAT read once, in MKT_WIN chunks: [0, 32) the header; [32, pre) the file table + club map (only their FNV
    kept, and PIDMAP.W5's entry, the first); [pre, end) the SMW1 snapshot, fed to the blob's stream reader, which
    places the world's arrays at m + at. The body's FNV (32..end) against the header's. */
@@ -214,7 +219,7 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
     MktCtx *x;
     const SmAbi *abi;
     uint8_t hb[MKT_SMW5_HEADER], *win;
-    uint32_t at, i, pos = 0, lo, hi, fnv = MKT_FNV0, body = 0, used, cm = 0, human = 0, side, cmo;
+    uint32_t at, i, pos = 0, lo, hi, fnv = MKT_FNV0, body = 0, used, cm = 0, human = 0, side, cmo, snap = 0;
     uint8_t ag;
     int h = -1, n, e = mkt_load("DATA\\MARKET.BIN", m, SM_MEM_BUDGET, &abi, &at);
     MKT_TICK(2);
@@ -237,13 +242,17 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
             pos += n;
             continue;
         }
-        if (pos < MKT_SMW5_HEADER) {    /* (the header complete: 'SMW5', format 4, world 5, the body's FNV, nf, nc) */
+        if (pos < MKT_SMW5_HEADER) {    /* (the header complete: 'SMW5', format 5 / 4, world 5, the body's FNV, nf, nc) */
             if (mkt_u32(hb) != 0x35574D53u || mkt_u32(hb + 12) != MKT_SLOTS || (x->nc = mkt_u32(hb + 16)) > SM_NC_MAX)
                 FAIL;
-            if (mkt_u32(hb + 4) != MKT_SMW5_FMT) {  /* (another format - a format 3 SMW5 from an older patcher run: */
-                e = MKT_E_SRC;                    /*  the market off, never a lookup in the wrong layout, MC 15/11) */
-                FAIL;
+            if (mkt_u32(hb + 4) != MKT_SMW5_FMT && mkt_u32(hb + 4) != MKT_SMW5_FMT4) {  /* (another format - a format 3 */
+                e = MKT_E_SRC;                    /*  SMW5 from an older patcher run: the market off, never a lookup in */
+                FAIL;                             /*  the wrong layout, MC 15/11) */
             }
+            x->nh = mkt_u32(hb + 4) == MKT_SMW5_FMT ? mkt_u32(hb + 24) : 0;   /* (format 4: no WINH, nh 0) */
+            snap = mkt_u32(hb + 20);
+            if (x->nh > MKT_NHO_MAX)
+                FAIL;
             body = mkt_u32(hb + 8);
             x->pre = MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS + 4u * (x->nc + MKT_IDX);
             x->pre_fnv = MKT_FNV0;
@@ -264,14 +273,20 @@ static int mkt_start_in(uint8_t *m, uint32_t key, uint32_t seed, uint8_t profile
                 human = (i - cmo) / 4 + 1;
         }
         lo = pos < x->pre ? x->pre : pos;
-        if (lo < pos + n && abi->smw_feed(&x->smw, win + lo - pos, pos + n - lo))
+        hi = pos + n < x->pre + snap ? pos + n : x->pre + snap;    /* (the snapshot's ns bytes only; format 5: WINH after) */
+        if (lo < hi && abi->smw_feed(&x->smw, win + lo - pos, hi - lo))
             FAIL;
+        for (i = lo > x->pre + snap ? lo : x->pre + snap; i < pos + n && i < x->pre + snap + mkt_whn(x); i++)
+            if (i - x->pre - snap < 4u * x->nh)
+                x->winh[i - x->pre - snap] = win[i - pos];
+            else
+                x->codeh[i - x->pre - snap - 4u * x->nh] = win[i - pos];
         pos += n;
     }
     swe_fclose(h);
     h = -1;
-    if (n < 0 || pos < MKT_SMW5_HEADER || pos < x->pre || fnv != body || abi->smw_end(&x->smw, &used))
-        FAIL;                           /* (a read error, a short file, the body's FNV, a truncated snapshot) */
+    if (n < 0 || pos < MKT_SMW5_HEADER || pos != x->pre + snap + mkt_whn(x) || fnv != body || abi->smw_end(&x->smw, &used))
+        FAIL;                           /* (a read error, a short / long file, the body's FNV, a truncated snapshot) */
     at += used;
     if (x->w.nc != x->nc || x->w.np > SM_NP_INIT_MAX || !x->w.nco || x->w.nco > MKT_NCO_MAX || !x->w.ndv
         || x->w.ndv > MKT_NDV_MAX || !x->w.nkeys)

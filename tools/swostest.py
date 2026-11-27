@@ -44030,14 +44030,41 @@ def mkt_build(lang=None, test='1'):
                                'MKT_TEST': test}, lang=lang or UI)
 
 
+def mkt_data_key(b):
+    """mkt_files' cache dir name for build b: its own name (the parent's for c/<X>/SWOS: every release-style build is
+    called SWOS) + a hash of its absolute path and of the team / pool files mksmw5 reads (names, sizes, mtimes), so
+    two builds never share a cache and a rebuilt one gets a new one (26/11: the shared key 'SWOS' served a stale
+    format-4 SMW5 = no transfer windows)"""
+    b = os.path.abspath(os.path.normpath(b))
+    name = os.path.basename(b)
+    if name.upper() == 'SWOS':
+        name = os.path.basename(os.path.dirname(b)) + '-SWOS'
+    h = hashlib.sha1(b.encode())
+    d = os.path.join(b, 'DATA')
+    for f in sorted(os.listdir(d)) if os.path.isdir(d) else ():
+        if f.upper().startswith(('TMW5.', 'XTW5.', 'RS5', 'XP5', 'TEAM.', 'XTRA.')):
+            st = os.stat(os.path.join(d, f))
+            h.update(f'{f.upper()}:{st.st_size}:{int(st.st_mtime)};'.encode())
+    return f'{name}-{h.hexdigest()[:10]}'
+
+
 def mkt_files(b):
     """{game path: source} of the DATA files a market career start reads, for build b: MARKET.BIN (the engine checkout's,
     sm_run_blob.market_bin), PIDMAP.W5 (pidmap over world_data()) and SMW5.DAT (mksmw5 over world_data() and b's own
     team / pool files: the sizes + FNVs the exe checks are b's); made once per build in WORK/mktdata/<b> (MKT_DATA: a
     ready dir of the three, e.g. for remote_run.sh)"""
-    out = os.environ.get('MKT_DATA') or os.path.join(WORK, 'mktdata', os.path.basename(os.path.normpath(b)))
     names = ('MARKET.BIN', 'SMW5.DAT', 'PIDMAP.W5', 'NAMES.W5')
-    if not all(os.path.exists(os.path.join(out, n)) for n in names):
+    own = os.path.join(b, 'DATA')
+    if not os.environ.get('MKT_DATA') and all(os.path.exists(os.path.join(own, n)) for n in names):
+        return {os.path.join('DATA', n): os.path.join(own, n) for n in names}   # a release-style build ships its own
+        #  (buildrel.sh -> cpumarket/mktdata.py): test those (26/11: a stale cache under the shared key 'SWOS' gave a
+        #  format-4 SMW5 = no transfer windows)
+    out = os.environ.get('MKT_DATA') or os.path.join(WORK, 'mktdata', mkt_data_key(b))
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
+    import mksmw5
+    sm = os.path.join(out, 'SMW5.DAT')
+    stale = os.path.exists(sm) and open(sm, 'rb').read(8)[6] != mksmw5.FMT and not os.environ.get('MKT_DATA')
+    if stale or not all(os.path.exists(os.path.join(out, n)) for n in names):
         sys.path.insert(0, os.path.join(ROOT, 'tools'))
         sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
         import mksmw5
@@ -44953,6 +44980,230 @@ def mkt_rel_buy():
         info.append(f'bought {got["offer"]} from {got.get("seller")}')
     return not errs, '; '.join(errs + info)
 
+
+@scenario
+def mkt_offer_rate():
+    """4.3 item (1) 7a (MC 26/11): the weekly offers (cseg_5A90B / cseg_5AB36 - CPU bids for your players, players offered
+    to you) gate on the moves counters cseg_53F13 / cseg_53EF9, which return 99 with the CPU market on. A measurement,
+    not a pass/fail on the rate: a new World 2026-27 career (MKT_TEAM) with MERCATO CPU = MKT_RATE_PROFILE (0 REALISTICO,
+    default; 2 DISATTIVATO = the original game's gate), no deal made, MKT_RATE_WEEKS (default 30) calendar weeks played;
+    at every step numOffers' rises are counted (offers made) and the calendar cursor's distinct values (calendar entries, the same calendar on and off). PASS =
+    the weeks played; the message gives offers / week. MKT_BUILD = a market release SWOS dir (IT only)."""
+    x = it_only('mkt_offer_rate')
+    if x:
+        return x
+    if not os.environ.get('MKT_BUILD'):
+        return True, 'SKIP: MKT_BUILD (a market release SWOS dir) not set'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkthook
+    from lepatch import LEPatch
+    p = LEPatch(os.path.join(ROOT, 'orig', 'ITALIAN.EXE'))
+    d1 = bytes(p.le.obj_bytes(1))
+    mv = mkthook.moves_sites(p)
+    made = mv['Y'][0]                               # (cseg_8D839: timeToNegotiate 6; numOffers 0; dseg_D6E0C 0)
+    m = [x for x in re.finditer(rb'\x66\xc7\x05.{4}\x06\x00\x66\xc7\x05(.{4})\x00\x00\x66\xc7\x05' +
+                                re.escape(struct.pack('<I', made)) + rb'\x00\x00', d1, re.S)]
+    if len(m) != 1:
+        return False, f'numOffers: {len(m)} matches in cseg_8D839'
+    nof = struct.unpack('<I', m[0].group(1))[0]
+    prof, weeks = int(os.environ.get('MKT_RATE_PROFILE', '0')), int(os.environ.get('MKT_RATE_WEEKS', '30'))
+    errs, info = [], []
+    b = mkt_build()
+    st = {'last': None, 'offers': 0, 'cal': set(), 'max': 0, 'gate': [99, 99]}
+
+    def stop(s, scr):
+        r = s.result
+        n = struct.unpack('<H', bytes(r.obj2(nof, 2)))[0]
+        if st['last'] is not None and n > st['last']:
+            st['offers'] += n - st['last']
+        st['last'], st['max'] = n, max(st['max'], n)
+        st['cal'].add(struct.unpack('<H', bytes(r.obj2(CAL_CUR_AT, 2)))[0])
+        for k in (0, 1):                            # (the original counters' margin: ration - made, purchases / sales)
+            w2 = lambda o: struct.unpack('<h', bytes(r.obj2(o, 2)))[0]
+            st['gate'][k] = min(st['gate'][k], w2(mv['X'][k]) - w2(mv['Y'][k]))
+        return (len(st['cal']) > weeks and scr.find('TRASFERIMENTI', exact=True) is not None) or season_over(scr)
+
+    def started(s):
+        ok, msg = advance(s, lambda scr: stop(s, scr), 3000)
+        check(ok, f'the weeks: {msg}', errs)
+
+    mkt_career('mkt_offer_rate', b, mkt_files(b), prof, None, errs, info, timeout=5400, started=started)
+    w = max(len(st['cal']) - 1, 1)
+    info.insert(0, f'profile {prof}: {st["offers"]} offers in {w} calendar entries = {st["offers"] / w:.3f} / entry '
+                   f'(numOffers max {st["max"]}); the original gate\'s least margin (ration - made): purchases '
+                   f'{st["gate"][0]}, sales {st["gate"][1]} (>= 2: it would have let every week\'s offers through)')
+    check(weeks >= 999 or w >= weeks // 2, f'only {w} calendar entries played', errs)
+    return not errs, '; '.join(errs + info)
+
+
+
+def mkt_win_weeks(country='ita'):
+    """(an open week, a closed week) of the year in country's transfer windows over world_data(): cal.winh, the table
+    mksmw5 writes in SMW5 format 5 (world5tm-43's default Italy [56, 63, 0, 3]: the career start, week 48, is closed)"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import cal
+    ent = cal.winh(cal.world(world_data()), [country])
+    op = [w for w in range(96) if cal.winh_open(ent, w)]
+    assert op and len(op) < 96, (country, ent)
+    return op[0], next(w for w in range(96) if w not in op)
+
+
+def mkt_week(s, ws, v=None):
+    """the current calendar entry's week byte (CAL[CAL_CUR + 1], mkthook.win_sites ws); v: poke it; -> the old one"""
+    at = ws['cal'] + struct.unpack('<H', bytes(s.result.obj2(ws['cal_cur'], 2)))[0] + 1
+    old = s.result.obj2(at, 1)[0]
+    if v is not None:
+        s.poke(s.result.base2 + at, bytes([v]))
+    return old
+
+
+@scenario
+def mkt_moves_lift():
+    """4.3 item 1 / 7a, Davide 26/11 via Regia ("follow the real world": no count of permanent buys / sells a season):
+    with the CPU market on, mkt_pl_s / mkt_sl_s give the room left instead of the 6 + 6 ration. MKT_BUILD = a market
+    release SWOS dir (IT only). A new World 2026-27 career (MKT_TEAM) REALISTICO, the week poked into Italy's transfer
+    window (mkt_win_weeks; the windows are mkt_win_closed's) and restored after: on the career menu the purchases made
+    (dseg_D6E0C) poked = the ration (dseg_D6E08): the original's cseg_53EF9 gives 0 there and BuyPlayerMenu shows the
+    chairman's message. PASS: TRASFERIMENTI > ACQUISTA GIOCATORE opens the buy menu (VISUAL. MERCATO ...), a NATIONAL
+    purchase (market_buy) is accepted, careerNumPlayers + 1. Then careerNumPlayers poked to 30: the next purchase is
+    refused by the game's own squad cap (cseg_584D7, TOO_LARGE_SQUAD), careerNumPlayers stays 30. The red twin, MERCATO
+    CPU DISATTIVATO with the same poke: ACQUISTA GIOCATORE shows no buy menu (the original 6 + 6). Nothing saved."""
+    x = it_only('mkt_moves_lift')
+    if x:
+        return x
+    if not os.environ.get('MKT_BUILD'):
+        return True, 'SKIP: MKT_BUILD (a market release SWOS dir) not set'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import mkthook
+    import xtra
+    mv = mkthook.moves_sites(lepatch.LEPatch(os.path.join(ROOT, 'orig', 'ITALIAN.EXE')))
+    ws = mkthook.win_sites(lepatch.LEPatch(os.path.join(ROOT, 'orig', 'ITALIAN.EXE')))
+    wopen, _ = mkt_win_weeks()
+    errs, info = [], []
+    b = mkt_build()
+    _, cnp, _, _, _ = xtra.sites(lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE')))
+    w2 = lambda s, o: struct.unpack('<H', bytes(s.result.obj2(o, 2)))[0]
+
+    def gate(s, tag):
+        x_ = w2(s, mv['X'][0])
+        s.poke(s.result.base2 + mv['Y'][0], struct.pack('<H', x_))
+        info.append(f'{tag}: purchases made poked = the ration {x_}')
+        walk(s, 'TRASFERIMENTI', 3)
+        walk(s, 2, 3)                               # ACQUISTA GIOCATORE
+        return any(e[1] and 'VISUAL. MERCATO' in e[1] for e in s.screen().entries)
+
+    def back(s):
+        for _ in range(8):
+            if 'PROSS. PARTITA' in s.screen().texts():
+                return
+            press(s, s.screen(), 'ESCI', 3) or press(s, s.screen(), 'CONTINUA', 3) or s.send('fire dump:2')
+
+    def on(s):
+        w0 = mkt_week(s, ws, wopen)
+        info.append(f'REALISTICO: week {w0} -> {wopen} (open)')
+        try:
+            on_(s)
+        finally:
+            mkt_week(s, ws, w0)
+
+    def on_(s):
+        if not check(gate(s, 'REALISTICO'), f'REALISTICO: no buy menu with made = ration: {s.screen().texts()[:6]}',
+                     errs):
+            return
+        back(s)
+        n0 = w2(s, cnp)
+        x_ = market_buy(s, 'REALISTICO', 'NAZIONALE', errs, info)
+        if 'fail' in x_:
+            errs.append(x_['fail'][1])
+            return
+        n1 = w2(s, cnp)
+        check(n1 == n0 + 1, f'REALISTICO: the purchase past the ration: careerNumPlayers {n0} -> {n1}', errs)
+        s.poke(s.result.base2 + cnp, struct.pack('<H', 30))
+        x_ = market_buy(s, 'REALISTICO 30', 'NAZIONALE', errs, info)
+        n2 = w2(s, cnp)
+        check(n2 == 30, f'REALISTICO: squad 30, a purchase went through: careerNumPlayers {n2}', errs)
+        info.append(f'squad {n0} -> {n1} (made past the ration), poked 30 -> {n2}')
+
+    def off(s):
+        check(not gate(s, 'DISATTIVATO'), 'DISATTIVATO (red twin): the buy menu opened with made = ration', errs)
+        info.append(f'DISATTIVATO: {s.screen().texts()[:3]}')
+        back(s)
+
+    for prof, fn in ((0, on), (2, off)):
+        mkt_career(f'mkt_moves_lift{prof}', b, mkt_files(b), prof, None, errs, info, timeout=1800, started=fn)
+    return not errs, '; '.join(errs + info)
+
+@scenario
+def mkt_win_closed():
+    """4.3 player transfer windows (Davide 26/11, MC 26/11): with the CPU market on, a purchase outside the human's
+    country window is refused by the chairman (mkthook.WIN_MSG, message 2's lines while shut) and ACQUISTA GIOCATORE
+    still opens (its PRIMAVERA button: youth signings any week). MKT_BUILD = a market release SWOS dir (IT only). A new
+    World 2026-27 career (MKT_TEAM): the current calendar entry's week byte (mkt_week) poked to a week outside / inside
+    Italy's windows in the build's world data (mkt_win_weeks), restored after. REALISTICO: closed -> the buy menu opens
+    with PRIMAVERA, a NATIONAL purchase answered by WIN_MSG, careerNumPlayers unchanged; open -> the same purchase
+    accepted, + 1. Red twin, DISATTIVATO: closed -> accepted (no windows without the market). The offers' filter and the switch are host twins (test_mktmoves_windows). Nothing saved."""
+    x = it_only('mkt_win_closed')
+    if x:
+        return x
+    if not os.environ.get('MKT_BUILD'):
+        return True, 'SKIP: MKT_BUILD (a market release SWOS dir) not set'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import mkthook
+    import xtra
+    ws = mkthook.win_sites(lepatch.LEPatch(os.path.join(ROOT, 'orig', 'ITALIAN.EXE')))
+    msg = mkthook.WIN_MSG['it']
+    wopen, wshut = mkt_win_weeks()
+    errs, info = [], []
+    b = mkt_build()
+    _, cnp, _, _, _ = xtra.sites(lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE')))
+    w2 = lambda s, o: struct.unpack('<H', bytes(s.result.obj2(o, 2)))[0]
+    week = lambda s, v=None: mkt_week(s, ws, v)
+
+    def buy(s, tag):
+        n0, k = w2(s, cnp), len(info)
+        x_ = market_buy(s, tag, 'NAZIONALE', errs, info)
+        if 'fail' in x_:
+            errs.append(x_['fail'][1])
+        said = ' '.join(info[k:])
+        return w2(s, cnp) - n0, msg[0].replace('%a ', '') .split(' MA ')[-1] in said
+
+    def back(s):
+        for _ in range(8):
+            if 'PROSS. PARTITA' in s.screen().texts():
+                return
+            press(s, s.screen(), 'ESCI', 3) or press(s, s.screen(), 'CONTINUA', 3) or s.send('fire dump:2')
+
+    def on(s):
+        w0 = week(s, wshut)
+        info.append(f'REALISTICO: week {w0} -> {wshut} (closed)')
+        walk(s, 'TRASFERIMENTI', 3)
+        walk(s, 2, 3)                               # ACQUISTA GIOCATORE
+        tx = s.screen().texts()
+        check(any('VISUAL. MERCATO' in t for t in tx) and any('PRIMAVERA' in t for t in tx),
+              f'REALISTICO week {wshut}: the buy menu / PRIMAVERA not there: {tx[:8]}', errs)
+        back(s)
+        d, said = buy(s, f'REALISTICO week {wshut}')
+        check(d == 0 and said, f'REALISTICO week {wshut} (closed): careerNumPlayers {d:+d}, window message {said}', errs)
+        week(s, wopen)
+        d, said = buy(s, f'REALISTICO week {wopen}')
+        week(s, w0)
+        check(d == 1 and not said, f'REALISTICO week {wopen} (open): careerNumPlayers {d:+d}, window message {said}',
+              errs)
+        info.append(f'REALISTICO: closed -> refused (WIN_MSG), open -> bought')
+
+    def off(s):
+        w0 = week(s, wshut)
+        d, said = buy(s, f'DISATTIVATO week {wshut}')
+        week(s, w0)
+        check(d == 1 and not said, f'DISATTIVATO (red twin) week {wshut}: careerNumPlayers {d:+d}, window message {said}',
+              errs)
+        info.append(f'DISATTIVATO: week {wshut} -> bought (no windows)')
+
+    for prof, fn in ((0, on), (2, off)):
+        mkt_career(f'mkt_win_closed{prof}', b, mkt_files(b), prof, None, errs, info, timeout=1800, started=fn)
+    return not errs, '; '.join(errs + info)
 
 MKT_XENT, MKT_XNC = 4 + 14 * 38, 4             # (xtra.py's xcache: NC 4 entries of dw team, db players, db valid, 14 x 38 B)
 

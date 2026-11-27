@@ -27,7 +27,9 @@ enum { MKT_OK = 0, MKT_E_OPEN = -1, MKT_E_SHORT = -2, MKT_E_HEAD = -3, MKT_E_ABI
 #define MKT_NCODE       118u                /* team files 101..218: pidmap.py's file codes (pools 128 + code) */
 #define MKT_SLOTS       (2u + 4u * MKT_NCODE)   /* SMW5's file table: PIDMAP, team, XTRA, pool, pool XTRA slots, NAMES.W5 */
 #define MKT_SLOT_NAMES  (1u + 4u * MKT_NCODE)   /* (format 4: h3b's names, the last slot) */
-#define MKT_SMW5_FMT    0x00050004u         /* SMW5's u16 format | u8 world << 16: format 4 (+ the key index), world 5 */
+#define MKT_SMW5_FMT    0x00050005u         /* SMW5's u16 format | u8 world << 16: format 5 (+ WINH after the snapshot), world 5 */
+#define MKT_SMW5_FMT4   0x00050004u         /* (format 4: no WINH - read as before, every window open: the 4.2 behaviour, MC 26/11) */
+#define MKT_NHO_MAX     128u                /* WINH homes at most (4.3 player windows; World 5: 91) - a file with more: the market off */
 #define MKT_IDX         256u                /* format 4's key index after the club map: per u8 file code, u16 c0 | u8 o0 |
                                                u8 n - 1 (its clubs c0 + j = ordinals o0 + j); no clubs: MKT_NOIDX */
 #define MKT_NOIDX       0xFFFFFFFFu
@@ -117,6 +119,10 @@ typedef struct {
                                            xtra_wage's blocks rebuilt from the extras' bit (mkt_h3_xwage) */
     uint32_t bmiss;                     /* (43-age, MC 23/11) the club just read: bit j = its player j's PIDMAP loc had
                                            BORN_MISSING (loc bit 15, mkt_loc_take: cleared at the read) - no age shown */
+    uint32_t nh;                        /* 4.3 player windows (Davide 26/11, MC's WINH ruling): SMW5 format 5's homes in
+                                           winh (= SmWorld's homes); 0: a format 4 file, no windows known - every week open */
+    uint8_t winh[4u * MKT_NHO_MAX];     /* per SmClub.home: summer B, E, winter B, E, weeks of the year (FFh: none) */
+    uint8_t codeh[MKT_IDX];             /* per club-map file code: its clubs' home (FFh: no clubs) - format 5's CODEH */
 } MktCtx;
 #define MKT_GEMPTY 0x100u
 #define MKT_DBUY 1u

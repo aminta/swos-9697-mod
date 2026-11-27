@@ -83,6 +83,18 @@ number, e.g. 18 Italy, 15 Hungary, 68 Argentina, 76 Uruguay), else the squad's `
 The compiler turns this into the fixed draw of every round: if the same clubs win as in reality, the game plays the
 real bracket.
 
+### tactics.csv (optional, 4.3)
+
+The real formation of a historic pack's teams, one row per team: `club` (the clubs.csv key), `formation`, `xi`, `source`.
+`formation` is the team's system as the sources of the time name it: `sistema` / `WM` / `3-2-2-3` and `metodo` / `2-3-2-3`
+/ `piramide` / `2-3-5` give 3-4-3 (SWOS has no tactic with two defenders), `mezzo sistema` / `vianema` / `catenaccio` /
+`libero` give SWEEP, a modern formation (`4-4-2`, `3-5-2` ...) its own tactic; empty = the team keeps its tactic. `xi` is
+the starting eleven: 11 names separated by `;` (a real line-up), `apps` (the keeper and the 10 outfield players with the
+most `apps` in players.csv), `order` (the same in players.csv's order, when the source lists the players by appearances);
+empty = the team keeps its eleven. Only the eleven of the 16 the game holds can start. `source` is required and must name
+a year (one dated source per team). Only the tactic and the line-up change (shirt numbers follow it when pack.json says
+`"numbers": "place"`); a team with no row keeps everything, and the build lists it.
+
 ### pack.json
 
 ```json

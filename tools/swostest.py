@@ -54896,6 +54896,7 @@ __import__('zonetest').register(sys.modules[__name__])   # 4.1.2 zone positions 
 __import__('fpgate').register(sys.modules[__name__])   # 4.2 fixture port P2 gate (tools/fpgate.py, Motore)
 __import__('fpmlgate').register(sys.modules[__name__])   # 4.2 Supercoppa Serie C: the mini-league (tools/fpmlgate.py, lane 3: fpml_host_*, world_supc_*)
 __import__('tacgate').register(sys.modules[__name__])   # 4.2 club tactics + real Serie A/B line-ups (tools/tacgate.py, Motore)
+__import__('histtac').register(sys.modules[__name__])   # 4.3 historic-pack tactics (tools/histtac.py, Motore; row 27)
 
 
 @scenario

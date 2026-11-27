@@ -245,6 +245,18 @@ def tactic_of_formation(f):
     return _FORMATION.get(f, _FORMATION.get(f.split(' ')[0] if f else ''))
 
 
+# 4.3 historic-pack tactics (row 27, Davide 15/11; MC 27/11): the period systems -> the SWOS tactic of the nearest shape.
+# SWOS has no two-back tactic: the metodo's / the pyramid's centre-half drops in as the third back (3-4-3, as the WM).
+_HIST_FORMATION = {'sistema': 7, 'wm': 7, '3-2-2-3': 7, 'metodo': 7, 'ww': 7, '2-3-2-3': 7, 'piramide': 7, '2-3-5': 7,
+                   'mezzo sistema': 8, 'vianema': 8, 'catenaccio': 8, 'libero': 8, 'sweeper': 8}
+
+
+def tactic_of_hist(f):
+    """SWOS tactic byte of a period system ('sistema', 'metodo', 'mezzo sistema' ...) or of a modern formation string"""
+    k = ' '.join((f or '').replace('–', '-').split()).lower()
+    return _HIST_FORMATION.get(k, tactic_of_formation(k))
+
+
 def tactic_of_squad(positions, prefer=None):
     """Fallback without a known formation: the tactic (of 4-4-2, 5-4-1, 4-5-1, 5-3-2, 3-5-2, 4-3-3, 3-4-3) whose
     defender / midfielder / attacker split is nearest the squad's outfield split (16 position bytes); ties -> the
@@ -1070,6 +1082,7 @@ class Pack:
             builder = {'calibrate': self._calibrate, 'game': self._game, 'explicit': self._explicit,
                        'records': self._records}[sq['method']]
             out.update(builder(sq))
+        self._hist_tactics(out)
         fixed = 0
         for k in out:
             out[k], n = _shirt_numbers(out[k])
@@ -1221,6 +1234,67 @@ class Pack:
             recs[c['file']].append(bytes(r))
         self.log(f"{'+'.join(sq['files'])}: {sum(map(len, recs.values()))} clubs, invented names {fillers}")
         return {self.files[f][0]: struct.pack('>H', len(v)) + b''.join(v) for f, v in recs.items()}
+
+    def _hist_tactics(self, out):
+        """4.3 historic-pack tactics (row 27; MC 27/11): packs/<id>/tactics.csv (club, formation, xi, source) sets a club's
+        tactic (record byte 24, tactic_of_hist) and its lineup (bytes 60..75: the XI on the tactic's slots, auto_lineup pool)
+        - nothing else of the record. xi = 11 names (';'), or 'apps' (players.csv apps: the keeper + the 10 outfield players
+        with most league appearances, of the 16 the game holds), or 'order' (the same over players.csv's order, when the
+        pack's source lists the players by appearances: DDR 1988-89, weltfussball 'Einsaetze'). ONE dated source per row; a club with no row keeps today's tactic + lineup (listed)."""
+        f_ = os.path.join(self.path, 'tactics.csv')
+        if not os.path.exists(f_):
+            return
+        rows = {}
+        for row in _csv(f_):
+            w = f"tactics.csv: {row['club']}"
+            _need(row['club'] in self.clubs and row['club'] not in rows, f'{w}: unknown or duplicate club')
+            _need((row.get('source') or '').strip() and re.search(r'\b1[89]\d\d\b', row['source']), f'{w}: a dated source')
+            rows[row['club']] = row
+        kept, done = [], []
+        for key in self.clubs:
+            if key not in rows:
+                kept.append(key)
+                continue
+            row, w = rows[key], f'tactics.csv: {key}'
+            f, i = self.where[key]
+            _need(f in out, f'{w}: team file {f} not built')
+            b = bytearray(out[f])
+            at = 2 + TEAM_SIZE * i
+            r = b[at:at + TEAM_SIZE]
+            if (row.get('formation') or '').strip():
+                t = tactic_of_hist(row['formation'])
+                _need(t is not None, f"{w}: formation {row['formation']!r}: no SWOS tactic")
+                r[24] = t
+            names = [bytes(r[76 + 38 * j + 3:76 + 38 * j + 26]).split(b'\0')[0].decode('latin1') for j in range(16)]
+            pos = [r[76 + 38 * j + 26] >> 5 for j in range(16)]
+            xi = (row.get('xi') or '').strip()
+            if xi in ('apps', 'order'):         # (of the 16 the game holds: a squad over 16 keeps its template's roles)
+                held = {_bare(n) for n in names}
+                pr = [p for p in self.prows[key] if _bare(_sn(p['name'])) in held]
+                if xi == 'apps':
+                    pr.sort(key=lambda p: -int(p.get('apps') or 0))
+                gk = [p for p in pr if p['role'] == 'G'][:1]
+                pr = gk + [p for p in pr if p['role'] != 'G'][:10]
+                _need(xi == 'order' or all(p.get('apps') for p in pr), f'{w}: xi apps: an XI player without players.csv apps')
+                xi = [p['name'] for p in pr]
+            elif xi:
+                xi = [x.strip() for x in xi.split(';')]
+            if xi:
+                _need(len(xi) == 11, f'{w}: xi of {len(xi)} names')
+                idx = []
+                for x in xi:
+                    j = next((j for j in range(16) if _bare(names[j]) == _bare(_sn(x)) and j not in idx), None)
+                    _need(j is not None, f'{w}: XI player {x!r} not in the squad')
+                    idx.append(j)
+                _need(sum(1 for j in idx if pos[j] == 0) == 1, f'{w}: the XI holds {sum(1 for j in idx if pos[j] == 0)} keepers')
+                r[60:76] = bytes(auto_lineup(pos, r[24], pool=idx))
+            else:
+                r[60:76] = bytes(auto_lineup(pos, r[24], pool=list(r[60:71])))   # (the same XI on the new tactic's slots)
+            b[at:at + TEAM_SIZE] = r
+            out[f] = bytes(b)
+            done.append(f"{key} {TACTICS[r[24]] if r[24] < len(TACTICS) else r[24]}")
+        self.log(f"historic tactics (tactics.csv): {len(done)} clubs ({', '.join(done)}); today's tactic kept, no source: "
+                 f"{', '.join(kept) or 'none'}")
 
     def _records(self, sq):
         """Whole teams from a SWOS team file (a TEAM.xxx, a SWOS 2020 CUSTOMS.EDT): clubs.csv 'record' = the team's name

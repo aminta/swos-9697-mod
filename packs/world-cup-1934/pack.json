@@ -5,7 +5,8 @@
   "kind": "tourney",
   "sources": ["Squads, ratings, kits and coaches: SWOS 2020 DLC \"1934 FIFA WORLD CUP (Italy)\" by Insane (sensiblesoccer.de), used with permission (orig/swos2020/x_wc34/CUSTOMS.EDT, not in the repository)",
               "Bracket: en.wikipedia, 1934 FIFA World Cup; RSSSF"],
-  "notes": ["1934: a drawn match went to extra time, then to a replay (Italy-Spain, quarter-final). The game cannot play extra time before a replay: a draw is replayed at once, a drawn replay is decided by a coin toss (as the FA Cup 1871-72)."],
+  "notes": ["1934: a drawn match went to extra time, then to a replay (Italy-Spain, quarter-final). The game cannot play extra time before a replay: a draw is replayed at once, a drawn replay is decided by a coin toss (as the FA Cup 1871-72).",
+            "4.3 tactics.csv (row 27): each nation's XI = the line-up of its first 1934 match with all 11 in the DLC squad (en.wikipedia; Italy: the semi-final v Austria, 3 June 1934 - Guarisi, Castellazzi and Demaria are not in the squad; Germany: the quarter-final v Sweden); Italy metodo, the others 2-3-5 -> 3-4-3 (the DLC's ATTACK before)."],
 
   "files": {
     "teams": {"file": 146, "base": 1786}

@@ -42847,6 +42847,119 @@ def mkt_oldcar():
     return not errs, '; '.join(errs + info)
 
 
+@scenario
+def mkt_oldsave_win():
+    """4.3 re-vendor gate (c) (MC 27/11: engine 8ab788b vendored, w.loans 0): old saves with no loan state on the market
+    release exe MKT_BUILD (IT only; MKT_BUILD needs ITALIAN.syms.json: a HOSTTEST_SYMS=1 rebuild, cmp-identical). Two old
+    careers at MKT_TEAM, started and saved at the career menu on their own exe: 4.2 (MKT_OLD42, default c/REL42/SWOS: a
+    .CAR with no MKT0, no .MKT) and 4.3 before the re-vendor (MKT_OLD43, default c/REL43g4/SWOS: engine 1aa428f,
+    REALISTICO, a .CAR + NAME.MKT with 0 loans). Each is loaded here (CARICA VECCHIA COMPETIZIONE), played from the
+    career start (week 48, Italy shut) into Italy's summer window (cal.winh over world_data() = W2627REL_DATA: 3 distinct
+    open weeks reached) with the minimal line-up, saved, and the save loaded back once. No crash, no stuck screen; 4.2:
+    the market silently off on both loads (rc 3), no .MKT written; 4.3: the market on (rc 0) on both loads, the new
+    NAME.MKT parses (format 5) and pairs the new .CAR, nln 0 and the loans flag 0 (no ghost loans)."""
+    x = it_only('mkt_oldsave_win')
+    if x:
+        return x
+    if not os.environ.get('MKT_BUILD'):
+        return True, 'SKIP: MKT_BUILD (a market release SWOS dir) not set'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
+    import lepatch
+    import mkt
+    import mkthook
+    import cal
+    ws = mkthook.win_sites(lepatch.LEPatch(os.path.join(ROOT, 'orig', 'ITALIAN.EXE')))
+    ent = cal.winh(cal.world(world_data()), ['ita'])      # (W2627REL_DATA = the release build's world: its windows)
+    wop = {w for w in range(96) if cal.winh_open(ent, w)}
+    errs, info = [], []
+    b = mkt_build()
+    files = mkt_files(b)
+    for tag, env, dflt, prof in (('4.2', 'MKT_OLD42', 'REL42', None), ('4.3', 'MKT_OLD43', 'REL43g4', 0)):
+        old = os.environ.get(env) or os.path.join(MAIN, 'c', dflt, 'SWOS')
+        if not check(os.path.isdir(old), f'{tag}: old build {old} missing', errs):
+            continue
+        nm = 'OSW' + tag.replace('.', '')
+        if prof is None:                        # (4.2: no market row - the plain career start, as mkt_oldcar)
+            with Session(f'mkt_oldsave_{nm}_make', old, {'SETUP.DAT': setup_file(f'mkt_oldsave_{nm}', 0)}, 'dump:3',
+                         900) as s:
+                if s.wait().outcome != 'dump':
+                    errs.append(f'{tag}: no first pause ({s.result})')
+                    continue
+                ct, lg, tm = MKT_TEAM
+                new_career(s, ct, lg, tm)
+                for _ in range(6):
+                    scr = s.screen()
+                    if scr.find('TRASFERIMENTI', exact=True) is not None:
+                        break
+                    press(s, scr, 'CONTINUA') or s.send('fire dump:2')
+                _, _, car = mkt_timed_save(s, nm.lower())
+        else:
+            r = mkt_career(f'mkt_oldsave_{nm}_make', old, mkt_files(old), prof, None, errs, info, timeout=1800)
+            car = r[1] if r else None
+        if not check(car and os.path.exists(car), f'{tag}: the old save was not written ({car})', errs):
+            continue
+        mk = car[:-4] + '.MKT'
+        if prof is None:
+            check(mkt_item_of(car) is None and not os.path.exists(mk), f'{tag}: the old save has MKT0 '
+                  f'{mkt_item_of(car)} / a .MKT', errs)
+        else:
+            if not check(os.path.exists(mk), f'{tag}: no old NAME.MKT', errs):
+                continue
+            h = mkt.parse(open(mk, 'rb').read())['head']
+            check(h['nln'] == 0, f'{tag}: the old NAME.MKT already holds {h["nln"]} loans', errs)
+            info.append(f'{tag} old save: .MKT format {h["format"]}, nln {h["nln"]}')
+        load = dict(files, **{f'{nm}.CAR': car}, **({f'{nm}.MKT': mk} if prof is not None else {}))
+        want_rc = 3 if prof is None else 0
+        with Session(f'mkt_oldsave_{nm}_play', b, load, 'dump:3', 3600) as s:
+            if s.wait().outcome != 'dump':
+                errs.append(f'{tag} play: no first pause ({s.result})')
+                continue
+            _, box, st = mkt_load(s, nm, b, False)
+            if not check(box is None and st['menu'] and st['rc'] == want_rc, f'{tag} load: box {box}, {st} '
+                         f'(want rc {want_rc})', errs):
+                continue
+            s.poke(s.result.base2 + nosack_off(os.path.join(b, 'ITALIAN.EXE')), b'\x01\x00')
+            seen = []
+
+            def stop(scr):                      # (3 distinct open weeks reached from the shut career start)
+                if scr.find('TRASFERIMENTI', exact=True) is None:
+                    return False
+                w = mkt_week(s, ws)
+                if not seen or seen[-1] != w:
+                    seen.append(w)
+                return len({x for x in seen if x in wop}) >= 3
+            ok, msg = advance(s, stop, 600)
+            if not check(ok, f'{tag} play: {msg} (weeks {seen[:3]}..{seen[-3:]})', errs):
+                continue
+            check(seen[0] not in wop and len(seen) >= 4, f'{tag}: weeks {seen} (want a shut start, then the window)',
+                  errs)
+            _, _, car2 = mkt_timed_save(s, nm.lower() + 'b')
+            info.append(f'{tag}: loaded rc {st["rc"]}, played week {seen[0]} -> {seen[-1]} ({msg}), saved')
+        if not check(os.path.exists(car2), f'{tag}: the new save {car2} not written', errs):
+            continue
+        mk2 = car2[:-4] + '.MKT'
+        if prof is None:
+            check(not os.path.exists(mk2), f'{tag}: a .MKT written for a career without the market', errs)
+        elif check(os.path.exists(mk2), f'{tag}: no NAME.MKT after the window', errs):
+            d = mkt.parse(open(mk2, 'rb').read())
+            h = d['head']
+            check(h['format'] == 5 and h['nln'] == 0 and h['loans'] == 0 and not d['loans'] and
+                  h['car_fnv'] == mkt.fnv1a(open(car2, 'rb').read()),
+                  f"{tag}: new .MKT format {h['format']} nln {h['nln']} loans {h['loans']} car_fnv {h['car_fnv']:08x}", errs)
+            info.append(f"{tag} new save: .MKT format {h['format']}, nln {h['nln']}, loans flag {h['loans']}, season "
+                        f"{h['season']}")
+        n2 = nm + 'B'
+        with Session(f'mkt_oldsave_{nm}_reload', b, dict(files, **{f'{n2}.CAR': car2},
+                                                         **({f'{n2}.MKT': mk2} if prof is not None else {})),
+                     'dump:3', 900) as s:
+            if s.wait().outcome != 'dump':
+                errs.append(f'{tag} reload: no first pause ({s.result})')
+                continue
+            _, box, st = mkt_load(s, n2, b, False)
+            check(box is None and st['menu'] and st['rc'] == want_rc, f'{tag} reload: box {box}, {st}', errs)
+            info.append(f'{tag}: reload rc {st["rc"]}, career menu')
+    return not errs, '; '.join(errs + info)
 
 
 MKT_H3_SEED = '4242'                            # (mkt_h3_9697: CAREER_SEED of both builds - the same league draw)

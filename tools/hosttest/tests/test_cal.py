@@ -161,3 +161,96 @@ def test_cal_window_groups_cap():
         except AssertionError:
             facts.append(f'refused under {n - 1}')
     return not bad, '; '.join(bad) or '; '.join(facts)
+
+
+    return not bad, '; '.join(bad) or f'{len(cases)} lookups, data override, 2 refusals, defaults'
+
+
+MISSING_TW = set()                        # (fro found 20/11: the FSF player regulation 2024, sources CSV)
+PARTIAL_TW = {}                           # (kos summer: PROVISIONAL assumption 01/07-31/08, 27/11, sources CSV status)
+
+
+def test_cal_real_transfer_windows():
+    """4.3 data (43-tw): with notes/data/transfer-windows-2627.json put into every country's pack in memory, no window is
+    refused, every country has its real windows from the data except the documented missing ones (MISSING_TW) and the
+    documented partial one (PARTIAL_TW), and every window the data gives is used (source 'data')"""
+    s = _skip()
+    if s:
+        return s
+    import cal
+    data = json.load(open(os.path.join(MAIN, 'notes', 'data', 'transfer-windows-2627.json')))
+    bad, ids = [], set()
+    for cc in sorted(os.listdir(H2)):
+        f = os.path.join(H2, cc, 'pack.json')
+        if not os.path.isfile(f):
+            continue
+        ids.add(cc)
+        pk = json.load(open(f))
+        pk['dir'] = os.path.join(H2, cc)
+        if cc in data:
+            pk['transfer_windows'] = data[cc]
+        else:
+            pk.pop('transfer_windows', None)
+        try:
+            m = cal.country(pk, EXE)
+        except AssertionError as e:
+            bad.append(f'{cc}: refused {e}')
+            continue
+        src = {k: sr for k, _, _, sr in m['transfer']}
+        want = {k: ('data' if k in data.get(cc, {}) else 'default') for k in ('summer', 'winter')}
+        if src != want:
+            bad.append(f'{cc}: sources {src} != {want}')
+        if cc not in MISSING_TW and cc not in PARTIAL_TW and set(src.values()) != {'data'}:
+            bad.append(f'{cc}: not all real windows {src}')
+    for cc in sorted(ids - set(data) - MISSING_TW):
+        bad.append(f'{cc}: no data and not documented as missing')
+    for cc in sorted(set(data) - ids):
+        bad.append(f'{cc}: in the data file but not in the world')
+    return not bad, '; '.join(bad[:5]) or f'{len(ids)} countries, 0 refused, {len(ids) - len(MISSING_TW) - len(PARTIAL_TW)} full, ' \
+                                           f'partial {sorted(PARTIAL_TW)}, missing {sorted(MISSING_TW)}'
+
+
+def test_cal_rc_dir_windows():
+    """RC gate (4.3, backlog-43 'windows re-applied to the shipped snapshot'): the data dir the release is built on
+    (HT_TW_RC=<world dir>) carries the real transfer windows in every pack that has data; only the documented missing
+    country (MISSING_TW) may stay on the default. Usage: tools/tw_apply.py --write is run ONCE by the data owner on a cp -RL of
+    the final snapshot, as the last data step BEFORE the rc suites; the rc script only runs this test (it never rewrites
+    pack.json, the shipped data must equal what the suites ran on). Skipped when HT_TW_RC is unset."""
+    d = os.environ.get('HT_TW_RC')
+    if not d:
+        return 'skip: HT_TW_RC not set'
+    data = json.load(open(os.path.join(MAIN, 'notes', 'data', 'transfer-windows-2627.json')))
+    bad, n = [], 0
+    for cc in sorted(os.listdir(d)):
+        f = os.path.join(d, cc, 'pack.json')
+        if not os.path.isfile(f):
+            continue
+        n += 1
+        tw = json.load(open(f)).get('transfer_windows')
+        if cc in data:
+            if tw != data[cc]:
+                bad.append(f'{cc}: windows differ from the data (default or stale)')
+        elif cc not in MISSING_TW:
+            bad.append(f'{cc}: no data and not documented as missing')
+    assert n and not bad, f'{n} packs, ' + '; '.join(bad[:10])
+    # 4.3 MUST (MC 27/11): no window of the release world on the default values (the stated provisional kos summer is data now),
+    # Italy's summer window 47..64 (403c20's real one), a new career at week 48 can buy (inside it)
+    s = _skip()
+    if s:
+        return s
+    import cal
+    dflt, ita = [], None
+    for cc in sorted(os.listdir(d)):
+        f = os.path.join(d, cc, 'pack.json')
+        if not os.path.isfile(f):
+            continue
+        pk = json.load(open(f))
+        pk['dir'] = os.path.join(d, cc)
+        for k, a, b, src in cal.country(pk, EXE)['transfer']:
+            if src == 'default':
+                dflt.append(f'{cc} {k}')
+            if cc == 'ita' and k == 'summer':
+                ita = (a, b)
+    assert not dflt, ('windows still on the default values', dflt[:10])
+    assert ita == (47, 64) and ita[0] <= 48 <= ita[1], ('Italy summer window', ita)
+    return True, f'{n} packs, no default window; Italy summer {ita}, week 48 open'

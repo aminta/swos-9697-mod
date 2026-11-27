@@ -112,7 +112,8 @@ ST_SH: dd 0                             ; +24 SH: the raised range's extra shots
 ST_SL: dd 0                             ; +28 SL: tackles begun at the style's speed
 ST_F2: dd 0                             ; +32 F2: slides let through by the longer reach, 200 < distance <= r (test builds count)
 ST_F3: dd 0                             ; +36 F3: slides let through by the narrower angle gate (test builds count)
-ST_TAB: db TABW                         ; +40 the style rows (16 B each)
+ST_T1: dd 0                             ; +40 T1: shots weighed with the style's facing tolerance (test builds count)
+ST_TAB: db TABW                         ; +44 the style rows (16 B each)
     align 4
 ST_OSV: times 8 dd 0                    ; BLK_O as built (the first kick-off's copy)
 
@@ -339,6 +340,9 @@ st_sht:
     test al, al
     jz .w
     mov bl, al
+%if CNT
+    inc dword [ST_T1]
+%endif
 .w: mov [D1_], bl
     pop ebx
     pop eax
@@ -511,7 +515,7 @@ def _row():
 
 
 def _cnt():
-    """F2 / F3 counters (ST_F2 / ST_F3): test builds only (MC 26/11: no cost in a release; the STYL block keeps its 40 B)."""
+    """F2 / F3 counters (ST_F2 / ST_F3): test builds only (MC 26/11: no cost in a release; the STYL block 44 B with ST_T1)."""
     import modver
     import difficulty
     return modver.is_test() or difficulty.trace()

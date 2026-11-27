@@ -47685,9 +47685,9 @@ def diff_ab():
                             res['bu'] = list(struct.unpack_from('<3I', bb, 4))
                             res['rel'] = [list(struct.unpack_from('<4H', bb, 16 + 8 * t)) for t in (0, 1)]
                         if os.environ.get('STYLE') == '1':    # (4.3 styles: the STYLE band's 'STYL' block - ST_ACT, kicks,
-                            pst = r.read(r.base4 + swreg.STYLE_AT, 40)   #  H2 extra draws, K6 writes, bu_opp off, SH extra range,
+                            pst = r.read(r.base4 + swreg.STYLE_AT, 44)   #  H2 extra draws, K6 writes, bu_opp off, SH extra range,
                             check(pst[:4] == b'STYL', f'{tag}: no STYL block at STYLE_AT', errs)   #  SL tackles)
-                            res['styl'] = [pst[4]] + list(struct.unpack_from('<8I', pst, 8))   # (+ ST_F2 / ST_F3, test builds)
+                            res['styl'] = [pst[4]] + list(struct.unpack_from('<9I', pst, 8))   # (+ ST_F2 / ST_F3 / ST_T1, test builds)
                             if kb >= 0:                 # (BLK_O after the kick-off: hold / slide / wait as the style set them)
                                 bo = r.read(lo + kb + 64, 32)
                                 res['blk_o'] = [struct.unpack_from('<I', bo, 12)[0], struct.unpack_from('<I', bo, 16)[0],
@@ -47700,6 +47700,19 @@ def diff_ab():
                 check('error' not in res and res['frames'] >= frames and (not knob or res['act'] == (0 if lv == 3 else lv)
                       and res['dact'] == dr),
                       f'{tag}: {res}', errs)
+    if os.environ.get('STYLE') == '1' and os.environ.get('STYLE_FORCE'):   # (MC 27/11 rule: every style knob that reads match
+        import styles                                   #  state gets a real-match ST_* counter assertion - non-zero over the
+        f = int(os.environ['STYLE_FORCE'])              #  arm where it should act; F2's first version passed Unicorn, acted never)
+        row = styles.table(f)[f]
+        for dr in sorted({r['drib'] for r in rows if 'styl' in r}):
+            got = [r['styl'] for r in rows if r.get('drib') == dr and 'styl' in r]
+            want = {'H2': (2, row[3] > styles.H2_ORIG), 'K6': (3, row[4] != styles.K6_ORIG), 'MIX': (4, row[5] and dr > 0),
+                    'SH': (5, row[6] * 200 > styles.SH_ORIG), 'SL': (6, row[8] > 0), 'F2': (7, row[13] > 0 and dr == 0),
+                    'F3': (8, row[14] > 0), 'T1': (9, row[9] > 0)}
+            for k, (i, live) in want.items():
+                if live:
+                    check(sum(g[i] for g in got) > 0, f'STYLE_FORCE {f} D{dr}: knob {k} never acted in {len(got)} real '
+                          f'matches (ST counter {i} = 0; the style row {row})', errs)
     summ = collections.defaultdict(list)
     for r in rows:
         if 'goals' in r:

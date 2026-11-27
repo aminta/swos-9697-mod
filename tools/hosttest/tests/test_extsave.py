@@ -83,17 +83,40 @@ def test_area_isolation_and_red_twin():
 def test_sel_room_grows_by_ext_items():
     """MC 21/11 ruling 3: EN growth is paid by SEL_ROOM, never by the cache: ext_room() = BX + UX with headers, careerworld.set_ext_room grows
     SEL_ROOM and the stage by exactly that (so TC_CAP and the floor are what they are without ext), 0 restores today's values; the room stays
-    below the qualifying rounds' area; the items are world-only (a world-0 save does not carry them)."""
+    below the qualifying rounds' area; the items are world-only (a world-0 save does not carry them).
+    Run with DBEDIT unset and with DBEDIT=1 whatever the runner's environment (Regia 27/11: a suite started with DBEDIT=1
+    read 1448): the DATABASE editor's 'DB' (4 + dbedx.DB_ITEM) is one of bigtables.room_items() too, so DBEDIT=1 adds it to
+    both worlds' room - 0 -> 10 without ext, 1438 -> 1448 with."""
+    import dbedx
+    saved = os.environ.pop('DBEDIT', None)
+    errs, out = [], []
+    try:
+        for db in (False, True):
+            if db:
+                os.environ['DBEDIT'] = '1'
+            ok, m = _sel_room_case(4 + dbedx.DB_ITEM if db else 0)
+            out.append(f"DBEDIT {'1' if db else 'unset'}: {m}")
+            if not ok:
+                errs.append(out[-1])
+            os.environ.pop('DBEDIT', None)
+    finally:
+        os.environ.pop('DBEDIT', None)
+        if saved is not None:
+            os.environ['DBEDIT'] = saved
+    return not errs, '; '.join(errs or out)
+
+
+def _sel_room_case(db):
     import careerworld as C
     base, stage = C.SEL_ROOM_BASE, 95153 + C.SEL_ROOM_BASE
     errs = []
     with _World(CLASSIC):
-        if B.ext_room() != 0:
-            errs.append('ext_room != 0 without ext')
+        if B.ext_room() != db:
+            errs.append(f'ext_room {B.ext_room()} without ext (want {db})')
     with _World(EXT):
         r = B.ext_room()
-        if r != 8 + 13 * 110:
-            errs.append(f'ext_room {r}')
+        if r != 8 + 13 * 110 + db:
+            errs.append(f'ext_room {r} (want {8 + 13 * 110 + db})')
         B.bx_item(0x1000)
         if 'BX' not in engine.WORLD_ONLY:
             errs.append('BX not world-only')
@@ -115,7 +138,7 @@ def test_sel_room_grows_by_ext_items():
         pass
     finally:
         C.set_ext_room(0)
-    return not errs, '; '.join(errs) or 'ext_room 1438 B: SEL_ROOM / stage grow by it, 0 restores, past B_UQ refused, BX world-only'
+    return not errs, '; '.join(errs) or f'ext_room {db} / {8 + 13 * 110 + db} B: SEL_ROOM / stage grow by it, 0 restores, past B_UQ refused, BX world-only'
 
 
 def test_ext_file_capacity():

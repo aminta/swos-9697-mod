@@ -435,6 +435,7 @@ class Pack:
             self.ties.setdefault(row['competition'], []).append(row)
         # ordinal of every club in its file (csv order)
         self.where = {}
+        self.slot_rated = {}                    # {club: player slots rated from the calibrate template} (_hist_rebalance)
         count = {}
         for k, c in self.clubs.items():
             n = count.get(c['file'], 0)
@@ -1231,6 +1232,7 @@ class Pack:
                     r[p] = int(nat[who]) if nat.get(who) else sq['nationality']
                     r[p + 3:p + 26] = sname.encode('latin1').ljust(23, b'\0')[:23]
                     c1c2.level_player(r, p, step)
+                    self.slot_rated.setdefault(key, set()).add(j)     # (the template slot's skills: _hist_rebalance)
             recs[c['file']].append(bytes(r))
         self.log(f"{'+'.join(sq['files'])}: {sum(map(len, recs.values()))} clubs, invented names {fillers}")
         return {self.files[f][0]: struct.pack('>H', len(v)) + b''.join(v) for f, v in recs.items()}
@@ -1250,7 +1252,7 @@ class Pack:
             _need(row['club'] in self.clubs and row['club'] not in rows, f'{w}: unknown or duplicate club')
             _need((row.get('source') or '').strip() and re.search(r'\b1[89]\d\d\b', row['source']), f'{w}: a dated source')
             rows[row['club']] = row
-        kept, done = [], []
+        kept, done, covered, uncovered, swaps = [], [], [], [], []
         for key in self.clubs:
             if key not in rows:
                 kept.append(key)
@@ -1274,7 +1276,11 @@ class Pack:
                 if xi == 'apps':
                     pr.sort(key=lambda p: -int(p.get('apps') or 0))
                 gk = [p for p in pr if p['role'] == 'G'][:1]
-                pr = gk + [p for p in pr if p['role'] != 'G'][:10]
+                out_ = [p for p in pr if p['role'] != 'G']
+                sel = self._hist_cover(names, pos, r[24], out_, w)
+                if sel != out_[:10]:
+                    covered.append(key)
+                pr = gk + sel
                 _need(xi == 'order' or all(p.get('apps') for p in pr), f'{w}: xi apps: an XI player without players.csv apps')
                 xi = [p['name'] for p in pr]
             elif xi:
@@ -1287,6 +1293,10 @@ class Pack:
                     _need(j is not None, f'{w}: XI player {x!r} not in the squad')
                     idx.append(j)
                 _need(sum(1 for j in idx if pos[j] == 0) == 1, f'{w}: the XI holds {sum(1 for j in idx if pos[j] == 0)} keepers')
+                miss = self._hist_missing(pos, r[24], idx)
+                if miss:
+                    uncovered.append(f'{key} {miss}')
+                swaps.extend(f'{key}: {x}' for x in self._hist_rebalance(r, key, list(r[60:71]), idx, pos, names))
                 r[60:76] = bytes(auto_lineup(pos, r[24], pool=idx))
             else:
                 r[60:76] = bytes(auto_lineup(pos, r[24], pool=list(r[60:71])))   # (the same XI on the new tactic's slots)
@@ -1294,7 +1304,85 @@ class Pack:
             out[f] = bytes(b)
             done.append(f"{key} {TACTICS[r[24]] if r[24] < len(TACTICS) else r[24]}")
         self.log(f"historic tactics (tactics.csv): {len(done)} clubs ({', '.join(done)}); today's tactic kept, no source: "
-                 f"{', '.join(kept) or 'none'}")
+                 f"{', '.join(kept) or 'none'}; role cover fired (apps / order XI): {', '.join(covered) or 'none'}; "
+                 f"explicit XI not covering its tactic's roles: {', '.join(uncovered) or 'none'}; rebalanced: "
+                 f"{len([x for x in swaps if '<->' in x])} skill swaps ({'; '.join(swaps) or 'none'})")
+        self.hist_log = dict(covered=covered, uncovered=uncovered, swaps=swaps)
+
+    @staticmethod
+    def _hist_need(tactic):
+        """{class: count} of the tactic's 10 outfield slots (1 defender / 2 midfielder / 3 attacker, _POS_CLASS)"""
+        need = {}
+        for x in slots_of(tactic)[1:]:
+            need[_POS_CLASS[x]] = need.get(_POS_CLASS[x], 0) + 1
+        return need
+
+    def _hist_missing(self, pos, tactic, idx):
+        have = {}
+        for j in idx:
+            have[_POS_CLASS[pos[j]]] = have.get(_POS_CLASS[pos[j]], 0) + 1
+        return {'DMA'[c - 1]: n - have.get(c, 0) for c, n in self._hist_need(tactic).items() if have.get(c, 0) < n}
+
+    def _hist_cover(self, names, pos, tactic, ranked, w):
+        """MC 27/11 (b, point 13): the 10 outfield players of an apps / order XI cover the tactic's roles (its defender /
+        midfielder / attacker counts, the record's position classes). ranked = the held outfield players, most-capped first;
+        while a class is short, its most-capped player outside the XI replaces the XI's lowest-capped player of a class over
+        its count (ties: shirt number, then name - ranked's order breaks equal apps the same way)."""
+        cls = {}
+        for p in ranked:
+            j = next(j for j in range(16) if _bare(names[j]) == _bare(_sn(p['name'])))
+            cls[p['name']] = _POS_CLASS[pos[j]]
+        need = self._hist_need(tactic)
+        sel = ranked[:10]
+        while True:
+            have = {}
+            for p in sel:
+                have[cls[p['name']]] = have.get(cls[p['name']], 0) + 1
+            short = [c for c in sorted(need) if have.get(c, 0) < need[c]]
+            if not short:
+                return sel
+            add = next((p for p in ranked if p not in sel and cls[p['name']] == short[0]), None)
+            over = [p for p in sel if have.get(cls[p['name']], 0) > need.get(cls[p['name']], 0)]
+            _need(add is not None and over, f'{w}: no held player to cover role {"DMA"[short[0] - 1]}')
+            sel = [p for p in sel if p is not over[-1]] + [add]
+            sel.sort(key=ranked.index)
+
+    def _hist_rebalance(self, r, key, old, idx, pos, names):
+        """MC 27/11: calibrate gave the template's skills by SLOT (its starters strongest); a historic XI starting other
+        players moves them, not the history. A player who enters the XI takes the skills + price (bytes 28..32) of a
+        player of his position class who leaves it, both rated from the template slot (_calibrate slot_rated: real
+        ratings - reuse_ratings / ratings_from - never move); the strongest leaver first. No leaver of his class: the
+        strongest outfield leaver's strength by calibrate's level step (+-1..3 on all 8 nibbles + price 2x), the leaver
+        the other way. The squad's totals stay the same; the XI's slot-rated strength = the old XI's."""
+        rated = self.slot_rated.get(key, set())
+        sk = lambda j: sum(((r[76 + 38 * j + i] >> 4) & 7) + (r[76 + 38 * j + i] & 7) for i in range(28, 32))
+        leave = [j for j in old if j not in idx and j in rated]
+        out = []
+        for j in idx:
+            if j in old or j not in rated:
+                continue
+            cand = [d for d in leave if _POS_CLASS[pos[d]] == _POS_CLASS[pos[j]]]
+            if cand:
+                d = max(cand, key=lambda d: (sk(d), -d))
+                if r[76 + 38 * j + 28:76 + 38 * j + 33] != r[76 + 38 * d + 28:76 + 38 * d + 33]:
+                    a, b = 76 + 38 * j, 76 + 38 * d     # (always: the XI's slot-rated strength = the old XI's, either way)
+                    r[a + 28:a + 33], r[b + 28:b + 33] = r[b + 28:b + 33], r[a + 28:a + 33]
+                    out.append(f'{names[j]} <-> {names[d]}')
+                leave.remove(d)
+                continue
+            cand = [d for d in leave if pos[d] != 0 and pos[j] != 0]   # (another outfield role: his own role's skills
+            if not cand:                                                #  kept, levelled by calibrate's step towards the
+                out.append(f'{names[j]} keeps his skills (no slot-rated leaver)')   # leaver's strength, the leaver
+                continue                                                #  the other way: 8 nibbles x step each)
+            d = max(cand, key=lambda d: (sk(d), -d))
+            step = max(-3, min(3, round((sk(d) - sk(j)) / 8)))
+            if step:
+                import c1c2
+                c1c2.level_player(r, 76 + 38 * j, step)
+                c1c2.level_player(r, 76 + 38 * d, -step)
+                out.append(f'{names[j]} {step:+d} / {names[d]} {-step:+d} (levelled across roles)')
+            leave.remove(d)
+        return out
 
     def _records(self, sq):
         """Whole teams from a SWOS team file (a TEAM.xxx, a SWOS 2020 CUSTOMS.EDT): clubs.csv 'record' = the team's name

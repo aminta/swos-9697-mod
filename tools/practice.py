@@ -1059,11 +1059,12 @@ def patch(p, lang):
     p.remove(1, rb + 3)                                 # the restart's mov word [resultTimer], 31000 (9 B, its
     p.branch(1, rb, 0xE8, 4, lab['pr_rbar'], n=9)       #  fixup removed) -> call pr_rbar + 4 nop (no score bar)
     assert _t(p, rb + 3) is None and p.rel_target(1, rb + 1) == (4, lab['pr_rbar']), 'practice: pr_rbar fixups'
-    p.remove(1, pm + 2)                                 # ShowPlayMatchMenu's mov [A6], playMatchMenu + call ShowMenu
-    p.remove(1, pm + 6)                                 #  (15 B) -> call pr_pmm (no pre-match screen in a practice)
-    if p.rel_target(1, pm + 11):
-        p.remove(1, pm + 11)
-    p.branch(1, pm, 0xE8, 4, lab['pr_pmm'], n=15)
+    if not os.environ.get('PRACTICE_NOPMM'):            # (test-only, never in a release: the host test's reference exe
+        p.remove(1, pm + 2)                             #  - test_practice_off_sites, internal/hosttest/refs - keeps
+        p.remove(1, pm + 6)                             #  kitcolors' call pm_show here; Regia 27/11)
+        if p.rel_target(1, pm + 11):                    # ShowPlayMatchMenu's mov [A6], playMatchMenu + call ShowMenu
+            p.remove(1, pm + 11)                        #  (15 B) -> call pr_pmm (no pre-match screen in a practice)
+        p.branch(1, pm, 0xE8, 4, lab['pr_pmm'], n=15)
     p.remove(1, sd + 2)                                 # GameLoop's mov [A6], stadiumMenu + call ShowMenu (15 B)
     p.remove(1, sd + 6)                                 #  -> call pr_stad (no presentation before a practice)
     if p.rel_target(1, sd + 11):

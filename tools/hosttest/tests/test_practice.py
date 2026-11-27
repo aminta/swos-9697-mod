@@ -131,6 +131,11 @@ REF = os.environ.get('HT_PRACTICE_REF') or os.path.join(HOME, 'swos-mod', 'c', '
 # (15/11 pr_rbar's reference: an exe with step 3's sites but not the score bar hook - 42-int 1856968's release build)
 REF_RBAR = os.environ.get('HT_PRACTICE_RBAR_REF') or os.path.join(HOME, 'swos-mod', 'internal', 'hosttest', 'refs',
                                                                     'REL42i53-ITALIAN.EXE')   # (c/REL42i53 archived: this one exe kept)
+# (Regia 27/11: ShowPlayMatchMenu's reference = 43-int 14e81be built with PRACTICE_NOPMM=1 - takers A1 in place (no
+#  playMatchMenu copy in pm_show, kitcolors' cave laid out as 4.3) and every other practice site, only pr_pmm's not
+#  made. RELpr5 (4.2) predates takers A1: its pm_show copies the menu, so 'code differs' there by design.)
+REF_PMM = os.environ.get('HT_PRACTICE_PMM_REF') or os.path.join(HOME, 'swos-mod', 'internal', 'hosttest', 'refs',
+                                                                  'REL43i-nopmm-ITALIAN.EXE')
 
 
 def _run_site(exe, site, n, skip, kind=None):
@@ -174,7 +179,9 @@ def _run_site(exe, site, n, skip, kind=None):
 
 def test_practice_off_sites():
     """MC 15/11 (step 3's obj1 sites): with practice off, ShowPlayMatchMenu's call pr_pmm and UpdateTime's call
-    pr_time (and 15/11 the restart's call pr_rbar) reach the very code the exe without them runs (HT_PRACTICE_REF, else c/RELpr5: 4.2 with practice step 2):
+    pr_time (and 15/11 the restart's call pr_rbar) reach the very code the exe without them runs (HT_PRACTICE_REF, else c/RELpr5: 4.2 with practice step 2;
+    ShowPlayMatchMenu's since 27/11: REF_PMM, 43-int built with PRACTICE_NOPMM=1 - its site must still be the
+    `mov [A6], playMatchMenu / call pm_show` pair, else the comparison is refused):
     the same next instruction (kitcolors' pm_show chain / InitDisplaySprites) and its 48 code bytes, the same return
     address, the same writes ([A6] = playMatchMenu / currentTimeSprite.visible = 1) - nothing else.
     Why gating the one 31000 store removes every score bar in a practice, goals included (MC 15/11, from ref/swos.asm):
@@ -183,7 +190,7 @@ def test_practice_off_sites():
     the clock held at 0). Every other writer is `neg resultTimer` (0 stays 0) or ShowResult's own countdown (it runs only
     with the timer non-zero). A goal shows its result through the restart that follows it - the gated 31000 store. The
     harness's bar counter (practice_play) is a coarse sampler on top of this argument, not the evidence itself."""
-    for f in (EXE, REF, REF_RBAR, ORIG):
+    for f in (EXE, REF, REF_RBAR, REF_PMM, ORIG):
         if not os.path.exists(f):
             return False, f'{f} missing'
     import lepatch
@@ -206,8 +213,10 @@ def test_practice_off_sites():
     if tgt is None or tgt[0] != 4 or not swreg.PRACTICE_AT <= tgt[1] < swreg.PRACTICE_END:
         return False, (f'stale fixture: {EXE} UpdateTime obj1+{tm:#x} calls {tgt and (tgt[0], hex(tgt[1]))}, outside '
                        f'swreg PRACTICE {swreg.PRACTICE_AT:#x}..{swreg.PRACTICE_END:#x} - regenerate (mkfixtures.sh)')
+    if lepatch.LEPatch(REF_PMM).get(1, pm, 2) != b'\xc7\x05':
+        return False, f'{REF_PMM}: ShowPlayMatchMenu obj1+{pm:#x} is not `mov [A6], playMatchMenu` (pr_pmm made: not a reference)'
     errs, info = [], []
-    for name, site, n, rf in (('ShowPlayMatchMenu', pm, 15, REF), ('UpdateTime', tm, 14, REF),
+    for name, site, n, rf in (('ShowPlayMatchMenu', pm, 15, REF_PMM), ('UpdateTime', tm, 14, REF),
                               ('restart score bar', rb, 9, REF_RBAR)):
         new = _run_site(EXE, site, n, band)
         ref = _run_site(rf, site, n, (0, 0))

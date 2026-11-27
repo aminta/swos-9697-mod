@@ -892,5 +892,13 @@ def check_pages(p):
         if cov and all(n in off for n in cov):
             print(f'exe: obj4 page {page + 1} empty: only {", ".join(cov)} (RELEASE_ON, off in this build - not a release)')
             continue
+        # (MC 27/11, Shaved stars_editor on 598df83: a scenario build with a RELEASE_ON band off - so not a release - whose
+        #  empty page also holds an unlinked 4.3 reservation, e.g. DBED off + STYLE, STYLE + DBSC off, with GPX linked above.
+        #  Exempt only when at least one RELEASE_ON band of the page is off: a release links them all, so this never fires
+        #  there, and obj4check (a) stays the release gate for any all-zero page)
+        if cov and any(n in off for n in cov) and all(n in off or swreg.band_class(n) == '4.3' for n in cov):
+            print(f'exe: obj4 page {page + 1} empty: only {", ".join(cov)} (RELEASE_ON off + unlinked 4.3 reservations '
+                  f'in this build - not a release)')
+            continue
         raise AssertionError(f'mkthook: obj4 page {page + 1} empty below the last linked byte obj4+{hi:#x} in a release '
                              f'(MC 13/11 + 20/11)')

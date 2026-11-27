@@ -15,7 +15,7 @@ import swreg  # noqa: E402
 
 class _P:
     def __init__(self, hi):
-        self.d = bytearray(mkthook.page_end())
+        self.d = bytearray(max(mkthook.page_end(), -(-hi // 0x1000) * 0x1000))   # (MC 27/11: GPX links past MKTAGE's page)
         self.hi = {4: hi}
         for a in range(swreg.MKTHOOK_AT, hi, 0x100):        # (every linked page holds bytes)
             self.d[a] = 0x90
@@ -60,6 +60,28 @@ def test_mktpages_trailing():
     m2 = _fails(p, 'an empty MKTHOOK page')
     m3 = _fails(_P(swreg.MKTLOAD_END - 0x100), 'a market build ending below MKTAGE')
     assert 'below the last linked byte' in m1 and 'below the last linked byte' in m2 and 'below MKTAGE' in m3, (m1, m2, m3)
+    # (MC 27/11) a scenario build: DBED + DBSC off (RELEASE_ON), STYLE unlinked, GPX linked above -> the STYLE pages pass;
+    # the same pages with every RELEASE_ON switch on (a release) -> refused
+    ghi = swreg.GPX_AT + 0x152
+    p = _P(ghi)
+    for a in range(swreg.DBED_AT & ~0xFFF, swreg.GPX_AT):
+        p.d[a] = 0
+    for a in range(swreg.DBED_AT & ~0xFFF, swreg.DBED_AT):   # (the page's bytes below DBED: KC50 / GKSK - linked)
+        p.d[a] = 0x90
+    for a in range(swreg.DBSC_END & ~0xFFF, swreg.GPX_AT):   # (DBSC's last page: HDTT, GPX neighbours - keep it non-zero)
+        p.d[a] = 0x90
+    env = {v: os.environ.pop(v, None) for v in ('DBEDIT', 'DBSC', 'STARS')}
+    try:
+        os.environ['STARS'] = '1'
+        _run(p)                                             # DBEDIT / DBSC unset = off: not a release
+        os.environ.update(DBEDIT='1', DBSC='1')
+        m4 = _fails(p, 'empty STYLE / DBED / DBSC pages with every RELEASE_ON switch on')
+    finally:
+        for v, x in env.items():
+            os.environ.pop(v, None)
+            if x is not None:
+                os.environ[v] = x
+    assert 'below the last linked byte' in m4, m4
     return True, f'{trailing} trailing empty page(s) accepted; empty page at obj4+{swreg.MKTAGE_AT + 0x1000 & ~0xFFF:#x} / ' \
                  f'obj4+{swreg.MKTHOOK_AT + 0x1000 & ~0xFFF:#x} below the last byte refused; end below MKTAGE refused'
 

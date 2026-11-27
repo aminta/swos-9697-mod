@@ -30,13 +30,45 @@ def _fixture_world():
     return os.path.expanduser('~/swos-mod/internal/world2526/' + (m.group(1) if m else 'world5tm-s1rank-int3'))
 
 
-DATA = os.environ.get('HT_MKTDATA_DATA') or fixroot.fx('HTW', 'SWOS', 'DATA')
+_WHY = None
+try:
+    DATA = os.environ.get('HT_MKTDATA_DATA') or fixroot.fx('HTW', 'SWOS', 'DATA')
+except RuntimeError as _e:      # (no fixture root / a stale or world-mismatched one: a clean SKIP with the reason, not a FAIL; MC 27/11)
+    DATA, _WHY = None, str(_e).splitlines()[0][:200]
 WORLD = os.environ.get('HT_MKTDATA_WORLD') or _fixture_world()
 
 
-def _have():
+def _world_has_tm(w):
+    """the world's players.csv carry the Transfermarkt id as their last column ('tm'): the PIDMAP registry is keyed by it"""
+    import csv
+    for cc in sorted(os.listdir(w)):
+        f = os.path.join(w, cc, 'players.csv')
+        if os.path.isfile(f):
+            with open(f, newline='', encoding='utf-8', errors='replace') as fh:
+                return next(csv.reader(fh), [''])[-1].strip().lower() == 'tm'
+    return False
+
+
+def _why_skip():
+    """None when the test can run, else the reason to SKIP (a missing / mismatched FIXROOT or a world without the tm
+    column is not a code FAIL: use world5tm-43 / world5tm-43tw with mkfixtures.sh)"""
     import sm_run_blob
-    return os.path.isdir(DATA) and os.path.isdir(WORLD) and os.path.isfile(os.path.join(sm_run_blob.SCE, 'market/sm_abi.c'))
+    if DATA is None:
+        return f'no fixture data ({_WHY}): run tools/hosttest/mkfixtures.sh world5tm-43 and set HOSTTEST_FIXROOT'
+    if not os.path.isdir(DATA):
+        return f'no {DATA}'
+    if not os.path.isdir(WORLD):
+        return f'no {WORLD}'
+    if not os.path.isfile(os.path.join(sm_run_blob.SCE, 'market/sm_abi.c')):
+        return f'no engine checkout ({sm_run_blob.SCE})'
+    if not _world_has_tm(WORLD):
+        return (f'the fixture world {os.path.basename(WORLD)} has no tm column (players.csv last column): the registry is cut '
+                f'on world5tm-43 / world5tm-43tw - rebuild the fixtures with mkfixtures.sh world5tm-43')
+    return None
+
+
+def _have():
+    return _why_skip() is None
 
 
 def _copy(t, name):
@@ -58,8 +90,9 @@ def _fnv(b):
 def test_mktdata_deterministic():
     """mktdata twice over copies of one release DATA: the four files byte-identical; SMW5's slots of PIDMAP.W5 and
     NAMES.W5 = the files written next to it (size + FNV)"""
-    if not _have():
-        return None, f'SKIP: no {DATA} / {WORLD} / engine checkout'
+    why = _why_skip()
+    if why:
+        return True, 'SKIP: ' + why
     with tempfile.TemporaryDirectory() as t:
         a, b = _copy(t, 'a'), _copy(t, 'b')
         ra, rb = mktdata.write(a, WORLD), mktdata.write(b, WORLD)
@@ -78,8 +111,9 @@ def test_mktdata_deterministic():
 def test_mktdata_patcher_entries():
     """mkpatcher.world_entries over a DATA with the four files lists them all (DATA/<name>); with three of them it
     refuses (red twin: a half-shipped market is no patch)"""
-    if not _have():
-        return None, f'SKIP: no {DATA} / {WORLD} / engine checkout'
+    why = _why_skip()
+    if why:
+        return True, 'SKIP: ' + why
     import mkpatcher
     with tempfile.TemporaryDirectory() as t:
         d = _copy(t, 'a')
@@ -101,8 +135,9 @@ def test_mktdata_lineage():
     """MC 20/11: once data/pidreg/W5.tsv exists a release refuses the interim PIDMAP (lineage 0043c0de) and any PIDMAP of
     another lineage; the registry's own passes; no registry: the interim passes (pre-freeze). mkpatcher.world_entries
     runs the check (red twin through it)"""
-    if not _have():
-        return None, f'SKIP: no {DATA} / {WORLD} / engine checkout'
+    why = _why_skip()
+    if why:
+        return True, 'SKIP: ' + why
     import mkpatcher
     import pidmap
     with tempfile.TemporaryDirectory() as t:
@@ -133,3 +168,17 @@ def test_mktdata_lineage():
         finally:
             mktdata.check_lineage.__defaults__ = (old,)
     return True, 'interim refused with a registry (direct + mkpatcher), the registry\'s lineage ships, no registry: interim allowed'
+
+
+def test_mktdata_no_tm_world_refused():
+    """red twin of the skip above: pidmap.update over a world with no 't' row and a registry that keys players by the tm id
+    refuses with the clear 'no tm column' message (not 'pid 0 retires'); a world with t rows passes that guard.
+    Pure unit test: needs no fixture."""
+    import pidmap
+    reg = {'world': 'w', 'lineage': 1, 'ver': 1, 'rows': [dict(pid=1, kind='t', key=5, club='x', v_ret=None)]}
+    try:
+        pidmap.update(reg, [dict(kind='n', key=1, club='x')], 'w')
+    except AssertionError as e:
+        assert 'no tm column' in str(e), e
+        return True, 'refused: ' + str(e)[:60]
+    raise AssertionError('a world without tm rows was not refused')

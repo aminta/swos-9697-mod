@@ -47,12 +47,20 @@ def pname(r, q):
 
 
 def expected(club):
-    """(XI names, bench names) of reallineups.txt for club, or None."""
-    f = os.path.join(data_dir(), 'reallineups.txt')
-    for ln in open(f) if os.path.exists(f) else []:
+    """(XI names, bench names) of the data's real line-ups for club, or None. reallineups2.txt (reallineups2.py, the
+    role-based XI the 4.2+ data ship: 'NAME G9' / 'D10' / 'M7' / 'A4' = role + starts) when present, else the v1
+    reallineups.txt ('NAME 14' = starts): the tag stripped either way (backlog-43 rows 81/82, Motore 27/11)."""
+    for fn in ('reallineups2.txt', 'reallineups.txt'):
+        f = os.path.join(data_dir(), fn)
+        if os.path.exists(f):
+            break
+    else:
+        return None
+    tag = lambda x: re.sub(r' [GDMA]?\d+$', '', x.strip())
+    for ln in open(f):
         if ln.startswith(club + ' ['):
-            xi = [re.sub(r' \d+$', '', x) for x in ln.split('XI ', 1)[1].split(' | ')[0].split(', ')]
-            be = [re.sub(r' \d+$', '', x) for x in ln.split('bench ', 1)[1].split(' | ')[0].split(', ')]
+            xi = [tag(x) for x in ln.split('XI ', 1)[1].split(' | ')[0].split(', ')]
+            be = [tag(x) for x in ln.split('bench ', 1)[1].split(' | ')[0].split(', ')]
             return xi, be
     return None
 

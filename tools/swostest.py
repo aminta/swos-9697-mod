@@ -48216,6 +48216,128 @@ def trhd_default():
     return not errs, '; '.join(errs + info)
 
 
+def trrb_ingame_bufs(b):
+    """(topTeamInGame, bottomTeamInGame) obj2 offsets of build dir b (InitGameSaveTeams' four pointers, as bench_mem)"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    p = lepatch.LEPatch(os.path.join(ui_dir(b), 'ITALIAN.EXE'))
+    c = p.le.obj_bytes(1)
+    m = re.search(rb'(?:\xc7\x05.{8}){4}\x66\xc7\x05.{4}\xa7\x06', c, re.S)
+    assert m, 'InitGameSaveTeams pattern'
+    return p.target(1, m.start() + 6)[1], p.target(1, m.start() + 26)[1]
+
+
+def trrb_arm(tag, b, seed, home, away, gp=None):
+    """One friendly of build b to its kick-off, the generators pinned by `seed`. BOTH teams' ten outfield players are FORCED to file position RB
+    (the record's +0x1A byte, position << 5; every copy of each team's record in obj2, found by its name, as bench_lineup's poke_all) before it
+    starts: which team is 'team 1' is the game's draw and can swap between builds, so nothing is keyed by side. -> dict(teams = {name: dict(
+    pos, idx, sk (the 7 skills x 16 players after AdjustPlayerSkills), tactic)}, rows = {name: place -> player}, frames) or {'error'}."""
+    top, bot = trrb_ingame_bufs(b)
+    res = dict(rows={}, tactic={})
+    with Session(tag, b, {}, 'dump:3', 900, match=True) as s:
+        s.wait()
+        friendly_prematch(s, home, away)
+        blk = diff_block(s.result)
+        if blk is None:
+            return dict(error='no DIFF block')
+        r0 = s.result
+        o2 = r0.read(r0.base2, 0x300000)
+        for nm in (home, away):
+            hits = [m_.start() - 5 for m_ in re.finditer(re.escape(nm.encode()) + b'\0', o2) if o2[m_.start() - 5 + 0x18] < 18]
+            hits = [h for h in hits if h >= 0 and h + 684 <= len(o2) and o2[h + 5:h + 5 + len(nm)] == nm.encode()]
+            res.setdefault('copies', {})[nm] = len(hits)
+            for h in hits:
+                t = r0.base2 + h
+                rows = gp_rows(s, t)
+                if sorted(rows) != list(range(16)):
+                    continue                                    # (not a team record)
+                res['rows'][nm], res['tactic'][nm] = rows, o2[h + 0x18]
+                for j in range(1, 11):
+                    o = 76 + 38 * rows[j] + 0x1A
+                    s.poke(t + o, bytes([(o2[h + o] & 0x1F) | (1 << 5)]))
+        s.poke(blk + DIFF_OFF['SEED'], seed + bytes((3, 1)))
+        s.poke(blk + DIFF_OFF['W'], bytes([0, 0]))
+        if gp is not None:                                      # the traits' switch, poked at the pre-match (GP_RUOLI: gameplay's data byte)
+            import swreg
+            import trhead
+            s.poke(s.result.base4 + swreg.GAMEPLAY_AT + trhead._gameplay().GP_RUOLI_OFF, bytes([gp]))
+        res['ruoli_read'] = trhd_ruoli_read(s.result)
+        for _ in range(22):
+            s.send('down dump:0.5')
+            if s.screen().selected == 9:
+                break
+        r = s.send('fire dump:2')
+        for _ in range(40):
+            if r.outcome != 'dump' or struct.unpack('<I', r.read(blk + DIFF_OFF['KICKS'], 4))[0]:
+                break
+            r = s.send('fire dump:2')
+        if r.outcome != 'dump':
+            return dict(res, error=str(r))
+        res['frames'] = struct.unpack('<I', r.read(blk + DIFF_OFF['FRAMES'], 4))[0]
+        res['ruoli_after'] = trhd_ruoli_read(r)               # (the switch as the running match holds it: was the poke kept?)
+        res['teams'] = {}
+        for o in (top, bot):
+            d = r.read(r.base2 + o, 1704)
+            res['teams'][d[22:39].split(b'\0')[0].decode('latin-1')] = dict(
+                pos=[d[61 * i + 0x2E] for i in range(16)], idx=[d[61 * i + 0x2B] for i in range(16)],
+                sk=[list(d[61 * i + 0x45:61 * i + 0x4C]) for i in range(16)])
+        s.shot(f'{tag}_kickoff')
+    return res
+
+
+# the wing places of the 12 built-in tactics' ten outfield rows (test_trrb.WINGS, notes/4.2-trrb.md): {tactic: (RW rows, LW rows)}
+TRRB_WINGS = {t: ({5}, {8}) for t in range(11)}
+TRRB_WINGS.update({2: ({5, 9}, {7, 8}), 5: ({5, 9}, {7, 8}), 9: ({5, 9}, {7, 8}), 11: (set(), set())})
+
+
+@scenario
+def trrb_match():
+    """4.3 TRRB, a SMOKE check in the real exe (Nazionali; MC 27/11 ruling A, scope cut 27/11 after the data). The EXACT D4 proof is the host
+    test (tools/hosttest/tests/test_trrb.py: the game's own AdjustPlayerSkills run with the SAME random numbers, 144 triples + 16440 price cases
+    + 51708 ScaleSkill cases) with test_trrb_structural and the TRRB_OFF cmp. What a real match can NOT give: skills are 0..7 and the kick-off
+    rounding draws random numbers the harness does not pin (DIFF_TEST 3 pins the difficulty generators, frames come out equal, but the SAME
+    build + seed twice gave different skills: ten-row sums 214 / 252 for one team), so neither an exact nor a directional check holds; the data
+    of five runs are in notes/4.2-trrb.md. This scenario therefore checks only that the traits program BOOTS and plays: two builds (ON = this
+    tree, OFF = TRRB_OFF=1, both GM_RUOLI_SI + DIFF_TEST 3), five arms (ON x3, OFF x2; the 0 arms with GP_RUOLI poked to 0 at the pre-match);
+    BOTH teams' ten outfield players FORCED to file position RB (poke of every copy of the team records, found by name) and read back as
+    position 1 in the match; every skill byte 0..7 (the keeper's row aside); all arms dumped at the same frame; GP_RUOLI read after the kick-off
+    == what was poked (the match does NOT re-derive the switch from GM_R: gm_rs runs on the options page / a load / PREDEFINITI only, gameplay.py
+    gm_ru / gm_rs; so the 0 arms DO run with the traits off, and their difference from the 1 arms is RUOLI SI's other traits (trhead (1)-(3)) plus
+    the random stream: information, not a gate)."""
+    lang = os.environ.get('SWOSTEST_UI', 'it')
+    home, away = DIFF_PAIRINGS[os.environ.get('TRRB_PAIRING', 'eq')]
+    seed = hashlib.md5(b'trrb_match').digest()[:6]
+    base = {'DIFF_TEST': '3', 'DIFF_TRACE': '1', 'DIFF_DELAY': '', **trhd_ruoli_env(True)}
+    errs, info, arms = [], [], {}
+    for bname, env, runs in (('on', {}, ((1, 'on1'), (1, 'on1b'), (0, 'on0'))), ('off', {'TRRB_OFF': '1'}, ((1, 'off1'), (0, 'off0')))):
+        b = build(f'trrb_{bname}', {**base, **env}, lang=lang)
+        for gp, k in runs:
+            arms[k] = trrb_arm(f'trrb_{k}', b, seed, home, away, gp)
+            check('error' not in arms[k], f'{k}: ' + str(arms[k].get('error')), errs)
+    try:
+        json.dump(arms, open(os.path.join(RUNS, 'trrb_match.json'), 'w'))
+    except OSError:
+        pass
+    if errs:
+        return False, '; '.join(errs)
+    a = arms
+    poked = dict(on1=1, on1b=1, on0=0, off1=1, off0=0)
+    info.append('frames ' + '/'.join(f'{k}:{x["frames"]}' for k, x in a.items()) + '; record copies poked ' + json.dumps(a['off1'].get('copies'))
+                + '; GP_RUOLI after the kick-off ' + '/'.join(f'{k}:{x["ruoli_after"]}' for k, x in a.items()))
+    check(len({x['frames'] for x in a.values()}) == 1, 'the arms were dumped at different frames', errs)
+    for k, x in a.items():
+        check(x['ruoli_read'] == poked[k] and x['ruoli_after'] == poked[k], f"{k}: GP_RUOLI poked {poked[k]}, read {x['ruoli_read']} before / {x['ruoli_after']} after the kick-off", errs)
+    for nm in (home, away):
+        t = {k: x['teams'].get(nm) for k, x in a.items()}
+        if not all(t.values()):
+            errs.append(f'{nm} not in every match')
+            continue
+        check(all(t[k]['pos'][i] == 1 for k in t for i in range(1, 11)), f"{nm}: forced positions read back {t['off1']['pos'][1:11]}", errs)
+        check(all(0 <= v <= 7 for k in t for i in range(1, 11) for v in t[k]['sk'][i]), f'{nm}: a skill byte outside 0..7', errs)
+        info.append(f"{nm}: ten-row skill sums " + ' '.join(f"{k}={sum(sum(t[k]['sk'][i]) for i in range(1, 11))}" for k in t))
+    return not errs, '; '.join(errs + info)
+
+
 @scenario
 def trhd_whip():
     """4.2 POSITION TRAITS (2) gate D5 + D10 (trhead-design.md): forced wide kicks with 'back' held. DIFF_TEST=3 +

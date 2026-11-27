@@ -814,3 +814,23 @@ What the harness does, so what the exe must honour:
   playerCoachNumber are poked to 0.
 - **Title** (optional until built): `takers.TW_TEXTS[lang]['fk' | 'pen' | 'cor' | 'match']` compared with the
   zero-terminated text at label `TK_WTXT`; missing: a note, no FAIL.
+## Position traits (4): RB / LB half out-of-position loss (trrb, 2026-11-16)
+`tools/trrb.c` / `trrb.py`, design `notes/4.2-trrb.md`. Linked in every build with the RUOLI row; all of it behind GP_RUOLI
+(+ its own SWOS++ and training-game gates), so a release build needs no switch. Build switches (modver BUILD_SWITCHES,
+cleared by buildrel.sh): `TRRB_OFF=1` = the exe without the module (structural OFF), `TRRB_XROW="M,D,8,50"` = one more
+table row, which the build must REFUSE (trrb.check: the table is exactly trrb.APPROVED).
+- Host tests (no DOSBox, ~1 min): `HT_TRRB_EXE=c/<a HOSTTEST_SYMS build>/SWOS/ITALIAN.EXE [HT_TRRB_OFF_EXE=c/<the same tree
+  built with TRRB_OFF=1>/SWOS/ITALIAN.EXE] python3 tools/hosttest/run.py -k trrb`: test_trrb_grid (position x slot x tactic,
+  the wing slots, in-exe families = the build's oracle and mirror symmetry over 18 tactics, RUOLI NO / SWOS++ / training = the game's price, the real hooks),
+  test_trrb_user (edited tactics: mirrored / asymmetric / same-side / non-mutual / reverted edits, exe = trrb.families()),
+  test_trrb_exact (the ScaleSkill hook: half the classic loss to the half point over ratio x home / away x added points
+  x skills), test_trrb_adjust (whole AdjustPlayerSkills: classic / in position / RUOLI SI with the same random numbers;
+  the squad screen's byte; a poked partial-mask row), test_trrb_badrow (the refusal), test_trrb_structural (the four
+  calls, the band's 256 B floor; with the OFF exe: obj1 equal but 16 bytes). Default exe: the HTW fixture (SKIP
+  until mkfixtures rebuilds it from a tree with trrb).
+- DOSBox smoke check `trrb_match` (27/11; remote_run.sh, ~2 min; result file internal/swostest/outcome-gate/43trrb/): the exact D4 proof is the host test; the scenario only shows the traits program boots and kicks off with a forced RB line-up (both teams' ten outfield places poked to file position RB, read back in the match at team + 61 i + 0x2E; skills at +0x45..+0x4B), the GP_RUOLI poke is kept through the kick-off, every skill 0..7. It asserts NO exact / directional skill check: the kick-off randomness is not pinned (the same build + seed twice gave other skills, notes/4.2-trrb.md 'Direction of the effect').
+- HARNESS GAP (MC 27/11, not for 4.3): there is no test switch that pins the kick-off random stream (AdjustPlayerSkills / ScaleSkill's remainder rounding); DIFF_TEST 3 pins only the difficulty generators. A real-match exact or directional skill check needs one (a seeding stub right before ApplyTeamTactics).
+- In a DOSBox scenario: switch the traits on as above (GM_RUOLI_SI=1 or poke GP_RUOLI), field an RB in slot 5 (shirt 6)
+  of a human team; the player's byte +4Dh in the team record (the squad screen's price) and his 7 skills in the game
+  player header (+45h) are what the host test reads. `syms['trrb']`: `trrb_band` (state 8 B, the rows), `trrb_tf` (the slot's family: eax = slot, edi -> team), `FAM.<t>` (TRRB_FAM, the build's oracle of the 18 tactics), the hooks, `S.*`
+  (the sites and the game's routines), `X.*` (the game's symbols).

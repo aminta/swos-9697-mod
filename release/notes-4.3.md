@@ -233,6 +233,8 @@ the free-kick, penalty and corner takers you pick also apply when you only coach
 
 #### Oceania, Asian and CONCACAF champions in their own cup again (thanks to Enzo)
 The holders of the Oceania / Asian / CONCACAF champions cup (OFC Champions League, AFC Champions League Elite, CONCACAF Champions Cup) no longer skip it the season after playing the Intercontinental Cup. Before, the winner played only the Intercontinental the next season and lost its league place in its own cup, so a club that kept winning could play that cup only every other season; now it plays both, when its league position qualifies it. Your club and the computer's clubs alike. Holders of the Libertadores, the Sudamericana and the African cups: unchanged. Careers in progress: from the next season end.
+#### ROLES: a full back on his own wing (asked by Marco)
+With ROLES YES a right back fielded as right winger, or a left back as left winger, loses exactly half of the skills he would lose out of position (on the other wing, in the middle or up front he loses as before); you can already see it in the player's price on the squad screen. Prices move in whole steps: the screen shows the nearest step, the match uses the exact value. It works the same on the right and on the left and for both teams, with edited tactics too (when the wing has its mirror slot on the other side).
 
 #### Contrasts
 the 4.2 notes said that CPU defenders tackling more often would come in 4.3. That promise is withdrawn: the defenders keep pressing as in 4.2.
@@ -442,6 +444,8 @@ i tiratori di punizioni, rigori e calci d'angolo che scegli valgono anche quando
 
 #### Le campioni di Oceania, Asia e CONCACAF di nuovo nella loro coppa (grazie a Enzo)
 Chi detiene la coppa dei campioni di Oceania / Asia / CONCACAF (OFC Champions League, AFC Champions League Elite, CONCACAF Champions Cup) non la salta più nella stagione dopo aver giocato la Coppa Intercontinentale. Prima la vincitrice la stagione dopo giocava solo l'Intercontinentale e perdeva il suo posto da campionato nella propria coppa, così una squadra che continuava a vincere poteva giocare quella coppa solo una stagione sì e una no; ora le gioca tutte e due, quando la sua posizione in campionato la qualifica. Vale per la tua squadra e per quelle del computer. Chi detiene la Libertadores, la Sudamericana e le coppe africane: nessun cambiamento. Carriere in corso: dalla prossima fine stagione.
+#### RUOLI: il terzino sulla sua fascia (chiesto da Marco)
+Con RUOLI SI un terzino destro schierato da ala destra, o un terzino sinistro da ala sinistra, perde esattamente metà delle abilità che perderebbe fuori ruolo (sull'altra fascia, in mezzo al campo o da punta perde come prima); lo vedi già nel prezzo del giocatore nella schermata della squadra. Il prezzo va a scatti interi: la schermata mostra lo scatto più vicino, la partita usa il valore esatto. Vale allo stesso modo a destra e a sinistra e per tutte e due le squadre, anche con i moduli modificati (se l'ala ha il suo posto speculare sull'altro lato).
 
 #### Contrasti
 le note della 4.2 dicevano che i difensori CPU sarebbero entrati in contrasto più spesso con la 4.3. La promessa è ritirata: i difensori continuano a pressare come nella 4.2.

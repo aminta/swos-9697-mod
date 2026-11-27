@@ -172,6 +172,35 @@ S1_HB = [b'']                           # (load(): the spec's 2027-winners part,
 S1_OLD_DATA = 'world5tm-403c19'          # 4.1.1: the 4.1 release's world data and its season-1 block's sha1s
 S1_OLD_SHA = ('47dfa15736f0fa343e4336846a7dcd3e886a09f7',    # (4.1 RC3 f15fe0c, world5tm-403c19: the block and the
               '8f7531eefddcec280cf15699a5742bf735b8da26')    # winners - conti-clash/411/s1old_cmp.py)
+# 4.3 (MC 27/11): the obj4 blocks old saves read are FROZEN as shipped since REL411 (4.1.1): REL411, REL412c, REL42
+# and REL43g11 carry the same bytes. CT_S1R0 / CT_S1H0 = the 4.1 build's season-1 lists + 2027 winners that a 4.1
+# season-1 save (no ED_R) replays from; CT_RK = the ranking that parse() reads from obj4 on every run, the replays of
+# saved editions included. The season-1 block is rebuilt from the build's world data (season1_old), so on any data but
+# 4.1's own (world5tm-403c19) S1_OLD_FULL's sha1 differs - its stripped entries, which never reach the exe - while the
+# shipped bytes must not move. RULE: an intentional change to any frozen block = a new edition id + an old-save twin,
+# never an edit in place (and a new pin here with its reason).
+S1_FROZEN = {'CT_RK': '0aca993a3713b8af9180bfe0d533c1b59b1f0590',      # (706 B)
+             'CT_S1R0': '3da4b6d461c83a5dce1434de39601cc180a816f4',    # (376 B: 'S1', 0 entries, the main-round lists)
+             'CT_S1H0': '8f7531eefddcec280cf15699a5742bf735b8da26'}    # (96 B: the 2027 winners = S1_OLD_SHA[1])
+
+
+def s1_frozen(sym, data):
+    """(4.3) None when data is the shipped bytes of frozen block sym, else why not (d4_patch asserts it on release
+    data; tools/hosttest/tests/test_conti_s1frozen.py reads them back from a release dir's exes)"""
+    import hashlib
+    got = hashlib.sha1(data).hexdigest()
+    return None if got == S1_FROZEN[sym] else f'conti: frozen obj4 block {sym} moved ({len(data)} B, sha1 {got}, ' \
+        f'shipped since REL411 {S1_FROZEN[sym]}): an intended change needs a new edition id + an old-save twin'
+
+
+def s1_frozen_on():
+    """(4.3) the freeze applies: the World 2026-27 release data (SEASON_PACKS world5tm-*), no test guests, every
+    confederation (CONTI_CONFS unset), the 4.1 block built (CONTI_S1 1)"""
+    sp = os.environ.get('SEASON_PACKS', '')
+    return ('world5tm-' in sp and not (os.environ.get('GUESTS_DATA') or os.environ.get('CONTI_GUEST'))
+            and not os.environ.get('CONTI_CONFS') and os.environ.get('CONTI_S1', '1') == '1')
+
+
 S1_SEED = 0x20270801                    # (the season-1 edition's fixed seed: every new career plays the same one, its
                                         # career club's games aside - an old season-1 save rebuilds it the same way)
 
@@ -1885,9 +1914,14 @@ def d4_patch(p):
     assert p.le.obj(4).npages * 0x1000 >= D4_END, ('conti d4: obj4 pages', p.le.obj(4).npages)
     up = uprize.LABELS.get('END2')                      # (uprize part 2's end: below conti's data)
     assert up is None or up[1] <= D4_AT, ('conti d4: uprize part 2 ends past swreg.CONTI4_AT', hex(up[1]))
+    frz = s1_frozen_on()
     for sym, data in (('CT_RK', RANK_OUT[0]), ('CT_S1R0', S1_OLD[0]), ('CT_S1H0', S1_OLD[1])):
         if not data:
+            assert not frz, f'conti d4: frozen block {sym} not built on release data'
             continue
+        if frz:
+            bad = s1_frozen(sym, data)
+            assert not bad, bad
         assert at + len(data) <= D4_END and not any(p.get(4, at, len(data))), ('conti d4: obj4 room', sym, hex(at))
         p.put(4, at, data)
         cs = LABELS['syms'][sym]
@@ -1895,6 +1929,8 @@ def d4_patch(p):
         p.put(1, cs[1], struct.pack('<I', at))
         cobj.add_ptr(p, cs[1], 4, at)
         at = (at + len(data) + 3) & ~3
+    if frz:
+        print('exe: conti frozen obj4 blocks CT_RK / CT_S1R0 / CT_S1H0 = the shipped bytes since REL411 (S1_FROZEN)')
     print(f'exe: conti 4.1.1 data obj4+{D4_AT:#x}..{at:#x} (uprize part 2 to {up[1] if up else 0:#x}; ranking {len(RANK_OUT[0])} B, 4.1 '
           f'season 1 {len(S1_OLD[0])} + {len(S1_OLD[1])} B; {D4_END - at} B left to obj4+{D4_END:#x})')
     return at
@@ -2248,9 +2284,8 @@ def structs(p, area, lang, at):
         if S1_OLD_DATA in sp and not guests:            # rebuild the block by construction: the WARNING branch)
                                                         # (4.1's own world data: the very bytes 4.1 shipped)
             assert got == S1_OLD_SHA, ('conti: the 4.1 season-1 block rebuilt differently', got)
-        elif 'world5tm-' in sp:                         # (other world data: the 4.1 bytes are not rebuilt from it -
-            print(f'exe: WARNING conti: 4.1 season-1 block built on other data than {S1_OLD_DATA} {got}: '
-                  'a release on it must freeze 4.1\'s bytes')   # test builds only)
+        # (other world data: S1_OLD_FULL differs - its stripped entries -; the shipped bytes are pinned instead:
+        # S1_FROZEN, asserted in d4_patch - 4.3, MC 27/11; the WARNING line it replaces is gone)
     first = season1_native(confs, files, words)         # (the 2027 editions' main rounds: the contests' lists)
     ci = 0
     for conf in confs:

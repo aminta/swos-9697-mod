@@ -363,6 +363,8 @@ int  sm_window_begin(SmWorld *w, SmWin *s, int kind, uint32_t wno, const uint8_t
 int  sm_window_step(SmWorld *w, SmWin *s, uint32_t budget, SmMoves *out, SwcArena *a);
 #ifdef SM_CHECKS
 int  sm_loan_lend_open(const SmWorld *w, const SmWin *s, uint32_t club, SwcArena *a);   /* (host tests: loans 2b) */
+int  sm_loan_caps(const SmWorld *w, uint32_t pi, uint32_t s, uint32_t c, SwcArena *a);   /* (host tests: FIFA-exact
+                                     loans, MC 26/11 - bit 0 the caps hold, bit 1 loan_free) */
 #endif
 /* the host's own move (the human's), between two steps or outside a window: player pid to club `to` (or SM_FA) for
    `price` (paid by `to`, to its club; 0 for a release or a free agent; fee = game offerAmount units: the Mod's

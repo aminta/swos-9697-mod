@@ -27,8 +27,9 @@ TOOLS = os.path.dirname(HERE)
 sys.path.insert(0, TOOLS)
 sys.path.insert(0, HERE)
 
-SCE = os.path.expanduser(os.environ.get('SCE_DIR', '~/sce-wt/market-abi11'))   # (the vendored header's engine,
-#   MARKET_SHA 1aa428f = ABI 11: a detached worktree pinned there, so the blob never follows the moving market branch)
+SCE = os.path.expanduser(os.environ.get('SCE_DIR', '~/sce-wt/market-v43l'))   # (the vendored header's engine,
+#   MARKET_SHA 8ab788b = ABI 11 + the FIFA-exact loans (4.3, MC 27/11; was 1aa428f in ~/sce-wt/market-abi11): a
+#   detached worktree pinned there, so the blob never follows the moving market branch)
 CACHE = os.path.expanduser(os.environ.get('MKT_CACHE', '~/swos-mod/internal/swostest/mktbin'))
 
 LOADER_AT, DATA_AT, ALLOC_AT = 0x00100000, 0x00200000, 0x00400000

@@ -8,7 +8,7 @@ Host: a read-only DOS for int 21h).
   a byte too many, a bad tag / format, another ABI version, a corrupt byte (FNV), relocations out of order or past
   the image (with a valid FNV), a table of another size / version (valid FNV), too little room;
 - one market-check run through the blob is exact against the engine's golden (the full set: blobcheck.sh).
-Needs the engine checkout (SCE_DIR, default ~/sce-wt/market-abi11, the vendored ABI 11): SKIP without it."""
+Needs the engine checkout (SCE_DIR, default ~/sce-wt/market-v43l, the vendored engine 8ab788b): SKIP without it."""
 import gzip
 import os
 import re

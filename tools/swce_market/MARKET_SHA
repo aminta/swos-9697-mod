@@ -1,1 +1,1 @@
-1aa428f (engine branch market, ABI 11: loans 2b; swosmarket.h, sm_rules.h, sm_pidmap_fmt.h, swc_format.h vendored together; MARKET.BIN from the detached worktree ~/sce-wt/market-abi11)
+8ab788b (engine branch market = goldens b86c11f + the sm_run SM_CHECKS guard; ABI 11 + the 4.3 FIFA-exact loans: R2 pair any age, R3 U21 by season end + club-trained, SM_LOAN_TRAINED; swosmarket.h, sm_rules.h, sm_pidmap_fmt.h, swc_format.h vendored together; MARKET.BIN from the detached worktree ~/sce-wt/market-v43l; was 1aa428f)

@@ -70,13 +70,13 @@ A1_BSS_AT = 0x40000                     # (A1 .. A1S: BSS_AT before DBSC)
 # 5.0 line's fixed start, 43-int sizes); TEST_REGION 0x3D400 and every test band +0x2400; BSS_AT 0x44000 (CDKN 0x41C00..0x43C00)
 MKT_OLD = dict(MKTHOOK=(0x26100, 0x27400), MKTLOAD=(0x27400, 0x28400), MKTAGE=(0x28400, 0x2D000))   # (A1 .. A1E)
 A1M = dict(A1E, MKTHOOK=(0x26100, 0x27C00), MKTLOAD=(0x27C00, 0x28C00), MKTAGE=(0x28C00, 0x2D800), STYLE=(0x30C00, 0x31C00),
-           DBSC=(0x31C00, 0x33A00), HDTT=(0x33A00, 0x33E00), GPX=(0x33E00, 0x34300), SWST=(0x35000, 0x36400),
+           DBSC=(0x31C00, 0x33A00), HDTT=(0x33A00, 0x33E00), GPX=(0x33E00, 0x34300), BENCHX=(0x34B00, 0x35000), SWST=(0x35000, 0x36400),
            NTPORT=(0x36400, 0x37400), E2=(0x37400, 0x3D400), SP_METER=(0x3D400, 0x3F400), DIFF_TC=(0x3F400, 0x40400),
            DRP8D_TC=(0x40600, 0x41400), PRESS2_TC=(0x41400, 0x41C00), CDKN=(0x41C00, 0x43C00))
 del A1M['PRESS2']                       # (no PRESS2 gap below linked bands: its 0x800 comes out of SPARE43)
 A1M_TEST_REGION = 0x3D400
 A1M_BSS_AT = 0x44000
-KC_BANDS = ('KC50', 'DBED', 'STYLE', 'DBSC', 'HDTT', 'GPX')    # (A1M 27/11: HDTT / GPX new; (the A1 / A1G models predate them: dropped there; A1K drops STYLE, A1S DBSC)
+KC_BANDS = ('KC50', 'DBED', 'STYLE', 'DBSC', 'HDTT', 'GPX', 'BENCHX')    # (A1M 27/11: HDTT / GPX / BENCHX new; (the A1 / A1G models predate them: dropped there; A1K drops STYLE, A1S DBSC)
 
 
 def bands(g):
@@ -188,6 +188,8 @@ def test_swreg_bands():
     assert any('MKTAGE' in b and 'STARS' in b for b in bands_check(red)), bands_check(red)
     red = dict(a1m, SWST_AT=0x34000, SWST_END=0x35400)          # the 5.0 block not moved: SWST over GPX
     assert any('GPX' in b and 'SWST' in b for b in bands_check(red)), bands_check(red)
+    red = dict(a1m, SWST_AT=0x34C00)                            # the 5.0 block over BENCHX (MC 27/11 obj3 collision band)
+    assert any('BENCHX' in b and 'SWST' in b for b in bands_check(red)), bands_check(red)
     red = dict(a1m, BSS_AT=A1E_BSS_AT)                          # the shift without the BSS_AT move: CDKN past 0x42000
     assert any('CDKN' in b and 'past BSS_AT 0x42000' in b for b in bands_check(red)), bands_check(red)
     a1 = a1_model(g)
@@ -215,7 +217,7 @@ def test_swreg_bands():
         assert have == {k: P[k] for k in have}, {k: (hex(v[0]), hex(v[1])) for k, v in have.items() if v != P[k]}
         assert g['TEST_REGION'] == tr and g['BSS_AT'] == (A1M_BSS_AT if P is A1M else A1E_BSS_AT if P is A1E else A1D_BSS_AT if P is A1D else A1_BSS_AT) and {'COS4', 'SWST', 'NTPORT', 'E2'} <= set(have), sorted(have)
     which = 'A1M' if g.get('E2_AT') == A1M['E2'][0] else 'A1E' if g.get('E2_AT') == A1E['E2'][0] else 'A1D' if g.get('E2_AT') == A1D['E2'][0] else 'A1S' if g.get('E2_AT') == A1S['E2'][0] else 'A1K' if g.get('E2_AT') == A1K['E2'][0] else 'A1G' if g.get('E2_END') == A1G['E2'][1] else 'A1'
-    return True, (f'{len(bs)} bands disjoint (6 sub-bands) under BSS_AT {g["BSS_AT"]:#x}; 19 red twins; A1 + A1G (swgrp) + A1K (KC50 / DBED) + A1S (STYLE) + A1D (DBSC, BSS_AT 0x41000) + A1E (DBSC 0x1800, BSS_AT 0x42000) + A1M (43-mktx, BSS_AT 0x44000) models OK'
+    return True, (f'{len(bs)} bands disjoint (6 sub-bands) under BSS_AT {g["BSS_AT"]:#x}; 20 red twins; A1 + A1G (swgrp) + A1K (KC50 / DBED) + A1S (STYLE) + A1D (DBSC, BSS_AT 0x41000) + A1E (DBSC 0x1800, BSS_AT 0x42000) + A1M (43-mktx, BSS_AT 0x44000) models OK'
                   + (f'; this tree carries {which} exactly' if carried
                      else '; this tree is pre-A1'))
 

@@ -140,6 +140,7 @@ RUOLI_DEFAULT = 0 if os.environ.get('GM_RUOLI_D0') else 1   # THE default of the
 assert RUOLI_DEFAULT in (0, 1)
 # (GM_RUOLI_D0=1: a TEST build switch, modver TEST_VARS, cleared by buildrel.sh - the exe with the OTHER default, test_gameplay's
 #  ALT fixture HTGPD0 (mkfixtures.sh), that proves the saved bit absolute; unset = 1, the release value)
+HD_START = 1 if os.environ.get('GM_HDTAP_SI') else 0   # 4.3 GM_HDTAP_SI=1 (a TEST build switch, hdtap's harness): HEADERS starts DOUBLE TAP
 RUOLI_START = 0 if os.environ.get('GM_RUOLI_SI') else RUOLI_DEFAULT    # GM_RUOLI_SI=1 (a TEST build switch, modver TEST_VARS: 'MOD .. TEST',
                                         # cleared by buildrel.sh): the program STARTS with RUOLI SI (GM_R 0, GP_RUOLI 1, the item's /
                                         # session copy's bit set, so the first new career keeps it) - for the traits pieces' gates.
@@ -267,20 +268,20 @@ gm_chk:                                 ; +5  (the kick-off masks: ZF = 1 PERSON
     ret
 GM_W: dw 0                              ; +0Ah  the item 'GM': 0 PERSONALIZZATO / 1 ORIGINALE (a word: the string table's variable)
 %if ROLES                               ;       the user's CPU cards / injuries / keeper injuries while ORIGINALE
-GM_U: db (1 - RU_START) << 7, 0, 0      ;       (RUOLI saved in bit 7 of the first, set = SI: gm_rs; here the start value's)
+GM_U: db (1 - RU_START) << 7, (HEAD * HD_START) << 7, 0   ;       (RUOLI saved in bit 7 of the first, set = SI: gm_rs; here the start value's)
 GM_R: dw RU_START                       ; +17h  RUOLI, the row's word: 0 SI / 1 NO (starts at RU_START = RUOLI_DEFAULT; a GM_RUOLI_SI test build: 0) - the user's choice, kept while ORIGINALE
 GP_RUOLI: db 1 - RU_START               ; +19h  THE traits switch: 1 = RUOLI SI and PERSONALIZZATO, else 0 (gm_rs keeps it)
 %else
 GM_U: db 0, 0, 0
     db 0, 0, 0
 %endif
-GM_SH: dd (ROLES * (1 - RU_START)) << 23 ; the session's copy (a new career zeroes the item); its RUOLI bit as GM_U's
+GM_SH: dd ((ROLES * (1 - RU_START)) << 23) | ((HEAD * HD_START) << 31) ; the session's copy (a new career zeroes the item); its RUOLI bit as GM_U's
     db 0
 GM3: dd GM3S                            ; obj3's base (cpucards / gkinj: CC_W, CC_I, GI_W, their session copies)
 GM_K: dw 0                              ; +23h  KEEPERS, the row's word: 0 BY PRICE (default) / 1 BY SKILLS (saved: GM_U[2] bit 7)
 GP_GKSK: db 0                           ; +25h  THE keeper-skills switch: 1 = BY SKILLS and PERSONALIZZATO, else 0 (gm_rs keeps it)
-GM_H: dw 0                              ; +26h  HEADERS (4.3, page 2), the row's word: 0 NORMAL (default) / 1 DOUBLE TAP (GM_U[1] bit 7)
-GP_HDTAP: db 0                          ; +28h  THE tap-tap switch: 1 = DOUBLE TAP and PERSONALIZZATO, else 0 (gm_rs keeps it)
+GM_H: dw HD_START                       ; +26h  HEADERS (4.3, page 2), the row's word: 0 NORMAL (default) / 1 DOUBLE TAP (GM_U[1] bit 7)
+GP_HDTAP: db HD_START                   ; +28h  THE tap-tap switch: 1 = DOUBLE TAP and PERSONALIZZATO, else 0 (gm_rs keeps it)
 
 gm_dri:                                 ; (one rel32 fixup each into the game: every call / jump goes through these)
     jmp DRAWITEM
@@ -672,7 +673,7 @@ def _src(lang, n1, ft, h0, stride, n2=0, ft2=(), h02=0, stride2=0, o3=None):
     p2 = int(n2 > 0)
     d = dict(GM_H0=h0, GM_VSTRIDE=stride, GMO_W=GM_W_OFF, GMO_U=GM_U_OFF, GMO_SH=GM_SH_OFF, GMO_3=GM3_OFF, ROLES=int(roles()),
              RU_DEF=RUOLI_DEFAULT, RU_START=RUOLI_START, GMO_R=GM_R_OFF, GMO_GP=GP_RUOLI_OFF, KEEP=int(keepers()), GMO_K=GM_K_OFF,
-             GMO_GK=GP_GKSK_OFF, HEAD=int(headers()), GMO_H=GM_H_OFF, GMO_HD=GP_HDTAP_OFF, GM_NFT=len(ft), GM_N1=n1,
+             GMO_GK=GP_GKSK_OFF, HEAD=int(headers()), HD_START=HD_START, GMO_H=GM_H_OFF, GMO_HD=GP_HDTAP_OFF, GM_NFT=len(ft), GM_N1=n1,
              GM_V0=n1 + p2 + 1, P2=p2, GM_N2=n2, GM_V02=n2 + 1, GM_NFT2=len(ft2), GM_H02=h02, GM_VSTRIDE2=stride2)
     src = ''.join(f'%define {k} {v}\n' for k, v in d.items()) + ASM
     src += f'S_GLBL: db {db(LABEL[lang])}\nS_GV0: db {db(VALUES[lang][0])}\nS_GV1: db {db(VALUES[lang][1])}\n'
@@ -788,7 +789,11 @@ def patch(p, lang, at3=None):
                 code[GM_K_OFF:GM_K_OFF + 3] == bytes(3), ('gameplay: GM_K / GP_GKSK offsets + start (BY PRICE)', hex(lab['GM_K'] - at))
         if headers():
             assert (lab['GM_H'] - at, lab['GP_HDTAP'] - at) == (GM_H_OFF, GP_HDTAP_OFF) and (4, lab['GP_HDTAP']) == gp_hdtap() and \
-                code[GM_H_OFF:GM_H_OFF + 3] == bytes(3), ('gameplay: GM_H / GP_HDTAP offsets + start (NORMALI)', hex(lab['GM_H'] - at))
+                code[GM_H_OFF:GM_H_OFF + 3] == bytes([HD_START, 0, HD_START]), ('gameplay: GM_H / GP_HDTAP offsets + start (NORMALI)', hex(lab['GM_H'] - at))
+        if HD_START:
+            import modver
+            assert modver.is_test(), 'gameplay: GM_HDTAP_SI is a TEST build switch'
+            print('exe: TEST build: GM_HDTAP_SI - the program starts with HEADERS DOUBLE TAP (GP_HDTAP 1); the default stays NORMAL')
         if RUOLI_START != RUOLI_DEFAULT:
             import modver
             assert modver.is_test(), 'gameplay: GM_RUOLI_SI is a TEST build switch'

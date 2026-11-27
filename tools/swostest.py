@@ -15159,6 +15159,77 @@ def takers_match_session(name, body, cpu, spp, exe, extra, sy, g, errs, info):
 
 
 @scenario
+def takers_walk_bound():
+    """4.3 takers (C), MC 27/11: tk_ctl's walk to the ball is bounded. (1) A forced corner, a pick from the window, then
+    the pick kept away from the ball (his sprite's x / y poked to midfield at every pause) with TK_WK poked to
+    TK_WKMAX - 40: within the bound TK_GU 1 (given up), tk_ctl no longer forces the control (TK_NCT still), the game's own
+    man takes the kick (no hang); live play: TK_WK 0, TK_GU 0. (2) A second corner, a pick, then the pick made invalid
+    mid-walk (playerState PL_DOWN poked at every pause until tk_ctl sees it): TK_GU 1, the kick taken. (Sent off between the pick and the kick:
+    takers_sentoff.)"""
+    import re as _re
+    import takers
+    kmax = int(_re.search(r'TK_WKMAX equ (\d+)', open(takers.__file__).read()).group(1))
+
+    def body(s, sy, g, top, tk, errs, info):
+        if not {'TK_WK', 'TK_GU'} <= set(sy):
+            info.append('SKIP-ish: TK_WK / TK_GU not built')
+            errs.append('TK_WK / TK_GU not in the build')
+            return
+        rd16 = lambda n: struct.unpack('<H', s.result.read(s.result.base4 + sy[n], 2))[0]
+        for case, x in ((os.environ.get('TK_BOUND1', 'down'), 150), (os.environ.get('TK_BOUND2', 'far'), 520)):
+            if x == 520:
+                require(takers_force(s, g, top, x), f'bound: no corner forced at x {x} ({s.result})')
+                gs = struct.unpack('<H', s.result.obj2(g['GS_O'], 2))[0]
+                L = takers_lineup(s.result, g['TOPT_O' if top else 'BOTT_O'])
+                dflt = takers_expect(takers_state(s.result), L, gs)
+                if not takers_open(s, sy, top, 'cor', 'bound2', errs, info):
+                    return
+                ordn = L['ON'][takers_target(s, sy, L, {dflt, *TK_SLOTS['corner']})]
+                want = takers_fire(s, sy, L, L['ON'].index(ordn))
+                L = takers_lineup(s.result, g['TOPT_O' if top else 'BOTT_O'])
+                info.append(f'bound2: gs {gs} pick ordinal {ordn} file index {want}, TK_ONE {tk("TK_ONE"):#x}, TK_CT '
+                            f'{tk("TK_CT") if "TK_CT" in sy else "?"}')
+            else:
+                got = takers_one_pick(s, sy, g, top, tk, 'bound', errs, info)
+                if not got:
+                    return
+                _, ordn, L, _ = got
+            spr = L['SPR'][ordn - 1]
+            if case == 'far':
+                s.poke(s.result.base4 + sy['TK_WK'], struct.pack('<H', kmax - 40))
+            gu, n = [], 0
+            for n in range(125):                # (25 s: the camera phase before tk_ctl runs can take 10 s)
+                if case == 'far':
+                    s.poke(spr + 0x20, struct.pack('<h', 336))
+                    s.poke(spr + 0x24, struct.pack('<h', 449))
+                else:                           # (held: the pick is made in the camera phase, before tk_ctl runs -
+                    s.poke(spr + 0x0C, b'\x0a')     #  a single poke is undone by the game's PL_DOWN timer first)
+                if case == 'down' and n == 1:
+                    info.append(f'bound2: after the poke T state {s.result.read(spr + 0x0C, 1)[0]}, TK_CT '
+                                f'{tk("TK_CT") if "TK_CT" in sy else "?"}, ctl {takers_lineup(s.result, g["TOPT_O" if top else "BOTT_O"])["ORD"]}, '
+                                f'T bd {struct.unpack("<I", s.result.read(spr + 0x4A, 4))[0]}')
+                if s.send('dump:0.2').outcome != 'dump':
+                    break
+                gu.append(tk('TK_GU'))
+                if gu[-1]:
+                    break
+            gu = gu[-3:]
+            nct = rd16('TK_NCT') if 'TK_NCT' in sy else None
+            check(gu and gu[-1] == 1, f'bound {case}: TK_GU {gu} (want 1 within the bound; TK_WK {rd16("TK_WK")})', errs)
+            s.send('dump:1')
+            check(nct is None or rd16('TK_NCT') == nct, f'bound {case}: TK_NCT {nct} -> {rd16("TK_NCT")} after giving up '
+                  f'(want still: the control no longer forced)', errs)
+            k = takers_kick(s, g, 30)
+            L2 = takers_lineup(s.result, g['TOPT_O' if top else 'BOTT_O'])
+            check(k, f'bound {case}: the corner never kicked after giving up ({s.result})', errs)
+            s.send('dump:0.5')
+            check(rd16('TK_WK') == 0 and tk('TK_GU') == 0, f'bound {case}: live play TK_WK {rd16("TK_WK")}, TK_GU '
+                  f'{tk("TK_GU")} (want 0, 0)', errs)
+            info.append(f'bound {case}: pick ordinal {ordn}, gave up after {n + 1} pauses, control at the kick ordinal {L2["ORD"]}')
+    return takers_match('takers_walk_bound', body)
+
+
+@scenario
 def takers_inmatch_spp():
     """4.3 takers (B) / (C) under SWOS++ 1.9.2.2 (MC 26/11: CD + GOG + SWOS++; SWOSTEST_UI=en, TAKERS_BUILD as
     takers_match spp): the takers are off under SWOS++ (setpieces' SP_OK clear: tk_gate) even with TK_W poked to 1 - at

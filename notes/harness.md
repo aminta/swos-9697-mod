@@ -762,6 +762,12 @@ dir built with HOSTTEST_SYMS=1; unset, or a label of `TK_ONE / TK_WIN / TK_WSEL 
   samples during the walk read ordinal 1 (the prpick probe skips them), and a pick made while the camera is on the ball
   (gameStatePl = gameState) can mean a walk of 10+ s from midfield (`takers_settle` waits 40 pauses). With no list the
   game's own man is not always slot N in a match (`takers_expect(orig=False)` = None: any man but the pick).
+- **The walk's bound** (MC 27/11, `takers_walk_bound`): tk_ctl gives up (TK_GU 1: passToPlayerPtr / passingToPlayer /
+  passingBall cleared, the control no longer forced, the game's own nearest man takes the kick) when T is not on the
+  ball within TK_WKMAX tk_ctl passes (TK_WK; 1200 = ~34 s, ~3 x a walk from midfield) or T stops being a normal player
+  (playerState != 0); both reset in live play (tk_tick). The scenario pokes TK_WK near the bound and keeps T away
+  (teleported at every pause), and holds PL_DOWN on a second pick: both kicked, no hang. CPU teams (AUTOMATICO picks,
+  TK_W 1) go through the same walk; TK_W 0 never (tk_gate).
 - `takers_sentoff`'s second window: the cursor is the game's bench list and may stop on the sent-off man; fire there
   must be refused (TK_WIN stays 1, TK_ONE 0FFh).
 What the harness does, so what the exe must honour:

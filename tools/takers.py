@@ -640,17 +640,29 @@ tk_ctl:
     jne .z
     cmp word [ecx + GSP_O], 100         ; (4.3, play stopped: T not on the ball yet = the man the game sends to the ball -
     je .c                               ;  passToPlayerPtr, passingToPlayer 1 so UpdatePlayerBeingPassedTo keeps him,
+    cmp byte [ebp + TK_GU - TKB], 0     ;  (given up this kick: the game's own man, MC 27/11)
+    jne .z
+    cmp byte [eax + 0Ch], 0             ;  (T no longer a normal player - injured, booked, tackled: give up)
+    jne .g
     cmp dword [eax + 4Ah], 0            ;  passingBall 1 so he walks all the way - and the control on the keeper
     jne .w                              ;  meanwhile: nobody else walks to the ball or kicks it; on the ball the game's
     mov word [esi + 5Ch], 2             ;  own pass_success hands T the control, then A3 = T. T on the ball:
     and dword [esi + 24h], 0            ;  (no man walking in)
     jmp .c                              ;  playerSwitchTimer kept up, so UpdatePlayerBeingPassedTo picks nobody - a man
-.w: mov [esi + 24h], eax                ;  already standing on the ball would take the control back by pass_success)
+.w: inc word [ebp + TK_WK - TKB]        ;  already standing on the ball would take the control back by pass_success)
+    cmp word [ebp + TK_WK - TKB], TK_WKMAX
+    jae .g                              ; (not there in TK_WKMAX passes, ~3 x a walk from midfield: give up)
+    mov [esi + 24h], eax
     mov word [esi + 5Ah], 1
     mov word [esi + 58h], 1
     mov eax, [edx]
 .c: mov [ecx + A3_O], eax
     inc word [ebp + TK_NCT - TKB]       ; (harness)
+    jmp .z
+.g: mov byte [ebp + TK_GU - TKB], 1     ; give up: the walk-in released to the game (its nearest free man takes the
+    and dword [esi + 24h], 0            ;  kick), the control not forced again until play is live (tk_tick)
+    and word [esi + 5Ah], 0
+    and word [esi + 58h], 0
 .z: pop edx
 .y: pop eax
 .x: pop ecx
@@ -1156,6 +1168,9 @@ ASM_BC = r"""
 ;      key or ESC = shut, nothing changed.
 align 4
 TK_O1: dd 0                             ; obj1's base (from the hook's return address)
+TK_WK: dw 0                             ; tk_ctl: passes T has walked to the ball this stoppage (bound TK_WKMAX)
+TK_WKMAX equ 1200                       ; (~ 34 s: tk_ctl runs every other frame per team; a walk from midfield ~ 11 s)
+TK_GU: db 0                             ; tk_ctl: 1 = gave up this stoppage (the game's own man takes the kick)
 TK_WT: dd 0                             ; the window's team (TeamGeneralInfo)
 TK_WG: dd 0                             ; its in-match team (inGameTeamPtr): TK_SIDE's key
 TK_WIN: db 0                            ; 1 = the window open
@@ -1394,6 +1409,11 @@ tk_esc:
 tk_tick:
     push eax
     push edx
+    cmp word [ecx + GSP_O], 100         ; (live play: tk_ctl's walk bound reset)
+    jne .a0
+    and word [ebp + TK_WK - TKB], 0
+    mov byte [ebp + TK_GU - TKB], 0
+.a0:
     cmp word [ecx + INS_O], 0
     jne .a
     mov byte [ebp + TK_WIN - TKB], 0    ; (the bench left another way: no window)

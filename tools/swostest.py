@@ -12874,6 +12874,124 @@ def bench_world_side(side):
 
 
 @scenario
+def info107_explore():
+    """(explore, backlog-43 row 107) a new World 2026-27 career (INFO107_CLUB, default INTER): the career menu's VISUAL. COMPETIZ.,
+    each competition's screens: every screen's texts are written to the run's info107.txt."""
+    b = os.environ.get('BENCH_BUILD') or builds()['it']
+    b = ui_dir(b)
+    club = os.environ.get('INFO107_CLUB', 'INTER')
+    path = os.environ.get('INFO107_PATH', 'EUROPA,ITALIA,SERIE A,' + club).split(',')
+    out = open(os.path.join(RUNS, 'info107.txt'), 'w')
+    with Session('info107', b, {}, 'dump:2', 900) as s:
+        if s.wait().outcome != 'dump':
+            return False, 'START'
+        scr = s.screen()
+        for _ in range(40):
+            if scr.find('CARRIERA') is not None:
+                break
+            s.send('dump:0.5')
+            scr = s.screen()
+        if os.environ.get('INFO107_STEP') == 'season':
+            for _ in range(6):
+                wl = [x for x in s.screen().texts() if '1996-97' in x or '1984-85' in x or '2026-27' in x]
+                if wl and '2026-27' in wl[0]:
+                    break
+                press(s, s.screen(), wl[0])
+            out.write('MAIN2: ' + ' | '.join(s.screen().texts()) + '\n')
+            for tg in ['STAGIONE'] + os.environ.get('INFO107_SEQ', 'EUROPA,ITALIA,SERIE A').split(','):
+                walk(s, tg, 3)
+                out.write(f'{tg}: ' + ' | '.join(s.screen().texts())[:300] + '\n')
+            for _ in range(40):                 # (the team list's last row: MODIFICA SQUADRE | ABBANDONA | STAGIONE - keys, walk finds no path)
+                sc = s.screen()
+                sel = sc.entries[sc.selected][1] if 0 <= sc.selected < len(sc.entries) else ''
+                if sel in ('MODIFICA SQUADRE', 'ABBANDONA', 'STAGIONE'):
+                    break
+                s.send('down:0.15 dump:0.3')
+            for _ in range(3):
+                sc = s.screen()
+                sel = sc.entries[sc.selected][1] if 0 <= sc.selected < len(sc.entries) else ''
+                out.write(f'cursor on {sel!r}\n')
+                if sel == 'STAGIONE':
+                    break
+                s.send('right:0.15 dump:0.3')
+            s.send('fire:0.5 dump:1')
+            for k in range(2):
+                out.write(f'info {k}: ' + ' | '.join(s.screen().texts()) + '\n')
+                s.shot(f'info107s_{k}')
+                s.send('esc:0.3 dump:0.6' if k == 0 else 'fire:0.5 dump:1')
+            out.close()
+            return True, 'season explored'
+        if os.environ.get('INFO107_STEP') == 'main':
+            for _ in range(6):
+                wl = [x for x in s.screen().texts() if '1996-97' in x or '1984-85' in x or '2026-27' in x]
+                if wl and '2026-27' in wl[0]:
+                    break
+                press(s, s.screen(), wl[0])
+            out.write('MAIN: ' + ' | '.join(s.screen().texts()) + '\n')
+            tg = os.environ.get('INFO107_TARGET', 'STAGIONE')
+            walk(s, tg, 3)
+            for k in range(8):
+                out.write(f'{tg} {k}: ' + ' | '.join(s.screen().texts()) + '\n')
+                s.shot(f'info107m_{k}')
+                s.send('fire:0.5 dump:1')
+            out.close()
+            return True, 'main explored'
+        for t in ['CARRIERA', 'SCEGLI SQUADRA', 'CARR. STORICHE', 'MONDO 2026-27']:
+            if press(s, s.screen(), t) is None:
+                return False, f'{t} not reached'
+        if not pick_career(s, path, b):
+            return False, 'pick_career'
+        for _ in range(4):
+            if 'VISUAL. COMPETIZ.' in s.screen().texts():
+                break
+            s.send('fire:0.5 dump:1')
+        out.write('CAREER MENU: ' + ' | '.join(s.screen().texts()) + '\n')
+        if os.environ.get('INFO107_STEP') in ('camp', 'club'):
+            tgt = 'CAMP. 2026/27' if os.environ['INFO107_STEP'] == 'camp' else 'ANDAMENTO CLUB'
+            walk(s, tgt, 3)
+            for k in range(3):
+                out.write(f'{tgt} {k}: ' + ' | '.join(s.screen().texts()) + '\n')
+                s.shot(f'info107c_{k}')
+                s.send('fire:0.5 dump:1')
+            out.close()
+            return True, 'explored'
+        if os.environ.get('INFO107_STEP') == 'world':
+            walk(s, 'VISUALIZZA MONDO', 3)
+            for k in range(6):
+                out.write(f'world {k}: ' + ' | '.join(s.screen().texts()) + '\n')
+                s.shot(f'info107w_{k}')
+                s.send('fire:0.5 dump:1')
+            out.close()
+            return True, 'world explored'
+        if os.environ.get('INFO107_STEP') == 'stat':
+            walk(s, 'VISUAL. COMPETIZ.', 3)
+            walk(s, os.environ.get('INFO107_COMP', 'ITALIA SERIE A'), 3)
+            out.write('TABLE: ' + ' | '.join(s.screen().texts()) + '\n')
+            walk(s, 'STAT', 3)
+            if os.environ.get('INFO107_INFO'):
+                walk(s, 'INFO SU COMPETIZIONE', 3)
+                out.write('INFO: ' + ' | '.join(s.screen().texts()) + '\n')
+                s.shot('info107_info')
+                out.close()
+                return True, 'info read'
+            walk(s, 'STAT', 3)
+            for k in range(4):
+                out.write(f'STAT {k}: ' + ' | '.join(s.screen().texts()) + '\n')
+                s.shot(f'info107t_{k}')
+                s.send('fire:0.5 dump:1')
+            out.close()
+            return True, 'stat explored'
+        walk(s, 'VISUAL. COMPETIZ.', 3)
+        out.write('VC: ' + ' | '.join(s.screen().texts()) + '\n')
+        for k in range(3):
+            s.send('fire:0.5 dump:1')
+            out.write(f'after fire {k}: ' + ' | '.join(s.screen().texts()) + '\n')
+            s.shot(f'info107_{k}')
+    out.close()
+    return True, 'see info107.txt'
+
+
+@scenario
 @spp_restore
 def bench_friendly_career():
     """4.3 (Enzo De Luca 25/11, backlog-43 row 120): the CAREER pre-season friendly takes the league bench of the clubs

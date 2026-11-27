@@ -41,7 +41,7 @@ BUILD_SWITCHES += ('FRND_TEST',)
 TEST_VARS += ('DIFF_PINSWAP',)                   # 4.3 harness (MC 26/11): the friendly's team-1 draw pinned (difficulty.py, needs DIFF_TRACE)
 BUILD_SWITCHES += ('DIFF_PINSWAP',)
 TEST_VARS += ('STYLE_TAB',)                       # 4.3 styles: the tuning rounds' forced row (styles.table)
-BUILD_SWITCHES += ('STYLE_TAB', 'STYLE', 'STYLE_FORCE')   # (named for BETA_KEEP: the MiSTer test build keeps them)
+BUILD_SWITCHES += ('STYLE_TAB', 'STYLE_FORCE')            # (named for BETA_KEEP: the MiSTer test build keeps them; STYLE itself: RELEASE_ON, MC 27/11)
 TEST_VARS += ('SWE_BSS_SHIFT',)                   # 4.2 BSS_AT gate (a): swe.c's .bss at BSS_AT + this (test builds only)
 BUILD_SWITCHES += ('SWE_BSS_SHIFT',)                # DIFF_* edits above cherry-pick without a conflict)
 BUILD_SWITCHES += ('GM_NOROLES',)                  # 4.2 GAMEPLAY: the page without its RUOLI row (gameplay.py; the structural-OFF build)
@@ -73,12 +73,13 @@ BUILD_SWITCHES += ('FRVIEW_NOHOOK', 'FRVIEW_COPYONLY', 'FRVIEW_GTP0', 'FRVIEW_NO
 TEST_VARS += ('TKUNP_OFF',)                         # 4.3 takers A1 in place: tk_unp stores menuSize only (takers_inplace's twin)
 BUILD_SWITCHES += ('TKUNP_OFF',)
 
-RELEASE_ON = ('DBEDIT', 'STARS', 'DBSC')            # 4.3 (MC 24/11): switches the release recipe turns ON by default
+RELEASE_ON = ('DBEDIT', 'STARS', 'DBSC', 'STYLE')   # 4.3 (MC 24/11): switches the release recipe turns ON by default (STYLE: MC 27/11, 43-mktx)
 # (buildrel.sh exports NAME=1 unless the environment sets it; an explicit NAME=0 turns one off - DBSC=1 with STARS=0 is
 # still refused at link, dbsc.require). Never in BUILD_SWITCHES (those buildrel clears). tools/relon.py checks a release
 # dir carries each one (build.log link line per exe + the band's bytes); scenario builds keep them off unless set.
-RELEASE_ON_LOG = {'DBEDIT': r'exe: DATABASE editor db_ovl ', 'STARS': r'exe: stars: obj4\+', 'DBSC': r'exe: DB editor screen '}
-RELEASE_ON_BAND = {'DBEDIT': 'DBED', 'STARS': 'STARS', 'DBSC': 'DBSC'}   # (the obj4 band each one links into: swreg)
+RELEASE_ON_LOG = {'DBEDIT': r'exe: DATABASE editor db_ovl ', 'STARS': r'exe: stars: obj4\+', 'DBSC': r'exe: DB editor screen ',
+                  'STYLE': r'exe: CPU STYLES \(NEUTRO\)'}   # (a release: no STYLE_FORCE)
+RELEASE_ON_BAND = {'DBEDIT': 'DBED', 'STARS': 'STARS', 'DBSC': 'DBSC', 'STYLE': 'STYLE'}   # (the obj4 band each one links into: swreg)
 assert not set(RELEASE_ON) & set(BUILD_SWITCHES), 'modver: a RELEASE_ON switch is a BUILD_SWITCH (buildrel clears those)'
 BUILD_SWITCHES += ('TRRB_OFF', 'TRRB_XROW')         # 4.2 traits (4), trrb.py: the exe without it (structural OFF); one more table row (the build must refuse it)
 

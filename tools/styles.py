@@ -553,7 +553,7 @@ def patch(p, lang):
     code, fix, rel = nasmcave.assemble_obj(src, at, sym, 4)
     lab = nasmcave.labels(src, at, sym)
     left = swreg.STYLE_END - at - len(code)
-    assert left >= FLOOR, ('STYLE: floor 512 B (MC 23/11)', len(code))
+    assert left >= FLOOR, ('STYLE: floor 512 B (MC 23/11; the release gate is >= 256 B in all 4 languages, MC 27/11)', len(code))
     assert p.le.obj(4).npages * 0x1000 >= swreg.STYLE_END, 'STYLE: obj4 pages (patch.py)'
     assert not any(p.get(4, at, swreg.STYLE_END - at)), 'STYLE band not free'
     p.put(4, at, code)

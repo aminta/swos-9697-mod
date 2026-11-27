@@ -182,6 +182,11 @@ def update(reg, rows, world, lineage=None, prev_record=None):
     old = [dict(r) for r in reg['rows']]
     ver = reg['ver'] + 1
     live = [r for r in old if r['v_ret'] is None]
+    nt = sum(r['kind'] == 't' for r in live)
+    assert not nt or any(x['kind'] == 't' for x in rows), \
+        f"the world has no tm column (players.csv's last column, the Transfermarkt id): the registry keys {nt} " \
+        f"players by it, so every one of them would retire - use the world the registry was cut on, or one built " \
+        f"with TM_ID_COL=1 (27/11: world5tm-43 / world5tm-43tw)"
     by_kc = {}
     by_k = {}
     for r in live:

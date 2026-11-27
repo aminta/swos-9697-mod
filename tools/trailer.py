@@ -522,10 +522,12 @@ def patch(p, cave, items, tails=False):
                                                   # normal cache matters for world-0 careers; a world's: its big cache)
     import careerworld                            # a big world's cache (its own SELBASEV / ROOMV): the save budget
     import bigtables                              # (MC 23/11: the one list of the 4.3 items paid by SEL_ROOM)
-    paid = {n_ for n_, _ in bigtables.room_items()}
-    ext_en = sum(4 + sz for n_, _, sz, _, _ in en if n_ in paid)
-    assert ext_en <= careerworld.EXT_ROOM[0] if ext_en else not careerworld.EXT_ROOM[0], (   # (SEL_ROOM = cache + main + EN + BX/UX, MC 21/11)
-        f"{sorted(paid)} need {ext_en} B of 'EN', careerworld.EXT_ROOM {careerworld.EXT_ROOM[0]}")
+    bad = bigtables.room_check([(e[0], e[2]) for e in en], careerworld.EXT_ROOM[0])   # (SEL_ROOM = cache + main + EN +
+    assert not bad, bad                                                             #  the paid items, MC 21/11 + 23/11)
+    led = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'notes', 'engine', 'save-ledger.md')
+    if os.path.exists(led):                       # 4.3 room flag (27/11): a 4.3 item saved outside room_items eats the cache's room
+        bad = bigtables.unpaid_43([e[0] for e in en], open(led).read())
+        assert not bad, f'4.3 save items not paid by bigtables.room_items (MC 23/11): {bad}'
     tc_cap = None                                 # TC_CAP = the most records with the whole trailer in SEL_ROOM (tcache's
     if careerworld.BSS[0] is not None:            # rule: memory cap SEL_CAP, save budget TC_CAP; 159, 155 with 'FP')
         tc_cap = min(careerworld.SEL_CAP, (careerworld.SEL_ROOM - block - en_block) // TEAM_SIZE)

@@ -129,7 +129,60 @@ def room_items():
     import dbedx
     if dbedx.on():
         items.append(('DB', dbedx.DB_ITEM))
+    import mkthook                              # 4.3 room flag (27/11): the CPU market's MKT0 (World 2026-27 careers) and the
+    if mkthook.on():                            # friendlies' scores FG were saved out of the cache's room (21 -> 1 B at TC_CAP
+        items.append((mkthook.ITEM, mkthook.MKT_SIZE))   # 155); paid here as MC 23/11 rules. FG: registered by patch.py in a
+    import frnd                                 # build with worlds and the gplay play-offs; listed with worlds (a gplay-less
+    import mkseason                             # world build pays 8 B it does not use: trailer allows over-payment only)
+    if frnd.on() and mkseason.worlds():
+        items.append(('FG', frnd.FG_SIZE))
     return items
+
+
+LEDGER_ROW = r'^\| ([A-Z][A-Z0-9_:]*) \|([^|]*)\|([^|]*)\|([^|]*)\|'   # (save-ledger.md's item table: name, size, owner, version)
+LEDGER_VER = r'^(\d+\.\d+(?:\.[0-9a-z]+)?)(?:$|[ (])'               # (the version cell: one version, then a space / '(' / the end)
+
+
+def ledger_versions(ledger):
+    """{name: version} of save-ledger.md's item rows, and the rows whose version cell does not parse as ONE version
+    (Nazionali 27/11: a '4.2.1/4.3' cell would hide a 4.3 item from unpaid_43)"""
+    import re
+    ver, bad = {}, []
+    for m in re.finditer(LEDGER_ROW, ledger, re.M):
+        v = re.match(LEDGER_VER, m.group(4).strip())
+        if v:
+            ver[m.group(1)] = v.group(1)
+        else:
+            bad.append(f'{m.group(1)}: version cell {m.group(4).strip()[:40]!r}')
+    return ver, bad
+
+
+def unpaid_43(saved, ledger):
+    """4.3 room rule (MC 23/11): the names in `saved` (the 'EN' items of a build) whose save-ledger row says version 4.3
+    and that room_items() does not pay - each one eats the big cache's room. ledger: save-ledger.md's text. A row whose
+    version cell does not parse is returned too (as 'NAME: version cell ...')."""
+    ver, bad = ledger_versions(ledger)
+    paid = {n for n, _ in room_items()}
+    return bad + sorted(n for n in saved if ver.get(n, '').split('.')[:2] == ['4', '3'] and n not in paid)
+
+
+OVERPAY = ('FG',)                               # (listed by room_items in a build that may not save it: a gplay-less world build)
+
+
+def room_check(saved, ext_room):
+    """the paid room against what the build saves (Nazionali 27/11): saved = [(name, size)] of the 'EN' items; ext_room =
+    careerworld.EXT_ROOM. -> an error string, or None. The paid items' bytes <= ext_room <= those + the listed items not
+    saved, and those may only be OVERPAY's (an over-grown SEL_ROOM would silently eat the cache's room)."""
+    names = {n for n, _ in saved}
+    listed = room_items()
+    ext_en = sum(4 + sz for n, sz in saved if n in {x for x, _ in listed})
+    extra = [(n, sz) for n, sz in listed if n not in names]
+    over = sum(4 + sz for _, sz in extra)
+    if [n for n, _ in extra if n not in OVERPAY]:
+        return f'room_items lists {[n for n, _ in extra]} the build does not save (only {OVERPAY} may be over-paid)'
+    if not ext_en <= ext_room <= ext_en + over:
+        return f"paid room {ext_room} B, saved paid items {ext_en} B (+ {over} B over-paid {[n for n, _ in extra]})"
+    return None
 
 
 def ext_room():

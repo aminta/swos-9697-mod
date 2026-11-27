@@ -47,11 +47,14 @@ def flavours():
 
 def ext_for(items):
     """4.3 option C: the 'EN' bytes the build's SEL_ROOM grew by (careerworld.set_ext_room(bigtables.ext_room())): 'DB'
-    (DBEDIT builds) 4 + dbedx.DB_ITEM; None with 'BX' / 'UX' (their size is the ext packs' club count, not in the log)"""
+    (DBEDIT builds) 4 + dbedx.DB_ITEM, 'MKT0' 4 + 8, 'FG' 4 + 4 (4.3 room flag); None with 'BX' / 'UX' (their size is the ext packs' club count, not in the log)"""
     import dbedx
+    import frnd
+    import mkthook
     if 'BX' in items or 'UX' in items:
         return None
-    return 4 + dbedx.DB_ITEM if 'DB' in items else 0
+    paid = {'DB': dbedx.DB_ITEM, mkthook.ITEM: mkthook.MKT_SIZE, 'FG': frnd.FG_SIZE}   # (bigtables.room_items, 4.3 room flag)
+    return sum(4 + sz for n, sz in paid.items() if n in items)
 
 
 def room_for(ext):

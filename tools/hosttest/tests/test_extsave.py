@@ -26,11 +26,18 @@ class _World:
     def __enter__(self):
         self.old = mkseason.packs
         mkseason.packs = lambda *a, **k: self.packs
+        import frnd                                    # (4.3 room flag: room_items also pays MKT0 / FG - off here, these
+        import mkthook                                 #  tests are about the extension items BX / UX)
+        self.on = (frnd.on, mkthook.on)
+        frnd.on = mkthook.on = lambda: False
         self.items = (dict(engine.SAVE_ITEMS), dict(engine.ITEM_AT), set(engine.GROW))
         return self
 
     def __exit__(self, *e):
         mkseason.packs = self.old
+        import frnd
+        import mkthook
+        frnd.on, mkthook.on = self.on
         engine.SAVE_ITEMS.clear(); engine.SAVE_ITEMS.update(self.items[0])
         engine.ITEM_AT.clear(); engine.ITEM_AT.update(self.items[1])
         engine.GROW.clear(); engine.GROW.update(self.items[2])

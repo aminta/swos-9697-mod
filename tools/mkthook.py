@@ -46,6 +46,7 @@ def page_end():
 
 
 ITEM = 'MKT0'                                   # the save item {seed u32, profile u8, on u8, pad 2} (MC 13/11 S1)
+MKT_SIZE = 8                                     # (its bytes: bigtables.room_items pays them, MC 23/11)
 # 4.3 the NEW CAREER row (Davide 14/11, texts ok'd via Regia): the market's profile, the engine's 0 realistic / 1 calm
 # Under SWOS++ the row is not added (its menus are its own) and the market still runs, with the default profile 0
 # REALISTICO: a STATED choice (MC 14/11) - mkt_new_in has no SWOS++ test, mkt_profile stays 0 (harness: mkt_spp_career).
@@ -207,7 +208,7 @@ def prepare():
         import engine
         import swe
         swe.SWEFILE = True
-        engine.save_item(ITEM, 8, world_only=True)
+        engine.save_item(ITEM, MKT_SIZE, world_only=True)
         engine.after_new('mkt_new')
         engine.after_process('mkt_loaded')
         engine.after_load('mkt_age_load')       # (COLONNA GIOCATORI: MKT0's ageing bit 1 <-> the row; a new career

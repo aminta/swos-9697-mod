@@ -17,6 +17,7 @@ SRC = os.path.join(HERE, 'frstep.c')
 BUFSZ = 4864                            # FR_BUF (swe.c .bss): the largest slice is World 2026-27's 4804 B (frdata) + room
 SLACK = 256                             # (MC: >= 256 B left in the band, release shape)
 LABELS = {}
+FG_SIZE = 4                             # 4.3 'FG' (MC 26/11): patch.py's save item, bigtables.room_items pays it
 
 ASM = r"""
 fr_seasg:                               ; InitializeNewSeason's `call cseg_3D204` (careers only, never on a load): the

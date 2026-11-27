@@ -338,7 +338,7 @@ def patch_exe(src, dst, remap, lang='it'):
         engine.after_load('gp_sync')
         if __import__('frnd').on():                # rc2 (MC 21/11): the friendlies' FR_ST (in SC_ST, world-only) also as
             engine.save_item('FS', 12)                 # 'FS' in every world - a 1996-97 career reloaded in its preseason
-            engine.save_item('FG', 4)                  # 4.3 (Convergence, Enzo 25/11; MC 26/11 4 B): the friendlies' scores (frstep.c FR_FG)
+            engine.save_item('FG', __import__('frnd').FG_SIZE)                  # 4.3 (Convergence, Enzo 25/11; MC 26/11 4 B): the friendlies' scores (frstep.c FR_FG)
             engine.before_save('fr_presave')           # played the installed friendly natively (frstep.c FR_SV)
             engine.after_load('fr_postload')
         gp_mod.GS_ON[0] = False

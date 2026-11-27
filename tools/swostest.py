@@ -12991,6 +12991,156 @@ def info107_explore():
     return True, 'see info107.txt'
 
 
+def info_numbers(texts):
+    """(subs used, named) of a competition info screen's texts: a league's 'SOSTITUTI | DA | - | X 2 | 5 | 15' (the two numbers after the
+    'X n' play-each-team box) or a cup's 'SOSTITUTI | 5 | DA | 15'."""
+    nums = [x for x in texts if x.isdigit()]
+    if 'SOSTITUTI' in texts:
+        i = texts.index('SOSTITUTI')
+        if texts[i + 1].isdigit():
+            return int(texts[i + 1]), int(texts[i + 3])
+    k = next((j for j, x in enumerate(texts) if x.startswith('X ') and x[2:].isdigit()), None)
+    return (int(texts[k + 1]), int(texts[k + 2])) if k is not None and texts[k + 1].isdigit() and texts[k + 2].isdigit() else None
+
+
+@scenario
+def info_subs(base=False):
+    """4.3 row 107 (1): the COMPETITION INFO screen (a table's STAT > INFO SU COMPETIZIONE) of a World 2026-27 career shows the real bench of
+    the competition, SOSTITUTI [used] DA [named]: ITALIA SERIE A 5 from 15 and ITALIA COPPA ITALIA 5 from 15 (the league's and the cup's
+    screens are two hooks: bx_info / bx_infoc), not the record's 3 from 5 (red twin = a build without bx_info: 3 / 5). base (INFO_BASE=1,
+    or the scenario info_subs_9697): a 1996-97 career keeps the record's 3 from 5 (red twin of an exe that reads the table without its world gate).
+    INFO_COMPS = 'COMP=used:named,...' to change the list; BENCH_BUILD = a World 2026-27 build."""
+    b = os.environ.get('BENCH_BUILD') or builds()['it']
+    b = ui_dir(b)
+    base = base or bool(os.environ.get('INFO_BASE'))
+    spec = os.environ.get('INFO_COMPS') or ('ITALIA SERIE A=3:5' if base else 'ITALIA SERIE A=5:15,ITALIA COPPA ITALIA=5:15')
+    comps = [(x.rsplit('=', 1)[0], tuple(int(v) for v in x.rsplit('=', 1)[1].split(':'))) for x in spec.split(',')]
+    path = os.environ.get('INFO_PATH', 'EUROPA,ITALIA,SERIE A,INTER').split(',')
+    errs, info = [], []
+    with Session('info_subs' + ('_9697' if base else ''), b, {}, 'dump:2', 900) as s:
+        if s.wait().outcome != 'dump':
+            return False, 'START: no first pause'
+        scr = s.screen()
+        for _ in range(40):
+            if scr.find('CARRIERA') is not None:
+                break
+            s.send('dump:0.5')
+            scr = s.screen()
+        for t_ in (['CARRIERA', 'SCEGLI SQUADRA'] + ([] if base else ['CARR. STORICHE', 'MONDO 2026-27'])):
+            if press(s, s.screen(), t_) is None:
+                return False, f'{t_} not reached'
+        if not pick_career(s, path, b):
+            return False, f'career at {path[-1]} not reached'
+        for _ in range(4):
+            if 'VISUAL. COMPETIZ.' in s.screen().texts():
+                break
+            s.send('fire:0.5 dump:1')
+        for comp, want in comps:
+            walk(s, 'VISUAL. COMPETIZ.', 3)
+            walk(s, comp, 3)
+            walk(s, 'STAT', 3)
+            walk(s, 'INFO SU COMPETIZIONE', 3)
+            tx = s.screen().texts()
+            got = info_numbers(tx)
+            info.append(f'{comp}: SOSTITUTI {got[0] if got else None} DA {got[1] if got else None}')
+            s.shot('info_' + comp.replace(' ', '_'))
+            check(got == want, f'{comp}: SOSTITUTI {got} (want {want[0]} DA {want[1]}) on {tx[:14]}', errs)
+            for _ in range(8):                      # back to the career menu: ESCI of each screen
+                if 'PROSS. PARTITA' in s.screen().texts() and 'VISUALIZZA MONDO' in s.screen().texts():
+                    break
+                if press(s, s.screen(), 'ESCI', 2) is None:
+                    s.send('esc:0.3 dump:0.8')
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+def info_subs_9697():
+    """info_subs in the 1996-97 world (a base-game career): the record's 3 from 5, unchanged."""
+    return info_subs(True)
+
+
+@scenario
+@spp_restore
+def bench_season(world=0, path=('STAGIONE', 'EUROPA', 'ITALIA', 'SERIE A'), want='15:5'):
+    """4.3 row 107 (2): SEASON mode (main menu STAGIONE, gameType 3) of the World 2026-27 takes the competition's real bench like a career
+    (benchx bx_look / bx_xnamed accept gameType 3 with WCUR = the world): ITALIA SERIE A, INTER GIOCA-ALLENA, PROSS. PARTITA, the
+    pre-match screen, PLAY MATCH: at the kick-off gameMinSubstitutes / gameMaxSubstitutes = want (named:used, default 15:5). world 1 =
+    the 1996-97 world (SEASON_W=1, SEASON_WANT, default '5:3' = the game's rule: red twin, unchanged). BENCH_BUILD = a World 2026-27 build."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    b = os.environ.get('BENCH_BUILD') or builds()['it']
+    b = ui_dir(b)
+    world = int(os.environ.get('SEASON_W', world))
+    want = os.environ.get('SEASON_WANT', want if world == 0 else '5:3')
+    if os.environ.get('SEASON_PATH'):
+        path = tuple(os.environ['SEASON_PATH'].split(','))
+    b = nop_league_int3('bench_season_' + os.path.basename(RUNS.rstrip('/')), b)
+    exe = os.path.join(b, 'ITALIAN.EXE')
+    p = lepatch.LEPatch(exe)
+    _, gmax = bench_switch(exe)
+    m = re.search(rb'(?:\xc7\x05.{8}){4}\x66\xc7\x05.{4}\xa7\x06', p.le.obj_bytes(1), re.S)
+    top, bot = p.target(1, m.start() + 6)[1], p.target(1, m.start() + 26)[1]
+    errs, info = [], []
+    tag = f'bench_season_w{world}'
+    with Session(tag, b, {'SETUP.DAT': setup_file(tag, world)}, 'dump:3', 600, match=True) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        for t_ in path:
+            walk(s, t_, 2)
+        walk(s, os.environ.get('SEASON_CLUB', 'INTER'), 2)     # (one club human: its row's fire turns COMPUTER into GIOCA-ALLENA)
+        s.send('fire dump:2')
+        for _ in range(40):                         # the list's last row: MODIFICA SQUADRE | ABBANDONA | STAGIONE (keys: walk finds no path)
+            sc = s.screen()
+            sel = sc.entries[sc.selected][1] if 0 <= sc.selected < len(sc.entries) else ''
+            if sel in ('MODIFICA SQUADRE', 'ABBANDONA', 'STAGIONE'):
+                break
+            s.send('down:0.15 dump:0.3')
+        for _ in range(3):
+            sc = s.screen()
+            if (sc.entries[sc.selected][1] if 0 <= sc.selected < len(sc.entries) else '') == 'STAGIONE':
+                break
+            s.send('right:0.15 dump:0.3')
+        s.send('fire dump:2')
+        s.shot('season_menu')
+        for k_ in range(14):                        # the round's matches one at a time (computer v computer: simulated) until the human club's
+            texts_ = s.screen().texts()             # pre-match screen (its tactics button)
+            if 'MOD. TATTICA' in texts_:
+                break
+            if 'PROSS. PARTITA' in texts_:
+                walk(s, 'PROSS. PARTITA', 2)
+            else:
+                s.send('fire:0.5 dump:1')
+        s.shot('season_prematch')
+        for _ in range(22):                         # the pre-match screen: down to PLAY MATCH (9)
+            if s.screen().selected == 9:
+                break
+            s.send('down dump:0.5')
+        r = s.send('fire ' + 'fire:3 ' * 8 + 'dump:2')
+        if r.outcome != 'dump':
+            return False, f'no match ({r})'
+        s.shot('season_match')
+        r = s.result
+        gm = struct.unpack('<HH', r.obj2(gmax - 2, 4))
+        teams = [ingame_team(r, top)[0], ingame_team(r, bot)[0]]
+        info.append(f'SEASON kick-off {teams[0]}-{teams[1]} named:used {gm[1]}:{gm[0]}')
+        check(f'{gm[1]}:{gm[0]}' == want, f'SEASON kick-off named:used {gm[1]}:{gm[0]} (want {want})', errs)
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+@spp_restore
+def bench_season_9697():
+    """bench_season in the 1996-97 world (the base game's SEASON mode): the game's own rule, unchanged (5 named : 3 used; red twin of
+    bench_season: an exe that read gameType 3 without its world gate would give the 2026-27 bench there)."""
+    keep = os.environ.get('SEASON_CLUB')
+    os.environ['SEASON_CLUB'] = keep or 'INTER'
+    try:
+        return bench_season(1, ('STAGIONE', 'EUROPA', 'ITALIA', 'SERIE A'), '5:3')
+    finally:
+        if keep is None:
+            os.environ.pop('SEASON_CLUB', None)
+
+
 @scenario
 @spp_restore
 def bench_friendly_career():

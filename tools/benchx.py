@@ -320,14 +320,22 @@ bx_look:                                ; (phase 2) [bx_lkres] = the current com
 
 bx_info:                                ; (4.3 row 107) ShowLeagueInfo's first instruction (the competition info screen, look-only DIY league menu):
     mov word [DLOOK], 1                 ; the original's own `mov diyLeagueLookOnly, 1`, then the real bench of the viewed competition (bx_look:
-    pushad                              ; its title = DIYNAME) as SOSTITUTI [used] DA [named] - the record's 3 from 5 otherwise
+    mov edx, DMIN                       ; its title = DIYNAME) as SOSTITUTI [used] DA [named] - the record's 3 from 5 otherwise
+    mov edi, DMAX
+    jmp bx_infot
+bx_infoc:                               ; the same for ShowCupInfo (the cups' info screen: its own variables)
+    mov word [CLOOK], 1
+    mov edx, CMIN
+    mov edi, CMAX
+bx_infot:
+    pushad
     call bx_look
     movzx eax, byte [bx_lkres]
     test eax, eax
     jz .o
     movzx ecx, byte [bx_lkres + 1]
-    mov [DMAX], ax
-    mov [DMIN], cx
+    mov [edi], ax
+    mov [edx], cx
 .o:
     popad
     ret
@@ -2703,15 +2711,19 @@ def patch(p, at, ns_at, lang='it'):
     import gplay                                    # (4.2) bx_look: a play-off of ours by its division (gp_bdiv)
     gpb = 'gp_bdiv' in gplay.LABELS and bool(tab)
     sym.update({'GPB_': (0, int(gpb)), 'GP_BDIV': (1, gplay.LABELS['gp_bdiv']) if gpb else (0, 0)})
-    d_ = p.le.obj_bytes(1)                          # (4.3 row 107) the competition info screen: ShowLeagueInfo (mov diyLeagueLookOnly, 1 / mov
-    li = list(re.finditer(rb'\x66\xc7\x05(....)\x01\x00\x66\xc7\x05(....)\x00\x00\xc7\x05(....)(....)\xe9', d_, re.S))   # diyLeagueSelectTeams, 0 /
-    pk0 = lambda x: re.escape(struct.pack('<I', x))                                                     # mov A6, offset designDiyLeagueMenu / jmp ShowMenu)
-    mm = list(re.finditer(rb'\x66\xa1(....)\x66\xa3' + pk0(regs['D7'] - 28) + rb'\x66\x0b\xc0\x74.\x66\x83\x05(....)\x01', d_, re.S))
-    assert len(li) == 1, ('ShowLeagueInfo', len(li))
-    mm = [x for x in mm if p.target(1, x.start(1))[1] > p.target(1, li[0].start(1))[1] - 100000 and p.target(1, x.start(2))[1] + 2 == p.target(1, x.start(1))[1]]
-    assert mm, 'diyLeague Min/MaxSubstitutes'
-    mm = min(mm, key=lambda x: abs(x.start() - li[0].start()))      # (the league menu's: the nearest to ShowLeagueInfo)
-    sym.update({'DLOOK': p.target(1, li[0].start(1)), 'DMIN': p.target(1, mm.start(2)), 'DMAX': p.target(1, mm.start(1))})
+    d_ = p.le.obj_bytes(1)                          # (4.3 row 107) the competition info screens (look-only DIY menus): ShowLeagueInfo = mov
+    li = list(re.finditer(rb'\x66\xc7\x05(....)\x01\x00\x66\xc7\x05(....)\x00\x00\xc7\x05(....)(....)\xe9', d_, re.S))   # diyLeagueLookOnly, 1 /
+    ci = list(re.finditer(rb'\x66\xc7\x05(....)\x01\x00\x66\xc7\x05(....)\x00\x00\xc7\x05(....)(....)\xe8....\xc3', d_, re.S))   # ... jmp ShowMenu;
+    mm = list(re.finditer(rb'\x66\xa1(....)\x66\xa3' + re.escape(struct.pack('<I', regs['D7'] - 28)) + rb'\x66\x0b\xc0\x74.\x66\x83\x05(....)\x01',
+                          d_, re.S))                # ShowCupInfo (the 2nd of the two `... call ShowMenu / retn`, the 1st = the tournament's) = the same with call
+    assert len(li) == 1 and len(ci) == 2, ('ShowLeagueInfo / ShowCupInfo', len(li), len(ci))   # (the Min/Max substitutes pairs: the last one before each site)
+    ci = ci[1]
+    def mmv(site):
+        x = max((x for x in mm if x.start() < site.start()), key=lambda x: x.start())
+        return p.target(1, x.start(2)), p.target(1, x.start(1))        # (diy...MinSubstitutes, the 'from' variable that follows it / the cup's own)
+    (lmin, lmax), (cmin, cmax) = mmv(li[0]), mmv(ci)
+    sym.update({'DLOOK': p.target(1, li[0].start(1)), 'DMIN': lmin, 'DMAX': lmax,
+                'CLOOK': p.target(1, ci.start(1)), 'CMIN': cmin, 'CMAX': cmax})
     pk = lambda x: re.escape(struct.pack('<I', x))           # ShowPlayMatchMenu: mov ax, [D6] / mov [squadChanges..], ax /
                                                              # mov eax, [A1] / mov [playMatchTeam1Ptr],
     pm = list(re.finditer(b'\x66\xa1' + pk(regs['D7'] - 4) + b'\x66\xa3....\xa1' + pk(regs['A0'] + 4) + b'\xa3(....)\xa1' + pk(regs['A0'] + 8) + b'\xa3(....)\x66\xa1'
@@ -2760,6 +2772,7 @@ def patch(p, at, ns_at, lang='it'):
         p.remove(1, o + fixat)
         go(o, lbl, n)
     call9(li[0].start(), 9, 'bx_info', 3)           # (4.3 row 107) ShowLeagueInfo: mov word [diyLeagueLookOnly], 1 (66 C7 05 addr 01 00)
+    call9(ci.start(), 9, 'bx_infoc', 3)             # ShowCupInfo: mov word [diyCupLookOnly], 1
     call9(s2['c5'], 8, 'bx_cmp_last', 3)            # cmp word [IDX], 5 (66 83 3D addr 05)
     call9(s2['c6'], 8, 'bx_cmp_last1', 3)
     call9(s2['d7e'], 8, 'bx_win_end', 3)            # cmp word [D7], 6 (66 83 3D addr 06)

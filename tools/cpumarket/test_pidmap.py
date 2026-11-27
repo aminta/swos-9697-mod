@@ -203,6 +203,29 @@ def test_update():
                                          'A/B copy = new pid, reorder = same pids; v3 retire + append, none reused')
 
 
+def test_no_tm_column():
+    """a world without the tm column (27/11: world5tm-43ra / -43fx / s1rank-int3 against the v1 registry) is refused by
+    name, not as "pid 0 retires ... --prev-data"; the same world with the column passes unchanged"""
+    with tempfile.TemporaryDirectory() as t:
+        w = sample(t)
+        reg, _ = pidmap.update(None, pidmap.world_rows(w), 5, 7)
+        for f in glob.glob(os.path.join(w, '*', 'players.csv')):
+            rows = list(csv.DictReader(open(f, encoding='utf-8')))
+            write_csv(f, [{k: v for k, v in r.items() if k != 'tm'} for r in rows])
+        try:
+            pidmap.update(reg, pidmap.world_rows(w), 5, None, None)
+        except AssertionError as e:
+            if 'no tm column' not in str(e):
+                return False, f'refused, but not by name: {e}'
+        else:
+            return False, 'a world without the tm column accepted'
+        w2 = sample(os.path.join(t, 'again'))
+        _, rep = pidmap.update(reg, pidmap.world_rows(w2), 5, None, None)
+        if rep['changed']:
+            return False, f'the same world with the column changed it: {rep}'
+    return True, 'no tm column: refused by name; with the column: unchanged'
+
+
 def test_loc():
     """loc pack / unpack round trip and its limits (43-age, MC 23/11: ordinal <= 255 - bits 13-15 stay 0, bit 15 is
     PIDMAP's BORN_MISSING flag); the retired-record section's layout"""

@@ -28239,6 +28239,105 @@ def world_winners_oldsave():
 
 
 @scenario
+def conti_ocl_gate():
+    """4.3 row 122 gate (MC 26/11, PLAIN arm): a fresh World 2026-27 career at AUCKLAND CITY (OCL_GATE_BUILD = a
+    release dir: c/REL42 = the 4.2 the players have, or a 4.3 build), every match won by the stronger side (simdraw
+    table 3-0, W8485_FILL), OCL_GATE_SEASONS (4) seasons chained by their next-season saves (W8485_FROM). Every season
+    k >= 2 also runs once more from its start save to a save at its season-end menu, before CONTINUA (W8485_SAVE_END):
+    CT item 'CT' (season, hold[16] of 12 B) and 'CE' (the edition, mark 'CE') at three points - season start (before
+    ct_finish), season-end menu (after ct_finish), next season's start (after the set-up) - plus the management record
+    (.CAR 0xE092 + 106 * season: line string offsets +22..+34, result bytes +86..+89, 1 = WINNERS). FAIL: a season whose
+    OCL line is WINNERS for the career club while hold[10] at the next season's start is not the career club."""
+    exe = ui_dir(os.environ.get('OCL_GATE_BUILD'))
+    if not exe:
+        return True, 'SKIP: OCL_GATE_BUILD not set'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import conti
+    import simdraw
+    from le import LE
+    o2 = LE(open(os.path.join(exe, 'ITALIAN.EXE'), 'rb').read()).obj_bytes(2)
+    at = o2.find(simdraw.table())
+    if at < 0:
+        return False, 'no simdraw table in the exe'
+    scn = o2.find(b'SCENE PRESIDENZIALI\0')     # (aChairmanScenes: the record's line strings are offsets from it)
+    ocl = o2.find(b'OFC CHAMPIONS LEAGUE\0') - scn
+    ics = o2.find(b'COPPA INTERCONTINENTALE\0') - scn
+    lname = lambda x: 'OCL' if x == ocl else 'IC' if x == ics else o2[scn + x:o2.index(b'\0', scn + x)].decode('latin-1') \
+        if x and 0 < scn + x < len(o2) else '-'
+    n = int(os.environ.get('OCL_GATE_SEASONS', 4))
+    me = os.environ.get('SWOSTEST_SCENARIO') or 'conti_ocl_gate'
+    keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_FILL',
+            'W8485_ONE', 'W8485_FROM', 'W8485_SAVE_END', 'SWOSTEST_SCENARIO')
+    keep = {k: os.environ.get(k) for k in keys}
+
+    def run(tag, frm, end):
+        for k in ('W8485_ONE', 'W8485_FROM', 'W8485_SAVE_END'):
+            os.environ.pop(k, None)
+        os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_WNUM='5', W8485_K='108+',
+                          W8485_TEAM='OCEANIA,NUOVA ZELANDA,NORTHERN LGE|NORTHERN LEAGUE,'
+                          + os.environ.get('OCL_GATE_TEAM', 'AUCKLAND CITY'),
+                          W8485_NOSACK='1', W8485_FILL=f'{at:x}:30:3072', SWOSTEST_SCENARIO=f'{me}_{tag}')
+        if frm:
+            os.environ['W8485_FROM'] = frm
+        else:
+            os.environ['W8485_ONE'] = '1'
+        if end:
+            os.environ['W8485_SAVE_END'] = 'OCLEND'
+        ok, msg = world8485()
+        if end:
+            car = msg.split('saved ', 1)[1] if ok and 'saved ' in msg else None
+        else:
+            car = os.path.join(RUNS, w84_tag() + ('_2' if frm else '_1'), 'SWOS', 'W84B.CAR' if frm else 'W84A.CAR')
+        return (car if car and os.path.exists(car) else None), msg
+
+    def state(car):
+        st, ed = car_item(car, 'CT', conti.ST_SIZE), car_item(car, 'CE', conti.ED_SIZE)
+        d = open(car, 'rb').read()
+        return dict(season=struct.unpack_from('<H', st, 2)[0] if st and st[:2] == b'CT' else None,
+                    hold10=struct.unpack_from('<H', st, 4 + 12 * 10)[0] if st and st[:2] == b'CT' else None,
+                    hold11=struct.unpack_from('<H', st, 4 + 12 * 11)[0] if st and st[:2] == b'CT' else None,
+                    mark=struct.unpack_from('<H', ed, 0)[0] if ed else None,
+                    mgr=struct.unpack_from('<H', ed, 8)[0] if ed else None, d=d,
+                    f=[tuple(ed[12 + 3 * i:15 + 3 * i]) for i in range(min(ed[10], 16))] if ed else None)
+
+    def mrec(d, k):                                     # (season k, 1-based: its SeasonInformations entry)
+        e = d[0xE092 + 106 * (k - 1):0xE092 + 106 * k]
+        return dict(club=struct.unpack_from('<H', e, 0)[0], lines=list(struct.unpack_from('<4I', e, 22)),
+                    res=list(e[86:90]))
+    errs, rep = [], []
+    try:
+        start, msg = run('s1', None, False)
+        if not start:
+            return False, f'season 1: {msg[:300]}'
+        for k in range(2, n + 1):
+            st0 = state(start)
+            endc, m1 = run(f's{k}end', start, True)
+            nxt, m2 = run(f's{k}', start, False)
+            if not nxt:
+                return False, f'season {k}: {m2[:300]}; ' + '; '.join(rep)
+            st1, st2 = state(endc) if endc else None, state(nxt)
+            mr = mrec(st2['d'], k)
+            h = lambda x: f'{x:#06x}' if x is not None else '-'
+            rep.append(f's{k}: start CT{st0["season"]} hold10 {h(st0["hold10"])} | end '
+                       + (f'CT{st1["season"]} hold10 {h(st1["hold10"])} CE {h(st1["mark"])} f {st1["f"]}' if st1
+                          else f'none ({m1[:80]})')
+                       + f' | next CT{st2["season"]} hold10 {h(st2["hold10"])} hold11 {h(st2["hold11"])} CE {h(st2["mark"])}'
+                       + f' | mrec {[(lname(x), r if r < 128 else r - 256) for x, r in zip(mr["lines"], mr["res"]) if x]}'
+                       + f' mgr {h(st2["mgr"])}')
+            won = any(x == ocl and r == 1 for x, r in zip(mr['lines'], mr['res']))
+            check(not won or st2['hold10'] == st2['mgr'], f's{k}: OCL WINNERS in the record but hold10 '
+                  f'{h(st2["hold10"])} at season {k + 1}\'s start (career club {h(st2["mgr"])}) - row 122', errs)
+            start = nxt
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    return not errs, '; '.join(errs + rep)
+
+
+@scenario
 def conti_icocl_oldsave():
     """4.3 rows 122/123 (MC gate (c), old-save twin): Enzo's own 4.2 save AUCKLAND.CAR (internal/user-reports/enzo-20261125:
     AUCKLAND CITY, the OFC CL holder playing the Intercontinental's play-off, no OFC CL entry - row 123 in his save) on the

@@ -194,6 +194,12 @@ LEADING COMPETITION GOAL SCORERS of the New Zealand NL CHAMPIONSHIP listed inter
 #### No trial players (career; TRANSFERS > BUY PLAYER)
 the TRIAL button has a tenth value, NONE (AUCUN / KEINE in the French and German games): while it is set no player joins your club on trial; players already on trial stay or leave as before. Saved with the career; a career saved with an older version starts with ANY, as before. The README now also describes the 4.2 TRIAL and QUALITY+ buttons and the YOUTH page (six boys of your club's youth team, one signing a month, no fee), which the 4.2 notes left out.
 
+#### Set-piece takers (in preparation)
+the free-kick, penalty and corner takers you pick also apply when you only coach the team (COACH: the computer plays its matches).
+- **CHI TIRA? / WHO TAKES? in a match:** when your team has a free kick, a penalty or a corner and the ball is waiting for the kick, the bench key opens your line-up (the bench's own list, titled for example "CORNER: WHO TAKES?"). Pick a player with up / down and FIRE: he walks to the ball and takes this kick; the next one goes back to your takers list. FIRE on the title opens the normal bench (substitutions, formation); left / right, the bench key again or ESC close the list without changes. The game stands still while it is open. It works only with TAKERS set to CHOSEN, and only for your own team's kicks.
+- **In the set-piece practices:** you choose the taker the same way when the ball is placed; he keeps taking the next attempts. Your saved takers list does not change.
+- **The goalkeeper can't be chosen as a taker** (neither on the TAKERS page nor in the list).
+
 #### Contrasts
 the 4.2 notes said that CPU defenders tackling more often would come in 4.3. That promise is withdrawn: the defenders keep pressing as in 4.2.
 
@@ -378,6 +384,12 @@ CAPO CANNONIERI DI COMPETIZIONE della NL CHAMPIONSHIP neozelandese elencava i go
 
 #### Nessun giocatore in prova (carriera; TRASFERIMENTI > ACQUISTA GIOCATORE)
 il pulsante PROVA ha un decimo valore, NESSUNO: finché è scelto nessun giocatore arriva in prova nella tua squadra; quelli già in prova restano o se ne vanno come prima. Si salva con la carriera; una carriera salvata con una versione precedente parte con QUALSIASI, come prima. Il README ora descrive anche i pulsanti PROVA e QUALITA'+ e la pagina PRIMAVERA della 4.2 (sei ragazzi delle giovanili della tua squadra, uno al mese, senza costo di cartellino), che le note della 4.2 non citavano.
+
+#### Tiratori dei calci piazzati (in preparazione)
+i tiratori di punizioni, rigori e calci d'angolo che scegli valgono anche quando della squadra sei solo l'allenatore (ALLENA: le partite le gioca il computer).
+- **CHI TIRA? in partita:** quando la tua squadra ha una punizione, un rigore o un calcio d'angolo e il pallone aspetta il tiro, il tasto della panchina apre la tua formazione (la lista della panchina, con il titolo per esempio "ANGOLO: CHI TIRA?"). Scegli un giocatore con su / giù e FUOCO: va lui sul pallone e batte questo calcio; dal successivo si torna alla tua lista dei tiratori. FUOCO sul titolo apre la panchina normale (sostituzioni, modulo); sinistra / destra, di nuovo il tasto della panchina o ESC chiudono la lista senza cambiare nulla. Mentre è aperta il gioco è fermo. Funziona solo con TIRATORI su SCELTI e solo per i calci della tua squadra.
+- **Negli allenamenti sui calci piazzati:** scegli il tiratore allo stesso modo quando il pallone è piazzato; continua a tirare lui anche nei tentativi successivi. La tua lista dei tiratori salvata non cambia.
+- **Il portiere non può essere scelto come tiratore** (né nella pagina TIRATORI né nella lista).
 
 #### Contrasti
 le note della 4.2 dicevano che i difensori CPU sarebbero entrati in contrasto più spesso con la 4.3. La promessa è ritirata: i difensori continuano a pressare come nella 4.2.

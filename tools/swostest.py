@@ -14031,6 +14031,14 @@ def practice_play(kind, side, esc_at=None, again=False, goal=False, handover=Fal
                 break
             w = practice_work(r)
             gs = struct.unpack('<h', r.obj2(g['GS_O'], 2))[0]
+            if PRACTICE_PROBE[1:]:              # (takers (B): a callback on every step - it may send keys / dumps)
+                PRACTICE_PROBE[1](s, r, g, w, gs)
+                r = s.result
+                if r.outcome != 'dump':
+                    errs.append(f'step {it} (step hook): {r}')
+                    break
+                w = practice_work(r)
+                gs = struct.unpack('<h', r.obj2(g['GS_O'], 2))[0]
             if goal and w['ST'] == 3 and w['TMR'] >= 8 and w['NT'] not in poked and len(poked) < gn and gw is None:
                 atk_top = w['ATK'] == 1         # (the top team attacks the bottom goal, y 769)
                 line = 769 if atk_top else 129
@@ -14589,7 +14597,8 @@ for _k in PR_KINDS:
         scenario(_mk())
 
 
-PRACTICE_PROBE = []            # (practice_takers: a callback on every gameStatePl 102 sample of practice_play)
+PRACTICE_PROBE = []            # (practice_takers: a callback on every gameStatePl 102 sample of practice_play; [1],
+                               #  takers_prpick: one on every step of its loop)
 
 
 def takers_state(r):
@@ -14606,7 +14615,262 @@ def takers_state(r):
     tkb = k - 4
     tab = tkb + struct.unpack_from('<I', band, k + 4)[0]
     return dict(W=band[k + 8], LAST=band[k + 9], NSW=struct.unpack_from('<H', band, k + 10)[0],
-                SIDE=struct.unpack_from('<II', band, tab - 8), TAB=band[tab:tab + 18], TAB_AT=r.base4 + swreg.TAKERS_AT + tab)
+                SIDE=struct.unpack_from('<II', band, tab - 8), TAB=band[tab:tab + 18], TAB_AT=r.base4 + swreg.TAKERS_AT + tab,
+                W_AT=r.base4 + swreg.TAKERS_AT + k + 8)
+
+
+def tk_inplace_check(s, tag, errs, notes):
+    """4.3 takers A1 in place: the unpacked playMatchMenu (g_currentMenu) has 70 entries, 68 = the KITS button (the
+    exe language's KITS AUTO / SET text), 69 = TIRATORI, 13 up -> 68, GIOCA: (6) right -> 69, ESCI (8) up -> 69.
+    Returns the 70 raw entries (38h each) or None."""
+    import kitcolors
+    r = s.result
+    m = r.base2 + s.info['menu']
+    n = struct.unpack('<H', r.read(m + 0x10, 2))[0]
+    scr = s.screen()
+    kt = kitcolors.TEXTS[UI]
+    ui = lambda t: UI_MAP.get(t.decode('latin-1'), t.decode('latin-1'))    # (the screen's texts read through UI_MAP)
+    ok = (n == 70 and len(scr.entries) == 70 and scr.entries[68][1] in (ui(kt['auto']), ui(kt['set']))
+          and scr.entries[69][1] == ui(kitcolors.TK_TEXTS[UI]) and not scr.entries[68][2] and not scr.entries[69][2]
+          and scr.nav[13][0][2] == 68 and scr.nav[6][0][1] == 69 and scr.nav[8][0][2] == 69)
+    check(ok, f'{tag}: numEntries {n}, {len(scr.entries)} on screen, 68 {scr.entries[68] if len(scr.entries) > 68 else None}, '
+              f'69 {scr.entries[69] if len(scr.entries) > 69 else None}, nav 13 {scr.nav[13][0]} 6 {scr.nav[6][0]} '
+              f'8 {scr.nav[8][0]}', errs)
+    notes.append(f'{tag}: {n} entries ok' if ok else f'{tag}: FAIL')
+    return r.read(m + 0x16, 70 * 0x38) if n == 70 else None
+
+
+@probe.red_twin(env={'TKUNP_OFF_TWIN': '1'}, why='fixture: tk_unp stores menuSize only (TKUNP_OFF): playMatchMenu keeps the game\'s 68 entries, no KITS / TIRATORI button', expect=r'numEntries 68')
+@scenario
+def takers_inplace():
+    """4.3 takers A1 in place (MC 26/11): no playMatchMenu copy - takers' tk_unp appends 68 KITS + 69 TIRATORI to the
+    unpacked menu at UnpackMenu's end. Friendly HAMBURG - SCHALKE on TAKERS_BUILD (default the IT test build):
+    `tk_inplace_check` at the first open, back from SELECT KITS (its ANNULLA, RestorePreviousMenu), back from the
+    TIRATORI page (INDIETRO), and after leaving the pre-match screen and opening a new one (BAYERN - DORTMUND).
+    The first open's 70 unpacked entries = the copy build's (TAKERS_REF, default branch 42-takers: kitcolors' copy
+    with 68 + 69, unpacked by the game), byte for byte but alreadyDrawn (+0, the draw's) and 68 / 69's text and select
+    pointers (+26h / +2Ah: other objects' addresses; their texts compared on screen). SWOSPP_BUILD (SWOSTEST_UI=en):
+    the same under SWOS++ 1.9.2.2 (its keys from the timer). Red twin TAKERS_BUILD = a build without tk_unp's appends
+    (TKUNP_OFF=1): numEntries 68."""
+    import kitcolors
+    errs, notes = [], []
+    b = (build('takers_inplace_off', env={'TKUNP_OFF': '1'}) if os.environ.get('TKUNP_OFF_TWIN') else   # (the twin:
+         os.environ.get('TAKERS_BUILD') or builds()['it'])                                          #  always its own)
+    extra, timer = {}, False
+    if os.environ.get('SWOSPP_BUILD'):
+        if UI != 'en':
+            return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+        import swospp
+        pp = os.path.join(MAIN, 'internal', 'swospp-test')
+        b = xdir('takers_inplace_spp')
+        shutil.rmtree(b, ignore_errors=True)
+        shutil.copytree(os.environ['SWOSPP_BUILD'], b)
+        swospp.install(os.path.join(os.environ['SWOSPP_BUILD'], 'ITALIAN.EXE'), os.path.join(b, 'ITALIAN.EXE'))
+        extra = {'LOADER.BIN': os.path.join(pp, 'loader.bin'), 'SWOSPP.BIN': os.path.join(pp, 'swospp.bin')}
+        timer = True
+    global SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP
+    keep, hold0 = os.environ.get('SWOSTEST_SPP_NOLATCH'), HOLD
+
+    def spp_to(s, i):                           # (SWOS++'s timer feed on the squad screen: a tap taken once, twice or not
+        bad = set()                             #  at all - one planned tap at a time, left / right held 0.6 s, to entry i;
+        for _ in range(60):                     #  a tap that moves nothing is not planned again from there)
+            sc = s.screen()
+            if sc.selected == i:
+                return
+            st = sc.path(i, bad, steps=True) or sc.path(i, set(), steps=True)
+            k = st[0][0] if st else 'down'
+            s.send(k + (':0.6' if k in ('left', 'right') else ':0.3') + ' dump:0.5')
+            s.log.append(f'[spp_to {i}] {sc.selected} {k} -> {s.screen().selected}')
+            if s.screen().selected == sc.selected:
+                bad.add((sc.selected, k))
+        raise AssertionError(f'{i} not reached by SWOS++ taps (spp_to)')
+    if timer:                                   # (SWOS++: walk() one tap at a time, the fire held - euro_swospp's feed)
+        os.environ['SWOSTEST_SPP_NOLATCH'] = '1'
+        SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP = 3, SPP_CONTI_HOLD, SPP_PM_HOLD, True
+    try:
+        raw, txt = {}, {}
+        for tag, exe in (('new', b), ('ref', None if timer else (os.environ.get('TAKERS_REF') or
+                                                               build('takers_copyref', branch='42-takers')))):
+            if exe is None:
+                continue
+            with Session(f'takers_inplace_{tag}_{UI}', exe, extra if tag == 'new' else {}, 'dump:3', 500,
+                         timer=timer and tag == 'new') as s:
+                if s.wait().outcome != 'dump':
+                    return False, f'{tag} START: {s.result}'
+                if timer and tag == 'new':
+                    on, why = swospp_on(s.result, os.path.join(b, 'ITALIAN.EXE'))
+                    check(on, f'SWOS++ not running: {why}', errs)
+                    notes.append('SWOS++ on' if on else why)
+                friendly_prematch(s, 'HAMBURG', 'SCHALKE')
+                s.shot(f'tk_inplace_{tag}_open')
+                raw[tag] = tk_inplace_check(s, f'{tag} open', errs, notes) if tag == 'new' else \
+                    s.result.read(s.result.base2 + s.info['menu'] + 0x16, 70 * 0x38)
+                txt[tag] = [e[1] for e in s.screen().entries]
+                if tag == 'ref':
+                    break
+                if raw['new'] is None:
+                    return False, '; '.join(errs + notes)
+                def kits():                                 # SELECT KITS, then its ANNULLA: back by RestorePreviousMenu
+                    if timer:
+                        spp_to(s, 68)
+                    walk(s, 68)
+                    walk(s, 20, 3)
+                    tk_inplace_check(s, 'back from KITS', errs, notes)
+
+                def tira():                                 # the TIRATORI page, INDIETRO
+                    if timer:
+                        spp_to(s, 69)
+                    walk(s, 69, 3)
+                    walk(s, 15, 3)
+                    tk_inplace_check(s, 'back from TIRATORI', errs, notes)
+                for f in ((tira, kits) if timer else (kits, tira)):   # (SWOS++: 69 first, from the open screen's
+                    f()                                 #  cursor - fewer taps for its feed)
+                if timer:                                   # (SWOS++: the reopen is CD / GOG's - its feed stalls on
+                    try:                                    #  the player rows after a round trip, 13 down / right
+                        spp_to(s, 8)                        #  taken nothing for 40 taps: noted, not a FAIL)
+                    except AssertionError as e:
+                        notes.append(f'SWOS++ reopen not driven: {e}')
+                        break
+                else:
+                    for _ in range(22):                     # leave the pre-match screen (kits_reset's way), a new friendly
+                        s.send('down dump:0.5')
+                        if s.screen().selected == 9:
+                            break
+                    s.send('right dump:0.5')
+                walk(s, 8)
+                friendly_prematch(s, 'BAYERN MUNICH', 'BOR. DORTMUND')
+                s.shot(f'tk_inplace_reopen')
+                tk_inplace_check(s, 'reopened', errs, notes)
+    finally:
+        if timer:
+            SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP = 0, hold0, 0, False
+            if keep is None:
+                os.environ.pop('SWOSTEST_SPP_NOLATCH', None)
+            else:
+                os.environ['SWOSTEST_SPP_NOLATCH'] = keep
+    if raw.get('new') and raw.get('ref'):
+        a, c = raw['new'], raw['ref']
+        diff = []
+        for i in range(70):
+            for k in range(2, 0x38):
+                if i in (68, 69) and (0x26 <= k < 0x2A or 0x2A <= k < 0x2E):
+                    continue
+                if 31 <= i <= 37 and 0x26 <= k < 0x2A:      # (the player-row template, playMatchMenu entries 31..37: the
+                    continue                                #  squad's after-draw rewrites their content for every row it
+                                                            #  draws - the last row's at the snapshot, a frame earlier or
+                                                            #  later under load: entry 36 0x75 / 0x76, GOG flake 26/11)
+                if a[0x38 * i + k] != c[0x38 * i + k]:
+                    tn, tr = txt.get('new') or [], txt.get('ref') or []
+                    diff.append((i, hex(k), a[0x38 * i + k - 2:0x38 * i + k + 6].hex(), c[0x38 * i + k - 2:0x38 * i + k + 6].hex(),
+                                 tn[i] if i < len(tn) else '?', tr[i] if i < len(tr) else '?'))
+                    break
+        check(not diff, f'unpacked entries differ from the copy build\'s: {diff[:8]}', errs)
+        notes.append(f'70 entries = the copy build\'s (but 68 / 69 pointers)' if not diff else 'entries differ')
+    return not errs, '; '.join(errs + notes)
+
+
+@scenario
+def takers_button():
+    """4.2 takers A1 (Davide's mockup A1): the squad screen's TIRATORI button, entry 69 of kitcolors' playMatchMenu copy
+    (4.3: unpacked in place by takers' tk_unp) on TAKERS_BUILD (default the IT test build), friendly HAMBURG -
+    WERDER BREMEN (TAKERS_AWAY; coach HANS-JURGEN DORNER, 103 px, goes under the button: entry 4 is the one overlap
+    allowed, 69 is drawn after it): entry 69 reads TK_TEXTS (exe language), visible, inside the screen, its right edge
+    <= 180 (the formations), no overlap with another visible entry; GIOCA: (6) right -> 69, ESCI (8) up -> 69; fire on 69 runs tk_btn (the page, A2) and comes back to the
+    squad screen. Shot takers_button_*."""
+    import kitcolors
+    import takers
+    errs, notes = [], []
+    b = os.environ.get('TAKERS_BUILD') or builds()['it']
+    want = kitcolors.TK_TEXTS[UI].decode()
+    with Session(f'takers_button_{UI}', ui_build(os.path.realpath(b)) if os.environ.get('TAKERS_BUILD') else b, {},
+                 'dump:3', 400) as s:
+        s.wait()
+        scr = friendly_prematch(s, 'HAMBURG', os.environ.get('TAKERS_AWAY', 'WERDER BREMEN'))
+        s.shot('takers_button_squad')
+        n = len(scr.entries)
+        check(n > 69 and scr.entries[69][1] == want and not scr.entries[69][2],
+              f'entry 69: {scr.entries[69] if n > 69 else None} (want {want!r}, visible)', errs)
+        if n > 69:
+            x, y, w, h = scr.geom[69]
+            check(x >= 0 and y >= 0 and x + w <= 180 and y + h <= 200, f'entry 69 off its room: {scr.geom[69]}', errs)
+            for i in range(n):
+                if i in (4, 69) or scr.entries[i][2] or not scr.geom[i][2] or not scr.geom[i][3]:
+                    continue
+                X, Y, W, H = scr.geom[i]
+                if x < X + W and X < x + w and y < Y + H and Y < y + h:
+                    errs.append(f'entry 69 {scr.geom[69]} overlaps entry {i} {scr.geom[i]} {scr.entries[i][1]!r}')
+            notes.append(f'69 geom {scr.geom[69]} nav {scr.nav[69][0]}; 6 nav {scr.nav[6][0]}; 8 nav {scr.nav[8][0]}; '
+                         f'4 {scr.entries[4][1]!r} {scr.geom[4]}; 6 {scr.entries[6][1]!r} {scr.geom[6]}')
+            check(scr.nav[6][0][1] == 69 and scr.nav[8][0][2] == 69, f'nav: 6 {scr.nav[6][0]} 8 {scr.nav[8][0]}', errs)
+            scr = walk(s, 69, 3)                        # A2: the TIRATORI page
+            s.shot('takers_page')
+            T = takers.TP_TEXTS[UI]
+            lab = [scr.entries[i][1] for i in range(min(16, len(scr.entries)))]
+            notes.append(f'page: {lab}')
+            check(len(scr.entries) == 16 and lab[0].startswith(T['title']) and lab[1] == T['fk'] and lab[14] == T['auto'],
+                  f'page: {len(scr.entries)} entries {lab[:3]}', errs)
+            before = lab[4]
+            scr = walk(s, 4, 2)                         # fire on the first free-kick pick: the next starter
+            check(scr.entries[4][1] != before, f'pick 4 unchanged {before!r}', errs)
+            notes.append(f'pick 4: {before!r} -> {scr.entries[4][1]!r}')
+            pens = [scr.entries[7][1]]                  # (MC 26/11: the keeper never offered - penalties included:
+            for _ in range(12):                         #  the first penalty pick cycled through every starter)
+                pens.append(walk(s, 7, 2).entries[7][1])
+            gk = [x for x in pens if re.match(r'\d\. 1 ', x)]
+            check(not gk and len(set(pens)) <= 11, f'penalty pick cycle offers the keeper (shirt 1): {gk} / {pens}', errs)
+            notes.append(f'penalty cycle: {pens}')
+            scr = walk(s, 14, 2)                        # AUTOMATICO
+            s.shot('takers_page_auto')
+            notes.append('auto: ' + ' | '.join(scr.entries[i][1] for i in range(4, 13)))
+            scr = walk(s, 15, 3)                        # INDIETRO: back to the squad screen
+            check(len(scr.entries) == 70 and scr.entries[69][1] == want, f'back: {len(scr.entries)} entries', errs)
+            # end-to-end: the match - at the team's first set piece tk_fill copies its session entry (the AUTOMATICO
+            # list, file indexes) into its TK_TAB side; HAMBURG (no entry) keeps 0FFh x 9
+            tf = os.path.join(b, 'DATA', 'TEAM.014')     # a build carries only the team files it changes
+            if not os.path.exists(tf):
+                tf = os.path.join(ROOT, 'orig', 'DATA', 'TEAM.014')
+            d = open(tf, 'rb').read()
+            exp = None
+            for i in range((len(d) - 2) // 684):
+                r_ = d[2 + 684 * i:2 + 684 * (i + 1)]
+                if r_[5:22].split(b'\0')[0].decode('latin-1') == os.environ.get('TAKERS_AWAY', 'WERDER BREMEN'):
+                    lu, exp = r_[60:76], []
+                    for role in range(3):
+                        sk = lambda j: (r_[76 + 38 * j + 28] & 7) if role == 2 else ((r_[76 + 38 * j + 29] >> 4) & 7)
+                        got = []
+                        for _ in range(3):
+                            c = [(-sk(lu[q]), q) for q in range(1, 11) if lu[q] < 16 and lu[q] not in got]
+                            got.append(lu[min(c)[1]])
+                        exp += got
+            check(exp is not None, 'end-to-end: team not in TEAM.014', errs)
+            st0 = takers_state(s.result)
+            if st0:                                     # (TK_SES = TK_TAB + 40: 8 x {key word, 9 picks})
+                ses = s.result.read(st0['TAB_AT'] + 40, 88)
+                notes.append('TK_SES ' + ' '.join(f'{struct.unpack_from("<H", ses, 11 * i)[0]}:{list(ses[11 * i + 2:11 * i + 11])}'
+                                                for i in range(8) if ses[11 * i] or ses[11 * i + 1]))
+                notes.append(f'file key {struct.unpack_from("<H", d, 2 + 684 * [i for i in range((len(d) - 2) // 684) if d[2 + 684 * i + 5:2 + 684 * i + 18].startswith(b"WERDER")][0] + 2)[0]}')
+            if st0:                                     # TIRATORI SCELTI: TK_W 1 (the GAMEPLAY row's value; the test build
+                notes.append(f'TK_W {st0["W"]} -> 1')      # starts at 0 = AUTOMATICI, the original game: tk_fill off)
+                s.poke(st0['W_AT'], b'\x01')
+            walk(s, 9, 1)                               # VIS. PARTITA / GIOCA PARTITA
+            s.send('fire:3 ' * 12 + 'dump:2')
+            if st0:                                     # (the page's own team - the squad screen shown first, HAMBURG
+                ent = [ses[11 * i + 2:11 * i + 11] for i in range(8) if ses[11 * i] or ses[11 * i + 1]]   # in a friendly -
+                check(len(ent) == 1, f'TK_SES: {len(ent)} entries (want 1)', errs)              #  its session entry)
+                if len(ent) == 1:
+                    exp = [b - 1 if b else 0xFF for b in ent[0]]
+            st = None
+            for _ in range(40):
+                st = takers_state(s.result)
+                if st and any(st['TAB'][k] != 0xFF for k in range(18)) and list(exp or []) in (list(st['TAB'][:9]), list(st['TAB'][9:])):
+                    break
+                s.send('dump:3')
+            s.shot('takers_match')
+            notes.append(f'match: want {exp}, TAB {list(st["TAB"]) if st else None}, NSW {st and st["NSW"]}')
+            check(st is not None and list(exp or []) in (list(st['TAB'][:9]), list(st['TAB'][9:])),
+                  'end-to-end: the page list not in TK_TAB', errs)
+    return not errs, '; '.join(errs + notes)
+
 
 
 def practice_takers(kind):
@@ -14702,6 +14966,571 @@ for _k in ('fk', 'pen', 'corner'):
         f.__doc__ = practice_takers.__doc__
         return f
     scenario(_mk())
+
+
+# ---- 4.2 takers (B) the practice window + (C) the in-match window (brief: internal/handoff/takers-scenarios.md) ----
+TK_NEW = ('TK_ONE', 'TK_WIN', 'TK_WSEL', 'TK_PRNEXT')   # the labels (B) / (C) export: missing = SKIP, never FAIL
+TK_SLOTS = {'fk': (9, 10, 6), 'pen': (10,), 'corner': (5, 2)}   # the original game's taker ordinals (takers.NEAR)
+
+
+def takers_syms(b):
+    """TAKERS_BUILD's takers labels (the UI exe's syms.json, HOSTTEST_SYMS=1: obj4 offsets) -> ({label: offset}, None),
+    or (None, 'SKIP: ...') when the build is unset or a (B) / (C) label (TK_NEW) is not in it."""
+    if not b or not os.path.isdir(b):
+        return None, 'SKIP: TAKERS_BUILD not set'
+    p = next((x for x in (os.path.join(b, d, os.path.splitext(n)[0] + '.syms.json') for n in (UI_ORIG, 'ITALIAN.EXE')
+                           for d in ('', 'SWOS')) if os.path.isfile(x)), None)    # (a release dir or its SWOS dir)
+    lab = json.load(open(p)).get('takers', {}) if p else {}
+    miss = [n for n in TK_NEW if n not in lab]
+    return (None, f'SKIP: {miss[0]} not built') if miss else ({n: v[1] for n, v in lab.items() if n.isupper()}, None)
+
+
+def takers_lineup(r, kt):
+    """A team (kt = its TeamGeneralInfo's obj2 offset) as the takers hook sees it: PIDX = the 11 file player indexes by
+    ordinal - 1 (PlayerInfo.playerIndex), ON = the ordinals on the pitch (sprite + 6Ch 0: not sent away) = the window's
+    rows top to bottom, ORD / PI = the controlled player's ordinal / file index (None: none yet), SPR, IGT."""
+    cp, igt, spt = (struct.unpack('<I', r.obj2(kt + o, 4))[0] for o in (0x20, 0x0A, 0x14))
+    pidx = [r.read(igt + 42 + 61 * i + 1, 1)[0] for i in range(11)]
+    sprs = [struct.unpack('<I', r.read(spt + 4 * i, 4))[0] for i in range(11)]
+    on = [i + 1 for i in range(11) if sprs[i] and struct.unpack('<H', r.read(sprs[i] + 0x6C, 2))[0] == 0]
+    ordn = struct.unpack('<H', r.read(cp + 2, 2))[0] if cp else None
+    return dict(IGT=igt, PIDX=pidx, ON=on, SPR=sprs, ORD=ordn, PI=pidx[ordn - 1] if ordn and 1 <= ordn <= 11 else None)
+
+
+def takers_expect(t, L, gs, orig=True):
+    """The taker's ordinal with no window, as (A): the first pick of the team's role list (TK_TAB; its side by TK_SIDE,
+    both when not matched) on the pitch among ordinals 2..11, else the original slot (takers.NEAR); orig False: None
+    there - in a match the original game sends the nearest free man to the ball (UpdatePlayerBeingPassedTo), slot N
+    only most of the time (a practice's set positions: always N)."""
+    import takers
+    role = takers.ROLE[gs - 4]
+    for sd in ([list(t['SIDE']).index(L['IGT'])] if L['IGT'] in t['SIDE'] else [0, 1]) if role != 0xFF else []:
+        for p in t['TAB'][9 * sd + 3 * role:9 * sd + 3 * role + 3]:
+            if p != 0xFF and p in L['PIDX'][1:] and L['PIDX'].index(p, 1) + 1 in L['ON']:
+                return L['PIDX'].index(p, 1) + 1
+    return takers.NEAR[gs - 4] if orig else None
+
+
+def takers_open(s, sy, top, kind, tag, errs, info):
+    """The bench key of the top / bottom team as bench_open presses it - bench1Called (PgDn, top) / bench2Called (PgUp)
+    poked, MainKeysCheck's own output, never a scancode (a real key lands in play or repeats: bench_open's notes) -
+    then: TK_WIN 1 within 30 frames (4 x dump:0.25), the game standing still (4.3: the window is the game's bench list -
+    gameStatePl never 100 - 101 / 102, or gameState's own value while the camera is on the ball; a practice's 101 goes on to it under the window, as under the game's bench - g_inSubstitutesMenu 30, half a second later, the window still open), the title = takers.TW_TEXTS[UI][kind] read at TK_WTXT (both optional: a note when
+    not built). True = the window is open."""
+    import takers
+    v = bench_vars()
+    tk = lambda n: s.result.read(s.result.base4 + sy[n], 1)[0]
+    s.poke(s.result.base2 + v['B1C' if top else 'B2C'], b'\x01\x00')
+    for _ in range(4):
+        if s.send('dump:0.25').outcome != 'dump' or tk('TK_WIN') == 1:
+            break
+    if not check(s.result.outcome == 'dump' and tk('TK_WIN') == 1, f'{tag}: no window 30 frames after the bench key '
+                 f'({s.result}, TK_WIN {tk("TK_WIN") if s.result.outcome == "dump" else None})', errs):
+        return False
+    g = practice_game()                 # (4.3: the window = the game's bench list - the game stands still as for the
+    w16 = lambda o: struct.unpack('<H', s.result.obj2(o, 2))[0]     #  bench: no kick, g_inSubstitutesMenu 30)
+    gsp0 = w16(g['GSP_O'])
+    s.shot(f'{tag}_window')
+    s.send('dump:0.5')
+    check(100 not in (gsp0, w16(g['GSP_O'])) and w16(v['INSUBS']) == 30 and tk('TK_WIN') == 1, f'{tag}: the window '
+          f'open: gameStatePl {gsp0} -> {w16(g["GSP_O"])} (want never 100: no kick while it is open; practice: 101 may go on to the camera phase), g_inSubstitutesMenu '
+          f'{w16(v["INSUBS"])} (want 30), TK_WIN {tk("TK_WIN")}', errs)
+    T = getattr(takers, 'TW_TEXTS', None)
+    if T and 'TK_WTXT' in sy:
+        got = s.result.read(s.result.base4 + sy['TK_WTXT'], 48).split(b'\0')[0].decode('latin-1')
+        check(got == T[UI][kind], f'{tag}: window title {got!r} (want {T[UI][kind]!r})', errs)
+    else:
+        info.append(f'{tag}: title not checked (takers.TW_TEXTS / TK_WTXT not built)')
+    return True
+
+
+def takers_fire(s, sy, L, row, key='fire'):
+    """The window's cursor onto row `row`'s player (row k = the k-th ordinal on the pitch, L['ON']; 4.3: TK_WSEL = the
+    cursor's player index, ordinal - 1, 0FFh on the title - the game's bench list keeps its own row order): down 12
+    times, then up 12, until TK_WSEL reads him; then fire (or key). Returns his file index or None: not reached."""
+    tk = lambda: s.result.read(s.result.base4 + sy['TK_WSEL'], 1)[0]
+    want = L['ON'][row] - 1
+    for i in range(26):
+        if tk() == want or s.result.outcome != 'dump':
+            break
+        s.send(('down' if i < 13 else 'up') + ':0.15 dump:0.3')
+    if s.result.outcome != 'dump' or tk() != want:
+        return None
+    s.send(f'{key}:0.2 dump:0.4')
+    return L['PIDX'][L['ON'][row] - 1]
+
+
+def takers_target(s, sy, L, avoid):
+    """The row 2 down from the cursor (the brief's 'down 2'; wrapped, the next ones when it is taken): an outfielder
+    (never row 0, the keeper) whose ordinal is not in `avoid` (the original slots / the default: a pick that swaps)."""
+    n, cur = len(L['ON']), s.result.read(s.result.base4 + sy['TK_WSEL'], 1)[0] + 1
+    row = L['ON'].index(cur) if cur in L['ON'] else 0
+    return next(k for k in ((row + d) % n for d in range(2, 2 + n)) if k and L['ON'][k] not in avoid)
+
+
+def takers_prpick(kind, esc=False):
+    """4.2 takers (B): practice_play(kind, 'att', esc_at=4) on TAKERS_BUILD with the window between attempts 1 and 2
+    (the first step with PR_WORK NT 1 and no award pending): the bench key (takers_open: TK_WIN 1 in 30 frames, the
+    game paused, the title), then
+    - the cursor up 12 times never on the keeper (row 0), ending on the title (TK_WSEL 0FFh), nothing changed; then an
+      outfielder not on the default slots + fire: the window shut, TK_PRNEXT = his file index (4.3: the window opens
+      at attempt 2's award, play stopped (gameStatePl not 100: 101 / 102 or the camera's gameState) - the bench works only then);
+    - esc: ESC = the window shut, TK_TAB byte for byte, TK_PRNEXT 0FFh, the practice goes on.
+    Attempts 2, 3 (and 4): the controlled player at the last gameStatePl 102 sample (the taker settled, as
+    practice_takers; the first sample is in the notes) = the pick (it sticks) and TK_NSW rose; corners: both sides
+    (gameState 4 and 5) among them; esc: the taker (A) gives without a window (takers_expect). SKIP: TAKERS_BUILD
+    unset or a TK_NEW label not in its syms.json."""
+    b = os.environ.get('TAKERS_BUILD')
+    sy, skip = takers_syms(b)
+    if skip:
+        return True, skip
+    tag = f'takers_prpick_{"esc" if esc else kind}'
+    errs, info, seen, st, wpk = [], [], {}, {}, []
+
+    def probe(s, r, g, w, gs):
+        t = takers_state(r)
+        L = takers_lineup(r, g['TOPT_O'] if w['ATK'] else g['BOTT_O'])
+        if t and L['ORD'] and L['ORD'] != 1:    # (4.3: while the taker walks to the ball the control is parked on the
+            seen.setdefault(w['NT'], []).append((gs, L['ORD'], L['PI'], t['NSW'], takers_expect(t, L, gs)))  #  keeper)
+
+    def step(s, r, g, w, gs):
+        t0 = takers_state(r)
+        if t0 and t0['W'] != 1 and not wpk:             # (TIRATORI SCELTI: a release build starts at AUTOMATICI)
+            s.poke(t0['W_AT'], b'\x01')
+            wpk.append(t0['W'])
+            info.append(f'TK_W {t0["W"]} -> 1')
+        if st or w['NT'] != 1 or w['ST'] != 2 or struct.unpack('<H', r.obj2(g['GSP_O'], 2))[0] == 100:
+            return                              # (4.3: attempt 2's award, waiting on its taker - the bench works there)
+        st['want'] = None
+        tk = lambda n: s.result.read(s.result.base4 + sy[n], 1)[0]
+        top = struct.unpack('<H', r.obj2(g['TOPT_O'] + 4, 2))[0] != 0     # (the human team: playerNumber != 0)
+        L = takers_lineup(r, g['TOPT_O'] if top else g['BOTT_O'])
+        tab = takers_state(r)['TAB']
+        if not takers_open(s, sy, top, {'corner': 'cor'}.get(kind, kind), tag, errs, info):
+            return
+        same = lambda: takers_state(s.result)['TAB'] == tab and tk('TK_PRNEXT') == 0xFF
+        if esc:                                 # (the window's ESC, not MainKeysCheck's: the practice goes on)
+            s.send('esc:0.2 dump:0.4')
+            check(tk('TK_WIN') == 0 and same(), f'{tag}: after ESC TK_WIN {tk("TK_WIN")}, TK_TAB '
+                  f'{takers_state(s.result)["TAB"].hex()} (was {tab.hex()}), TK_PRNEXT {tk("TK_PRNEXT"):#x}', errs)
+            return
+        # the keeper: listed, never reached by the cursor (the game's list: up from the first outfielder = the title);
+        # 4.3: penalties too - a keeper penalty taker needs (A)'s scan from ordinal 1 (MC item, not in this build)
+        cur = [tk('TK_WSEL')] + [tk('TK_WSEL') for _ in range(12) if s.send('up:0.15 dump:0.3').outcome == 'dump']
+        check(0 not in cur and cur[-1] == 0xFF and tk('TK_WIN') == 1 and same(), f'{tag}: up x 12: TK_WSEL {cur} (want '
+              f'never 0, the keeper; the title 0xff at the end), TK_WIN {tk("TK_WIN")}, TK_PRNEXT {tk("TK_PRNEXT"):#x}', errs)
+        row = takers_target(s, sy, L, set(TK_SLOTS[kind]))
+        st['want'] = takers_fire(s, sy, L, row)
+        check(st['want'] is not None and tk('TK_WIN') == 0 and tk('TK_PRNEXT') == st['want'], f'{tag}: fire on row {row}: '
+              f'TK_WIN {tk("TK_WIN")}, TK_PRNEXT {tk("TK_PRNEXT"):#x} (want 0, file index {st["want"]})', errs)
+        info.append(f'{tag}: picked row {row} = ordinal {L["ON"][row]}, file index {st["want"]}')
+    PRACTICE_PROBE[:] = [probe, step]
+    old = os.environ.get('PRACTICE_BUILD')
+    os.environ['PRACTICE_BUILD'] = b
+    try:
+        ok, msg = practice_play(kind, 'att', esc_at=4)
+    finally:
+        PRACTICE_PROBE[:] = []
+        os.environ.pop('PRACTICE_BUILD', None) if old is None else os.environ.update(PRACTICE_BUILD=old)
+    check(bool(st), f'{tag}: the window never tried (no step with NT 1 between attempts)', errs)
+    check({0, 2} <= set(seen), f'{tag}: gameStatePl 102 samples of attempts {sorted(seen)} (want 0, 2; 1 when sampled: the window\'s '
+          f'attempt, the walk under the keeper\'s control skipped and the harness kicks on arrival)', errs)
+    for nt, v in sorted(seen.items()):
+        gs, ordn, pi, nsw, exp = v[-1]
+        if nt and st.get('want') is not None:
+            check(pi == st['want'], f'{tag} #{nt + 1}: state {gs} taker ordinal {ordn} file index {pi} (want the pick '
+                  f'{st["want"]})', errs)
+        elif nt or esc:
+            check(ordn == exp, f'{tag} #{nt + 1}: state {gs} taker ordinal {ordn} (want {exp}: no pick)', errs)
+    if st.get('want') is not None and 0 in seen and len(seen) > 1:
+        k1 = min(n for n in seen if n)
+        check(seen[k1][-1][3] > seen[0][-1][3], f'{tag}: TK_NSW {seen[0][-1][3]} -> {seen[k1][-1][3]} (attempt {k1 + 1}; '
+              f'want risen)', errs)
+        if kind == 'corner':
+            sides = {v[-1][0] for nt, v in seen.items() if nt}
+            check(sides == {4, 5}, f'{tag}: corner sides with the pick {sorted(sides)} (want 4 and 5)', errs)
+    info.append(f'{tag}: (attempt: state/ordinal/file index/NSW/no-window ordinal; first sample ordinal) '
+                + ' '.join(f'{nt + 1}:{"/".join(map(str, v[-1]))};{v[0][1]}' for nt, v in sorted(seen.items())))
+    return ok and not errs, '; '.join(errs + info + [msg])
+
+
+for _n, _a in (('fk', ('fk',)), ('pen', ('pen',)), ('cor', ('corner',)), ('esc', ('fk', True))):
+    def _mk(n=_n, a=_a):
+        def f():
+            return takers_prpick(*a)
+        f.__name__ = f'takers_prpick_{n}'
+        f.__doc__ = f'takers_prpick{a}: ' + takers_prpick.__doc__
+        return f
+    scenario(_mk())
+
+
+def takers_force(s, g, top, x=150, early=False):
+    """A set piece for the top / bottom team in a normal match, forced: a CORNER, by the pokes practice.py's pr_poke
+    does in the exe (the foul forcing is engine code - TestFoulForPenaltyAndFreeKick called by pr_frame, alive only
+    with PR_KIND in a training game, which would make the window (B)'s: no poke gives a free kick): on live play
+    the ball past the attacked goal line wide of the posts (x 150 / 520, y 778 when the top team attacks, else 120;
+    z, speed, deltas 0), lastTeamPlayed = the defending team, again at every pause until the game awards it itself
+    (gameState 4 / 5), then on to gameStatePl 102 (the ball placed; early: 101 too - a CPU team kicks at once).
+    Another stoppage on the way is played on (fire). True = there."""
+    w16 = lambda o: struct.unpack('<H', s.result.obj2(o, 2))[0]
+    for _ in range(80):
+        if s.result.outcome != 'dump':
+            return False
+        gs, gsp, b2 = w16(g['GS_O']), w16(g['GSP_O']), s.result.base2
+        if gs in (4, 5) and (gsp == 102 or early and gsp == 101):
+            return True
+        if gs == 100 and gsp == 100:
+            s.poke(b2 + g['BALL_O'] + 0x1E, struct.pack('<iii', x << 16, (778 if top else 120) << 16, 0))
+            s.poke(b2 + g['BALL_O'] + 0x2C, bytes(14))
+            s.poke(b2 + g['LTP_O'], struct.pack('<I', b2 + g['BOTT_O' if top else 'TOPT_O']))
+        s.send('dump:0.2' if gs in (4, 5, 100) else 'fire:0.2 dump:0.5')
+    return False
+
+
+def takers_match(name, body, cpu=False, spp=False):
+    """4.2 takers (C): the friendly HAMBURG - TAKERS_AWAY (WERDER BREMEN) on TAKERS_BUILD, as takers_button, to the
+    kick-off, then body(s, sy, g, top, tk, errs, info): top = the human team is the top one (playerNumber /
+    playerCoachNumber, TeamGeneralInfo + 4 / + 6); cpu: the other team must be the computer's - when both are human
+    its two controls are poked to 0. spp (4.3): under SWOS++ 1.9.2.2 (SWOSTEST_UI=en only; a copy of TAKERS_BUILD whose
+    ITALIAN.EXE = its ENGLISH.EXE with SWOS++ installed, as gk_live; timer keys, the friendly through the menus as
+    gk_live_session). SKIP as takers_prpick."""
+    b = os.environ.get('TAKERS_BUILD')
+    sy, skip = takers_syms(b)
+    if skip:
+        return True, skip
+    g = practice_game()
+    errs, info = [], []
+    exe, extra = ui_build(os.path.realpath(b)), {}
+    global SPP_STEP, HOLD
+    kspp = (SPP_STEP, HOLD, os.environ.get('SWOSTEST_SPP_NOLATCH'))
+    if spp:
+        if UI != 'en':
+            return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+        import swospp
+        pp = os.path.join(MAIN, 'internal', 'swospp-test')
+        src = exe if os.path.isfile(os.path.join(exe, 'ENGLISH.EXE')) else os.path.join(os.path.realpath(b), 'SWOS')
+        exe = xdir(f'{name}_spp')
+        shutil.rmtree(exe, ignore_errors=True)
+        shutil.copytree(src, exe)
+        swospp.install(os.path.join(src, 'ENGLISH.EXE'), os.path.join(exe, 'ITALIAN.EXE'))
+        extra = {'LOADER.BIN': os.path.join(pp, 'loader.bin'), 'SWOSPP.BIN': os.path.join(pp, 'swospp.bin')}
+        SPP_STEP, HOLD = True, SPP_HOLD
+        os.environ['SWOSTEST_SPP_NOLATCH'] = '1'
+    try:
+        return takers_match_session(name, body, cpu, spp, exe, extra, sy, g, errs, info)
+    finally:
+        SPP_STEP, HOLD = kspp[:2]
+        if kspp[2] is None:
+            os.environ.pop('SWOSTEST_SPP_NOLATCH', None)
+        else:
+            os.environ['SWOSTEST_SPP_NOLATCH'] = kspp[2]
+
+
+def takers_match_session(name, body, cpu, spp, exe, extra, sy, g, errs, info):
+    with Session(f'{name}_{UI}', exe, extra, 'dump:3', 900, match=True, timer=spp) as s:
+        s.wait()
+        if spp:
+            w9697(s)
+            on, why = swospp_on(s.result, os.path.join(exe, 'ITALIAN.EXE'))
+            require(on, f'{name}: SWOS++ not running: {why}')
+            info.append('SWOS++ on')
+            walk_seq(s, ('AMICHEVOLE', 'OK', 'SCEGLI SQUADRE', 'SQUADRE CLUB', 'EUROPA', 'GERMANIA', '1. LIGA', 'HAMBURG'), 2)
+            s.send('fire dump:2')
+            walk(s, os.environ.get('TAKERS_AWAY', 'WERDER BREMEN'), 2)
+            for _ in range(24):
+                scr = s.screen()
+                if scr.selected == 55:
+                    s.send('fire dump:4')
+                    break
+                s.send(('right' if scr.selected in (56, 57) else 'down') + ':0.3 dump:0.5')
+        else:
+            friendly_prematch(s, 'HAMBURG', os.environ.get('TAKERS_AWAY', 'WERDER BREMEN'))
+        walk(s, 9, 1)
+        s.send('fire:3 ' * 12 + 'dump:2')
+        w16 = lambda o: struct.unpack('<H', s.result.obj2(o, 2))[0]
+        for _ in range(40):                     # the kick-off taken: live play
+            if s.result.outcome != 'dump' or w16(g['GS_O']) == w16(g['GSP_O']) == 100:
+                break
+            s.send('fire:0.3 dump:1')
+        require(s.result.outcome == 'dump' and w16(g['GS_O']) == 100, f'{name}: no kick-off ({s.result})')
+        require(takers_state(s.result), f'{name}: no TAKR tag in the TAKERS band')
+        t0 = takers_state(s.result)
+        if t0['W'] != 1:                        # (TIRATORI SCELTI: a release build starts at AUTOMATICI, the original game -
+            s.poke(t0['W_AT'], b'\x01')         #  no window there; takers_inmatch_off pokes it back to 0)
+            info.append(f'TK_W {t0["W"]} -> 1')
+        ctl = [w16(g[k] + 4) or w16(g[k] + 6) for k in ('TOPT_O', 'BOTT_O')]
+        if not any(ctl):                        # (4.3: friendly_prematch's clubs come up as the computer's - the top
+            s.poke(s.result.base2 + g['TOPT_O'] + 4, b'\x01\x00')    #  team handed to player 1, playerNumber 1)
+            s.send('dump:0.3')
+            info.append('both teams the computer\'s: the top team\'s playerNumber poked to 1')
+            ctl = [w16(g[k] + 4) or w16(g[k] + 6) for k in ('TOPT_O', 'BOTT_O')]
+        require(any(ctl), f'{name}: no human team (controls {ctl})')
+        top = bool(ctl[0])
+        if cpu and all(ctl):
+            s.poke(s.result.base2 + g['BOTT_O' if top else 'TOPT_O'] + 4, bytes(4))
+            info.append('both teams human: the other one\'s playerNumber / playerCoachNumber poked to 0')
+        body(s, sy, g, top, lambda n: s.result.read(s.result.base4 + sy[n], 1)[0], errs, info)
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+def takers_walk_bound():
+    """4.3 takers (C), MC 27/11: tk_ctl's walk to the ball is bounded. (1) A forced corner, a pick from the window, then
+    the pick kept away from the ball (his sprite's x / y poked to midfield at every pause) with TK_WK poked to
+    TK_WKMAX - 40: within the bound TK_GU 1 (given up), tk_ctl no longer forces the control (TK_NCT still), the game's own
+    man takes the kick (no hang); live play: TK_WK 0, TK_GU 0. (2) A second corner, a pick, then the pick made invalid
+    mid-walk (playerState PL_DOWN poked at every pause until tk_ctl sees it): TK_GU 1, the kick taken. (Sent off between the pick and the kick:
+    takers_sentoff.)"""
+    import re as _re
+    import takers
+    kmax = int(_re.search(r'TK_WKMAX equ (\d+)', open(takers.__file__).read()).group(1))
+
+    def body(s, sy, g, top, tk, errs, info):
+        if not {'TK_WK', 'TK_GU'} <= set(sy):
+            info.append('SKIP-ish: TK_WK / TK_GU not built')
+            errs.append('TK_WK / TK_GU not in the build')
+            return
+        rd16 = lambda n: struct.unpack('<H', s.result.read(s.result.base4 + sy[n], 2))[0]
+        for case, x in ((os.environ.get('TK_BOUND1', 'down'), 150), (os.environ.get('TK_BOUND2', 'far'), 520)):
+            if x == 520:
+                require(takers_force(s, g, top, x), f'bound: no corner forced at x {x} ({s.result})')
+                gs = struct.unpack('<H', s.result.obj2(g['GS_O'], 2))[0]
+                L = takers_lineup(s.result, g['TOPT_O' if top else 'BOTT_O'])
+                dflt = takers_expect(takers_state(s.result), L, gs)
+                if not takers_open(s, sy, top, 'cor', 'bound2', errs, info):
+                    return
+                ordn = L['ON'][takers_target(s, sy, L, {dflt, *TK_SLOTS['corner']})]
+                want = takers_fire(s, sy, L, L['ON'].index(ordn))
+                L = takers_lineup(s.result, g['TOPT_O' if top else 'BOTT_O'])
+                info.append(f'bound2: gs {gs} pick ordinal {ordn} file index {want}, TK_ONE {tk("TK_ONE"):#x}, TK_CT '
+                            f'{tk("TK_CT") if "TK_CT" in sy else "?"}')
+            else:
+                got = takers_one_pick(s, sy, g, top, tk, 'bound', errs, info)
+                if not got:
+                    return
+                _, ordn, L, _ = got
+            spr = L['SPR'][ordn - 1]
+            if case == 'far':
+                s.poke(s.result.base4 + sy['TK_WK'], struct.pack('<H', kmax - 40))
+            gu, n = [], 0
+            for n in range(125):                # (25 s: the camera phase before tk_ctl runs can take 10 s)
+                if case == 'far':
+                    s.poke(spr + 0x20, struct.pack('<h', 336))
+                    s.poke(spr + 0x24, struct.pack('<h', 449))
+                else:                           # (held: the pick is made in the camera phase, before tk_ctl runs -
+                    s.poke(spr + 0x0C, b'\x0a')     #  a single poke is undone by the game's PL_DOWN timer first)
+                if case == 'down' and n == 1:
+                    info.append(f'bound2: after the poke T state {s.result.read(spr + 0x0C, 1)[0]}, TK_CT '
+                                f'{tk("TK_CT") if "TK_CT" in sy else "?"}, ctl {takers_lineup(s.result, g["TOPT_O" if top else "BOTT_O"])["ORD"]}, '
+                                f'T bd {struct.unpack("<I", s.result.read(spr + 0x4A, 4))[0]}')
+                if s.send('dump:0.2').outcome != 'dump':
+                    break
+                gu.append(tk('TK_GU'))
+                if gu[-1]:
+                    break
+            gu = gu[-3:]
+            nct = rd16('TK_NCT') if 'TK_NCT' in sy else None
+            check(gu and gu[-1] == 1, f'bound {case}: TK_GU {gu} (want 1 within the bound; TK_WK {rd16("TK_WK")})', errs)
+            s.send('dump:1')
+            check(nct is None or rd16('TK_NCT') == nct, f'bound {case}: TK_NCT {nct} -> {rd16("TK_NCT")} after giving up '
+                  f'(want still: the control no longer forced)', errs)
+            k = takers_kick(s, g, 30)
+            L2 = takers_lineup(s.result, g['TOPT_O' if top else 'BOTT_O'])
+            check(k, f'bound {case}: the corner never kicked after giving up ({s.result})', errs)
+            s.send('dump:0.5')
+            check(rd16('TK_WK') == 0 and tk('TK_GU') == 0, f'bound {case}: live play TK_WK {rd16("TK_WK")}, TK_GU '
+                  f'{tk("TK_GU")} (want 0, 0)', errs)
+            info.append(f'bound {case}: pick ordinal {ordn}, gave up after {n + 1} pauses, control at the kick ordinal {L2["ORD"]}')
+    return takers_match('takers_walk_bound', body)
+
+
+@scenario
+def takers_inmatch_spp():
+    """4.3 takers (B) / (C) under SWOS++ 1.9.2.2 (MC 26/11: CD + GOG + SWOS++; SWOSTEST_UI=en, TAKERS_BUILD as
+    takers_match spp): the takers are off under SWOS++ (setpieces' SP_OK clear: tk_gate) even with TK_W poked to 1 - at
+    the human team's forced corner the bench key opens no CHI TIRA? (TK_WIN 0) and does what the original game does
+    (the bench menu, g_inSubstitutesMenu 30, for a team with a coach), the menu left by the same key, the corner
+    kicked; TK_NSW 0 and TK_ONE 0FFh to the end (no swap). GOG needs no run of its own: its exes' obj1 (the hooks) and
+    obj4 (the bands) are the CD exes' byte for byte (only the original's 2 obj2 bytes differ)."""
+    def body(s, sy, g, top, tk, errs, info):
+        v = bench_vars()
+        w16 = lambda o: struct.unpack('<H', s.result.obj2(o, 2))[0]
+        call = s.result.base2 + v['B1C' if top else 'B2C']
+        require(takers_force(s, g, top, 150), f'spp: no corner forced ({s.result})')
+        s.poke(call, b'\x01\x00')
+        win = [tk('TK_WIN') for _ in range(4) if s.send('dump:0.25').outcome == 'dump']
+        coach, ins = w16(g['TOPT_O' if top else 'BOTT_O'] + 6), w16(v['INSUBS'])
+        check(len(win) == 4 and not any(win), f'spp: TK_WIN {win} (want 0 x 4)', errs)
+        check(not coach or ins == 30, f'spp: a coach team ({coach}), g_inSubstitutesMenu {ins} (want 30)', errs)
+        info.append(f'spp: playerCoachNumber {coach}, g_inSubstitutesMenu {ins} after the key')
+        s.shot('spp_key')
+        if ins == 30:
+            s.poke(call, b'\x01\x00')
+            for _ in range(10):
+                if s.send('dump:0.3').outcome != 'dump' or w16(v['INSUBS']) != 30:
+                    break
+        check(takers_kick(s, g), f'spp: the corner never taken ({s.result})', errs)
+        t = takers_state(s.result)
+        check(t['NSW'] == 0 and tk('TK_ONE') == 0xFF, f'spp: after the corner: TK_NSW {t["NSW"]}, TK_ONE '
+              f'{tk("TK_ONE"):#x} (want 0, 0xff: no swap under SWOS++)', errs)
+    return takers_match('takers_inmatch_spp', body, spp=True)
+
+
+def takers_settle(s, g, top, want, n=40):
+    """Pauses without fire (a human team's kick waits for it) until the team's controlled player is ordinal `want`;
+    its takers_lineup at the end."""
+    for _ in range(n):
+        L = takers_lineup(s.result, g['TOPT_O' if top else 'BOTT_O'])
+        if L['ORD'] == want or s.send('dump:0.5').outcome != 'dump':
+            break
+    return L
+
+
+def takers_kick(s, g, n=20):
+    """Fire until play is live again (gameStatePl 100): False = the kick never taken (a hang)."""
+    for _ in range(n):
+        if s.result.outcome != 'dump' or struct.unpack('<H', s.result.obj2(g['GSP_O'], 2))[0] == 100:
+            break
+        s.send('fire:0.3 dump:0.5')
+    return s.result.outcome == 'dump' and struct.unpack('<H', s.result.obj2(g['GSP_O'], 2))[0] == 100
+
+
+def takers_one_pick(s, sy, g, top, tk, tag, errs, info):
+    """The human team's forced corner, the window, a non-default outfielder picked: (his file index, his ordinal,
+    the lineup, gameState) or None (an error added)."""
+    require(takers_force(s, g, top), f'{tag}: no corner forced ({s.result})')
+    gs = struct.unpack('<H', s.result.obj2(g['GS_O'], 2))[0]
+    L = takers_lineup(s.result, g['TOPT_O' if top else 'BOTT_O'])
+    dflt = takers_expect(takers_state(s.result), L, gs)
+    if not takers_open(s, sy, top, 'cor', tag, errs, info):
+        return None
+    row = takers_target(s, sy, L, {dflt, *TK_SLOTS['corner']})
+    want = takers_fire(s, sy, L, row)
+    info.append(f'{tag}: state {gs}, default ordinal {dflt}, picked row {row} = ordinal {L["ON"][row]}, file index {want}')
+    if not check(want is not None and tk('TK_WIN') == 0 and tk('TK_ONE') == want, f'{tag}: fire on row {row}: TK_WIN '
+                 f'{tk("TK_WIN")}, TK_ONE {tk("TK_ONE"):#x} (want 0, file index {want})', errs):
+        return None
+    return want, L['ON'][row], L, gs
+
+
+@scenario
+def takers_inmatch_one():
+    """4.2 takers (C): the bench key at the human team's set piece (takers_match; a forced corner, takers_force) opens
+    CHI TIRA? (TK_WIN 1, ticks frozen); a non-default outfielder picked: TK_ONE = his file index, he is the controlled
+    player at THIS kick, TK_NSW rose; the kick taken: TK_ONE 0FFh; a second forced corner (the other side): the taker
+    of the list / the original slot again (takers_expect), TK_ONE still 0FFh, no window."""
+    def body(s, sy, g, top, tk, errs, info):
+        nsw = takers_state(s.result)['NSW']
+        got = takers_one_pick(s, sy, g, top, tk, 'one', errs, info)
+        if not got:
+            return
+        want, ordn, _, _ = got
+        L = takers_settle(s, g, top, ordn)
+        check(L['PI'] == want and takers_state(s.result)['NSW'] > nsw, f'one: the controlled player at the kick: ordinal '
+              f'{L["ORD"]} file index {L["PI"]} (want {want}), TK_NSW {nsw} -> {takers_state(s.result)["NSW"]}', errs)
+        s.shot('one_kick')
+        check(takers_kick(s, g) and tk('TK_ONE') == 0xFF, f'one: after the kick {s.result}, TK_ONE {tk("TK_ONE"):#x} '
+              f'(want live play, 0xff)', errs)
+        require(takers_force(s, g, top, 520), f'one: no second corner forced ({s.result})')
+        gs = struct.unpack('<H', s.result.obj2(g['GS_O'], 2))[0]
+        exp = takers_expect(takers_state(s.result), takers_lineup(s.result, g['TOPT_O' if top else 'BOTT_O']), gs, False)
+        L = takers_settle(s, g, top, exp)
+        check(L['ORD'] == exp if exp else L['ORD'] != ordn, f'one: second corner (state {gs}): taker ordinal {L["ORD"]} '
+              f'(want {exp or f"not {ordn}"}: the list / the game\'s own man)', errs)
+        check(tk('TK_ONE') == 0xFF and tk('TK_WIN') == 0, f'one: second corner: TK_ONE {tk("TK_ONE"):#x}, TK_WIN '
+              f'{tk("TK_WIN")} (want 0xff, 0)', errs)
+        check(takers_kick(s, g), f'one: the second corner never kicked ({s.result})', errs)
+    return takers_match('takers_inmatch_one', body)
+
+
+@scenario
+def takers_inmatch_cpu():
+    """4.2 takers (C): the human's bench key while the CPU team has the set piece (a corner forced for it): no window
+    in the 30 frames after it (TK_WIN 0 at every pause), TK_TAB / TK_ONE / TK_NSW as they were."""
+    def body(s, sy, g, top, tk, errs, info):
+        require(takers_force(s, g, not top, early=True), f'cpu: no corner forced for the CPU team ({s.result})')
+        t0 = takers_state(s.result)
+        s.poke(s.result.base2 + bench_vars()['B1C' if top else 'B2C'], b'\x01\x00')
+        win = [tk('TK_WIN') for _ in range(4) if s.send('dump:0.25').outcome == 'dump']
+        t = takers_state(s.result)
+        check(len(win) == 4 and not any(win) and t['TAB'] == t0['TAB'] and tk('TK_ONE') == 0xFF, f'cpu: TK_WIN {win} '
+              f'(want 0 x 4), TK_TAB {t0["TAB"].hex()} -> {t["TAB"].hex()}, TK_ONE {tk("TK_ONE"):#x}', errs)
+        info.append(f'cpu: TK_WIN {win}, TK_NSW {t0["NSW"]} -> {t["NSW"]}')
+        s.shot('cpu_key')
+    return takers_match('takers_inmatch_cpu', body, cpu=True)
+
+
+@scenario
+def takers_inmatch_off():
+    """4.2 takers (C) off: TK_W poked to 0 (TIRATORI AUTOMATICI) at the kick-off: the bench key at the human team's
+    forced corner opens no window (TK_WIN 0) and does what the original game does - the bench menu
+    (g_inSubstitutesMenu 30) for a team with a coach; a player-only team: noted, the poke goes past MainKeysCheck's own
+    gate -, the menu left by the same key, the kick taken, a second corner: TK_NSW 0 and TK_ONE 0FFh to the end."""
+    def body(s, sy, g, top, tk, errs, info):
+        v = bench_vars()
+        w16 = lambda o: struct.unpack('<H', s.result.obj2(o, 2))[0]
+        call = s.result.base2 + v['B1C' if top else 'B2C']
+        s.poke(takers_state(s.result)['W_AT'], b'\0')
+        for x in (150, 520):
+            require(takers_force(s, g, top, x), f'off: no corner forced ({s.result})')
+            if x == 150:
+                s.poke(call, b'\x01\x00')
+                win = [tk('TK_WIN') for _ in range(4) if s.send('dump:0.25').outcome == 'dump']
+                coach, ins = w16(g['TOPT_O' if top else 'BOTT_O'] + 6), w16(v['INSUBS'])
+                check(len(win) == 4 and not any(win), f'off: TK_WIN {win} (want 0 x 4)', errs)
+                check(not coach or ins == 30, f'off: a coach team ({coach}), g_inSubstitutesMenu {ins} (want 30)', errs)
+                info.append(f'off: playerCoachNumber {coach}, g_inSubstitutesMenu {ins} after the key')
+                s.shot('off_key')
+                if ins == 30:                   # (a bench call inside the menu leaves it: @@check_if_bench_recalled)
+                    s.poke(call, b'\x01\x00')
+                    for _ in range(10):
+                        if s.send('dump:0.3').outcome != 'dump' or w16(v['INSUBS']) != 30:
+                            break
+            check(takers_kick(s, g), f'off: the corner at x {x} never taken ({s.result})', errs)
+            t = takers_state(s.result)
+            check(t['W'] == 0 and t['NSW'] == 0 and tk('TK_ONE') == 0xFF, f'off: after the corner at x {x}: TK_W '
+                  f'{t["W"]}, TK_NSW {t["NSW"]}, TK_ONE {tk("TK_ONE"):#x} (want 0, 0, 0xff)', errs)
+    return takers_match('takers_inmatch_off', body)
+
+
+@scenario
+def takers_sentoff():
+    """4.2 takers (C): the picked taker sent off before the kick (takers_one_pick, then his sprite's + 6Ch = 1, the
+    hook's own 'sent away' test, and his PlayerInfo cards = 3, as subcard's): the controlled player becomes the next
+    of the list / the original slot (takers_expect without him), never him; the kick is taken (no hang), TK_ONE 0FFh;
+    at a second corner the window lists one row fewer (TK_WSEL over 12 downs stays under the players on the pitch),
+    ESC shuts it."""
+    def body(s, sy, g, top, tk, errs, info):
+        got = takers_one_pick(s, sy, g, top, tk, 'sentoff', errs, info)
+        if not got:
+            return
+        want, ordn, L, gs = got
+        kt = g['TOPT_O' if top else 'BOTT_O']
+        s.poke(L['SPR'][ordn - 1] + 0x6C, b'\x01\x00')
+        s.poke(L['IGT'] + 42 + 61 * (ordn - 1) + 10, b'\x03')
+        s.send('dump:0.5')
+        exp = takers_expect(takers_state(s.result), takers_lineup(s.result, kt), gs, False)
+        L = takers_settle(s, g, top, exp)
+        check((L['ORD'] == exp if exp else True) and L['PI'] != want, f'sentoff: taker ordinal {L["ORD"]} file index '
+              f'{L["PI"]} (want ordinal {exp or "the game\'s own man"}, not the sent-off pick {want})', errs)
+        check(takers_kick(s, g) and tk('TK_ONE') == 0xFF, f'sentoff: after the kick {s.result}, TK_ONE '
+              f'{tk("TK_ONE"):#x} (want live play, 0xff)', errs)
+        require(takers_force(s, g, top, 520), f'sentoff: no second corner forced ({s.result})')
+        n = len(takers_lineup(s.result, kt)['ON'])
+        if takers_open(s, sy, top, 'cor', 'sentoff2', errs, info):
+            rows = [tk('TK_WSEL')] + [tk('TK_WSEL') for _ in range(12) if s.send('down:0.15 dump:0.3').outcome == 'dump']
+            refused = None                      # (the cursor is the game's bench list: it may stop on the sent-off man -
+            if ordn - 1 in rows:                #  fire there must not pick him, tk_wact: the window stays, no pick)
+                for _ in range(13):
+                    if tk('TK_WSEL') == ordn - 1 or s.send('up:0.15 dump:0.3').outcome != 'dump':
+                        break
+                s.send('fire:0.2 dump:0.4')
+                refused = tk('TK_WIN') == 1 and tk('TK_ONE') == 0xFF
+            s.send('esc:0.2 dump:0.4')
+            check(refused is not False and len(set(rows) - {0xFF} - {ordn - 1}) <= n - 1 and tk('TK_WIN') == 0,
+                  f'sentoff: second window cursor {rows} (the sent-off pick {ordn - 1}: fire refused {refused}; at most '
+                  f'{n - 1} outfielders), TK_WIN after ESC {tk("TK_WIN")}', errs)
+    return takers_match('takers_sentoff', body)
 
 
 @scenario

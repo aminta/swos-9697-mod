@@ -761,3 +761,56 @@ from the career menu between the play-off legs (the pre-match screen has no way 
 .CAR only from 'saved mid-season: <path>'; a session whose byte never held FAILs with 'no mid-season save' instead of
 copying a piece of the season message. world_s3_oldsave's red twin `W8485_MIDPOST_OFF=1` (the byte not watched after
 FINISCI) FAILs with that message. world_s3_oldsave PASS (runs-s3oldpath2, twin 669 s).
+## Takers (B) / (C): the CHI TIRA? windows (42-takers, 2026-11-16)
+**4.3 (27/11, MC-approved design): the window is the game's own bench line-up list** (g_subsState 4, its first row =
+the title TK_WTXT = takers.TW_TEXTS). What changed against the notes below: the game stands still as for the bench -
+`takers_open` checks gameStatePl unchanged (101 / 102) + g_inSubstitutesMenu 30 (currentGameTick keeps running, as in
+the original bench); TK_WSEL = the cursor's player index (ordinal - 1, 0FFh on the title row) and the list keeps the
+bench's row order (`takers_fire` walks down then up until TK_WSEL reads the player); the cursor never reaches the keeper
+(all kinds - MC 26/11: no keeper taker anywhere, the A2 page refuses him too: `takers_button`'s penalty cycle); (B) opens
+at attempt 2's award (gameStatePl 101 / 102), not in live play. `TAKERS_BUILD` = the release dir or its SWOS dir, built
+with HOSTTEST_SYMS=1 from the tree the harness runs in (source stamp).
+Eight scenarios written before the exe code (brief: internal/handoff/takers-scenarios.md). `TAKERS_BUILD` = a release
+dir built with HOSTTEST_SYMS=1; unset, or a label of `TK_ONE / TK_WIN / TK_WSEL / TK_PRNEXT` not in its syms.json
+(`takers` module): `SKIP: <label> not built`, never a FAIL. One run per language (`SWOSTEST_UI=it|en|fr|de`).
+- `takers_prpick_fk / _pen / _cor / _esc` (B): `practice_play(kind, 'att', esc_at=4)` with a step hook
+  (`PRACTICE_PROBE[1]`, every step of its loop) that opens the window once, between attempts 1 and 2 (PR_WORK NT 1,
+  no award pending): keeper row refused (free kicks, corners) / taken (penalties), 2 down + fire, or ESC. The taker
+  is read at each attempt's last gameStatePl 102 sample (settled, as practice_takers).
+- `takers_inmatch_one / _cpu / _off`, `takers_sentoff` (C): the friendly HAMBURG - WERDER BREMEN (`takers_match`).
+- `takers_inmatch_spp` (4.3, SWOSTEST_UI=en): the same friendly under SWOS++ 1.9.2.2 (`takers_match(spp=True)`: a copy
+  of the release SWOS dir, its ENGLISH.EXE + SWOS++ as ITALIAN.EXE, timer keys, the friendly through the menus as
+  gk_live): the takers are off there (SP_OK clear) - no window, the game's bench, the corner kicked, TK_NSW 0. GOG has no
+  run of its own: its exes' obj1 and obj4 are the CD exes' byte for byte (2 original obj2 bytes differ).
+- **The walk to the ball** (4.3, tk_ctl): the game sends the nearest free man to the ball (UpdatePlayerBeingPassedTo,
+  passToPlayerPtr) and hands him the control there (pass_success). A swapped taker T is made that man (passToPlayerPtr,
+  passingToPlayer 1, passingBall 1) and the control is parked on the keeper until T is on the ball (ballDistance 0):
+  samples during the walk read ordinal 1 (the prpick probe skips them), and a pick made while the camera is on the ball
+  (gameStatePl = gameState) can mean a walk of 10+ s from midfield (`takers_settle` waits 40 pauses). With no list the
+  game's own man is not always slot N in a match (`takers_expect(orig=False)` = None: any man but the pick).
+- **The walk's bound** (MC 27/11, `takers_walk_bound`): tk_ctl gives up (TK_GU 1: passToPlayerPtr / passingToPlayer /
+  passingBall cleared, the control no longer forced, the game's own nearest man takes the kick) when T is not on the
+  ball within TK_WKMAX tk_ctl passes (TK_WK; 1200 = ~34 s, ~3 x a walk from midfield) or T stops being a normal player
+  (playerState != 0); both reset in live play (tk_tick). The scenario pokes TK_WK near the bound and keeps T away
+  (teleported at every pause), and holds PL_DOWN on a second pick: both kicked, no hang. CPU teams (AUTOMATICO picks,
+  TK_W 1) go through the same walk; TK_W 0 never (tk_gate).
+- `takers_sentoff`'s second window: the cursor is the game's bench list and may stop on the sent-off man; fire there
+  must be refused (TK_WIN stays 1, TK_ONE 0FFh).
+What the harness does, so what the exe must honour:
+- **Bench key** = `bench1Called` (top, PgDn) / `bench2Called` (bottom, PgUp) poked on a pause (`takers_open`, as
+  `bench_open`), never a scancode: the window must start from those flags, read before BenchCheckControls clears them
+  in play. TK_WIN 1 within 30 frames; the game stands still while it is open (gameStatePl unchanged, never 100; g_inSubstitutesMenu 30); the window keeps polling the keys
+  (the feeder's waits count input calls: a loop that reads none times the run out).
+- **Rows**: row k = the k-th ordinal on the pitch (keeper = row 0; sent-off players not listed), TK_WSEL = the row
+  under the cursor; up / down move it, fire picks, ESC shuts the window without ending the match / the practice.
+  TK_PRNEXT / TK_ONE hold the FILE index (PlayerInfo.playerIndex). A penalty pick of the keeper needs ordinal 1 in
+  the hook (today (A) looks at 2..11).
+- **Forced set piece in a match** (`takers_force`): a CORNER, by pr_poke's pokes (ball past the goal line at x 150 /
+  520, lastTeamPlayed = the defending team) until the game awards it. No poke gives a free kick: the foul forcing is
+  pr_frame's code and needs PR_KIND, which would turn the window into (B)'s. A free-kick test switch in the exe would
+  let `takers_force` use it.
+- **Off**: TK_W poked to 0 through `takers_state()['W_AT']`. **Sent off**: the sprite's + 6Ch = 1 (the hook's own
+  test) and PlayerInfo cards = 3. **CPU side**: when both friendly teams are human the other one's playerNumber /
+  playerCoachNumber are poked to 0.
+- **Title** (optional until built): `takers.TW_TEXTS[lang]['fk' | 'pen' | 'cor' | 'match']` compared with the
+  zero-terminated text at label `TK_WTXT`; missing: a note, no FAIL.

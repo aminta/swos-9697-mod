@@ -67,6 +67,7 @@
 #define SM_LOAN_KEEP_BEST        16
 #define SM_LOAN_ROLE_KEEP        2
 #define SM_LOAN_CASH_K16         96
+#define SM_LOAN_TRAINED          3
 
 /* per role G D M A */
 #define SM_XI_INIT          {1, 4, 4, 2}

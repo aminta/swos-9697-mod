@@ -298,6 +298,7 @@ st_k6:
     popfd
     ret
 
+%if SHK                                 ; (SH / SHT: only TIRO DA FUORI's row uses them, out of the 4.3 row - MC 27/11: not in a release)
 ; ---- SH range (replaces `cmp D6, 28800`; the `ja` after it reads these flags)
 st_sh:
     push eax
@@ -334,7 +335,9 @@ st_shm:
     pop ebx
     pop eax
     ret
+%endif
 
+%if SHTK
 ; ---- SH facing tolerance (replaces `mov byte D1, 0Fh` after the share; the angle test reads D1): flags kept
 st_sht:
     pushfd
@@ -355,6 +358,7 @@ st_sht:
     pop eax
     popfd
     ret
+%endif
 
 ; ---- F3 the slide's angle gate, low side (replaces `cmp byte D0, 224`, A6 = the tackler's team; `jl` = slide)
 st_sla1:
@@ -519,6 +523,19 @@ def table(force):
     return t
 
 
+def linked(force):
+    """The rows this build carries (indexed by style id): NEUTRO + the row's styles 1..IN_ROW, and up to a forced style out of
+    the row (STYLE_FORCE=6 TIRO DA FUORI, test builds). MC 27/11: a style out of the row is compiled out of a release - its
+    TAB row and every knob only it uses (SH range / share, SHT facing: st_sh / st_shm / st_sht and their obj1 hooks)."""
+    return table(force)[:max(IN_ROW, force) + 1]
+
+
+def knobs(force):
+    """(SH linked, SHT linked): a knob is linked when a carried row uses it."""
+    rows = linked(force)
+    return any(r[6] or r[7] for r in rows), any(r[9] for r in rows)
+
+
 def _row():
     """The GAMEPLAY page's STILE AVVERSARI row is in this build (page 2: STYLE=1 with the RUOLI row)."""
     import gameplay
@@ -534,7 +551,9 @@ def _cnt():
 
 def asm_src(force):
     import difficulty
-    return (f'%define FORCE {force}\n%define TABW {", ".join(str(v) for r in table(force) for v in r + [0] * (16 - NCOL))}\n'
+    shk, shtk = knobs(force)
+    return (f'%define FORCE {force}\n%define TABW {", ".join(str(v) for r in linked(force) for v in r + [0] * (16 - NCOL))}\n'
+            f'%define SHK {int(shk)}\n%define SHTK {int(shtk)}\n'
             f'%define H2_ORIG {H2_ORIG}\n%define K6_ORIG {K6_ORIG}\n%define SH_ORIG {SH_ORIG}\n%define SHM_ORIG {SHM_ORIG}\n'
             f'%define SHT_ORIG {SHT_ORIG}\n%define K7M_ORIG {K7M_ORIG}\n%define K7R_ORIG {K7R_ORIG}\n'
             f'%define GMODE {int(bool(difficulty.GMODE))}\n%define SROW {int(_row())}\n%define BLK_HOLD {BLK_HOLD}\n'
@@ -594,12 +613,15 @@ def patch(p, lang):
     df._hook(p, sites['H2'], 8, 8, lab['st_h2'])
     for o in sites['K6']:
         df._hook(p, o, 9, 9, lab['st_k6'])
+    shk, shtk = knobs(force)
     assert p.get(1, sites['SH'] + 10, 2) == b'\x0f\x87' and p.get(1, sites['SHM'] + 8, 1) == b'\x75', 'styles: SH ja / jnz'
-    df._hook(p, sites['SH'], 10, 10, lab['st_sh'])
-    df._hook(p, sites['SHM'], 8, 8, lab['st_shm'])
+    if shk:
+        df._hook(p, sites['SH'], 10, 10, lab['st_sh'])
+        df._hook(p, sites['SHM'], 8, 8, lab['st_shm'])
     df._hook(p, sites['SL'], 6, 6, lab['st_sl'])
     assert p.get(1, sites['K7R'] + 7, 1) == b'\x72' and p.get(1, sites['K7M'] + 8, 1) == b'\x74', 'styles: K7 jb / jz'
-    df._hook(p, sites['SHT'], 7, 7, lab['st_sht'])
+    if shtk:
+        df._hook(p, sites['SHT'], 7, 7, lab['st_sht'])
     df._hook(p, sites['K7R'], 7, 7, lab['st_k7r'])
     df._hook(p, sites['K7M'], 8, 8, lab['st_k7m'])
     assert p.get(1, sites['SLA1'] + 7, 1) == b'\x7c' and p.get(1, sites['SLA2'] + 7, 1) == b'\x7e', 'styles: F3 jl / jle'
@@ -608,12 +630,16 @@ def patch(p, lang):
     LABELS.clear()
     LABELS.update(lab)
     SITES.clear()
-    SITES.update(H2=(1, sites['H2']), SH=(1, sites['SH']), SHM=(1, sites['SHM']), SL=(1, sites['SL']), SHT=(1, sites['SHT']),
-                 K7R=(1, sites['K7R']), K7M=(1, sites['K7M']), SLA1=(1, sites['SLA1']), SLA2=(1, sites['SLA2']),
+    SITES.update(H2=(1, sites['H2']), SL=(1, sites['SL']), K7R=(1, sites['K7R']), K7M=(1, sites['K7M']), SLA1=(1, sites['SLA1']), SLA2=(1, sites['SLA2']),
                  **{f'K6_{i}': (1, o) for i, o in enumerate(sites['K6'])})
+    if shk:
+        SITES.update(SH=(1, sites['SH']), SHM=(1, sites['SHM']))
+    if shtk:
+        SITES.update(SHT=(1, sites['SHT']))
+    knt = (f'SH {sites["SH"]:#x} + share' if shk else 'no SH') + (' + facing' if shtk else ', no SHT') + f' ({len(linked(force))} rows)'
     print(f'exe: CPU STYLES ({NAMES[force]}{", STYLE_FORCE" if force else ""}): obj4+{at:#x} '
           f'({len(code)} B, {left} B left of {swreg.STYLE_END - at:#x}); obj1 KICK -> st_kick, H2 {sites["H2"]:#x}, '
-          f'K6 x5, SH {sites["SH"]:#x} + share + facing, SL {sites["SL"]:#x}, K7 {sites["K7R"]:#x}, F3 {sites["SLA1"]:#x}; '
+          f'K6 x5, {knt}, SL {sites["SL"]:#x}, K7 {sites["K7R"]:#x}, F3 {sites["SLA1"]:#x}; '
           f'bu_opp -> st_bu; K5 -> st_dsl (F2)')
     return at + len(code)
 

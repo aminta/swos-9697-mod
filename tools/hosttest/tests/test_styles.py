@@ -452,7 +452,8 @@ def test_styles_row():
             m.call('gm_pg2', until=draw)
             seq.append(st()['s'])
             n += 1
-        if seq != [1, 2, 3, 4, 5, 6, 7, 7, 6, 7, 0]:
+        top = gp.STYLE_NV - 1                           # (right stops at the last value, left -1, fire +1 then wraps to NO)
+        if seq != [min(i, top) for i in range(1, 9)] + [top - 1, top, 0]:
             errs.append(f'{lang} keys: {seq}')
         # load / new career / PREDEFINITI
         for v in range(gp.STYLE_NV):
@@ -466,6 +467,14 @@ def test_styles_row():
                 n += 1
                 if s['s'] != v or s['gp'] != v or s['bits'] != v or m.rd(b + gp.GM_W_OFF, 5) != item:
                     errs.append(f'{lang} {path} v{v}: {s}')
+        for v in range(gp.STYLE_NV, 8):                 # (a value past the row - TIRO DA FUORI's 7 before 27/11 - loads NO)
+            m = tg._M(exe)
+            m.wr(b + gp.GM_S_OFF, struct.pack('<H', 3))
+            m.wr(b + gp.GM_W_OFF, bytes([0, 0, 0x81 | (v << 4), 0, 1]))
+            m.call('gm_load')
+            n += 1
+            if st()['s'] != 0:
+                errs.append(f'{lang} gm_load bits {v} (past the row): GM_S {st()["s"]}, want 0 (NO)')
         m = tg._M(exe)
         m.wr(b + gp.GM_S_OFF, struct.pack('<H', 5))
         m.call('gm_sync', ebp=b)
@@ -502,4 +511,4 @@ def test_styles_row():
                 if not ok or un.mem_read(act, 1)[0] != want:
                     errs.append(f'{lang} kick GM_S {v} GM {w}: ST_ACT {un.mem_read(act, 1)[0]}, want {want}')
     assert not errs, f'{len(errs)} errors in {n} cases: ' + '; '.join(errs[:12])
-    return True, f'{n} cases, {len(langs)} languages: STILE AVVERSARI start / 8 values x GAMEPLAY / keys / load / new / PREDEFINITI / kick-off'
+    return True, f'{n} cases, {len(langs)} languages: STILE AVVERSARI start / {gp.STYLE_NV} values x GAMEPLAY / keys / load (past the row = NO) / new / PREDEFINITI / kick-off'

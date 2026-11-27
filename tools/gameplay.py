@@ -77,11 +77,12 @@ OPENER_V = {'it': 'APRI', 'en': 'OPEN', 'fr': 'OUVRIR', 'de': 'OEFFNEN'}
 TITLE2 = OPENER                         # (page 2's title = the opener's label)
 # 4.3 CPU PLAYING STYLES (Davide 24/11: page 2's row, NO / PER CLUB / each style forced; styles.py): value 0 = NO (the default)
 STYLE_L = {'it': 'STILE AVVERSARI', 'en': 'OPPONENT STYLE', 'fr': 'STYLE ADVERSE', 'de': 'GEGNERSTIL'}
-STYLE_V = {'it': ('NO', 'PER CLUB', 'LANCIO LUNGO', 'PRESSING ALTO', 'CONTROPIEDE', 'FISICO', 'TIRO DA FUORI', 'COSTRUZIONE'),
-           'en': ('NO', 'BY CLUB', 'LONG BALL', 'HIGH PRESS', 'COUNTER', 'PHYSICAL', 'LONG SHOTS', 'POSSESSION'),
-           'fr': ('NON', 'PAR CLUB', 'JEU LONG', 'PRESSING HAUT', 'CONTRE', 'PHYSIQUE', 'TIRS DE LOIN', 'CONSTRUCTION'),
-           'de': ('NEIN', 'NACH VEREIN', 'LANGE BAELLE', 'PRESSING', 'KONTER', 'KOERPERBETONT', 'FERNSCHUESSE', 'SPIELAUFBAU')}
-STYLE_NV = 8                            # (the row's values: 0 NO, 1 PER CLUB, 2.. = styles.NAMES[1..6] forced)
+STYLE_V = {'it': ('NO', 'PER CLUB', 'LANCIO LUNGO', 'PRESSING ALTO', 'CONTROPIEDE', 'FISICO', 'COSTRUZIONE'),
+           'en': ('NO', 'BY CLUB', 'LONG BALL', 'HIGH PRESS', 'COUNTER', 'PHYSICAL', 'POSSESSION'),
+           'fr': ('NON', 'PAR CLUB', 'JEU LONG', 'PRESSING HAUT', 'CONTRE', 'PHYSIQUE', 'CONSTRUCTION'),
+           'de': ('NEIN', 'NACH VEREIN', 'LANGE BAELLE', 'PRESSING', 'KONTER', 'KOERPERBETONT', 'SPIELAUFBAU')}
+STYLE_NV = 7                            # (the row's values: 0 NO, 1 PER CLUB, 2.. = styles.NAMES[1..IN_ROW] forced; 4.3: TIRO DA
+                                        #  FUORI out of the row, Davide 27/11 - its id is the last one, kept for a later version)
 ROLES = {'it': 'RUOLI', 'en': 'ROLES', 'fr': 'APTITUDES PAR POSTE', 'de': 'SPIELERTYPEN'}      # (Marco's position traits; fr / de: Regia's audit 19/11)
 
 class _Env:
@@ -139,6 +140,8 @@ assert len({r[0] for r in ROWS}) == len(ROWS)
 assert all(set(r[2]) == set(r[3]) == {'it', 'en', 'fr', 'de'} for r in ROWS), 'gameplay: a row misses a language'
 assert all(len(VALUES[k]) == 2 and VALUES[k][GM_PERSONALIZZATO] and VALUES[k][GM_ORIGINALE] for k in LABEL)
 assert all(len(v) == STYLE_NV for v in STYLE_V.values())
+import styles as _styles                # noqa: E402 (the row offers styles 1..IN_ROW)
+assert STYLE_NV == 2 + _styles.IN_ROW, 'gameplay: STILE AVVERSARI values = NO, PER CLUB + styles 1..IN_ROW'
 
 
 def on():
@@ -203,7 +206,7 @@ def oppstyle():
 
 
 def gm_style():
-    """(obj, offset) of GM_S, the row's word: 0 NO, 1 PER CLUB, 2..7 a style forced (the reader gates ORIGINALE itself)."""
+    """(obj, offset) of GM_S, the row's word: 0 NO, 1 PER CLUB, 2..STYLE_NV - 1 a style forced (the reader gates ORIGINALE itself)."""
     import swreg
     assert oppstyle(), 'gameplay: GM_S needs the STILE AVVERSARI row (STYLE=1)'
     return 4, swreg.GAMEPLAY_AT + GM_S_OFF
@@ -318,7 +321,7 @@ GP_GKSK: db 0                           ; +25h  THE keeper-skills switch: 1 = BY
 GM_H: dw HD_START                       ; +26h  HEADERS (4.3, page 2), the row's word: 0 NORMAL (default) / 1 DOUBLE TAP (GM_U[1] bit 7)
 GP_HDTAP: db HD_START                   ; +28h  THE tap-tap switch: 1 = DOUBLE TAP and PERSONALIZZATO, else 0 (gm_rs keeps it)
 %if STY
-GM_S: dw 0                              ; +29h  STILE AVVERSARI (4.3, page 2), the row's word 0..7 (0 NO; GM_U[0] bits 4..6;
+GM_S: dw 0                              ; +29h  STILE AVVERSARI (4.3, page 2), the row's word 0..STYLE_NV-1 (0 NO; GM_U[0] bits 4..6;
                                         ;       styles' st_kick reads it, its GM_CHK gate = ORIGINALE)
 %endif
 
@@ -388,6 +391,10 @@ gm_ru:                                  ; ebp = the band: the item's RUOLI bit -
     movzx eax, byte [ebp + GMO_U]       ; STILE AVVERSARI: the item's byte 2 bits 4..6 (absolute: 0 = NO)
     shr eax, 4
     and eax, 7
+    cmp eax, STY_NV - 1                 ; (a value past the row - a style taken out of it, TIRO DA FUORI 27/11 - loads NO)
+    jbe .sv
+    xor eax, eax
+.sv:
     mov [ebp + GMO_S], ax
 %endif
 gm_rs:                                  ; ebp = the band: GM_R -> the item's bit (set = SI; and the session copy's);
@@ -736,7 +743,7 @@ def _src(lang, n1, ft, h0, stride, n2=0, ft2=(), h02=0, stride2=0, o3=None):
     p2 = int(n2 > 0)
     d = dict(GM_H0=h0, GM_VSTRIDE=stride, GMO_W=GM_W_OFF, GMO_U=GM_U_OFF, GMO_SH=GM_SH_OFF, GMO_3=GM3_OFF, ROLES=int(roles()),
              RU_DEF=RUOLI_DEFAULT, RU_START=RUOLI_START, GMO_R=GM_R_OFF, GMO_GP=GP_RUOLI_OFF, KEEP=int(keepers()), GMO_K=GM_K_OFF,
-             GMO_GK=GP_GKSK_OFF, HEAD=int(headers()), HD_START=HD_START, GMO_H=GM_H_OFF, GMO_HD=GP_HDTAP_OFF, STY=int(oppstyle()), GMO_S=GM_S_OFF, GM_NFT=len(ft), GM_N1=n1,
+             GMO_GK=GP_GKSK_OFF, HEAD=int(headers()), HD_START=HD_START, GMO_H=GM_H_OFF, GMO_HD=GP_HDTAP_OFF, STY=int(oppstyle()), STY_NV=STYLE_NV, GMO_S=GM_S_OFF, GM_NFT=len(ft), GM_N1=n1,
              GM_V0=n1 + p2 + 1, P2=p2, GM_N2=n2, GM_V02=n2 + 1, GM_NFT2=len(ft2), GM_H02=h02, GM_VSTRIDE2=stride2)
     src = ''.join(f'%define {k} {v}\n' for k, v in d.items()) + ASM
     src += f'S_GLBL: db {db(LABEL[lang])}\nS_GV0: db {db(VALUES[lang][0])}\nS_GV1: db {db(VALUES[lang][1])}\n'

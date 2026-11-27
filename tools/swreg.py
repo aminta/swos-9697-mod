@@ -299,6 +299,8 @@ HDTT_AT = 0x33A00                       # 4.3 header tap-tap (Motore, hdtap.py; 
 HDTT_END = 0x33E00
 GPX_AT = 0x33E00                        # 4.3 GAMEPLAY extension (Motore 43-gpx: the GAMEPLAY page 2 data + MODOPT reader / writer, MC 26/11):
 GPX_END = 0x34300                       # 0x500, the END of the 4.3 chain; >= 256 B left at link. SPARE43 = GPX_END..SWST_AT (0xD00; Difficolta's PRESS2 0x800 takes its start at its merge)
+BENCHX_AT = 0x34B00                     # 4.3 bench code out of obj3 (Panchina: bx_* of 43-frbench-fix + 43-subinfo; MC 27/11 obj3 collision: IT obj3 at the 256 floor
+BENCHX_END = 0x35000                    # after 52c7848): 0x500, the top of SPARE43 (PRESS2 keeps 0x34300..0x34B00); RELEASE class; >= 256 B left at link
 SWST_AT = 0x35000                       # 5.0 E0 STATE port (swestate.c + its adapter, E1's registry reader swnt.c; MC 19/11; A1 22/11:
 SWST_END = 0x36400                      # keeps 0x1400, after the 4.3 bands; MC 23/11 STYLE: its end no longer page-aligned - linkers use the ceiling form)
 NTPORT_AT = 0x36400                     # 5.0 N4 the dual job's port side (ntport.c + the NT adapter, Motore; MC 22/11), floor 256
@@ -307,8 +309,9 @@ E2_AT = 0x37400                         # 5.0 E2 engine (swunl + swnts + swko + 
 E2_END = 0x3D400
 assert (GKSK_END, KC50_END - KC50_AT, KC50_END, DBED_END - DBED_AT, DBED_END, STYLE_END - STYLE_AT, STYLE_END,
         DBSC_END - DBSC_AT, DBSC_END, HDTT_END - HDTT_AT, HDTT_END, GPX_END - GPX_AT, SWST_AT) == \
-       (KC50_AT, 0x700, DBED_AT, 0xD00, STYLE_AT, 0x1000, DBSC_AT, 0x1E00, HDTT_AT, 0x400, GPX_AT, 0x500, 0x35000) and GPX_END <= SWST_AT, \
-    'swreg (MC 23/11, 24/11, 27/11 43-mktx): GKSK | KC50 0x700 | DBED 0xD00 | STYLE 0x1000 | DBSC 0x1E00 | HDTT 0x400 | GPX 0x500 back to back, SPARE43 to the 5.0 block at 0x35000'
+       (KC50_AT, 0x700, DBED_AT, 0xD00, STYLE_AT, 0x1000, DBSC_AT, 0x1E00, HDTT_AT, 0x400, GPX_AT, 0x500, 0x35000) and GPX_END <= SWST_AT \
+       and (BENCHX_AT, BENCHX_END) == (GPX_END + 0x800, SWST_AT), \
+    'swreg (MC 23/11, 24/11, 27/11 43-mktx): GKSK | KC50 0x700 | DBED 0xD00 | STYLE 0x1000 | DBSC 0x1E00 | HDTT 0x400 | GPX 0x500 back to back, SPARE43 (PRESS2 0x800) + BENCHX 0x500 to the 5.0 block at 0x35000'
 # New release bands (official lines): DRP8D (42-drp8d clamp, 451 B), TAKERS (Difficolta's set-piece takers), GAMEPLAY
 # (reserve: the GAMEPLAY page, gameplay-menu-design.md).
 # 4.2 release tail after FRCH (MC 17/11, option X: the release bands BEFORE the 4.3 reservations, so a release obj4 never
@@ -376,7 +379,7 @@ assert TEST_REGION == SP_METER_AT < SP_METER_END == DIFF_TC_AT < DIFF_TC_END <= 
 # every NAME_AT / NAME_END pair is an obj4 band of one class: 'release' (linked in a release exe, or a release reserve),
 # '4.3' (a reservation, unlinked in 4.2) or 'test' (test-only builds). Release bands end before any 4.3 band starts, 4.3
 # bands before the test region: a release obj4 never carries a reservation's all-zero page (obj4check (a)).
-BAND_CLASS_43 = ('MKTHOOK', 'MKTLOAD', 'MKTAGE', 'STARS', 'COS4', 'GKSK', 'KC50', 'DBED', 'STYLE', 'DBSC', 'HDTT', 'GPX')   # (COS4: linked in every 4.3 build - 43-cos2 - but after the 4.2 tail; GKSK: GKSK=1)
+BAND_CLASS_43 = ('MKTHOOK', 'MKTLOAD', 'MKTAGE', 'STARS', 'COS4', 'GKSK', 'KC50', 'DBED', 'STYLE', 'DBSC', 'HDTT', 'GPX', 'BENCHX')   # (COS4: linked in every 4.3 build - 43-cos2 - but after the 4.2 tail; GKSK: GKSK=1)
 BAND_CLASS_TEST = ('CDKN', 'SP_METER', 'DIFF_TC', 'DRP8D_TC', 'PRESS2_TC')
 BAND_CLASS_50 = ('SWST', 'NTPORT', 'E2')   # 5.0 (MC 19/11): never linked in 4.2 / 4.3; after the 4.3 bands, before the test region
 def bands():

@@ -5139,6 +5139,30 @@ def world8485():
                 else ['']                              # (W8485_FROM: its one season, the loaded one)
             midthen = os.environ.get('W8485_MIDTEXT', '').split(':')[2:3] if len(midt) > 1 else []
 
+            def midtick():                             # W8485_MIDSAVE's byte held once more; True once it held long enough
+                if not mid[0] or (s.result.read(s.result.lin((int(mid[0][1]), int(mid[0][3:], 16))), 1) if mid[0][:3] in
+                                  ('o1/', 'o3/', 'o4/') else s.result.obj2(int(mid[0], 16), 1))[0] != int(mid[1], 0):   # (o4/: an
+                    return False                       # obj4 byte, as W8485_HEX - fpmlgate's FP_ML)
+                midc[0] += 1
+                return midc[0] >= int(mid[2])
+
+            def midsave():                             # W8485_MIDSAVE: ESCI -> SALVA CARRIERA -> W84A, mid-season
+                for _ in range(5):                     # (ESCI up to the career's exit menu: a results screen, a
+                    scr = s.screen()                   # chairman's note first)
+                    press(s, scr, 'CONTINUA' if scr.find('CONTINUA', exact=True) is not None else 'ESCI', wait=3)
+                    if s.screen().find('SALVA CARRIERA', exact=True) is not None:
+                        break
+                if press(s, s.screen(), 'SALVA CARRIERA') is None:
+                    return False, f'mid-season save: no SALVA CARRIERA on {s.screen()}'
+                if os.environ.get('W8485_ENDROP'):     # 4.2 A1 (world_en_drop): ROOMV = the records + the main block
+                    rv, ns, blk = (int(x, 0) for x in os.environ['W8485_ENDROP'].split(':'))   # only - the engine
+                    n = struct.unpack('<H', s.result.obj2(ns, 2))[0]                          # block no longer fits,
+                    s.poke(s.result.base1 + rv, struct.pack('<I', n * 684 + blk))             # as with 160 cached
+                    s.log.append(f'ENDROP numsel {n} ROOMV {n * 684 + blk}')
+                s.send(name_entry('W84A') + ' dump:3')
+                path = os.path.join(s.run, 'SWOS', 'W84A.CAR')
+                return os.path.exists(path), f'saved mid-season: {path}'
+
             def stop(scr):                             # the player's European cup: no same-country tie in rounds 1-2
                 if os.environ.get('W8485_FILLWATCH') and not getattr(stop, 'fill_bad', False):   # (debug: the first
                     title = scr.entries[0][1] if scr.entries else ''                    # step whose screen left the
@@ -5195,11 +5219,8 @@ def world8485():
                         s.poke(s.result.base2 + int(po, 16), bytes.fromhex(pv))
                         poked.add(('if', k))
                         s.log.append(f'POKEIF {po} {pv}')
-                if mid[0] and (s.result.read(s.result.lin((int(mid[0][1]), int(mid[0][3:], 16))), 1) if mid[0][:3] in ('o1/', 'o3/', 'o4/')   # (o4/: an obj4
-                               else s.result.obj2(int(mid[0], 16), 1))[0] == int(mid[1], 0):   # byte, as W8485_HEX - fpmlgate's FP_ML)
-                    midc[0] += 1
-                    if midc[0] >= int(mid[2]):
-                        return True
+                if midtick():
+                    return True
                 if midt[0] and '- RISULTATO -' in scr.texts() and any(midt[0] in x for x in scr.texts()) and \
                         tuple(scr.texts()) != midt[2]:         # W8485_MIDTEXT 'text:n': save after the n-th
                     midt[2] = tuple(scr.texts())                # match screen showing that text
@@ -5241,22 +5262,8 @@ def world8485():
             r2only = os.environ.get('W8485_R2') == '1'         # stop once the player's round 2 is checked
             peek = [int(os.environ['W8485_PEEK'], 0), 0] if os.environ.get('W8485_PEEK') else None
             ok, msg = advance(s, stop, 900)
-            if mid[0] and midc[0] >= int(mid[2]):          # W8485_MIDSAVE: ESCI -> SALVA CARRIERA -> W84A, mid-season
-                for _ in range(5):                     # (ESCI up to the career's exit menu: a results screen, a
-                    scr = s.screen()                   # chairman's note first)
-                    press(s, scr, 'CONTINUA' if scr.find('CONTINUA', exact=True) is not None else 'ESCI', wait=3)
-                    if s.screen().find('SALVA CARRIERA', exact=True) is not None:
-                        break
-                if press(s, s.screen(), 'SALVA CARRIERA') is None:
-                    return False, f'mid-season save: no SALVA CARRIERA on {s.screen()}'
-                if os.environ.get('W8485_ENDROP'):     # 4.2 A1 (world_en_drop): ROOMV = the records + the main block
-                    rv, ns, blk = (int(x, 0) for x in os.environ['W8485_ENDROP'].split(':'))   # only - the engine
-                    n = struct.unpack('<H', s.result.obj2(ns, 2))[0]                          # block no longer fits,
-                    s.poke(s.result.base1 + rv, struct.pack('<I', n * 684 + blk))             # as with 160 cached
-                    s.log.append(f'ENDROP numsel {n} ROOMV {n * 684 + blk}')
-                s.send(name_entry('W84A') + ' dump:3')
-                path = os.path.join(s.run, 'SWOS', 'W84A.CAR')
-                return os.path.exists(path), f'saved mid-season: {path}'
+            if mid[0] and midc[0] >= int(mid[2]):
+                return midsave()
             if r2only:
                 return (season, 1) in seen and not errs, f"season {season}: {msg}; {'; '.join(errs) or 'ok'}"
 
@@ -5272,8 +5279,15 @@ def world8485():
                     texts = s.screen().texts()                                         # flag on its entries)
                     if not ('MOD. TATTICA' in texts and 'AVVERSARI' in texts):         # plays them first
                         break
-                    ok, m2 = advance(s, lambda scr: (hexlog(), season_over(scr) and 'MOD. TATTICA' not in scr.texts())[1], 200)   # (W8485_HEX: logged here too - 4.0.6 nzgf_defer)
+                    ok, m2 = advance(s, lambda scr: (hexlog(), (mid[0] and not os.environ.get('W8485_MIDPOST_OFF') and (midtick() or midc[0] >= int(mid[2])) and 'TRASFERIMENTI' in scr.texts()) or
+                                                     (season_over(scr) and 'MOD. TATTICA' not in scr.texts()))[1], 200)   # (W8485_HEX: logged here too - 4.0.6 nzgf_defer)
                     msg += f', after FINISCI STAGIONE: {m2}'
+                    if mid[0] and midc[0] >= int(mid[2]) and not os.environ.get('W8485_MIDPOST_OFF') and \
+                            'TRASFERIMENTI' in s.screen().texts():   # (4.3: the club's play-off is played inside FINISH
+                        return midsave()               # SEASON - S3 glue / ko_playoffs - so W8485_MIDSAVE's byte is watched
+                                                       # here too, the save made from the career menu between its legs (the
+                                                       # pre-match screen has no way out); W8485_MIDPOST_OFF: not, the red
+                                                       # twin of world_s3_oldsave)
                     if not ok:
                         return False, f"season {season}: {msg}"
                 sc = s.screen()                        # (no note pressed here: a season-end note is the [job] path's)
@@ -24234,7 +24248,18 @@ def world_s3_b_out():
     return world_s3_b('16')
 
 
+def w84_midsave_path(msg):
+    """The .CAR of a world8485 W8485_MIDSAVE session ('saved mid-season: <path>'), else None: a session whose byte never
+    held runs to its season end and says so ('season 1: ...') - never take a piece of that message for a path (43-int
+    27/11: the Serie B play-off moved inside FINISH SEASON and world_s3_oldsave copied 'N steps, ...' as a file)."""
+    m = re.search(r'saved mid-season: (\S+\.CAR)$', msg)
+    return m.group(1) if m else None
+
+
 @scenario
+@probe.red_twin(env={'W8485_MIDPOST_OFF': '1'}, why="fixture: world8485 watches W8485_MIDSAVE's byte only before FINISH "
+                "SEASON (the 43-int 598df83 harness: the Serie B play-off is played inside it, the save never made and a "
+                "piece of the season message taken as the .CAR's path)", expect=r'first session: no mid-season save')
 def world_s3_oldsave():
     """4.2 S3 glue, MC's old-save gate: a career saved INSIDE the Serie B play-off on an exe where dplay plays Serie B (the
     42-int behaviour: world5tm-h2, DPLAY_FORCE=5, MODENA 5th; the save once dplay's state says kind 1 for two dumps) and
@@ -24269,7 +24294,9 @@ def world_s3_oldsave():
         ok, msg = world8485()
         if not ok:
             return False, f'first session (42-int behaviour): {msg}'
-        path = msg.split(': ', 1)[1]
+        path = w84_midsave_path(msg)
+        if not path:
+            return False, f'first session: no mid-season save (the W8485_MIDSAVE byte never held): {msg}'
         for k in ('W8485_MIDSAVE', 'W8485_ONE'):
             os.environ.pop(k, None)
         os.environ.update(base, W8485_BUILD=new_exe, W8485_FROM=path, W2627REL_DATA=s3b,
@@ -24383,7 +24410,9 @@ def world_s3_oldsave_c():
         ok, msg = world8485()
         if not ok:
             return False, f'first session (42-int behaviour): {msg}'
-        path = msg.split(': ', 1)[1]
+        path = w84_midsave_path(msg)
+        if not path:
+            return False, f'first session: no mid-season save (the W8485_MIDSAVE byte never held): {msg}'
         for k in ('W8485_MIDSAVE', 'W8485_ONE'):
             os.environ.pop(k, None)
         os.environ.update(base, W8485_BUILD=new_exe, W8485_FROM=path, W2627REL_DATA=s3c, W8485_FILL=fill(new_exe),

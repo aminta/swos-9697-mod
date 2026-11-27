@@ -739,3 +739,10 @@ languages). Never give these a release dir (forced scenarios self-build); TPE_BU
 TPE_RECHECK=1 reads a kept run dir again without a game run (scenario development only; any edit of the tree changes
 the build key, so a recheck needs TPE_BUILD).
 
+
+world8485 W8485_MIDSAVE inside FINISH SEASON (43-int 27/11): the career club's Serie B play-off is now played inside FINISH
+SEASON (S3 glue / ko_playoffs), so the mid-season save byte is watched in the post-FINISCI advance too, and the save is made
+from the career menu between the play-off legs (the pre-match screen has no way out). `w84_midsave_path(msg)` takes the
+.CAR only from 'saved mid-season: <path>'; a session whose byte never held FAILs with 'no mid-season save' instead of
+copying a piece of the season message. world_s3_oldsave's red twin `W8485_MIDPOST_OFF=1` (the byte not watched after
+FINISCI) FAILs with that message. world_s3_oldsave PASS (runs-s3oldpath2, twin 669 s).

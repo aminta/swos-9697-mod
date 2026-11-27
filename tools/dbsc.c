@@ -106,7 +106,11 @@ int32_t dbs_reset(void)
 
 /* step 4 - OK in DB mode (section 4, 13, 15): the page (editTeamsTeam) against the pristine record (the team file read
    again with the overlay bypassed): the team's entries in DBO_BUF are rebuilt from the diff - per slot, bit 0 the name
-   (+3..+24), bit 1 skills + price (+28..+32), bit 2 the position (+26 bits 5..7, outfield <-> outfield only); guard = the
+   (+3..+24), bit 1 skills + price (+28..+32), bit 2 the position (+26 bits 5..7, outfield <-> outfield only), format 4
+   (M2, the twin of dbedit.diff): bit 3 the look (+42 = face +26 bits 3-4 | look +25 bits 0-2 << 2), bit 4 the shirt
+   number (+43 = +2); then the team entries, sorted after the players: 0xFD the coach (+36..+58), 0xFE the team (bit 0
+   the name +5..+21, bit 1 PIN = +23 bit 7), guard = FNV-1a of the pristine name +5..+21, texts up to their first NUL
+   (so an imported team's 0xFD / 0xFE and look / number bits survive an OK with no change); guard = the
    pristine player's (nationality + 22-B name); pid = PIDMAP.W5's for a World 2026-27 record (format 3, dbs_pids; the
    header's lineage / pver = that PIDMAP's), else 0xFFFFFFFF. A team with no change
    (RESET TEAM) keeps no entry. -> the team's entries, or -11 (DBO_E_CAP: over 2048, DBO_BUF unchanged), -8 (a world the
@@ -115,7 +119,7 @@ int32_t dbs_okdiff(const uint8_t *page, const uint8_t *raw)
 {
     uint32_t w = dbo_world(), n = DBO_N, a, b, m = 0, k, j, nn, len, h;
     uint32_t key = w << 16 | (uint32_t)raw[0] << 8 | raw[1];
-    uint8_t mask[16], lv[6];
+    uint8_t mask[18], lv[6];
     uint32_t pids[16], havepid = 0;
     if (w == 0xFF)
         return -8;
@@ -132,15 +136,29 @@ int32_t dbs_okdiff(const uint8_t *page, const uint8_t *raw)
         if (((uint32_t)e[0] << 16 | (uint32_t)e[1] << 8 | e[2]) != key)
             break;
     }
-    for (k = 0; k < 16; k++) {
-        const uint8_t *p = page + 76 + 38 * k, *r = raw + 76 + 38 * k;
-        uint32_t f = 0, pp = p[26] >> 5, rp = r[26] >> 5;
-        for (j = 3; j < 25; j++)
-            f |= p[j] != r[j];
-        for (j = 28; j < 33; j++)
-            f |= (p[j] != r[j]) << 1;
-        if (pp != rp && pp && rp)
-            f |= 4;
+    for (k = 0; k < 18; k++) {
+        uint32_t f = 0;
+        if (k == 16) {                      /* format 4: the coach (+36..+58), the team (name +5..+21, PIN +23 bit 7) */
+            for (j = 36; j < 59; j++)
+                f |= page[j] != raw[j];
+        } else if (k == 17) {
+            for (j = 5; j < 22; j++)
+                f |= page[j] != raw[j];
+            f |= ((page[23] ^ raw[23]) & 0x80) >> 6;
+        } else {
+            const uint8_t *p = page + 76 + 38 * k, *r = raw + 76 + 38 * k;
+            uint32_t pp = p[26] >> 5, rp = r[26] >> 5;
+            for (j = 3; j < 25; j++)
+                f |= p[j] != r[j];
+            for (j = 28; j < 33; j++)
+                f |= (p[j] != r[j]) << 1;
+            if (pp != rp && pp && rp)
+                f |= 4;
+            if (((p[26] ^ r[26]) & 0x18) || ((p[25] ^ r[25]) & 7))
+                f |= 8;                     /* the look: +26 bits 3-4 (face), +25 bits 0-2 (never Mercato's age bits) */
+            if (p[2] != r[2])
+                f |= 16;                    /* the shirt number */
+        }
         mask[k] = (uint8_t)f;
         m += f != 0;
     }
@@ -163,38 +181,54 @@ int32_t dbs_okdiff(const uint8_t *page, const uint8_t *raw)
             for (j = cnt; j--;)
                 dst[j] = src[j];
     }
-    for (k = 0, j = a; k < 16; k++) {
+    for (k = 0, j = a; k < 18; k++) {
         uint8_t *e, *pg;
         uint32_t g, i;
         if (!mask[k])
             continue;
         e = DBO_BUF + E_HDR + j++ * E_SZ;
-        pg = (uint8_t *)page + 76 + 38 * k;
-        g = dbo_guard(raw + 76 + 38 * k);
         for (i = 0; i < E_SZ; i++)
             e[i] = 0;
         e[0] = (uint8_t)w;
         e[1] = raw[0];
         e[2] = raw[1];
-        e[3] = (uint8_t)k;
-        i = havepid ? pids[k] : 0xFFFFFFFFu;
-        e[4] = (uint8_t)i;
-        e[5] = (uint8_t)(i >> 8);
-        e[6] = (uint8_t)(i >> 16);
-        e[7] = (uint8_t)(i >> 24);
+        e[12] = mask[k];
+        if (k >= 16) {                      /* team entries: club id 0 (reserved), guard = the ORIGINAL team name */
+            const uint8_t *t = k == 16 ? page + 36 : page + 5;
+            uint32_t tn = k == 16 ? 22 : 16;
+            e[3] = (uint8_t)(0xEDu + k);    /* (0xFD / 0xFE) */
+            g = dbo_fnv(raw + 5, 17, 0x811C9DC5u);
+            if (mask[k] & 1)                /* the text up to its first NUL (at most 22 / 16 characters), NULs after */
+                for (i = 0; i < tn && t[i]; i++)
+                    e[13 + i] = t[i];
+            if (k == 17 && (mask[k] & 2))
+                e[30] = page[23] >> 7;
+        } else {
+            pg = (uint8_t *)page + 76 + 38 * k;
+            e[3] = (uint8_t)k;
+            g = dbo_guard(raw + 76 + 38 * k);
+            i = havepid ? pids[k] : 0xFFFFFFFFu;
+            e[4] = (uint8_t)i;
+            e[5] = (uint8_t)(i >> 8);
+            e[6] = (uint8_t)(i >> 16);
+            e[7] = (uint8_t)(i >> 24);
+            if (mask[k] & 1)
+                for (i = 0; i < 22; i++)
+                    e[13 + i] = pg[3 + i];
+            if (mask[k] & 2)
+                for (i = 0; i < 5; i++)
+                    e[36 + i] = pg[28 + i];
+            if (mask[k] & 4)
+                e[41] = pg[26] >> 5;
+            if (mask[k] & 8)
+                e[42] = (uint8_t)((pg[26] >> 3 & 3) | (pg[25] & 7) << 2);
+            if (mask[k] & 16)
+                e[43] = pg[2];
+        }
         e[8] = (uint8_t)g;
         e[9] = (uint8_t)(g >> 8);
         e[10] = (uint8_t)(g >> 16);
         e[11] = (uint8_t)(g >> 24);
-        e[12] = mask[k];
-        if (mask[k] & 1)
-            for (i = 0; i < 22; i++)
-                e[13 + i] = pg[3 + i];
-        if (mask[k] & 2)
-            for (i = 0; i < 5; i++)
-                e[36 + i] = pg[28 + i];
-        if (mask[k] & 4)
-            e[41] = pg[26] >> 5;
     }
     h = dbo_fnv(DBO_BUF + E_HDR, len - E_HDR, 0x811C9DC5u);   /* (n = DBO_N: a missing / refused file = no entries) */
     if (nn != n || (n && h != (DBO_BUF[12] | (uint32_t)DBO_BUF[13] << 8 | (uint32_t)DBO_BUF[14] << 16 |

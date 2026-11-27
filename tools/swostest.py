@@ -1660,6 +1660,15 @@ class Session:
         if self.result:
             self.result.chunks = []
         got = self.box.dump(lin, len(data))
+        for t in range(3):                       # (Shaved 26/11, dbsc_ok in a -j2 batch: the read-back came out of step with
+            if got == data:                      #  the debugger's echo - a long stale dump for a 2-B poke. Drain, read again;
+                break                            #  the 2nd time also type the SMs again: same bytes, idempotent. Still wrong
+            self.box.pump(0.3)                   #  after that = a real failure)
+            if t == 1:
+                for k in range(0, len(data), 16):
+                    os.write(self.box.fd, f"SM 168:{lin + k:X} {hexb(data[k:k + 16])}\r".encode())
+                    self.box.pump(0.05)
+            got = self.box.dump(lin, len(data))
         assert got == data, f'poke at {lin:#x}: wrote {data.hex()}, read {got.hex()}'
 
     def send(self, keys):
@@ -8087,7 +8096,7 @@ def dbsc_edit():
 
 
 @scenario
-def dbsc_ok():
+def dbsc_ok(only4=False):
     """4.3 DB editor SCREEN step 4 (dbsc.c dbs_okdiff, dbsc.py dbs_ok; DBSC_BUILD = a DBSC=1 STARS=1 HOSTTEST_SYMS release
     dir): LAZIO with dbedit_fixture's good overlay (slot 2 name, slot 5 skills, slot 7 a guard miss); FIRE once on row 4's
     face (the next role), OK: (1) DBO_BUF in memory = format 4, n 3, length + FNV right, LAZIO's entries = the page's diff
@@ -8205,6 +8214,95 @@ def dbsc_ok():
         errs.append(f'the editor not reached ({s.screen()})')
         return False
 
+    # (8) M2 (MC 26/11, the M1 + M2 merge twin): an imported format 4 DBEDIT.EDT on LAZIO - slot 2 a name, slot 3 the
+    # shirt number, slot 4 the look (face + look bits), the coach, the team name + PIN - opened in DB mode, OK with no
+    # change: DBO_BUF byte-identical to the file (0xFD / 0xFE and the look / number bits kept), dbs_okdiff -> its 5
+    # entries, dbs_chg 0; leaving: no SAVE prompt, DBEDIT.EDT unchanged. Red: 1039502 alone (M1, okdiff format 3) drops them.
+    pg4 = bytearray(rec)
+    q = lambda k: 76 + 38 * k                            # noqa: E731
+    pg4[q(2) + 3:q(2) + 25] = b'DBX QUATTRO'.ljust(22, b'\0')
+    pg4[q(3) + 2] = (rec[q(3) + 2] + 40) % 100 or 1
+    pg4[q(4) + 25] = (rec[q(4) + 25] & 0xF8) | ((rec[q(4) + 25] & 7) ^ 5)
+    pg4[q(4) + 26] ^= 0x18
+    pg4[36:59] = b'DBX ALLENATORE'.ljust(23, b'\0')
+    pg4[5:22] = b'LAZIO DBX'.ljust(17, b'\0')
+    pg4[23] ^= 0x80
+    es4 = D.diff(rec, bytes(pg4), 0, rec[0], rec[1])
+    f4 = D.pack(es4)
+    assert [e['slot'] for e in es4] == [2, 3, 4, D.S_COACH, D.S_TEAM] and D.read(f4) == (D.OK, D.read(f4)[1]), es4
+    t4 = open(os.path.join(b, 'DATA', 'TEAM.020'), 'rb').read()
+    a4, miss4 = D.apply(t4, 0, es4)
+    assert miss4 == 0 and rec in t4 and bytes(pg4) in a4, 'fixture: apply(pristine) != the page'
+    ff4 = os.path.join(WORK, 'saves', 'DBSC_fmt4.EDT')
+    open(ff4, 'wb').write(f4)
+
+    def open_lazio4(s):                                  # (the picker shows the overlay's name)
+        press(s, s.screen(), lab, 2, exact=False)
+        for _ in range(4):
+            if 'DATABASE' in s.screen().texts():
+                break
+            s.send('dump:1')
+        press(s, s.screen(), 'DATABASE', 3)
+        for x in ('SQUADRE CLUB', 'EUROPA', 'ITALIA', 'SERIE A'):
+            if press(s, s.screen(), x, 3) is None:
+                errs.append(f'(8) {x} not reached ({s.screen()})')
+                return False
+        nm = next((x for x in ('LAZIO DBX', 'LAZIO') if s.screen().find(x) is not None), None)
+        notes.append(f'(8) picker name {nm!r}')
+        if nm is None or press(s, s.screen(), nm, 3) is None:
+            errs.append(f'(8) LAZIO not in the picker ({s.screen()})')
+            return False
+        for _ in range(4):
+            if et_editor(s):
+                s.send('dump:2')
+                return True
+            s.send('dump:1')
+        errs.append(f'(8) the editor not reached ({s.screen()})')
+        return False
+
+    with Session('dbsc_ok4' if only4 else 'dbsc_ok_fmt4', b, {'DBEDIT.EDT': ff4}, 'dump:3', 600) as s:
+        s.wait()
+        g = s.result.game
+        set_world(s, 1)
+        if open_lazio4(s):
+            pg = bytes(et_team(s)[0])
+            check(pg[:2] == pg4[:2] and pg[4:] == bytes(pg4)[4:], f'(8) the page != the imported LAZIO (bytes '
+                  f'{[i for i in range(684) if i not in (2, 3) and pg[i] != pg4[i]][:12]}; +2..+3 = the game\'s own)', errs)
+            s.shot('fmt4_page')
+            sc = json.load(open(js)).get('dbsc', {})
+            r_ = s.result
+            s.poke(r_.lin(tuple(sc['dbs_okrc'])), struct.pack('<i', 0x7777))
+            page = ok_fire(s)
+            if page is not None:
+                n, buf = ovl(s)
+                r_ = s.result
+                okrc = struct.unpack('<i', r_.read(r_.lin(tuple(sc['dbs_okrc'])), 4))[0]
+                chg = r_.read(r_.lin(tuple(sc['dbs_chg'])), 1)[0]
+                check(buf == f4 and n == len(es4) and okrc == len(es4) and chg == 0,
+                      f'(8) OK with no change: DBO_BUF identical {buf == f4} (n {n}, want {len(es4)}), dbs_okdiff -> {okrc}, '
+                      f'dbs_chg {chg}; slots/masks {[(buf[D.HDR + 44 * i + 3], buf[D.HDR + 44 * i + 12]) for i in range(n)]}',
+                      errs)
+                notes.append(f'(8) format 4 import + OK: {n} entries byte-identical, dbs_chg {chg}')
+                seen = False
+                for _ in range(12):
+                    scr = s.screen()
+                    if scr.find('AMICHEVOLE') is not None:
+                        break
+                    if scr.find('SALVA', exact=True) is not None and scr.find('ABBANDONA') is not None:
+                        seen = True
+                        press(s, scr, 'ABBANDONA', 3)
+                        continue
+                    x = next((x for x in ('ESCI', 'ABBANDONA') if scr.find(x) is not None), None)
+                    if x and press(s, scr, x, 2) is None:
+                        s.send('down ' * 8 + 'dump:1')
+                        s.send('fire dump:2')
+                    elif not x:
+                        s.send('esc dump:2')
+                check(not seen and open(os.path.join(g, 'DBEDIT.EDT'), 'rb').read() == f4,
+                      f'(8) leaving: SAVE prompt {seen}, DBEDIT.EDT unchanged {open(os.path.join(g, "DBEDIT.EDT"), "rb").read() == f4}',
+                      errs)
+    if only4:
+        return not errs, '; '.join(errs + notes)
     with Session('dbsc_ok', b, {'DBEDIT.EDT': f}, 'dump:3', 600) as s:
         s.wait()
         g = s.result.game
@@ -8400,6 +8498,12 @@ def dbsc_ok():
             check(box and et_editor(s) and n7 == D.CAP, f'(7) DATABASE PIENO: box {box}, page {et_editor(s)}, DBO_N {n7}', errs)
             notes.append(f'(7) full: box {box}, DBO_N {n7}')
     return not errs, '; '.join(errs + notes)
+
+
+@scenario
+def dbsc_ok4():
+    """dbsc_ok's part (8) alone (M2: an imported format 4 LAZIO, OK with no change -> byte-identical); DBSC_BUILD as dbsc_ok"""
+    return dbsc_ok(only4=True)
 
 
 @scenario

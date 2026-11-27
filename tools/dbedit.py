@@ -259,7 +259,8 @@ def diff(pristine, edited, world, file, ordinal, pids=None):
     new values when the name (+3..+24), skills / price (+28..+32) or the position (+26 bits 5..7; never for a keeper row
     of the pristine record, never to 0) differ from the PRISTINE record; equal = no entry (an edit put back by hand, or a
     keeper panel opened and closed on its seed). Format 4: the look (+25 bits 0-2, +26 bits 3-4: never Mercato's age bits)
-    and the shirt number (+2) too; then the coach (+36..+58) and the team (name +5..+21, PIN +23 bit 7) entries."""
+    and the shirt number (+2) too; then the coach (+36..+58) and the team (name +5..+21, PIN +23 bit 7) entries; texts up to their first NUL
+    (at most 22 / 16 characters: the exe's dbs_okdiff the same)."""
     out = []
     for s in range(NPL):
         a = pristine[PL0 + s * PL:PL0 + (s + 1) * PL]
@@ -279,12 +280,12 @@ def diff(pristine, edited, world, file, ordinal, pids=None):
     g = team_guard(pristine)                        # (format 4: the coach, then the team - sorted after the players)
     if pristine[T_COACH0:T_COACH0 + T_COACH_N] != edited[T_COACH0:T_COACH0 + T_COACH_N]:
         out.append(dict(world=world, file=file, ordinal=ordinal, slot=S_COACH, cid=0, guard=g, mask=M_NAME,
-                        name=bytes(edited[T_COACH0:T_COACH0 + T_COACH_N]).rstrip(b'\0'), pin=0))
+                        name=bytes(edited[T_COACH0:T_COACH0 + T_COACH_N - 1]).split(b'\0')[0], pin=0))
     tm = (M_NAME if pristine[T_NAME0:T_NAME0 + T_NAME_N] != edited[T_NAME0:T_NAME0 + T_NAME_N] else 0) | \
          (M_SKILLS if (pristine[T_PIN] ^ edited[T_PIN]) & PIN_BIT else 0)
     if tm:
         out.append(dict(world=world, file=file, ordinal=ordinal, slot=S_TEAM, cid=0, guard=g, mask=tm,
-                        name=bytes(edited[T_NAME0:T_NAME0 + T_NAME_N]).rstrip(b'\0') if tm & M_NAME else b'',
+                        name=bytes(edited[T_NAME0:T_NAME0 + T_NAME_N - 1]).split(b'\0')[0] if tm & M_NAME else b'',
                         pin=1 if tm & M_SKILLS and edited[T_PIN] & PIN_BIT else 0))
     return out
 

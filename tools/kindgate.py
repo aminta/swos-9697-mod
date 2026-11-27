@@ -173,6 +173,9 @@ TABLE = {
                            {'1 2 3 4 5 6 7 8 9 10 11 12 T2': 'not a friendly'}),
     'frstep.c:fr_gate': row(1, {'13': 'the friendly\'s gate = its fee'},
                             {'1 2 3 4 5 6 7 8 9 10 11 12 T2': 'the game\'s slot-4 gate (d7)'}),
+    'frview.c:fv_prep': row(1, {'13': 'slot 4\'s ko[0] is this season\'s friendly: VISUAL. COMPETIZ. shows the four preseason '
+                                'friendlies (a copy of slot 4 in FR_BUF, one tie per FR_ST friendly; 4.3 FRVIEW, Enzo 25/11)'},
+                          {'1 2 3 4 5 6 7 8 9 10 11 12 T2': 'another contest in slot 4: 0 = the native view (logged, TR 1)'}),
     # ---- asm stubs (gplay.py) ----
     'gplay.py:gp_lend': row(1, {'13': 'a friendly keeps slot 4\'s pointer: cleared at the league end'},
                             {'1 2 3 4 5 6 7 8 9 10 11 12 T2': 'slot 4 as the game left it (the play-off built later)'}),

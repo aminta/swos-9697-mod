@@ -384,6 +384,11 @@ world_cgame_view's `cv_s2_<ui>.CAR`).
 `SWOSTEST_PROBE=strict` turns a scenario without a twin into `PROBE-ERROR` and a SKIP into `SETUP-ERROR`; the canary run
 of an rc uses it once the twins exist. `SWOSTEST_TWIN=off` (developing a scenario) skips twins; `=force` ignores the cache.
 
+**Calendar check per language** (cal_check, backlog-43 row 88): each lane reads its own exe's obj2 offsets
+(`cal_offsets` / `obj2_xlat`). Its red twins are on world_friendlies_draw, run in every lane: `calx` (another language's
+offsets: 'calendar offsets'), `calpoke` (CALPOKE_TWIN: the last calendar entry's week poked to 0 in the game at the
+first check: the next check FAILs 'C1 weeks out of order'; FAIL it/en/fr/de 27/11).
+
 **Canaries.** The release's 12 DOSBox checks (plan 6.3) are listed in `tools/probe.py` (`CANARIES`).
 `python3 tools/probe.py canaries` prints each one with its scenarios, its environment, its twin state and its gaps.
 

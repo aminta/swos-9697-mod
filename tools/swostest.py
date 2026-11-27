@@ -2875,6 +2875,10 @@ def cal_check(s, step, scr=None):
     except Exception:
         return
     CAL_STATS['checks'] += 1
+    if probe.twin_on('CALPOKE_TWIN') and len(rows) > 1 and rows[-2][3] and not CAL_STATS.get('poked'):
+        s.poke(r.base2 + CAL_AT + rows[-1][1] + 1, b'\0')     # (red twin, per language: the last entry's week
+        CAL_STATS['poked'] = 1                              #  byte poked to 0 in the game - the next check: C1)
+        s.log.append(f'[calcheck] twin: entry {rows[-1][0]} week {rows[-1][3]} -> 0 at obj2 {CAL_AT + rows[-1][1] + 1:#x}')
     bad = []
     if len(rows) != cnt or any(x[7] < 8 for x in rows):
         bad.append(f'C1 {len(rows)} of {cnt} entries')
@@ -29961,6 +29965,8 @@ def frtext_label():
     return frtext.LABEL[UI]
 
 
+@probe.red_twin(env={'CALPOKE_TWIN': '1'}, id='calpoke', why="fixture: a wrong calendar entry poked in the game (the "
+                "last entry's week -> 0) - the lane's own cal_check offsets must see it in every language", expect=r'C1 weeks out of order')
 @probe.red_twin(env={'CALXLAT_TWIN': '1'}, id='calx', why="fixture: cal_check reads another language's calendar offsets "
                 "(the rc6 FR lane read the Italian exe's: garbage entries) - backlog-43 row 88", expect=r'calendar: ')
 @probe.red_twin(env={'FRDRAW_TWIN': '1'}, why="fixture: gplay.c's K_FR guard in gp_draw_c compiled out "

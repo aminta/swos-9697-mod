@@ -45504,7 +45504,7 @@ def trhd_meter_match(tag, b, seed, frames, done, home, away, poke=None, ctl=(3, 
             started = struct.unpack_from('<H', r.read(mb, 52), spmeter.OFF['NF'])[0]
             stall = stall + 1 if started == last_nf else 0
             last_nf = started
-            r = s.send('fire dump:5' if ctl[0] == 2 and (not started or stall >= 3) else 'dump:5')   # (a human team:
+            r = s.send('fire dump:5' if 2 in ctl and (not started or stall >= 3) else 'dump:5')   # (a human team (either side, away twin):
             #  its kick-off start waits for a key the feeder never sees - pressed until the first case, and again
             #  when no case started for 3 dumps (~1800 frames, a case takes ~550): a kick-off after a goal, 27/11)
         if r.outcome != 'dump':
@@ -45652,12 +45652,14 @@ def header_tt():
     (its kick-off after a goal, its goal kick) waits for player 2's FIRE, which no harness key gives without CONTROL2.DAT,
     so only the cases before the first one are played: >= 1 a chunk, each = the arm's own verdict; both S_UPD > 0, team
     2 (idle) never an owner / latch / first press (S_LAST FFFF); the full case set is the human v CPU arms'; cpu = computer v computer
-    on the arms' builds, TT_CPUF frames (default 6000), no case -> both S_UPD 0 and no owner / latch."""
+    on the arms' builds, TT_CPUF frames (default 6000), no case -> both S_UPD 0 and no owner / latch; away (MC 27/11) = the
+    human on the OTHER side: the away club player-controlled (player 1), the home club the computer's - every case, the
+    arm's own verdicts, the human team's S_UPD > 0 and the other's 0 (spm_tt picks the human team by playerNumber)."""
     lang = os.environ.get('SWOSTEST_UI', 'it')
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import tr_gate
     twin = os.environ.get('TT_TWIN', '')
-    assert twin in ('', 'orig', '2h', 'cpu'), f'TT_TWIN {twin!r}'
+    assert twin in ('', 'orig', '2h', 'cpu', 'away'), f'TT_TWIN {twin!r}'
     frames = int(os.environ.get('TT_FRAMES', '19000'))
     out = os.environ.get('TT_OUT') or os.path.join(RUNS, 'header_tt.jsonl')
     home, away = DIFF_PAIRINGS[os.environ.get('TT_PAIRING', 'eq')]
@@ -45697,9 +45699,11 @@ def header_tt():
                     int(os.environ.get('TT_2HF', '6000')) if twin == '2h' else frames,
                     lambda m, n=len(ks): struct.unpack_from('<H', m, 6)[0] >= n, home, away,
                     poke={'NC': struct.pack('<H', 0), 'MAXC': struct.pack('<H', len(ks))},
-                    ctl=(2, 2) if twin == '2h' else (2, 1), ktab=ks, gm_w=1 if twin == 'orig' else None))
+                    ctl={'2h': (2, 2), 'away': (1, 2)}.get(twin, (2, 1)), ktab=ks, gm_w=1 if twin == 'orig' else None))
                 if twin == 'orig':                      # (classified as the original game: ORIGINALE = no RUOLI, no
                     res.update(hdtap=0, ruoli=0, sp=0, arm=f'h{hd}r{ru}s{sp}orig')   #  NUOVI, no tap-tap)
+                elif twin == 'away':                    # (the arm's own rule, its own summary row)
+                    res.update(arm=f'h{hd}r{ru}s{sp}away')
                 open(out, 'a').write(json.dumps(res) + '\n')
                 arm_rows.append(res)
                 ups = sorted(u for own, u, last, lat in res.get('hds') or [])
@@ -45708,7 +45712,7 @@ def header_tt():
                     check(res.get('nc', 0) >= 1 and len(t2) == 2 and any(not o and not l and la == 0xFFFF for o, u, la, l in t2),
                           f'{tag}_{rnd}_{c0}: two humans - {res.get("nc")} cases, hdtap state {res.get("hds")} (want >= 1 case, '
                           f'both S_UPD > 0, the idle team no owner / latch / press)', errs)
-                want = ('two > 0' if twin == '2h' else 'both 0') if twin or not hd else 'one > 0, one 0'
+                want = ('two > 0' if twin == '2h' else 'both 0') if twin in ('2h', 'orig') or not hd else 'one > 0, one 0'
                 ok_st = res.get('hds') is not None and (
                     (ups[0] > 0) if twin == '2h' else (ups[1] == 0) if twin == 'orig' or not hd else (ups[0] == 0 < ups[1]))
                 check('error' not in res and not res.get('nfail') and not res.get('drop')

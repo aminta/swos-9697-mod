@@ -15,6 +15,8 @@ GP_HDTAP, GP_RUOLI's stand-in (TR_RU), SP_OK, SP_W are poked: every case runs in
   a slide / a ball: never) x playerHasBall x both teams. The callee gets the caller's registers, the caller gets the
   callee's; the state words = the model's.
 - D8: sp_jz's stored deltaZ and sp_head's HEADING placement agree (one verdict) for a latched owner in / out of his box.
+- team (MC 27/11): per-team state - hd_st's two slots disjoint, the other team's armed slot never sends a header down.
+- train (MC 27/11): training flag / practice set = the same model (hdtap has no training gate).
 """
 import itertools
 import os
@@ -73,14 +75,14 @@ class H(tc.T):
                 struct.unpack_from('<H', b, ST['S_LAST'])[0], b[ST['S_LAT']])
 
     # ------------------------------------------------------------------------------------------------- hd_front
-    def t_front(self):
+    def t_front(self, trg=0, pr=None):
         spb = B4 + self.S['SPB']
         for ru, spw, ok, gp in itertools.product((0, 1), (0, 1, 2), (0, 1), (0, 1)):
             for top, lat, mine in itertools.product((True, False), (0, 1), (True, False)):
                 for x, y, z in self.spots(top, True):
                     ms = []
                     for _ in range(2):
-                        m = self.mach('front', ru, ok, 0, None, spw)
+                        m = self.mach('front', ru, ok, trg, pr, spw)
                         m.w8(self.gp, gp)
                         self.place(m, top, x, y, 7)
                         self.put_state(m, top, tc.SPR if mine else SPR2, 0x100, 0xFFFF, lat)
@@ -140,7 +142,7 @@ class H(tc.T):
             (any(b[n] != post_regs[i] for i, (n, _) in enumerate(ds.GPR)) and 'caller registers')
         return e1 or e2
 
-    def t_up(self):
+    def t_up(self, trg=0, pr=None, sample=None):
         r = random.Random('hd_up')
         prs = [r.getrandbits(32) for _ in ds.GPR]
         lasts = lambda u: (0xFFFF, (u + 1 - self.N) & 0xFFFF, (u + 1 - self.N - 1) & 0xFFFF, u & 0xFFFF)
@@ -150,10 +152,12 @@ class H(tc.T):
         for gp, ok, pn, gsp in gated:
             live = gp and ok and pn and gsp == 100
             cases = full if live else r.sample(full, 60)
+            if sample:
+                cases = r.sample(cases, min(sample, len(cases)))
             for upd, own_on, oldst, lat, fire, has_ctl, pre, post, hb in cases:
                 for last in lasts(upd):
                     for top in (True, False):
-                        m = self.mach('up', 1, ok)
+                        m = self.mach('up', 1, ok, trg, pr)
                         m.w8(self.gp, gp)
                         team = self.top if top else self.bot
                         m.w32(B2 + self.c['A6T_O'], team)
@@ -177,6 +181,47 @@ class H(tc.T):
                         self.chk(not err and got == want and got2 == other, 'hd_up', gp, ok, pn, gsp, top,
                                  [hex(x) for x in state], fire, has_ctl, pre, post, hb, oldst,
                                  [hex(x) for x in got], [hex(x) for x in want], err)
+
+
+    # ------------------------------------------------------------------------------------------------- per team
+    def t_team(self):
+        """MC 27/11 (1): the tap state is per team. hd_st gives the top and the bottom team two disjoint HDS slots
+        (S_OWN..S_LAT inside HDS); hd_up never writes the other team's slot (t_up: got2 == other); hd_front reads only
+        the header's own team's slot: the other slot armed for this very header (owner = him, latch 1) never sends
+        his header down - tr_hdown as today. (The other words HD_CUR..HD_HB live between the halves of one hd_up call.)"""
+        spb = B4 + self.S['SPB']
+        sl = []
+        for top in (True, False):
+            m = self.mach('team')
+            st, v, err = self.call(m, self.H['hd_st'], dict(esi=self.top if top else self.bot, edi=B2, ebp=spb))
+            sl.append(st['ebx'])
+            self.chk(not err and st['ebx'] == self.st_at(top), 'hd_st', top, hex(st['ebx']), err)
+        self.chk(abs(sl[1] - sl[0]) >= ST['HDS'] > ST['S_LAT'] and ST['HDS'] > ST['S_LAST'] + 1, 'HDS slots overlap',
+                 [hex(x) for x in sl])
+        for ru, ok, gp in itertools.product((0, 1), (0, 1), (0, 1)):
+            for top in (True, False):
+                for x, y, z in self.spots(top, True):
+                    ms = []
+                    for _ in range(2):
+                        m = self.mach('team', ru, ok)
+                        m.w8(self.gp, gp)
+                        self.place(m, top, x, y, 7)
+                        self.put_state(m, top, 0, 0x100, 0xFFFF, 0)
+                        self.put_state(m, not top, tc.SPR, 0x100, 0xFFFF, 1)
+                        m.w8(B4 + self.S['FK_ST'], 1)
+                        ms.append(m)
+                    st, v, err = self.call(ms[0], self.H['hd_front'])
+                    st2, v2, err2 = self.call(ms[1], self.L['tr_hdown'])
+                    fk, fk2 = (q.read(B4 + self.S['FK_ST'], 1)[0] for q in ms)
+                    self.chk(not err and not err2 and st == st2 and fk == fk2, 'hd_front other slot', ru, ok, gp, top, x, y)
+
+    # ------------------------------------------------------------------------------------------------- training
+    def t_train(self):
+        """MC 27/11 (3): training / practice go through the same hook with no gate of hdtap's own: hd_front and hd_up
+        (a sample) with the training flag (TRG) and a practice (PR_D: KIND 0 / 1) set = the same model as a match."""
+        for trg, pr in ((1, None), (1, 0), (1, 1)):
+            self.t_front(trg, pr)
+            self.t_up(trg, pr, sample=12)
 
     # ------------------------------------------------------------------------------------------------- D8
     def t_d8(self):
@@ -207,7 +252,7 @@ class H(tc.T):
 def main(build):
     t = H(build)
     out = []
-    for name in ('t_front', 't_up', 't_d8'):
+    for name in ('t_front', 't_up', 't_d8', 't_team', 't_train'):
         n0, b0 = t.n, t.bad
         getattr(t, name)()
         out.append(f'{name[2:]} {t.n - n0} cases, {t.bad - b0} different')

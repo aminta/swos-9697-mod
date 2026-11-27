@@ -31,6 +31,8 @@ import struct
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ORIG_EXE = os.environ.get('HT_ORIG', 'ITALIAN.EXE')   # (the original exe the build was made from: ENGLISH.EXE for an English
+                                                     #  build - hdtap_swospp.py, SWOS++ is English only)
 sys.path.insert(0, os.path.join(HERE, '..'))
 sys.path.insert(0, HERE)
 
@@ -78,7 +80,7 @@ class T:
         self.L = {k: v[1] for k, v in sj['trhead'].items()}
         self.S = {k: v[1] for k, v in sj['setpieces'].items()}
         self.trg = sj['difficulty']['SYMS.TRG'][1]
-        p = LEPatch(os.path.join(HERE, '..', '..', 'orig', 'ITALIAN.EXE'))
+        p = LEPatch(os.path.join(HERE, '..', '..', 'orig', ORIG_EXE))
         _, self.c = sp.find(p)
         _, c2 = tr.find(p)
         self.top = B2 + c2['TOP_O']
@@ -315,7 +317,7 @@ class T:
     def t_hk(self):
         c, k = self.c, self.k
         ball = B2 + c['BALL_O']
-        _, c2 = tr.find(LEPatch(os.path.join(HERE, '..', '..', 'orig', 'ITALIAN.EXE')))
+        _, c2 = tr.find(LEPatch(os.path.join(HERE, '..', '..', 'orig', ORIG_EXE)))
         khs = struct.unpack_from('<H', self.img[2], c2['KHS_O'])[0]
         assert khs == 2688, khs
         for ru, ok, zk, mine, top in itertools.product((0, 1), (0, 1), (0, 1), (0, 1), (True, False)):
@@ -375,7 +377,7 @@ class T:
         bench), (c) tr_dist reads the substitute: a D for an A gets the reach, an A for a D loses it."""
         import difficulty as df
         from lepatch import LEPatch
-        p = LEPatch(os.path.join(HERE, '..', '..', 'orig', 'ITALIAN.EXE'))
+        p = LEPatch(os.path.join(HERE, '..', '..', 'orig', ORIG_EXE))
         d = p.le.obj_bytes(1)
         _, sym = df.find(p)
         d0 = sym['D0_'][1]

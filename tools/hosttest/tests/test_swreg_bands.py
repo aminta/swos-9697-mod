@@ -64,17 +64,16 @@ A1E = dict(A1D, DBSC=(0x31400, 0x32C00), SWST=(0x32C00, 0x34000), NTPORT=(0x3400
 A1E_TEST_REGION = 0x3B000
 A1E_BSS_AT = 0x42000
 A1_BSS_AT = 0x40000                     # (A1 .. A1S: BSS_AT before DBSC)
-# A1M (MC 27/11, 43-mktx): MKTHOOK 0x1300 -> 0x1B00, the 4.3 tail +0x800 (PRESS2 0x2D800..0x2E000, STARS 0x2E000..0x2F400 ...);
-# STYLE 0x1000, DBSC 0x1E00, HDTT 0x400 + GPX 0x500 after DBSC; SPARE43 0x34B00..0x35000; the 5.0 block from 0x35000 (the
+# A1M (MC 27/11, 43-mktx): MKTHOOK 0x1300 -> 0x1B00, MKTLOAD / MKTAGE +0x800 into the PRESS2 gap (MKTAGE ends AT STARS: a reserved
+# gap below linked bands is an all-zero release page, REL43g2); STYLE 0x1000, DBSC 0x1E00, HDTT 0x400 + GPX 0x500 after DBSC;
+# SPARE43 0x34300..0x35000 (PRESS2's 0x800 from it at its merge); the 5.0 block from 0x35000 (the
 # 5.0 line's fixed start, 43-int sizes); TEST_REGION 0x3D400 and every test band +0x2400; BSS_AT 0x44000 (CDKN 0x41C00..0x43C00)
-MKT_OLD = dict(MKTHOOK=(0x26100, 0x27400), MKTLOAD=(0x27400, 0x28400), MKTAGE=(0x28400, 0x2D000),
-               GKSK=(0x2F200, 0x2F800))   # (A1 .. A1E: the market bands + GKSK before the 43-mktx tail shift)
-A1M = dict(A1E, MKTHOOK=(0x26100, 0x27C00), MKTLOAD=(0x27C00, 0x28C00), MKTAGE=(0x28C00, 0x2D800), PRESS2=(0x2D800, 0x2E000),
-           STARS=(0x2E000, 0x2F400), COS4=(0x2F400, 0x2FA00), GKSK=(0x2FA00, 0x30000), KC50=(0x30000, 0x30700),
-           DBED=(0x30700, 0x31400), STYLE=(0x31400, 0x32400),
-           DBSC=(0x32400, 0x34200), HDTT=(0x34200, 0x34600), GPX=(0x34600, 0x34B00), SWST=(0x35000, 0x36400),
+MKT_OLD = dict(MKTHOOK=(0x26100, 0x27400), MKTLOAD=(0x27400, 0x28400), MKTAGE=(0x28400, 0x2D000))   # (A1 .. A1E)
+A1M = dict(A1E, MKTHOOK=(0x26100, 0x27C00), MKTLOAD=(0x27C00, 0x28C00), MKTAGE=(0x28C00, 0x2D800), STYLE=(0x30C00, 0x31C00),
+           DBSC=(0x31C00, 0x33A00), HDTT=(0x33A00, 0x33E00), GPX=(0x33E00, 0x34300), SWST=(0x35000, 0x36400),
            NTPORT=(0x36400, 0x37400), E2=(0x37400, 0x3D400), SP_METER=(0x3D400, 0x3F400), DIFF_TC=(0x3F400, 0x40400),
            DRP8D_TC=(0x40600, 0x41400), PRESS2_TC=(0x41400, 0x41C00), CDKN=(0x41C00, 0x43C00))
+del A1M['PRESS2']                       # (no PRESS2 gap below linked bands: its 0x800 comes out of SPARE43)
 A1M_TEST_REGION = 0x3D400
 A1M_BSS_AT = 0x44000
 KC_BANDS = ('KC50', 'DBED', 'STYLE', 'DBSC', 'HDTT', 'GPX')    # (A1M 27/11: HDTT / GPX new; (the A1 / A1G models predate them: dropped there; A1K drops STYLE, A1S DBSC)
@@ -181,12 +180,12 @@ def test_swreg_bands():
     assert bands_check(a1m) == [], bands_check(a1m)
     assert (a1m['MKTHOOK_END'] - a1m['MKTHOOK_AT'], a1m['MKTAGE_END'], a1m['STYLE_END'] - a1m['STYLE_AT'],
             a1m['DBSC_END'] - a1m['DBSC_AT'], a1m['DBSC_END'], a1m['HDTT_END'], a1m['GPX_END'] - a1m['GPX_AT']) == \
-        (0x1B00, a1m['PRESS2_AT'], 0x1000, 0x1E00, a1m['HDTT_AT'], a1m['GPX_AT'], 0x500) and \
+        (0x1B00, a1m['STARS_AT'], 0x1000, 0x1E00, a1m['HDTT_AT'], a1m['GPX_AT'], 0x500) and \
         a1m['GPX_END'] <= a1m['SWST_AT'] == 0x35000 and a1m['SWST_END'] - a1m['SWST_AT'] == 0x1400 and \
         a1m['SP_METER_AT'] == a1m['TEST_REGION'] == a1m['E2_END'] and a1m['DIFF_TC_END'] + 0x200 <= a1m['DRP8D_TC_AT'] and \
         a1m['CDKN_END'] <= a1m['BSS_AT'] == A1M_BSS_AT and a1m['BSS_AT'] % 0x1000 == 0
-    red = dict(a1m, MKTAGE_END=0x2DC00)                         # MKTAGE grown into PRESS2's reservation
-    assert any('MKTAGE' in b and 'PRESS2' in b for b in bands_check(red)), bands_check(red)
+    red = dict(a1m, MKTAGE_END=0x2DC00)                         # MKTAGE grown into STARS
+    assert any('MKTAGE' in b and 'STARS' in b for b in bands_check(red)), bands_check(red)
     red = dict(a1m, SWST_AT=0x34000, SWST_END=0x35400)          # the 5.0 block not moved: SWST over GPX
     assert any('GPX' in b and 'SWST' in b for b in bands_check(red)), bands_check(red)
     red = dict(a1m, BSS_AT=A1E_BSS_AT)                          # the shift without the BSS_AT move: CDKN past 0x42000

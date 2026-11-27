@@ -93,9 +93,9 @@ MKTHOOK_END = 0x27C00                   # the last 4.2 band): the CPU market's e
 MKTLOAD_AT = 0x27C00                    # then MKTAGE (Mercato CPU); unlinked in 4.2 (the unlinked bands go last, so a release never
 MKTLOAD_END = 0x28C00                   # carries an empty page for them). DIFF2 0x1A000..0x1A400 + SPX 0x1A400..0x1A800 stay free
 MKTAGE_AT = 0x28C00                     # here for 42-drp / 42-sp (their swreg lines are taken verbatim)
-MKTAGE_END = 0x2D800                    # (MC 27/11 43-mktx: MKTHOOK 0x1300 -> 0x1B00 (Mercato's buy/sell items), MKTLOAD / MKTAGE +0x800, sizes kept, so the whole 4.3 tail moves +0x800 (Difficolta's PRESS2 reservation 0x2D800..0x2E000, its swreg line in 43-difficolta / 43-p2band moves with it); MKTAGE's end no longer page-aligned: every linker uses the ceiling form; 42-bssat 17/11: FPML measured 0x1A00 -> the 4.3 block +0x200, then DRP8D 0x400 -0x100; its end kept page-aligned: 0x4C00, never shrinks; MC 17/11: after the 4.2 release tail DRP8D..FPML, the end page-aligned, 0x3D00; MC 16/11: +0x2000 behind FRND 0x1000 + FRCH 0x1000, page-aligned, 0x3C00; MC 15/11: 0x20500 -> 0x21500, Mercato measured 0x205FB + floor + h3_team + sweep; +0x800 after TKUI;
-STARS_AT = 0x2E000                      # 4.3 custom-team STARS editor (Shaved, MC 19/11: after PRESS2 0x2D000..0x2D800, a 4.3
-STARS_END = 0x2F400                     #  band never linked in 4.2; >= 512 B free, code + data <= 4.5 KB; stars.py)
+MKTAGE_END = 0x2D800                    # (MC 27/11 43-mktx: MKTHOOK 0x1300 -> 0x1B00 (Mercato's buy/sell items), MKTLOAD / MKTAGE +0x800, sizes kept, into the PRESS2 gap 0x2D000..0x2D800, so MKTAGE ends AT STARS (MC 27/11 2nd: a reserved gap there left obj4 page 0x2D000 all-zero below the linked STARS..GPX - mkthook.check_pages, REL43g2; Difficolta's PRESS2 0x800 comes out of SPARE43 at its merge); MKTAGE's end no longer page-aligned: every linker uses the ceiling form; 42-bssat 17/11: FPML measured 0x1A00 -> the 4.3 block +0x200, then DRP8D 0x400 -0x100; its end kept page-aligned: 0x4C00, never shrinks; MC 17/11: after the 4.2 release tail DRP8D..FPML, the end page-aligned, 0x3D00; MC 16/11: +0x2000 behind FRND 0x1000 + FRCH 0x1000, page-aligned, 0x3C00; MC 15/11: 0x20500 -> 0x21500, Mercato measured 0x205FB + floor + h3_team + sweep; +0x800 after TKUI;
+STARS_AT = 0x2D800                      # 4.3 custom-team STARS editor (Shaved, MC 19/11: after PRESS2 0x2D000..0x2D800, a 4.3
+STARS_END = 0x2EC00                     #  band never linked in 4.2; >= 512 B free, code + data <= 4.5 KB; stars.py)
                                         # 16/11 Mercato: page-aligned end, -0x100 after the tail shift: check_pages wants code in the
                                         # last page, the 256 B floor wants none in a 0x100 tail - both hold only at a page end;
                                         # 16/11 MC: +0x200 behind S6 (now 4.2), the end page-aligned at 0x23000: 0x2D00, room for the H3-cache sweep)
@@ -268,29 +268,29 @@ def patch(p, add_ptr):
 #   NTPORT, E2, TEST_REGION 0x3A400 and every test band +0xC00 (A1D); BSS_AT 0x40000 -> 0x41000 (CDKN 0x3EC00..0x40C00).
 #   MC 24/11 (2nd) DBSC 0x31400..0x32C00 (0x1800: step 4b + import/export + pid + cap 2048): SWST 0x32C00.., NTPORT, E2,
 #   TEST_REGION 0x3B000 and every test band +0xC00 more (A1E); BSS_AT 0x41000 -> 0x42000 (CDKN 0x3F800..0x41800).
-#   MC 27/11 43-mktx (A1M): MKTHOOK 0x1B00, the 4.3 tail +0x800 (PRESS2's reservation 0x2D800.., STARS 0x2E000..), STYLE 0x1000,
-#   DBSC 0x1E00, HDTT 0x400 + GPX 0x500 after DBSC, SPARE43 0x34B00..0x35000; the 5.0 block from 0x35000 (the 5.0 line's start, 43-int sizes),
+#   MC 27/11 43-mktx (A1M): MKTHOOK 0x1B00, MKTLOAD / MKTAGE +0x800 into the PRESS2 gap (MKTAGE ends AT STARS), STYLE 0x1000,
+#   DBSC 0x1E00, HDTT 0x400 + GPX 0x500 after DBSC, SPARE43 0x34300..0x35000 (PRESS2's 0x800 from it); the 5.0 block from 0x35000 (the 5.0 line's start, 43-int sizes),
 #   TEST_REGION 0x3D400 and every test band +0x2400; BSS_AT 0x42000 -> 0x44000 (CDKN 0x41C00..0x43C00, obj4 vsize +0x2000).
-COS4_AT = 0x2F400                       # 4.3 (Shaved 43-cos2): the zones module out of the full obj1 cosmetics page, 1209 B + 256 floor
-COS4_END = 0x2FA00                      # (zones.py's code, out of obj1's full cosmetics page, obj1 237 pages, CONVENTIONS 22; every build)
+COS4_AT = 0x2EC00                       # 4.3 (Shaved 43-cos2): the zones module out of the full obj1 cosmetics page, 1209 B + 256 floor
+COS4_END = 0x2F200                      # (zones.py's code, out of obj1's full cosmetics page, obj1 237 pages, CONVENTIONS 22; every build)
 COS4_FLOOR = 256                        # >= COS4_FLOOR B left (patch.py)
-GKSK_AT = 0x2FA00                       # 4.3 keeper skills, the engine side (gkengine.py, Difficolta, backlog-43 row 61): the first
-GKSK_END = 0x30000                      # 0x600 of the 4.3 RELEASE SPARE (~760 B code + 304 B entries/rows + floor 256); GKSK=1 builds only (MC 23/11 OK; spare left 0x2F800..0x2FC00)
-assert COS4_END == GKSK_AT < GKSK_END, 'swreg: GKSK right after COS4 (MC 27/11 43-mktx: the 4.3 tail +0x800)'
-KC50_AT = 0x30000                       # 4.3 50 kit colours (Shaved, MC 23/11 kitcolours50-k0.md ruling (c)): kc_collect / kc_alloc /
-KC50_END = 0x30700                      # kc_conf / MAP / pk_pal / the pitch remap / editors / the G1 save guard; 0x700 (est. 1.2 KB + floor 512)
-DBED_AT = 0x30700                       # 4.3 in-game database editor screen (Shaved, dbedit-screen-43.md; MC 23/11: STARS would keep
-DBED_END = 0x31400                      # ~430 B < its 512 floor with 43-gksk); 0xD00 (~1.7 KB + floor 512 + headroom)
-STYLE_AT = 0x31400                      # 4.3 CPU playing styles (Difficolta, MC 23/11): 0x800 after DBED; the 5.0 block
-STYLE_END = 0x32400                     # moves +0x800 more (+0x1800 vs A1G), the test bands +0x800 (packed down to CDKN, unchanged AT BSS_AT)
-DBSC_AT = 0x32400                       # 4.3 DB editor SCREEN (Shaved, MC 24/11: obj3 chain min 368 B on 43-int 0c5a94c, so not obj3;
-DBSC_END = 0x34200                      # (MC 27/11 43-mktx: 0x1E00, +0x600 apply-by-pid + MERGE cross-pver; STYLE 0x1000) DBED keeps loader + sidecar + overlay): 0x1800 (MC 24/11 2nd ruling: +0xC00 for 4b + import/export + pid + cap, ~1.27 KB left; SWST 0x400-aligned)
+GKSK_AT = 0x2F200                       # 4.3 keeper skills, the engine side (gkengine.py, Difficolta, backlog-43 row 61): the first
+GKSK_END = 0x2F800                      # 0x600 of the 4.3 RELEASE SPARE (~760 B code + 304 B entries/rows + floor 256); GKSK=1 builds only (MC 23/11 OK; spare left 0x2F800..0x2FC00)
+assert COS4_END == GKSK_AT < GKSK_END <= 0x2FC00, 'swreg: GKSK right after COS4'
+KC50_AT = 0x2F800                       # 4.3 50 kit colours (Shaved, MC 23/11 kitcolours50-k0.md ruling (c)): kc_collect / kc_alloc /
+KC50_END = 0x2FF00                      # kc_conf / MAP / pk_pal / the pitch remap / editors / the G1 save guard; 0x700 (est. 1.2 KB + floor 512)
+DBED_AT = 0x2FF00                       # 4.3 in-game database editor screen (Shaved, dbedit-screen-43.md; MC 23/11: STARS would keep
+DBED_END = 0x30C00                      # ~430 B < its 512 floor with 43-gksk); 0xD00 (~1.7 KB + floor 512 + headroom)
+STYLE_AT = 0x30C00                      # 4.3 CPU playing styles (Difficolta, MC 23/11): 0x800 after DBED; the 5.0 block
+STYLE_END = 0x31C00                     # moves +0x800 more (+0x1800 vs A1G), the test bands +0x800 (packed down to CDKN, unchanged AT BSS_AT)
+DBSC_AT = 0x31C00                       # 4.3 DB editor SCREEN (Shaved, MC 24/11: obj3 chain min 368 B on 43-int 0c5a94c, so not obj3;
+DBSC_END = 0x33A00                      # (MC 27/11 43-mktx: 0x1E00, +0x600 apply-by-pid + MERGE cross-pver; STYLE 0x1000) DBED keeps loader + sidecar + overlay): 0x1800 (MC 24/11 2nd ruling: +0xC00 for 4b + import/export + pid + cap, ~1.27 KB left; SWST 0x400-aligned)
 # (KC50 / DBED / STYLE / DBSC: unlinked reservations until their code; each linker raises OBJ4_PAGES in ceiling form from its own end,
 #  -(-NAME_END // 0x1000), and keeps >= 512 B left at link, as TKUI / the traits bands do)
-HDTT_AT = 0x34200                       # 4.3 header tap-tap (Motore, hdtap.py; MC 26/11: HD_N=10, ~150 B + floor 256): 0x400 after DBSC
-HDTT_END = 0x34600
-GPX_AT = 0x34600                        # 4.3 GAMEPLAY extension (Motore 43-gpx: the GAMEPLAY page 2 data + MODOPT reader / writer, MC 26/11):
-GPX_END = 0x34B00                       # 0x500, the END of the 4.3 chain; >= 256 B left at link. SPARE43 = GPX_END..SWST_AT (0x500)
+HDTT_AT = 0x33A00                       # 4.3 header tap-tap (Motore, hdtap.py; MC 26/11: HD_N=10, ~150 B + floor 256): 0x400 after DBSC
+HDTT_END = 0x33E00
+GPX_AT = 0x33E00                        # 4.3 GAMEPLAY extension (Motore 43-gpx: the GAMEPLAY page 2 data + MODOPT reader / writer, MC 26/11):
+GPX_END = 0x34300                       # 0x500, the END of the 4.3 chain; >= 256 B left at link. SPARE43 = GPX_END..SWST_AT (0xD00; Difficolta's PRESS2 0x800 takes its start at its merge)
 SWST_AT = 0x35000                       # 5.0 E0 STATE port (swestate.c + its adapter, E1's registry reader swnt.c; MC 19/11; A1 22/11:
 SWST_END = 0x36400                      # keeps 0x1400, after the 4.3 bands; MC 23/11 STYLE: its end no longer page-aligned - linkers use the ceiling form)
 NTPORT_AT = 0x36400                     # 5.0 N4 the dual job's port side (ntport.c + the NT adapter, Motore; MC 22/11), floor 256
@@ -346,8 +346,8 @@ assert 0xB000 <= SWEFILE_AT < SWEFILE_END <= SETPIECE_AT < SETPIECE_END <= SLOW_
     'swreg (4.2 freeze): the 0xB000 page: SWEFILE < SETPIECE, below SLOW'
 assert (TKUI_END - TKUI_AT, -(-TKUI_END // 0x1000)) == (0x1400, 0x1E) and TKUI_END < 0x1E000 and TKUI_END == S6_AT, \
     'swreg: TKUI 0x1400 (MC 15/11 +0x800), its ceiling page 0x1E (16/11: the 4.2 chain from S3C +0x200 into page 0x1D\'s tail, MC), then S6'
-assert (S6_END - S6_AT, -(-S6_END // 0x1000)) == (0x200, 0x1E) and S6_END < 0x1E000 and S6_END == TRHD_AT and MKTAGE_END + 0x800 == STARS_AT, \
-    'swreg: S6 0x200 right after TKUI, below 0x1E000 (MC 16/11), then the traits bands; MKTAGE, PRESS2\'s 0x800, then STARS (MC 27/11 43-mktx)'
+assert (S6_END - S6_AT, -(-S6_END // 0x1000)) == (0x200, 0x1E) and S6_END < 0x1E000 and S6_END == TRHD_AT and MKTAGE_END == STARS_AT, \
+    'swreg: S6 0x200 right after TKUI, below 0x1E000 (MC 16/11), then the traits bands; MKTAGE ends AT STARS (MC 27/11 43-mktx: no reserved gap below a linked band)'
 assert (TRHD_END - TRHD_AT, TRRB_END - TRRB_AT, TRDR_END - TRDR_AT, -(-TRDR_END // 0x1000)) == (0x500, 0x500, 0x300, 0x1F) and \
     TRHD_END == TRRB_AT and TRRB_END == TRDR_AT and TRDR_END == FRND_AT and FRND_END - FRND_AT == 0x1500 and -(-FRND_END // 0x1000) == 0x21 and FRND_END == FRCH_AT and \
     (FRCH_END - FRCH_AT, -(-FRCH_END // 0x1000)) == (0x1000, 0x22) and FRCH_OWN_END == FRCH_AT + FRCH_OWN_SIZE and \

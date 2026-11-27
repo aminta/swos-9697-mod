@@ -1,0 +1,1075 @@
+# Europe 1984-85: clubs WITHOUT a sourced real kit in 4.3 (they keep the plan-A kit: their 1996-97 club's, or a deterministic one). country<TAB>pack key<TAB>name. The 18 clubs WITH a sourced kit are listed in notes/world-1984-85-kits.md (plan B, plan B (a)).
+alb	labinotielbasan	LABINOTI ELBASAN
+alb	17nentori	17 NENTORI
+alb	partizanitirane	PARTIZANI TIRANE
+alb	flamurtarivlore	FLAMURTARI VLORE
+alb	lokdurres	LOK. DURRES
+alb	besakavaje	BESA KAVAJE
+alb	skenderbeukorce	SKENDERBEU KORCE
+alb	vllazniashkoder	VLLAZNIA SHKODER
+alb	tomoriberat	TOMORI BERAT
+alb	luftetari	LUFTETARI
+alb	dinamotirana	DINAMO TIRANA
+alb	apoloniafier	APOLONIA FIER
+alb	minatori	MINATORI
+alb	beselidhjalezhe	BESELIDHJA LEZHE
+alb	partizanitirana	PARTIZANI TIRANA
+alb	naftetari	NAFTETARI
+alb	traktori	TRAKTORI
+aut	austriavienna	AUSTRIA VIENNA
+aut	rapidvienna	RAPID VIENNA
+aut	linzerask	LINZER ASK
+aut	wackerinnsbruck	WACKER INNSBRUCK
+aut	sturmgraz	STURM GRAZ
+aut	fcadmirawacker	ADMIRA WACKER
+aut	grazerak	GRAZER AK
+aut	wienersc	WIENER SC
+aut	austriasalzburg	AUSTRIA SALZBURG
+aut	sceisenstadt	EISENSTADT
+aut	skvoestlinz	VOEST LINZ
+aut	favoritnerac	FAVORITNER
+aut	klagenfurt	KLAGENFURT
+aut	firstvienna	FIRST VIENNA
+aut	dsvalpine	DSV ALPINE
+aut	svspittaldrau	SPITTAL/DRAU
+aut	svstveitglan	ST. VEIT/GLAN
+aut	bregenzdornbirn	BREGENZ/DORNBIRN
+aut	vorwartssteyr	VORWARTS STEYR
+aut	wsgwattens	WSG WATTENS
+aut	wolfsbergerac	WOLFSBERGER
+aut	sckufstein	KUFSTEIN
+aut	badenerac	BADENER
+aut	salzburgerak	SALZBURGER AK
+aut	svthorl	THORL
+aut	simmeringer	1. SIMMERINGER
+aut	askvoitsberg	ASK VOITSBERG
+aut	kremsersc	KREMSER
+aut	svoberwart	OBERWART
+aut	flaviasolva	FLAVIA SOLVA
+aut	svsalzburg	SV SALZBURG
+aut	kapfenbergersv	KAPFENBERGER
+aut	fczellamsee	ZELL AM SEE
+aut	mautnermarkhof	MAUTNER MARKHOF
+aut	unionmodling	UNION MODLING
+bel	kskbeveren	BEVEREN
+bel	anderlecht	ANDERLECHT
+bel	clubbruggekv	CLUB BRUGGE
+bel	standardliege	STANDARD LIEGE
+bel	rfcseresien	SERESIEN
+bel	kvmechelen	KV MECHELEN
+bel	ksvwaregem	WAREGEM
+bel	antwerp	ANTWERP
+bel	genk	GENK
+bel	lokeren	LOKEREN
+bel	kvkortrijk	KORTRIJK
+bel	lierse	LIERSE
+bel	gent	GENT
+bel	cerclebrugge	CERCLE BRUGGE
+bel	kbeerschotvav	K BEERSCHOT VAV
+bel	rfcliegeois	LIEGEOIS
+bel	racingjet	RACING JET
+bel	sintniklaas	SINT-NIKLAAS
+bel	rwdmolenbeek	RWD MOLENBEEK
+bel	kberingenfc	K BERINGEN
+bel	kfcwinterslag	WINTERSLAG
+bel	sinttruiden	SINT-TRUIDEN
+bel	charleroi	CHARLEROI
+bel	eendrachtaalst	EENDRACHT AALST
+bel	unionsg	UNION SG
+bel	harelbeke	HARELBEKE
+bel	vvpatroeisden	PATRO EISDEN
+bel	kboomfc	K BOOM
+bel	kfcdiest	DIEST
+bel	kberchemsport	K BERCHEM SPORT
+bel	krcmechelen	KRC MECHELEN
+bel	overpelt	OVERPELT
+bel	ksktongeren	TONGEREN
+bel	kschasselt	KSC HASSELT
+bul	levskisofia	LEVSKI SOFIA
+bul	cskasofia	CSKA SOFIA
+bul	spartakvarna	SPARTAK VARNA
+bul	beroe	BEROE
+bul	chernomoretsb	CHERNOMORETS B.
+bul	lokomotivsofia	LOKOMOTIV SOFIA
+bul	fcsliven	SLIVEN
+bul	botevvratsa	BOTEV VRATSA
+bul	trakiaplovdiv	TRAKIA PLOVDIV
+bul	etar	ETAR
+bul	chernomore	CHERNO MORE
+bul	slaviasofia	SLAVIA SOFIA
+bul	dunavruse	DUNAV RUSE
+bul	spartakpleven	SPARTAK PLEVEN
+bul	pirin	PIRIN
+bul	minyorpernik	MINYOR PERNIK
+bul	shumen	SHUMEN
+bul	marekstanke	MAREK STANKE
+bul	hebrosharmanli	HEBROS HARMANLI
+bul	burgas	BURGAS
+bul	chirpan	CHIRPAN
+cyp	omonianicosia	OMONIA NICOSIA
+cyp	apollonlimassol	APOLLON LIMASSOL
+cyp	pezoporikos	PEZOPORIKOS
+cyp	apoelnicosia	APOEL NICOSIA
+cyp	anorthosis	ANORTHOSIS
+cyp	aellimassol	AEL LIMASSOL
+cyp	epalarnaca	EPA LARNACA
+cyp	arislimassol	ARIS LIMASSOL
+cyp	neasalamina	NEA SALAMINA
+cyp	paralimni	PARALIMNI
+den	lyngby	LYNGBY
+den	obodense	OB ODENSE
+den	agfaarhus	AGF AARHUS
+den	frem	FREM
+den	ikastfs	IKAST FS
+den	naestved	NAESTVED
+den	vejle	VEJLE
+den	esbjergfb	ESBJERG FB
+den	koge	KOGE
+den	hvidovre	HVIDOVRE
+den	bronshoj	BRONSHOJ
+den	herningfremad	HERNING FREMAD
+den	brondby	BRONDBY
+den	kb	KB
+den	herfolge	HERFOLGE
+den	b1909	B 1909
+den	b1903	B 1903
+den	b93	B 93
+den	koldingif	KOLDING IF
+den	randersfrejafc	RANDERS FREJA
+den	silkeborg	SILKEBORG
+den	b1913	B 1913
+den	ab	AB
+den	b1901	B 1901
+den	kastrupboldklub	KASTRUP BOLDKLUB
+den	viborg	VIBORG
+den	svendborgfb	SVENDBORG FB
+den	roskilde	ROSKILDE
+den	glostrupic	GLOSTRUP IC
+den	oksodense	OKS ODENSE
+den	skjoldbirkerod	SKJOLD BIRKEROD
+den	fremadamager	FREMAD AMAGER
+den	brondbyif	BRONDBY IF
+den	jyderupboldklub	JYDERUP BOLDKLUB
+den	boldklub	BOLDKLUB
+den	tingstedbk	TINGSTED
+den	vordingborgif	VORDINGBORG
+den	ikastfs2	IKAST FS 2
+den	ulbjergif	ULBJERG
+den	ab2	AB 2
+den	tistrupbk	TISTRUP
+den	hellerupidraets	HELLERUP IDRAETS
+eng	southampton	SOUTHAMPTON
+eng	qpr	QPR
+eng	tottenhamh	TOTTENHAM H.
+eng	westhamunited	WEST HAM UNITED
+eng	astonvilla	ASTON VILLA
+eng	watford	WATFORD
+eng	ipswichtown	IPSWICH TOWN
+eng	sunderland	SUNDERLAND
+eng	norwichcity	NORWICH CITY
+eng	leicestercity	LEICESTER CITY
+eng	lutontown	LUTON TOWN
+eng	westbromwich	WEST BROMWICH
+eng	stokecity	STOKE CITY
+eng	coventrycity	COVENTRY CITY
+eng	chelsea	CHELSEA
+eng	sheffieldwed	SHEFFIELD WED.
+eng	newcastleunited	NEWCASTLE UNITED
+eng	chestercity	CHESTER CITY
+eng	grimsbytown	GRIMSBY TOWN
+eng	blackburnrovers	BLACKBURN ROVERS
+eng	carlisleunited	CARLISLE UNITED
+eng	shrewsburytown	SHREWSBURY TOWN
+eng	brighton	BRIGHTON
+eng	leedsunited	LEEDS UNITED
+eng	fulham	FULHAM
+eng	huddersfield	HUDDERSFIELD
+eng	charltonath	CHARLTON ATH.
+eng	barnsley	BARNSLEY
+eng	cardiffcity	CARDIFF CITY
+eng	portsmouth	PORTSMOUTH
+eng	middlesbrough	MIDDLESBROUGH
+eng	crystalpalace	CRYSTAL PALACE
+eng	oldhamathletic	OLDHAM ATHLETIC
+eng	birminghamcity	BIRMINGHAM CITY
+eng	nottscounty	NOTTS COUNTY
+eng	wolverhamptonw	WOLVERHAMPTON W.
+eng	oxfordunited	OXFORD UNITED
+eng	wimbledon	WIMBLEDON
+eng	sheffieldunited	SHEFFIELD UNITED
+eng	hullcity	HULL CITY
+eng	bristolrovers	BRISTOL ROVERS
+eng	walsall	WALSALL
+eng	bradfordcity	BRADFORD CITY
+eng	gillingham	GILLINGHAM
+eng	millwall	MILLWALL
+eng	boltonwanderers	BOLTON WANDERERS
+eng	leytonorient	LEYTON ORIENT
+eng	burnley	BURNLEY
+eng	newportcounty	NEWPORT COUNTY
+eng	lincolncity	LINCOLN CITY
+eng	wiganathletic	WIGAN ATHLETIC
+eng	prestonne	PRESTON N.E.
+eng	bournemouth	BOURNEMOUTH
+eng	rotherhamunited	ROTHERHAM UNITED
+eng	plymouthargyle	PLYMOUTH ARGYLE
+eng	brentford	BRENTFORD
+eng	derbycounty	DERBY COUNTY
+eng	swanseacity	SWANSEA CITY
+eng	cambridgeunited	CAMBRIDGE UNITED
+eng	yorkcity	YORK CITY
+eng	doncasterrovers	DONCASTER ROVERS
+eng	reading	READING
+eng	bristolcity	BRISTOL CITY
+eng	aldershottown	ALDERSHOT TOWN
+eng	blackpool	BLACKPOOL
+eng	peterboroughutd	PETERBOROUGH UTD
+eng	colchesterutd	COLCHESTER UTD
+eng	torquayunited	TORQUAY UNITED
+eng	tranmererovers	TRANMERE ROVERS
+eng	herefordunited	HEREFORD UNITED
+eng	stockportcounty	STOCKPORT COUNTY
+eng	chesterfield	CHESTERFIELD
+eng	darlington	DARLINGTON
+eng	bury	BURY
+eng	crewealexandra	CREWE ALEXANDRA
+eng	swindontown	SWINDON TOWN
+eng	northamptontown	NORTHAMPTON TOWN
+eng	mansfieldtown	MANSFIELD TOWN
+eng	wrexham	WREXHAM
+eng	halifaxtown	HALIFAX TOWN
+eng	rochdale	ROCHDALE
+eng	hartlepoolutd	HARTLEPOOL UTD
+eng	chestercity2	CHESTER CITY 2
+eng	scunthorpeutd	SCUNTHORPE UTD
+eng	southendunited	SOUTHEND UNITED
+eng	portvale	PORT VALE
+eng	exetercity	EXETER CITY
+eng	dagenham	DAGENHAM
+eng	westbromwich2	WEST BROMWICH 2
+eng	telfordunited	TELFORD UNITED
+esp	athleticbilbao	ATHLETIC BILBAO
+esp	betis	BETIS
+esp	realsociedad	REAL SOCIEDAD
+esp	zaragoza	ZARAGOZA
+esp	sevilla	SEVILLA
+esp	cdmalaga	MALAGA
+esp	rcdespanol	R.C.D. ESPANOL
+esp	murcia	MURCIA
+esp	valencia	VALENCIA
+esp	sportinggijon	SPORTING GIJON
+esp	valladolid	VALLADOLID
+esp	osasuna	OSASUNA
+esp	hercules	HERCULES
+esp	racingsantander	RACING SANTANDER
+esp	elchecf	ELCHE
+esp	bilbaoathletic	BILBAO ATHLETIC
+esp	celtavigo	CELTA VIGO
+esp	granadacf	GRANADA
+esp	deportivo	DEPORTIVO
+esp	castellon	CASTELLON
+esp	udlaspalmas	U.D. LAS PALMAS
+esp	recreativo	RECREATIVO
+esp	oviedo	OVIEDO
+esp	tenerife	TENERIFE
+esp	cartagenacf	CARTAGENA
+esp	cadiz	CADIZ
+esp	mallorca	MALLORCA
+esp	salamanca	SALAMANCA
+esp	barcelonab	BARCELONA B
+esp	realmadridb	REAL MADRID B
+esp	sabadell	SABADELL
+esp	atleticomadrb	ATLETICO MADR. B
+esp	lorca	LORCA
+esp	logrones	LOGRONES
+esp	calvosotelo	CALVO SOTELO
+fin	ilves	ILVES
+fin	hakavalkeakoski	HAKA VALKEAKOSKI
+fin	kuusysilahti	KUUSYSI LAHTI
+fin	hjkhelsinki	HJK HELSINKI
+fin	rops	ROPS
+fin	kpvkokkola	KPV KOKKOLA
+fin	kuopionkoparit	KUOPION KOPARIT
+fin	kups	KUPS
+fin	turunpalloseura	TURUN PALLOSEURA
+fin	pptpori	PPT PORI
+fin	mpmikkeli	MP MIKKELI
+fin	keminpalloseura	KEMIN PALLOSEURA
+fra	bordeaux	BORDEAUX
+fra	monaco	MONACO
+fra	auxerre	AUXERRE
+fra	toulouse	TOULOUSE
+fra	nantes	NANTES
+fra	sochaux	SOCHAUX
+fra	strasbourg	STRASBOURG
+fra	lille	LILLE
+fra	bastia	BASTIA
+fra	laval	LAVAL
+fra	metz	METZ
+fra	lens	LENS
+fra	fcrouen	ROUEN
+fra	nancy	NANCY
+fra	toulon	TOULON
+fra	brest	BREST
+fra	marseille	MARSEILLE
+fra	racingparis	RACING PARIS
+fra	toursfc	TOURS
+frg	vfbstuttgart	VFB STUTTGART
+frg	hamburg	HAMBURG
+frg	bmgladbach	B. M'GLADBACH
+frg	werderbremen	WERDER BREMEN
+frg	1fckoln	KOLN
+frg	bayerleverkusen	BAYER LEVERKUSEN
+frg	abielefeld	A. BIELEFELD
+frg	ebraunschweig	E. BRAUNSCHWEIG
+frg	bayeruerdingen	BAYER UERDINGEN
+frg	waldhofmannheim	WALDHOF MANNHEIM
+frg	kaiserslautern	KAISERSLAUTERN
+frg	bdortmund	B. DORTMUND
+frg	fdusseldorf	F. DUSSELDORF
+frg	vflbochum	VFL BOCHUM
+frg	efrankfurt	E. FRANKFURT
+frg	karlsruhe	KARLSRUHE
+frg	schalke	SCHALKE
+frg	msvduisburg	MSV DUISBURG
+frg	hessenkassel	HESSEN KASSEL
+frg	unionsolingen	UNION SOLINGEN
+frg	alemanniaaachen	ALEMANNIA AACHEN
+frg	freiburg	FREIBURG
+frg	stuttkickers	STUTT. KICKERS
+frg	scfortunakoln	FORTUNA KOLN
+frg	saarbrucken	SAARBRUCKEN
+frg	herthaberlin	HERTHA BERLIN
+frg	svdarmstadt98	DARMSTADT 98
+frg	ssvulm1846	ULM 1846
+frg	hannover96	HANNOVER 96
+frg	wattenscheid	WATTENSCHEID
+frg	rwoberhausen	RW OBERHAUSEN
+frg	koffenbach	K. OFFENBACH
+frg	1fcnurnberg	NURNBERG
+frg	stpauli	ST. PAULI
+frg	vfrburstadt	VFR BURSTADT
+frg	homburg	HOMBURG
+frg	blauweiss90	BLAU-WEISS 90
+frg	fv08duisburg	FV 08 DUISBURG
+frg	vflosnabruck	OSNABRUCK
+frg	friesenhanigsen	FRIESEN HANIGSEN
+frg	tsvhavelse	HAVELSE
+frg	vflkellinghusen	KELLINGHUSEN
+frg	ascdudweiler	ASC DUDWEILER
+frg	scgeislingen	GEISLINGEN
+frg	scjulich1910	JULICH 1910
+frg	fcrastatt	RASTATT
+frg	fcaltona93	ALTONA 93
+frg	tsvofterdingen	OFTERDINGEN
+frg	kickers	KICKERS
+frg	rotweissessen	ROT-WEISS ESSEN
+frg	olympiabocholt	OLYMPIA BOCHOLT
+frg	frankfurt	FRANKFURT
+frg	spvggbayreuth	BAYREUTH
+frg	svmettlach	METTLACH
+frg	1fcnurnberg2	1.FC NURNBERG
+frg	ludwigshafen	LUDWIGSHAFEN
+frg	vfboldenburg	VFB OLDENBURG
+frg	luttringhausen	LUTTRINGHAUSEN
+frg	scherford	HERFORD
+frg	svschwetzingen	SCHWETZINGEN
+frg	eintrachthaiger	EINTRACHT HAIGER
+frg	csc03kassel	CSC 03 KASSEL
+frg	charlottenburg	CHARLOTTENBURG
+frg	bayernmunich	BAYERN MUNICH
+frg	oscbremerhaven	OSC BREMERHAVEN
+frg	dusseldorf	DUSSELDORF
+gdr	bfcdynamo	BFC DYNAMO
+gdr	dynamodresden	DYNAMO DRESDEN
+gdr	lokleipzig	LOK LEIPZIG
+gdr	vorwfrankfurt	VORW. FRANKFURT
+gdr	1fcmagdeburg	MAGDEBURG
+gdr	karlmarxstadt	KARL-MARX-STADT
+gdr	rotweisserfurt	ROT-WEISS ERFURT
+gdr	bsgwismutaue	WISMUT AUE
+gdr	hansarostock	HANSA ROSTOCK
+gdr	carlzeissjena	CARL ZEISS JENA
+gdr	bsgstahlriesa	STAHL RIESA
+gdr	chemieleipzig	CHEMIE LEIPZIG
+gdr	stbrandenburg	ST. BRANDENBURG
+gdr	bsgmotorsuhl	MOTOR SUHL
+gre	panathinaikos	PANATHINAIKOS
+gre	olympiakos	OLYMPIAKOS
+gre	iraklis	IRAKLIS
+gre	aellarissa	AEL LARISSA
+gre	paok	PAOK
+gre	aekathens	AEK ATHENS
+gre	oficrete	OFI CRETE
+gre	ethnikos	ETHNIKOS
+gre	apollonathens	APOLLON ATHENS
+gre	doxa	DOXA
+gre	kalamarias	KALAMARIAS
+gre	egaleo	EGALEO
+gre	panionios	PANIONIOS
+gre	aris	ARIS
+gre	pierikos	PIERIKOS
+gre	panachaiki	PANACHAIKI
+gre	florina	FLORINA
+gre	kilkisiakos	KILKISIAKOS
+gre	panarkadikos	PANARKADIKOS
+gre	kallithea	KALLITHEA
+gre	makedonikos	MAKEDONIKOS
+gre	panelefsiniakos	PANELEFSINIAKOS
+gre	karditsas	KARDITSAS
+gre	olympiacos	OLYMPIACOS
+gre	kavala	KAVALA
+gre	aiolikos	AIOLIKOS
+gre	kozani	KOZANI
+gre	fostiras	FOSTIRAS
+gre	diagoras	DIAGORAS
+gre	korinthos	KORINTHOS
+gre	ael	AEL
+gre	thiva	THIVA
+gre	proodeftiki	PROODEFTIKI
+gre	edessaikos	EDESSAIKOS
+gre	levadiakos	LEVADIAKOS
+gre	ethnikosasteras	ETHNIKOS ASTERAS
+gre	olympiakosvolos	OLYMPIAKOS VOLOS
+gre	lamia	LAMIA
+gre	kastoria	KASTORIA
+gre	pasgiannina	PAS GIANNINA
+hun	honved	HONVED
+hun	videotonsc	VIDEOTON
+hun	ujpestidozsasc	UJPESTI DOZSA
+hun	tatabanya	TATABANYA
+hun	vasas	VASAS
+hun	zalaegerszeg	ZALAEGERSZEG
+hun	mtkvmsk	MTK-VM
+hun	szegedieolak	SZEGEDI EOL AK
+hun	csepel	CSEPEL
+hun	ferencvaros	FERENCVAROS
+hun	haladas	HALADAS
+hun	egerse	EGER SE
+hun	debrecen	DEBRECEN
+hun	rabavasaseto	RABA VASAS ETO
+hun	pecsimsc	PECSI MSC
+hun	bekescsaba	BEKESCSABA
+hun	metripondse	METRIPOND SE
+hun	bakonyvegyesz	BAKONY VEGYESZ
+hun	szolnokimavmte	SZOLNOKI MAV MTE
+hun	nagykanizsa	NAGYKANIZSA
+hun	debrecenkinizsi	DEBRECEN KINIZSI
+hun	kazincbarcika	KAZINCBARCIKA
+hun	keszthely	KESZTHELY
+hun	sopron	SOPRON
+hun	bajaisk	BAJAI
+hun	szekszard	SZEKSZARD
+hun	diosgyor	DIOSGYOR
+hun	volan	VOLAN
+hun	volansc	VOLAN SC
+hun	vaciizzomte	VACI IZZO MTE
+hun	dunaujvaros	DUNAUJVAROS
+hun	nyiregyhazi	NYIREGYHAZI
+hun	ozdikohaszse	OZDI KOHASZ SE
+hun	salgotarjanibtc	SALGOTARJANI BTC
+hun	siofok	SIOFOK
+hun	tapolca	TAPOLCA
+irl	shamrockrovers	SHAMROCK ROVERS
+irl	athlonetown	ATHLONE TOWN
+irl	limerick	LIMERICK
+irl	shelbourne	SHELBOURNE
+irl	ucd	UCD
+irl	dundalk	DUNDALK
+irl	waterfordunited	WATERFORD UNITED
+irl	finnharps	FINN HARPS
+irl	stpatricks	ST PATRICK'S
+irl	droghedaunited	DROGHEDA UNITED
+irl	galwayunited	GALWAY UNITED
+irl	homefarm	HOME FARM
+irl	sligorovers	SLIGO ROVERS
+irl	bohemianfc	BOHEMIAN
+irl	longfordtown	LONGFORD TOWN
+irl	corkcity	CORK CITY
+isl	breidablik	BREIDABLIK
+isl	iaakranes	IA AKRANES
+isl	valur	VALUR
+isl	vikingur	VIKINGUR
+isl	keflavik	KEFLAVIK
+isl	krreykjavik	KR REYKJAVIK
+isl	ibv	IBV
+isl	throttur	THROTTUR
+isl	irreykjavik	IR REYKJAVIK
+isl	volsungur	VOLSUNGUR
+isl	eskifjordur	ESKIFJORDUR
+isl	thor	THOR
+isl	fh	FH
+isl	ibi	IBI
+isl	fram	FRAM
+isl	vidir	VIDIR
+isl	vikingur2	VIKINGUR 2
+ita	fiorentina	FIORENTINA
+ita	udinese	UDINESE
+ita	ascoli	ASCOLI
+ita	avellino	AVELLINO
+ita	lazio	LAZIO
+ita	atalanta	ATALANTA
+ita	como	COMO
+ita	cremonese	CREMONESE
+ita	lecce	LECCE
+ita	padova	PADOVA
+ita	arezzo	AREZZO
+ita	campobasso	CAMPOBASSO
+ita	perugia	PERUGIA
+ita	triestina	TRIESTINA
+ita	varese	VARESE
+ita	cagliari	CAGLIARI
+ita	pescara	PESCARA
+ita	cesena	CESENA
+ita	sambenedettese	SAMBENEDETTESE
+ita	monza	MONZA
+ita	empoli	EMPOLI
+ita	genoa	GENOA
+ita	pisa	PISA
+ita	catania	CATANIA
+ita	bologna	BOLOGNA
+ita	bari	BARI
+ita	parma	PARMA
+ita	taranto	TARANTO
+lux	avenirbeggen	AVENIR BEGGEN
+lux	redboys	RED BOYS
+lux	progresniederk	PROGRES NIEDERK.
+lux	jeunesseesch	JEUNESSE ESCH
+lux	sporaluxembourg	SPORA LUXEMBOURG
+lux	unionluxembourg	UNION LUXEMBOURG
+lux	arisbonnevoie	ARIS BONNEVOIE
+lux	usrumelange	RUMELANGE
+lux	fcwiltz	WILTZ
+lux	etzella	ETZELLA
+mlt	valletta	VALLETTA
+mlt	hibernians	HIBERNIANS
+mlt	rabatajax	RABAT AJAX
+mlt	zurrieq	ZURRIEQ
+mlt	floriana	FLORIANA
+mlt	hamrunspartans	HAMRUN SPARTANS
+mlt	sliemawanderers	SLIEMA WANDERERS
+mlt	marsa	MARSA
+mlt	standrews	ST. ANDREWS
+mlt	naxxarlions	NAXXAR LIONS
+national	albania80	ALBANIA
+national	armenia80	ARMENIA
+national	austria80	AUSTRIA
+national	azerbaijan80	AZERBAIJAN
+national	belarus80	BELARUS
+national	belgium80	BELGIUM
+national	bulgaria80	BULGARIA
+national	eastgermany80	EAST GERMANY
+national	cyprus80	CYPRUS
+national	czechoslovakia80	CZECHOSLOVAKIA
+national	denmark80	DENMARK
+national	england80	ENGLAND
+national	estonia80	ESTONIA
+national	faroeisles80	FAROE ISLES
+national	finland80	FINLAND
+national	france80	FRANCE
+national	georgia80	GEORGIA
+national	westgermany80	WEST GERMANY
+national	greece80	GREECE
+national	holland80	HOLLAND
+national	hungary80	HUNGARY
+national	iceland80	ICELAND
+national	israel80	ISRAEL
+national	italy80	ITALY
+national	latvia80	LATVIA
+national	liechtenstein80	LIECHTENSTEIN
+national	lithuania80	LITHUANIA
+national	luxembourg80	LUXEMBOURG
+national	macedonia80	MACEDONIA
+national	malta80	MALTA
+national	moldova80	MOLDOVA
+national	northernireland80	NORTHERN IRELAND
+national	norway80	NORWAY
+national	poland80	POLAND
+national	portugal80	PORTUGAL
+national	republicireland80	REPUBLIC IRELAND
+national	romania80	ROMANIA
+national	sovietunion80	SOVIET UNION
+national	sanmarino80	SAN MARINO
+national	scotland80	SCOTLAND
+national	slovakia80	SLOVAKIA
+national	slovenia80	SLOVENIA
+national	spain80	SPAIN
+national	sweden80	SWEDEN
+national	switzerland80	SWITZERLAND
+national	turkey80	TURKEY
+national	ukraine80	UKRAINE
+national	wales80	WALES
+national	yugoslavia80	YUGOSLAVIA
+national	algeria81	ALGERIA
+national	angola81	ANGOLA
+national	benin81	BENIN
+national	botswana81	BOTSWANA
+national	burkinafaso81	BURKINA FASO
+national	burundi81	BURUNDI
+national	cameroon81	CAMEROON
+national	congo81	CONGO
+national	egypt81	EGYPT
+national	ethiopia81	ETHIOPIA
+national	gabon81	GABON
+national	ghana81	GHANA
+national	guinea81	GUINEA
+national	ivorycoast81	IVORY COAST
+national	kenya81	KENYA
+national	lesotho81	LESOTHO
+national	liberia81	LIBERIA
+national	malawi81	MALAWI
+national	mali81	MALI
+national	morocco81	MOROCCO
+national	mozambique81	MOZAMBIQUE
+national	niger81	NIGER
+national	nigeria81	NIGERIA
+national	senegal81	SENEGAL
+national	sierraleone81	SIERRA LEONE
+national	southafrica81	SOUTH AFRICA
+national	sudan81	SUDAN
+national	swaziland81	SWAZILAND
+national	tanzania81	TANZANIA
+national	togo81	TOGO
+national	tunisia81	TUNISIA
+national	uganda81	UGANDA
+national	zambia81	ZAMBIA
+national	zimbabwe81	ZIMBABWE
+national	argentina82	ARGENTINA
+national	bolivia82	BOLIVIA
+national	brazil82	BRAZIL
+national	chile82	CHILE
+national	colombia82	COLOMBIA
+national	ecuador82	ECUADOR
+national	paraguay82	PARAGUAY
+national	peru82	PERU
+national	uruguay82	URUGUAY
+national	venezuela82	VENEZUELA
+national	bermuda83	BERMUDA
+national	canada83	CANADA
+national	costarica83	COSTA RICA
+national	elsalvador83	EL SALVADOR
+national	guatemala83	GUATEMALA
+national	guyana83	GUYANA
+national	honduras83	HONDURAS
+national	jamaica83	JAMAICA
+national	mexico83	MEXICO
+national	nicaragua83	NICARAGUA
+national	panama83	PANAMA
+national	stvincent83	ST. VINCENT
+national	surinam83	SURINAM
+national	trinidadtobago83	TRINIDAD-TOBAGO
+national	unitedstates83	UNITED STATES
+national	bahrain84	BAHRAIN
+national	bangladesh84	BANGLADESH
+national	brunei84	BRUNEI
+national	china84	CHINA
+national	hongkong84	HONG KONG
+national	india84	INDIA
+national	indonesia84	INDONESIA
+national	iran84	IRAN
+national	iraq84	IRAQ
+national	japan84	JAPAN
+national	jordan84	JORDAN
+national	kuwait84	KUWAIT
+national	laos84	LAOS
+national	malaysia84	MALAYSIA
+national	mauritius84	MAURITIUS
+national	burma84	BURMA
+national	northkorea84	NORTH KOREA
+national	oman84	OMAN
+national	pakistan84	PAKISTAN
+national	papuanewguinea84	PAPUA NEW GUINEA
+national	philippines84	PHILIPPINES
+national	qatar84	QATAR
+national	saudiarabia84	SAUDI ARABIA
+national	singapore84	SINGAPORE
+national	southkorea84	SOUTH KOREA
+national	srilanka84	SRI LANKA
+national	syria84	SYRIA
+national	taiwan84	TAIWAN
+national	unitedarabemis84	UNITED ARAB EMIS
+national	vietnam84	VIETNAM
+national	northyemen84	NORTH YEMEN
+national	australia85	AUSTRALIA
+national	fiji85	FIJI
+national	newzealand85	NEW ZEALAND
+national	solomonislands85	SOLOMON ISLANDS
+ned	feyenoord	FEYENOORD
+ned	psv	PSV
+ned	ajax	AJAX
+ned	haarlem	HAARLEM
+ned	spartarotterdam	SPARTA ROTTERDAM
+ned	az67	AZ '67
+ned	groningen	GRONINGEN
+ned	utrecht	UTRECHT
+ned	rodajc	RODA JC
+ned	denbosch	DEN BOSCH
+ned	goaheadeagles	GO AHEAD EAGLES
+ned	fortunasittard	FORTUNA SITTARD
+ned	excelsior	EXCELSIOR
+ned	zwolle	ZWOLLE
+ned	volendam	VOLENDAM
+ned	mvv	MVV
+ned	twente	TWENTE
+ned	nac	NAC
+ned	cambuur	CAMBUUR
+ned	telstar	TELSTAR
+ned	degraafschap	DE GRAAFSCHAP
+ned	fcdenhaag	FC DEN HAAG
+ned	fcwageningen	WAGENINGEN
+ned	nec	NEC
+ned	fcvvv	FC VVV
+ned	vitesse	VITESSE
+ned	heracles	HERACLES
+ned	heerenveen	HEERENVEEN
+ned	rbc	RBC
+ned	eindhoven	EINDHOVEN
+ned	veendam	VEENDAM
+ned	svsvv	SV SVV
+ned	helmondsport	HELMOND SPORT
+ned	willemii	WILLEM II
+ned	drechtsteden79	DRECHTSTEDEN '79
+ned	rkc	RKC
+ned	rijnsburgseboys	RIJNSBURGSE BOYS
+ned	rch	RCH
+ned	heerjansdam	HEERJANSDAM
+ned	zwolscheboys	ZWOLSCHE BOYS
+ned	nsvv	NSVV
+ned	acv	ACV
+ned	noordwijk	NOORDWIJK
+ned	deto	DETO
+nir	linfield	LINFIELD
+nir	glentoran	GLENTORAN
+nir	cliftonville	CLIFTONVILLE
+nir	ards	ARDS
+nir	coleraine	COLERAINE
+nir	ballymenaunited	BALLYMENA UNITED
+nir	glenavon	GLENAVON
+nir	crusaders	CRUSADERS
+nir	distillery	DISTILLERY
+nir	portadown	PORTADOWN
+nir	newrytown	NEWRY TOWN
+nir	bangor	BANGOR
+nir	larne	LARNE
+nir	carrickrangers	CARRICK RANGERS
+nir	ballyclarec	BALLYCLARE C.
+nir	michelin	MICHELIN
+nir	banbridgetown	BANBRIDGE TOWN
+nir	civilservice	CIVIL SERVICE
+nir	harlandwolff	HARLAND WOLFF
+nir	brantwood	BRANTWOOD
+nir	dunmurryrec	DUNMURRY REC.
+nir	downpatrickrec	DOWNPATRICK REC.
+nir	limavadyunited	LIMAVADY UNITED
+nir	chimneycorner	CHIMNEY CORNER
+nir	stc	STC
+nir	barnunited	BARN UNITED
+nir	islandmagee	ISLANDMAGEE
+nir	united	UNITED
+nir	killyleaghyouth	KILLYLEAGH YOUTH
+nir	omaghtown	OMAGH TOWN
+nir	tobermoreunited	TOBERMORE UNITED
+nir	ruc	RUC
+nor	valerengensif	VALERENGENS
+nor	lillestrom	LILLESTROM
+nor	start	START
+nor	moss	MOSS
+nor	eikif	EIK IF
+nor	viking	VIKING
+nor	rosenborg	ROSENBORG
+nor	brynefk	BRYNE
+nor	kongsvinger	KONGSVINGER
+nor	fredrikstadfk	FREDRIKSTAD
+nor	molde	MOLDE
+nor	strindheim	STRINDHEIM
+nor	abildso	ABILDSO
+nor	falken	FALKEN
+nor	nessegutten	NESSEGUTTEN
+nor	sandnessjoen	SANDNESSJOEN
+nor	baerumsk	BAERUM
+nor	oddsbk	ODDS
+nor	clausenengenfk	CLAUSENENGEN
+nor	aalesundsfk	AALESUNDS
+nor	kfumkameratene	KFUM KAMERATENE
+nor	figgjo	FIGGJO
+nor	lillehammerfk	LILLEHAMMER
+nor	fyllingen	FYLLINGEN
+nor	skhaugar	HAUGAR
+nor	forde	FORDE
+nor	brann	BRANN
+nor	faabergfotball	FAABERG FOTBALL
+nor	mjondalen	MJONDALEN
+nor	hamkam	HAMKAM
+nor	teieif	TEIE
+nor	hareid	HAREID
+nor	molde2	MOLDE 2
+nor	harstadil	HARSTAD IL
+nor	bodoglimt	BODO GLIMT
+nor	klepp	KLEPP
+nor	kafjord	KAFJORD
+nor	karnes	KARNES
+nor	turnforening	TURNFORENING
+nor	lisleby	LISLEBY
+nor	jervfk	JERV
+nor	norild	NORILD
+nor	fkmjolner	MJOLNER
+nor	ifpors	PORS
+nor	fkornhorten	ORN-HORTEN
+nor	roros	ROROS
+nor	brumunddalif	BRUMUNDDAL
+nor	rade	RADE
+nor	strommenif	STROMMEN
+nor	skeid	SKEID
+nor	sogndal	SOGNDAL
+nor	lyngbo	LYNGBO
+nor	steinkjer	STEINKJER
+nor	ifframlarvik	FRAM LARVIK
+nor	rollon	ROLLON
+nor	stromsgodset	STROMSGODSET
+nor	kvikhalden	KVIK HALDEN
+nor	sunndal	SUNNDAL
+nor	langevag	LANGEVAG
+nor	tydal	TYDAL
+nor	vardhaugesund	VARD HAUGESUND
+nor	egersundsik	EGERSUNDS
+nor	stord	STORD
+nor	assiden	ASSIDEN
+pol	lechpoznan	LECH POZNAN
+pol	widzewlodz	WIDZEW LODZ
+pol	pogonszczecin	POGON SZCZECIN
+pol	legiawarszawa	LEGIA WARSZAWA
+pol	gornikwalbrzych	GORNIK WALBRZYCH
+pol	ruchchorzow	RUCH CHORZOW
+pol	gkskatowice	GKS KATOWICE
+pol	motorlublin	MOTOR LUBLIN
+pol	wislakrakow	WISLA KRAKOW
+pol	zaglebiesosn	ZAGLEBIE SOSN.
+pol	baltykgdynia	BALTYK GDYNIA
+pol	slaskwroclaw	SLASK WROCLAW
+pol	gornikzabrze	GORNIK ZABRZE
+pol	lodzkiks	LODZKI
+pol	lechiagdansk	LECHIA GDANSK
+pol	radomiakradom	RADOMIAK RADOM
+por	benfica	BENFICA
+por	fcporto	FC PORTO
+por	sportinglisbon	SPORTING LISBON
+por	braga	BRAGA
+por	vitoriasetubal	VITORIA SETUBAL
+por	vguimaraes	V. GUIMARAES
+por	boavista	BOAVISTA
+por	varzim	VARZIM
+por	rioave	RIO AVE
+por	portimonense	PORTIMONENSE
+por	salgueiros	SALGUEIROS
+por	farense	FARENSE
+por	penafiel	PENAFIEL
+por	belenenses	BELENENSES
+por	academica	ACADEMICA
+por	vizela	VIZELA
+rou	dinamobucharest	DINAMO BUCHAREST
+rou	steauabucharest	STEAUA BUCHAREST
+rou	univcraiova	UNIV. CRAIOVA
+rou	sportulstud	SPORTUL STUD.
+rou	argespitesti	ARGES PITESTI
+rou	scbacau	BACAU
+rou	fcbihororadea	BIHOR ORADEA
+rou	politehnicaiasi	POLITEHNICA IASI
+rou	chimiarmvalcea	CHIMIA RM.VALCEA
+rou	oltscornicesti	OLT SCORNICESTI
+rou	jiulpetrosani	JIUL PETROSANI
+rou	corvinul	CORVINUL
+rou	rapidbucharest	RAPID BUCHAREST
+rou	asatargumures	ASA TARGU MURES
+rou	fcbaiamare	BAIA MARE
+rou	fcgloriabuzau	GLORIA BUZAU
+rou	brasov	BRASOV
+rou	politehnicat	POLITEHNICA T.
+rou	dinamovictoria	DINAMO VICTORIA
+rou	muncitoresc	MUNCITORESC
+rou	steauacfrcluj	STEAUA CFR CLUJ
+rou	dragasani	DRAGASANI
+rou	fagaras	FAGARAS
+rou	unireadinamo	UNIREA DINAMO
+rou	dunareacsu	DUNAREA CSU
+rou	cimentulfieni	CIMENTUL FIENI
+rou	asmizil	MIZIL
+rou	mineruloravita	MINERUL ORAVITA
+rou	ceahlaulpiatra	CEAHLAUL PIATRA
+rou	surianulsebes	SURIANUL SEBES
+rou	dinamobucuresti	DINAMO BUCURESTI
+rou	cilmecanica	CIL MECANICA
+rou	cluj	CLUJ
+sco	aberdeen	ABERDEEN
+sco	celtic	CELTIC
+sco	dundeeunited	DUNDEE UNITED
+sco	rangers	RANGERS
+sco	hearts	HEARTS
+sco	stmirren	ST. MIRREN
+sco	hibernian	HIBERNIAN
+sco	dundee	DUNDEE
+sco	greenockmorton	GREENOCK MORTON
+sco	dumbarton	DUMBARTON
+sco	partickthistle	PARTICK THISTLE
+sco	clydebank	CLYDEBANK
+sco	brechincity	BRECHIN CITY
+sco	kilmarnock	KILMARNOCK
+sco	falkirk	FALKIRK
+sco	clyde	CLYDE
+sco	hamiltonacad	HAMILTON ACAD.
+sco	airdrie	AIRDRIE
+sco	meadowbank	MEADOWBANK
+sco	ayrunited	AYR UNITED
+sco	stjohnstone	ST. JOHNSTONE
+sco	motherwell	MOTHERWELL
+sco	forfarathletic	FORFAR ATHLETIC
+sco	eastfife	EAST FIFE
+sco	berwickrangers	BERWICK RANGERS
+sco	stirlingalbion	STIRLING ALBION
+sco	arbroath	ARBROATH
+sco	queenofsouth	QUEEN OF SOUTH
+sco	stenhousemuir	STENHOUSEMUIR
+sco	stranraer	STRANRAER
+sco	dunfermline	DUNFERMLINE
+sco	queenspark	QUEEN'S PARK
+sco	eaststirling	EAST STIRLING
+sco	montrose	MONTROSE
+sco	cowdenbeath	COWDENBEATH
+sco	albionrovers	ALBION ROVERS
+sco	raithrovers	RAITH ROVERS
+sco	alloa	ALLOA
+sui	grasshoppers	GRASSHOPPERS
+sui	servette	SERVETTE
+sui	sion	SION
+sui	neuchatelxamax	NEUCHATEL XAMAX
+sui	stgallen	ST. GALLEN
+sui	lausanne	LAUSANNE
+sui	chauxdefonds	CHAUX-DE-FONDS
+sui	fcwettingen	WETTINGEN
+sui	basel	BASEL
+sui	aarau	AARAU
+sui	bscyoungboys	YOUNG BOYS
+sui	fcvevey	VEVEY
+sui	luzern	LUZERN
+sui	fczurich	FC ZURICH
+sui	fcwinterthur	WINTERTHUR
+sui	sczug	SC ZUG
+sui	acbellinzona	BELLINZONA
+sui	chiasso	CHIASSO
+sui	lugano	LUGANO
+sui	martignysports	MARTIGNY-SPORTS
+sui	etoilecarouge	ETOILE CAROUGE
+sui	cschenois	CHENOIS
+sui	fclocarno	LOCARNO
+sui	fcbielbienne	BIEL-BIENNE
+sui	fcschaffhausen	SCHAFFHAUSEN
+sui	fcgrenchen	GRENCHEN
+sui	bulle	BULLE
+sui	fcbaden	BADEN
+sui	yverdon	YVERDON
+sui	fclaufen	LAUFEN
+sui	fcmendrisio	MENDRISIO
+sui	fcmonthey	MONTHEY
+swe	aikfotboll	AIK FOTBOLL
+swe	malmo	MALMO
+swe	ifkgoteborg	IFK GOTEBORG
+swe	hammarby	HAMMARBY
+swe	halmstad	HALMSTAD
+swe	ifelfsborg	ELFSBORG
+swe	ikbrage	BRAGE
+swe	gefleif	GEFLE
+swe	ifknorrkoping	IFK NORRKOPING
+swe	oster	OSTER
+swe	orgryte	ORGRYTE
+swe	kalmarff	KALMAR
+tch	spartapraha	SPARTA PRAHA
+tch	asvsduklapraha	ASVS DUKLA PRAHA
+tch	bohemianspraha	BOHEMIANS PRAHA
+tch	duklabbystrica	DUKLA B.BYSTRICA
+tch	banikostrava	BANIK OSTRAVA
+tch	interbratislava	INTER BRATISLAVA
+tch	spartaktrnava	SPARTAK TRNAVA
+tch	lokkosice	LOK. KOSICE
+tch	slovanbratisl	SLOVAN BRATISL.
+tch	tjvitkovice	VITKOVICE
+tch	rhcheb	RH CHEB
+tch	slaviapraha	SLAVIA PRAHA
+tch	tjzvlzilina	ZVL ZILINA
+tch	tjtatranpresov	TATRAN PRESOV
+tch	sigmaolomouc	SIGMA OLOMOUC
+tch	tjztspetrzalka	ZTS PETRZALKA
+tur	trabzonspor	TRABZONSPOR
+tur	fenerbahce	FENERBAHCE
+tur	galatasaray	GALATASARAY
+tur	besiktas	BESIKTAS
+tur	ankaragucu	ANKARAGUCU
+tur	sakaryaspor	SAKARYASPOR
+tur	denizlispor	DENIZLISPOR
+tur	kocaelispor	KOCAELISPOR
+tur	zonguldakspor	ZONGULDAKSPOR
+tur	bursaspor	BURSASPOR
+tur	genclerbirligi	GENCLERBIRLIGI
+tur	sariyer	SARIYER
+tur	orduspor	ORDUSPOR
+tur	boluspor	BOLUSPOR
+tur	antalyaspor	ANTALYASPOR
+tur	altay	ALTAY
+tur	eskisehirspor	ESKISEHIRSPOR
+tur	malatyaspor	MALATYASPOR
+urs	spartakmoscow	SPARTAK MOSCOW
+urs	dinamominsk	DINAMO MINSK
+urs	zenit	ZENIT
+urs	torpedomoscow	TORPEDO MOSCOW
+urs	dynamokyiv	DYNAMO KYIV
+urs	chernomorets	CHERNOMORETS
+urs	shakhtardonetsk	SHAKHTAR DONETSK
+urs	pakhtakor	PAKHTAKOR
+urs	metalistkharkov	METALIST KHARKOV
+urs	cskamoscow	CSKA MOSCOW
+urs	neftchibaku	NEFTCHI BAKU
+urs	araratyerevan	ARARAT YEREVAN
+urs	dynamomoscow	DYNAMO MOSCOW
+urs	dinamotbilisi	DINAMO TBILISI
+urs	kairatalmaata	KAIRAT ALMA-ATA
+urs	skarostov	SKA ROSTOV
+urs	dnepr	DNEPR
+urs	zalgirisvilnius	ZALGIRIS VILNIUS
+urs	fakelvoronezh	FAKEL VORONEZH
+urs	rotorvolgograd	ROTOR VOLGOGRAD
+urs	metallurgzap	METALLURG ZAP.
+urs	kolosnikopol	KOLOS NIKOPOL
+urs	tavria	TAVRIA
+urs	kubankrasnodar	KUBAN KRASNODAR
+urs	gurialanchkhuti	GURIA LANCHKHUTI
+urs	kuzbasskemerovo	KUZBASS KEMEROVO
+urs	skakarpatylvov	SKA KARPATY LVOV
+urs	pamirdushanbe	PAMIR DUSHANBE
+urs	zorya	ZORYA
+urs	daugavariga	DAUGAVA RIGA
+urs	lokomotivmoscow	LOKOMOTIV MOSCOW
+urs	zvezdadzhizak	ZVEZDA DZHIZAK
+urs	iskrasmolensk	ISKRA SMOLENSK
+urs	shinnik	SHINNIK
+urs	skakhabarovsk	SKA KHABAROVSK
+urs	torpedokutaisi	TORPEDO KUTAISI
+urs	nistrukishinev	NISTRU KISHINEV
+urs	dinamobatumi	DINAMO BATUMI
+urs	spartakordzh	SPARTAK ORDZH.
+urs	irtyshomsk	IRTYSH OMSK
+yug	fkcrvenazvezda	CRVENA ZVEZDA
+yug	fkpartizan	PARTIZAN
+yug	hnkrijeka	HNK RIJEKA
+yug	hnkhajduksplit	HNK HAJDUK SPLIT
+yug	nkosijek	OSIJEK
+yug	radnickinis	RADNICKI NIS
+yug	pristina	PRISTINA
+yug	sarajevo	SARAJEVO
+yug	vojvodina	VOJVODINA
+yug	dinamovinkovci	DINAMO VINKOVCI
+yug	nkdinamozagreb	DINAMO ZAGREB
+yug	velezmostar	VELEZ MOSTAR
+yug	buducnost	BUDUCNOST
+yug	vardarskopje	VARDAR SKOPJE
+yug	slobodatuzla	SLOBODA TUZLA
+yug	sutjeskaniksic	SUTJESKA NIKSIC
+yug	fkzeljeznicar	ZELJEZNICAR
+yug	iskrabugojno	ISKRA BUGOJNO

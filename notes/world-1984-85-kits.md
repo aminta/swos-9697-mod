@@ -75,3 +75,7 @@ Clubs without a 1984-85 season article or without kit parameters stay as they we
 
 Provisional (the box is incomplete or the game cannot draw the pattern; marked in the commit): Everton away, Arsenal away shorts / socks, Roma away, Napoli home shorts, Sampdoria shorts and away shirt, Atletico away, PSG home (central band) and away.
 Gate: `tools/hosttest/tests/test_kits8485.py` PLAN_B now lists 18 clubs.
+
+## 4.3 closing (Davide 27/11: option A)
+
+The row closes at the 18 clubs of plan B + plan B (a), each with a dated source (revision ids above). Every other club of the world (1074 rows of `packs/europe-1984-85`) keeps its plan-A kit and is listed in `notes/world-1984-85-kits-nosource.txt` (country, pack key, name). The ~80 top-division clubs of the five big leagues that have a sourced kit box are a 5.0 (or 5.0.x) data-only item (backlog-50).

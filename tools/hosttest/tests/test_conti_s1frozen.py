@@ -1,6 +1,6 @@
 """4.3 (MC 27/11): the obj4 blocks old saves read are frozen as shipped since REL411 (conti.S1_FROZEN): CT_RK (the
 ranking parse() reads on every run, replays included), CT_S1R0 / CT_S1H0 (the 4.1 build's season-1 lists + 2027
-winners, a 4.1 season-1 save's edition). A release dir's 8 exes (HOSTTEST_REL, default c/REL42 = the shipped 4.2):
+winners, a 4.1 season-1 save's edition). The tip's release dir, 8 exes (fixroot.release_dir: HOSTTEST_REL, else the c/REL42* stamped from this tree; none -> FAIL):
 read back at swreg.CONTI4_AT in the order d4_patch writes them (each 4-aligned), every block's sha1 = the pin.
 Red twin: each block with one byte changed must be refused by conti.s1_frozen (the check d4_patch asserts at build).
 Note: le.obj_bytes counts objects from 1 (obj_bytes(4) = obj4)."""
@@ -29,12 +29,12 @@ def blocks(o4):
 
 
 def test_conti_s1frozen():
-    main = os.path.normpath(os.path.join(TOOLS, '..'))
-    rel = os.environ.get('HOSTTEST_REL') or os.path.join(os.path.expanduser('~'), 'swos-mod', 'c', 'REL42')
-    if not os.path.isdir(rel):
-        rel = os.path.join(main, 'c', os.path.basename(rel))
-    if not all(os.path.isfile(os.path.join(rel, e)) for e in EXES):
-        return True, f'SKIP: no release dir with 8 exes at {rel} (HOSTTEST_REL)'
+    sys.path.insert(0, os.path.join(TOOLS, 'hosttest'))
+    import fixroot
+    rel = os.path.normpath(fixroot.release_dir())       # (the tip's release dir: its SWOS/ or the dir above it)
+    if os.path.basename(rel) == 'SWOS':
+        rel = os.path.dirname(rel)
+    fixroot.need(rel, 'test_conti_s1frozen', *EXES)
     errs, red = [], 0
     for e in EXES:
         b = blocks(LE(open(os.path.join(rel, e), 'rb').read()).obj_bytes(4))

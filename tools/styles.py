@@ -25,8 +25,9 @@ Sites (all the code in the STYLE band; page 15 and DIFF2 untouched):
   SHT    10 B after the share: `mov byte D1, 0Fh` (7 B, the facing tolerance) -> st_sht
   K7     swos.asm 118583: `cmp dword [esi + 4Ah], 800` (7 B, `jb` kept) -> st_k7r; 21 B on `and word D1, 0Eh` (8 B,
          `jz` kept) -> st_k7m
-  F2     (no site) CLASSICO, a human facing the CPU: st_kick scales BLK_N's slide radius (K5's CLASSICO value, 200) by
-         slr/16; BLK_N's radius saved in ST_NSV and put back at every kick-off before df_kick (styles-43-knobs-fi-tf.md)
+  F2     difficulty's K5 site (`call df_slide`, the slide distance gate) -> st_dsl: CLASSICO, A6 the opposition (df_who
+         at the tackle) -> radius BLK_N x slr/16; else df_slide (27/11: the kick-off is too early for df_who - topTeamData
+         is filled by InitTeamsData after it - so the first version never acted in a game; BLK_N is never written now)
   F3     CpuPlayerAttemptTackle's angle gate (swos.asm 119519): `cmp byte D0, 224` (7 B, `jl` kept) -> st_sla1, `cmp byte
          D0, 32` (7 B, `jle` kept) -> st_sla2: the "same direction" exclusion -32..+32 -> -sla..+sla
 Build switch STYLE=1 (4.3, like GKSK=1; unset = nothing linked, the exe byte for byte as before). Test switches
@@ -109,14 +110,11 @@ ST_K6: dd 0                             ; +16 K6: AI_resumePlayTimer written wit
 ST_BU: dd 0                             ; +20 bu_opp turned off by the style (MIX off)
 ST_SH: dd 0                             ; +24 SH: the raised range's extra shots considered (D6 above 28800, at or under the style's)
 ST_SL: dd 0                             ; +28 SL: tackles begun at the style's speed
-ST_F2: dd 0                             ; +32 F2: kick-offs with BLK_N's slide reach scaled (test builds count)
+ST_F2: dd 0                             ; +32 F2: slides let through by the longer reach, 200 < distance <= r (test builds count)
 ST_F3: dd 0                             ; +36 F3: slides let through by the narrower angle gate (test builds count)
 ST_TAB: db TABW                         ; +40 the style rows (16 B each)
     align 4
 ST_OSV: times 8 dd 0                    ; BLK_O as built (the first kick-off's copy)
-ST_NSV: dd 0                            ; BLK_N's slide radius before F2 scaled it
-ST_NSVD: db 0                           ; 1 = BLK_N scaled this match (put back at the next kick-off)
-    align 4
 
 ; ---- the kick-off (difficulty's obj1 KICK site calls here): BLK_O back to its copy, the previous target (df_kick), then
 ;      ST_ACT and the style on the opposition's block(s). Registers and flags as df_kick leaves them.
@@ -131,12 +129,7 @@ st_kick:
 .r: xchg esi, edi
 .c: mov ecx, 8
     rep movsd
-    cmp byte [ST_NSVD], 0               ; F2: BLK_N's slide radius back before df_kick (every kick-off)
-    je .n
-    mov eax, [ST_NSV]
-    mov [BLK_N + BLK_SLIDE], eax
-    mov byte [ST_NSVD], 0
-.n: popad
+    popad
     call KPREV
     pushfd
     pushad
@@ -165,27 +158,8 @@ st_kick:
     jz .x
     shl eax, 4
     lea esi, [ST_TAB + eax]
-    cmp byte [DF_DACT], 0               ; CLASSICO: the obj1 knobs + F2 on BLK_N (no BLK_O / MIX)
-    jne .nu
-    movzx eax, byte [esi + 13]          ; F2: the slide reach, only with a human facing the CPU (CpuPlayerAttemptTackle
-    test eax, eax                       ;  runs for a computer team only: BLK_N's radius is then the CPU's alone)
-    jz .x
-    mov ebx, TOPT
-    call df_who                         ; (al 1 / 2: one side human, the other the computer; 0: cc / hh)
-    test al, al
-    jz .x
-    movzx eax, byte [esi + 13]
-    mov ebx, [BLK_N + BLK_SLIDE]
-    mov [ST_NSV], ebx
-    mov byte [ST_NSVD], 1
-    imul eax, ebx
-    shr eax, 4
-    mov [BLK_N + BLK_SLIDE], eax
-%if CNT
-    inc dword [ST_F2]
-%endif
-    jmp .x
-.nu:
+    cmp byte [DF_DACT], 0               ; CLASSICO: the obj1 knobs + F2 at K5's site (st_dsl); no BLK_O / MIX
+    je .x
     mov ebx, BLK_O
     call st_apply
     cmp byte [DF_DACT], 2               ; (PERSONALIZZATO: dp_build made BLK_CO from the restored BLK_O + the page)
@@ -210,6 +184,37 @@ st_apply:                               ; ebx = a block, esi = the style's row
     je .w
     mov [ebx + BLK_WAIT], ax
 .w: ret
+
+; ---- F2: K5's slide distance gate (difficulty's obj1 `call df_slide` -> here; the `ja` after it reads these flags).
+;      CLASSICO, A6 = the opposition (a computer team facing the human: df_who at the tackle, the teams' data live):
+;      `cmp [esi + 4Ah], BLK_N's radius x slr / 16`; anything else = df_slide as before (tail jump, same stack).
+st_dsl:
+    cmp byte [DF_DACT], 0
+    jne .p
+    push eax
+    call st_row
+    jz .p0
+    movzx eax, byte [eax + 13]
+    test eax, eax
+    jz .p0
+    push ebx
+    mov ebx, [BLK_N + BLK_SLIDE]
+    imul eax, ebx
+    shr eax, 4
+%if CNT
+    cmp [esi + 4Ah], ebx
+    jbe .c
+    cmp [esi + 4Ah], eax
+    ja .c
+    inc dword [ST_F2]
+.c:
+%endif
+    cmp [esi + 4Ah], eax
+    pop ebx
+    pop eax
+    ret
+.p0:pop eax
+.p: jmp DPREV
 
 ; ---- bu_opp's head (replaces `cmp byte [DF_DACT], 0`; bu_opp's `je .n` follows): ZF = 1 = MIX off for this match
 st_bu:
@@ -541,8 +546,10 @@ def patch(p, lang):
     at = swreg.STYLE_AT
     sites = find(p)
     sym = {k: (4, L[k]) for k in ('BLK_O', 'BLK_CO', 'BLK_N', 'DF_DACT', 'df_who')}
-    sym['TOPT'] = buildup.SYMS['TOPT']
-    sym.update(KPREV=kprev, AIRAND=buildup.SYMS['AIRAND'], AIRPT=buildup.SYMS['AIRPT'], A6_=df.SYMS['A6_'],
+    dsl = df.SITES['SL']                # (difficulty's K5 site: `call df_slide`; F2 = st_dsl in front of it)
+    dprev = p.call_target(1, dsl)
+    assert dprev == (4, L['df_slide']), ('styles: K5 calls df_slide (somebody chained it?)', dprev)
+    sym.update(KPREV=kprev, DPREV=dprev, AIRAND=buildup.SYMS['AIRAND'], AIRPT=buildup.SYMS['AIRPT'], A6_=df.SYMS['A6_'],
                D0_=sites['D0'], D1_=sites['D1'], D6_=buildup.SYMS['D6_'], KTS=sites['KTS'], SWOSPP=df.SYMS['SWOSPP'], TRG=df.SYMS['TRG'])
     if df.GMODE:
         sym['GM_CHK'] = df.SYMS['GM_CHK']
@@ -562,6 +569,7 @@ def patch(p, lang):
     for o, t_obj, t_off in rel:
         p.add_rel(4, at + o, t_obj, t_off)
     p.branch(1, kick, 0xE8, 4, lab['st_kick'], n=10)
+    p.branch(1, dsl, 0xE8, 4, lab['st_dsl'], n=7)
     bo = buildup.LABELS['bu_opp']
     g = p.get(4, bo, 7)
     assert g[:2] == b'\x80\x3d' and g[6] == 0 and p.target(4, bo + 2) == (4, L['DF_DACT']), ('styles: bu_opp head', g.hex())
@@ -591,7 +599,7 @@ def patch(p, lang):
     print(f'exe: CPU STYLES ({NAMES[force]}{", STYLE_FORCE" if force else ""}): obj4+{at:#x} '
           f'({len(code)} B, {left} B left of {swreg.STYLE_END - at:#x}); obj1 KICK -> st_kick, H2 {sites["H2"]:#x}, '
           f'K6 x5, SH {sites["SH"]:#x} + share + facing, SL {sites["SL"]:#x}, K7 {sites["K7R"]:#x}, F3 {sites["SLA1"]:#x}; '
-          f'bu_opp -> st_bu; F2 on BLK_N')
+          f'bu_opp -> st_bu; K5 -> st_dsl (F2)')
     return at + len(code)
 
 

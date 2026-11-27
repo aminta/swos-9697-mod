@@ -294,38 +294,44 @@ def test_styles():
                             errs.append(f'{lang} kick DR {dr}: DF_DACT {dact}')
                         if not dact and bytes(un.mem_read(B4 + blko, 32)) != b0:
                             errs.append(f'{lang} kick DR {dr} DACT 0: BLK_O touched')
-        # F2 (MC 26/11): CLASSICO + a human facing the CPU -> BLK_N's slide radius x slr/16 (row 1 poked to slr 24 = 300);
-        # cc / hh / NUOVO / ORIGINALE: 200; every kick-off first puts BLK_N's radius back (ST_NSV)
-        blkn = j['difficulty']['BLK_N'][1] + st.BLK_SLIDE
+        # F2 (MC 26/11; 27/11 at K5's site): difficulty's `call df_slide` -> st_dsl. CLASSICO + A6 the opposition: the jump
+        # after it = distance > 200 x slr / 16; else the flags df_slide gives (= the original 200 with CLASSICO); ST_F2
+        # counts 200 < distance <= r. NUOVO: df_slide's BLK_O path untouched (flags = the ST_ACT 0 run of the same exe).
         rowa = B4 + lab['ST_TAB'] + 16
-        rad = lambda: struct.unpack('<I', bytes(un.mem_read(B4 + blkn, 4)))[0]
         for slr in (24, 32):
-            for pa_, pb_, nm in ((1, 0, 'hc'), (0, 1, 'ch'), (0, 0, 'cc'), (1, 1, 'hh')):
+            un.mem_write(0, sn)
+            for pa_, ca_, pb_, cb_, pn in PAIRS:
                 for dr in (0, 1):
-                    un.mem_write(0, sn)
-                    un.mem_write(rowa + 13, bytes([slr]))
-                    td._setup(un, sym, dict(pa=pa_, pb=pb_, a6=td.TB), b2n)
-                    top = b2n + bu.SYMS['TOPT'][1]                       # (st_kick asks df_who about topTeamData: TA's
-                    un.mem_write(top, struct.pack('<I', td.TB) + bytes(un.mem_read(td.TA + 4, 0x1C)))   #  fields there)
-                    un.mem_write(base(swpp), b'\xff')
-                    un.mem_write(base(trg), b'\0\0')
-                    un.mem_write(B4 + gmw, b'\0\0')
-                    un.mem_write(B4 + ddr, struct.pack('<H', dr))
-                    r0 = rad()
-                    ok = _call(un, B4 + lab['st_kick'])[1]
-                    want = 200 * slr // 16 if dr == 0 and nm in ('hc', 'ch') else 200
-                    n += 1
-                    if r0 != 200 or not ok or rad() != want:
-                        errs.append(f'{lang} F2 slr {slr} {nm} DR {dr}: BLK_N slide {r0} -> {rad()}, want {want}')
-                    ok = _call(un, B4 + lab['st_kick'])[1]               # (the next kick-off: back, then again)
-                    n += 1
-                    if not ok or rad() != want:
-                        errs.append(f'{lang} F2 slr {slr} {nm} DR {dr}: 2nd kick-off {rad()}, want {want}')
-                    un.mem_write(B4 + gmw, b'\1\0')                     # (GAMEPLAY ORIGINALE: the original game)
-                    ok = _call(un, B4 + lab['st_kick'])[1]
-                    n += 1
-                    if not ok or rad() != 200 or un.mem_read(act, 1)[0]:
-                        errs.append(f'{lang} F2 slr {slr} {nm} DR {dr}: ORIGINALE {rad()}, ST_ACT {un.mem_read(act, 1)[0]}')
+                    for dist in (0, 199, 200, 201, 299, 300, 301, 399, 400, 401, 0xFFFFFFFF):
+                        res = {}
+                        for sa in (0, 1):
+                            un.mem_write(0, sn)
+                            un.mem_write(rowa + 13, bytes([slr]))
+                            td._setup(un, sym, dict(pa=pa_, ca=ca_, pb=pb_, cb=cb_, a6=td.TB, dist=dist), b2n)
+                            un.mem_write(B4 + dfd, bytes([dr]))
+                            un.mem_write(act, bytes([sa]))
+                            h0 = cnt('ST_F2')
+                            res[sa] = (td._run(un, s['SL'], 7, td.SPR, (0, 0), None), cnt('ST_F2') - h0)
+                            n += 1
+                        live = dr == 0 and pn == 'opp'
+                        rr = 200 * slr // 16 if live else None
+                        (r1, c1), (r0, c0) = res[1], res[0]
+                        if live:
+                            ja = not (r1[2] & 1) and not (r1[2] & 0x40)
+                            if ja != (dist > rr):
+                                errs.append(f'{lang} F2 slr {slr} {pn} dist {dist}: ja {ja}, want {dist > rr}')
+                            if c1 != int(200 < dist <= rr):
+                                errs.append(f'{lang} F2 slr {slr} {pn} dist {dist}: ST_F2 +{c1}')
+                        elif r1[2] != r0[2] or c1:
+                            errs.append(f'{lang} F2 slr {slr} {pn} DR {dr} dist {dist}: flags {r1[2]:#x} vs {r0[2]:#x} (ST_ACT 0), ST_F2 +{c1}')
+                        if r1[:2] != r0[:2] or c0:
+                            errs.append(f'{lang} F2 slr {slr} {pn} DR {dr} dist {dist}: registers / esp differ, ST_F2 (ST_ACT 0) +{c0}')
+                    if dr == 0:                                  # (red twin: CLASSICO ST_ACT 0 = the original exe's 200 gate)
+                        for dist in (200, 201):
+                            o = site(s['SL'], 7, dict(pa=pa_, ca=ca_, pb=pb_, cb=cb_, a6=td.TB, dist=dist), 0)
+                            n += 1
+                            if o['n'][0][2] != o['o'][0][2]:
+                                errs.append(f'{lang} F2 {pn} dist {dist}: ST_ACT 0 flags != the original exe')
         un.mem_write(rowa + 13, bytes([st.TAB[1][13]]))
         # F3's two sites: no LE fixup left in the replaced 7 B (the original's D0 operand), the jl / jle kept
         import lepatch as lp_
@@ -341,7 +347,7 @@ def test_styles():
         if struct.unpack('<H', bytes(uo.mem_read(b2o + rp, 2)))[0] != st.K6_ORIG:
             errs.append(f'{lang}: the original K6 site wrote something else than 15')
     assert not errs, f'{len(errs)} errors in {n} cases: ' + '; '.join(errs[:12])
-    return True, f'{n} cases, {len(langs)} languages, 6 styles: H2 / K6 x5 / SH range + share + facing / K7 mask + radius / SL / F3 angle gate / bu_opp as specified, the original elsewhere; F2 BLK_N reach (hc CLASSICO only, put back each kick-off, off with ORIGINALE); F3 sites fixup-free'
+    return True, f'{n} cases, {len(langs)} languages, 6 styles: H2 / K6 x5 / SH range + share + facing / K7 mask + radius / SL / F3 angle gate / bu_opp as specified, the original elsewhere; F2 reach at K5 (CLASSICO, the opposition only, ST_F2 = the extra ring; NUOVO / others = df_slide); F3 sites fixup-free'
 
 
 def test_styles_row():

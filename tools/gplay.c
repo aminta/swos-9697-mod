@@ -290,6 +290,9 @@ static int series(int a, int b, int level) {   /* best of three: games 1 and 3 a
     return wh == 2 ? h : o;
 }
 
+#ifndef GP_S4FORCE
+#define GP_S4FORCE 0
+#endif
 #ifndef GP_FORCE
 #define GP_FORCE 0
 #endif
@@ -4929,6 +4932,9 @@ static int s4_native(void) {            /* slot 4 holds a native contest (the In
                                            calendar - every gplay builder waits for it (sc_free, slot4_busy), never
                                            installs over it */
     const u8 *c = GP_S4P, *e = GP_S4CAL;
+#if GP_S4FORCE                          /* test builds (GP_S4FORCE=w): a native slot-4 contest is reported in weeks w .. w + 1 (the K_PORT twin) */
+    if (GP_WK >= GP_S4FORCE && GP_WK < GP_S4FORCE + 2) return 1;
+#endif
     if (!c || c == GP_ST.ko[0].con || c == GP_ST.ko[1].con) return 0;
     for (int n = *(const u16 *)(e - 4); n; n--) {
         u16 l = *(const u16 *)(e + 2);

@@ -3398,7 +3398,7 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
         ssf_at, at = at, (at + len(ssf) + 15) & ~15
     import bigtables as _bt
     assert _bt.limit_all() <= 4096, 'gplay.c pg_pend (4096 bits, by global number): LIMIT_ALL must stay <= 4096'
-    obj = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gplay.c'), (gp_cflags := [f'-DSS_NB={nb}', f'-DGP_FORCE={force}', f'-DGP_SPST={split.ST}', f"-DGP_SPGRP={split.OFF['grp']}", f"-DGP_SPPRE={split.OFF['pre']}", f'-DGP_SPMAGIC={split.MAGIC}', f"-DSEC_FORCE={int(os.environ.get('SEC_FORCE') or 0)}",
+    obj = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gplay.c'), (gp_cflags := [f'-DSS_NB={nb}', f'-DGP_FORCE={force}', f"-DGP_S4FORCE={int(os.environ.get('GP_S4FORCE') or 0)}", f'-DGP_SPST={split.ST}', f"-DGP_SPGRP={split.OFF['grp']}", f"-DGP_SPPRE={split.OFF['pre']}", f'-DGP_SPMAGIC={split.MAGIC}', f"-DSEC_FORCE={int(os.environ.get('SEC_FORCE') or 0)}",
                                 f"-DSEC_FORCE_B={int(os.environ.get('SEC_FORCE_B') or 0xFFFF)}",
                                 f"-DGP_RLFORCE={int(os.environ.get('GPLAY_RLFORCE') or 0)}",
                                 f"-DGP_KOFORCE={int(os.environ.get('GPLAY_KOFORCE') or 0)}",

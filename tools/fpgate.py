@@ -21,6 +21,7 @@ SCHED_A = os.environ.get('FPGATE_SCHED') or '60/60/1/1/0/0/103;95/97/2/1/0/0/103
 # in the 8th window and 130 in the last (refused at add: every window read, SR_PORT_WINDOWS 24 - MC 14/11)
 # W (P5 world_fport_ld_win, MC 15/11): one match at 95 (PLAYED when the save is made), two legs at 99 / 103 (the save
 # after the first), one at 107 (queued) - odd units, after INTER's Supercoppa window [56, 93] (the calendar starts at 56)
+SCHED_S4 = '95/95/1/1/0/0/103'                 # (4.3 K_PORT slot-4 guard twin: one match due at 95, INTER)
 SCHED_W = '95/95/1/1/0/0/103;99/103/2/1/0/0/103;107/107/1/1/4/1/103'
 ID_W = {95: 0x7E00, 99: 0x7E01, 107: 0x7E02}            # (the test fixtures' match ids' low word - the log's: season 126
 #   (7Eh) << 8 | their index; fpad.c test_add: 7E000000h | season << 8 | index)
@@ -196,6 +197,25 @@ def run_a(tag='fpgate_a', sched=SCHED_A, extra=None):
         f'free stack at fp_step {fs} B (chain {STK_CHAIN} + 512); {msg[:60]}'
 
 
+def run_s4(tag, force, nos4=False):
+    """4.3 K_PORT slot-4 guard (MC 28/11, shaved-slot4.md): INTER, ONE fixture due at unit 95 (SCHED_S4). force = gplay's GP_S4FORCE
+    (test switch: s4_native() reports a native slot-4 contest in weeks 93..94); nos4 = FPORT_NOS4 (the guard compiled out: the red).
+    Returns (errs-free flag, install entries (unit, rc), message)."""
+    extra = {}
+    if force:
+        extra['GP_S4FORCE'] = str(force)
+    if nos4:
+        extra['FPORT_NOS4'] = '1'
+    exe, skip = gate_exe(tag, SCHED_S4, extra)
+    if skip:
+        return None, skip, []
+    off, sp = fp_st_at(exe), sym(exe, 'gplay', 'SEASONPLAYING', 2)
+    ok, msg, lines = T.sc_season(TEAM, dict(W8485_BUILD=exe, W8485_HEX=f'{sp:x}:1,o4/{off:x}:{ST_SIZE}'))
+    log = season_log(lines, off)
+    open(os.path.join(T.RUNS, f'{tag}.txt'), 'w').write('\n'.join(map(str, log)) + '\n')
+    return ok, msg, [(e[1], e[2]) for e in log if e[0] == 'INST']
+
+
 def run_sd(tag='fpgate_sd'):
     """CELLE VARAZZE (Serie D girone A, 9 slot-4 windows): SCHED_SD - 115 accepted, installed, played, its result
     accepted; 107 and 130 refused at add (-16: the 8th and the last window read)"""
@@ -334,6 +354,22 @@ def register(mod):
         """4.2 fixture port P2 gate A: INTER, SCHED_A as port fixtures - two refused by slot-4 windows at add, a two-leg
         tie and a one-match tie installed through gplay, played, their results accepted by the engine"""
         return run_a()
+
+    @sc
+    def world_fport_s4():
+        """4.3 K_PORT slot-4 guard (MC 28/11): a fixture due at 95 while gplay reports a native slot-4 contest (GP_S4FORCE, weeks 93-94):
+        NOT installed (no overwrite); control (no force): installed; red (guard compiled out, forced): installed over the native contest"""
+        errs = []
+        ok, msg, g = run_s4('fpgate_s4g', 93)
+        if ok is None:
+            return True, msg
+        T.check(ok, f'guard run: {msg}', errs)
+        T.check(not any(rc == 1 and 93 <= u <= 94 for u, rc in g), f'guard: installed over a native contest {g}', errs)
+        ok, msg, c = run_s4('fpgate_s4c', 0)
+        T.check(ok and any(rc == 1 for u, rc in c), f'control (no force): the fixture is installed {c} {msg[:80]}', errs)
+        ok, msg, r = run_s4('fpgate_s4r', 93, True)
+        T.check(ok and any(rc == 1 and 93 <= u <= 94 for u, rc in r), f'red (guard out): installed over the native contest {r} {msg[:80]}', errs)
+        return not errs, '; '.join(errs) or f'guard {g}, control {c}, red {r}'
 
     @sc
     def world_fport_sd():

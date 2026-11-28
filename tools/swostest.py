@@ -45002,8 +45002,8 @@ def mkt_oldsave_win():
     careers at MKT_TEAM, started and saved at the career menu on their own exe: 4.2 (MKT_OLD42, default c/REL42/SWOS: a
     .CAR with no MKT0, no .MKT) and 4.3 before the re-vendor (MKT_OLD43, default c/REL43g4/SWOS: engine 1aa428f,
     REALISTICO, a .CAR + NAME.MKT with 0 loans). Each is loaded here (CARICA VECCHIA COMPETIZIONE), played from the
-    career start (week 48, Italy shut) into Italy's summer window (cal.winh over world_data() = W2627REL_DATA: 3 distinct
-    open weeks reached) with the minimal line-up, saved, and the save loaded back once. No crash, no stuck screen; 4.2:
+    career start (week 48: shut with the default windows, already open with the real ones of world5tm-43tw) into / through
+    Italy's summer window (cal.winh over world_data() = W2627REL_DATA: 3 distinct open weeks reached) with the minimal line-up, saved, and the save loaded back once. No crash, no stuck screen; 4.2:
     the market silently off on both loads (rc 3), no .MKT written; 4.3: the market on (rc 0) on both loads, the new
     NAME.MKT parses (format 5) and pairs the new .CAR, nln 0 and the loans flag 0 (no ghost loans)."""
     x = it_only('mkt_oldsave_win')
@@ -45075,7 +45075,7 @@ def mkt_oldsave_win():
             s.poke(s.result.base2 + nosack_off(os.path.join(b, 'ITALIAN.EXE')), b'\x01\x00')
             seen = []
 
-            def stop(scr):                      # (3 distinct open weeks reached from the shut career start)
+            def stop(scr):                      # (3 distinct open weeks reached from the career start)
                 if scr.find('TRASFERIMENTI', exact=True) is None:
                     return False
                 w = mkt_week(s, ws)
@@ -45085,8 +45085,8 @@ def mkt_oldsave_win():
             ok, msg = advance(s, stop, 600)
             if not check(ok, f'{tag} play: {msg} (weeks {seen[:3]}..{seen[-3:]})', errs):
                 continue
-            check(seen[0] not in wop and len(seen) >= 4, f'{tag}: weeks {seen} (want a shut start, then the window)',
-                  errs)
+            check(len(seen) >= (3 if seen[0] in wop else 4), f'{tag}: weeks {seen} (want 3 open weeks, after the shut '
+                  f'start when the data has one)', errs)   # (world5tm-43tw: Italy's summer 47..64 is open at the start)
             _, _, car2 = mkt_timed_save(s, nm.lower() + 'b')
             info.append(f'{tag}: loaded rc {st["rc"]}, played week {seen[0]} -> {seen[-1]} ({msg}), saved')
         if not check(os.path.exists(car2), f'{tag}: the new save {car2} not written', errs):

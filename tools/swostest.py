@@ -28257,10 +28257,11 @@ def world_winners_oldsave():
     return not errs, '; '.join(errs + [f'{msg[:120]}; page {title!r} {[x for x in lines if x]}; last season {last[:1]} {got}'])
 
 
-# The management record's OCL line shows the NEXT slot-3 contest's result (the REGISTRO row, pre-existing, owner Shaved,
-# credit Enzo): until its fix lands, conti_ocl_gate's two 'OCL WINNERS in the record' checks are ADVISORY (MC 28/11);
-# every other check stays hard and OCL_GATE_EXPECT is row 122's verdict. The REGISTRO fix sets this back to True.
-REGISTRO_HARD = False
+# The management record's OCL line showed the NEXT slot-3 contest's result (the REGISTRO row, owner Shaved, credit Enzo;
+# fixed in 4.3: gplay's site-A freeze + gp_rg3): conti_ocl_gate's two 'OCL WINNERS in the record' checks are hard again
+# (they were ADVISORY while the row was open, MC 28/11). OCL_GATE_REC="k:code;..." also asks the OCL line's result code
+# at season k (1 WINNERS, -100 FINALIST).
+REGISTRO_HARD = True
 
 
 @scenario
@@ -28279,7 +28280,8 @@ def conti_ocl_gate():
     at skills 7 / value 49 (every copy of its team record), so it wins its played games 3-0, while conti's strength for
     it stays the snapshot taken before that save (the previous season end's).
     Twins (MC 27/11): OCL_GATE_SET="k:NAME=s,..." sets named clubs' squads (every cached copy in season k's start save) to
-    skill nibble s; OCL_GATE_EXPECT="k:c,r,v/..." FAILs when CT_ED.f at season k's end menu lacks one of those results."""
+    skill nibble s; OCL_GATE_EXPECT="k:c,r,v/..." FAILs when CT_ED.f at season k's end menu lacks one of those results;
+    OCL_GATE_REC="k:code" (4.3 REGISTRO) when the record's OCL line at season k has another result (1 WINNERS, -100 FINALIST)."""
     exe = ui_dir(os.environ.get('OCL_GATE_BUILD'))
     if not exe:
         return True, 'SKIP: OCL_GATE_BUILD not set'
@@ -28359,6 +28361,7 @@ def conti_ocl_gate():
     for part in filter(None, os.environ.get('OCL_GATE_SET', '').split(';')):   # those clubs' squads (every cached copy,
         k_, lst = part.split(':', 1)                    # found by the name in the team record) at skill nibble s, value
         sets[int(k_)] = [(n.split('=')[0].strip(), int(n.split('=')[1])) for n in lst.split(',') if '=' in n]   # 49
+    recx = {int(a): int(b) for a, b in (x.split(':') for x in filter(None, os.environ.get('OCL_GATE_REC', '').split(';')))}
     expect = {}                                         # OCL_GATE_EXPECT="k:c,r,v/c,r,v;...": CT_ED.f at season k's end
     for part in filter(None, os.environ.get('OCL_GATE_EXPECT', '').split(';')):   # menu must hold these results
         k_, lst = part.split(':', 1)
@@ -28418,6 +28421,9 @@ def conti_ocl_gate():
             for t in expect.get(k, []):
                 check(st1 and t in (st1['f'] or []), f's{k}: expected {t} in CT_ED.f at the season-end menu, got '
                       f'{st1["f"] if st1 else None} (OCL_GATE_EXPECT)', errs)
+            if k in recx:                               # (REGISTRO twins: the OCL line's own result, OCL_GATE_REC)
+                got = [r if r < 128 else r - 256 for x, r in zip(mr['lines'], mr['res']) if x == ocl]
+                check(got == [recx[k]], f's{k}: the OCL line result in the record {got}, want [{recx[k]}] (OCL_GATE_REC)', errs)
             check(not won or st2['hold10'] == st2['mgr'], f's{k}: OCL WINNERS in the record but hold10 '
                   f'{h(st2["hold10"])} at season {k + 1}\'s start (career club {h(st2["mgr"])}) - row 122',
                   errs if REGISTRO_HARD else adv)
@@ -28429,6 +28435,82 @@ def conti_ocl_gate():
             else:
                 os.environ[k] = v
     return not errs, '; '.join(errs + [f'ADVISORY (REGISTRO row, pending): {a}' for a in adv] + rep)
+
+
+@scenario
+@probe.red_twin(env={'REGR_BUILD': os.path.join(MAIN, 'c', 'REL43g23')}, id='t1', expect='OCL line changed',
+                why='the 4.3 exe before the REGISTRO fix (REL43g23): opening REGISTRO GESTIONE re-reads the OCL line from slot 3, '
+                    'now the NZ championship')
+def conti_registro_reload():
+    """4.3 REGISTRO (Enzo; MC 28/11 F2 condition 2, the load twins - version A died on a load): a career saved after gplay
+    reloaded slot 3 with the NZ championship (REGR_END_CAR: conti_ocl_gate's s2end save OCLEND at the season-end menu,
+    the OCL final played) loaded in a fresh session on REGR_BUILD (a release dir); VISUAL. COMPETIZ. > REGISTRO GESTIONE
+    (cseg_39392 refreshes the record; gp_sync rebuilt [D8CAA+12] from GP_ST): the current season's OCL line keeps the
+    saved result (+56h..+59h unchanged). REGR_MID_CAR (optional): a save with the OCL still in slot 3, mid-season
+    (W8485_MIDTEXT on an OCL match), played on to the season end from that load: its OCL line = REGR_MID_WANT (1 WINNERS,
+    -100 FINALIST) - the line still recomputes after a load while its own contest is in slot 3."""
+    exe = ui_dir(os.environ.get('REGR_BUILD'))
+    car = os.environ.get('REGR_END_CAR')
+    if not exe or not car or not os.path.exists(car):
+        return True, 'SKIP: REGR_BUILD / REGR_END_CAR not set'
+    from le import LE
+    o2 = LE(open(os.path.join(exe, 'ITALIAN.EXE'), 'rb').read()).obj_bytes(2)
+    scn = o2.find(b'SCENE PRESIDENZIALI\0')
+    ocl = o2.find(b'OFC CHAMPIONS LEAGUE\0') - scn
+    errs, info = [], []
+
+    def line(d, idx):                                   # (the .CAR's SeasonInformations entry idx: 0xE092 + 106 * idx)
+        e = d[0xE092 + 106 * idx:0xE092 + 106 * (idx + 1)]
+        return list(struct.unpack_from('<4I', e, 22)), list(e[86:90])
+    d = open(car, 'rb').read()
+    idx = struct.unpack_from('<H', d, 0xD5C4)[0]        # (obj2 0x16C9A, the current season: .CAR = obj2 - 0x96D6)
+    lines, res = line(d, idx)
+    if ocl not in lines:
+        return False, f'REGR_END_CAR: no OCL line in season {idx + 1}: {lines}'
+    k = lines.index(ocl)
+    with Session('conti_registro_reload', exe, {'W84A.CAR': car}, 'dump:2', 300, 1) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        s.send('down down down down down fire dump:2')
+        s.send('fire dump:3')
+        for _ in range(4):
+            if s.screen().find('VISUAL. COMPETIZ.', exact=True) is not None:
+                break
+            s.send('fire dump:1.5')
+        if press(s, s.screen(), 'VISUAL. COMPETIZ.', wait=3) is None or \
+                press(s, s.screen(), 'REGISTRO GESTIONE', wait=3) is None:
+            return False, f'REGISTRO GESTIONE not reached: {s.screen()}'
+        s.send('dump:1')
+        e = s.result.obj2(0x17768 + 0x6A * idx, 0x6A)
+        now = list(e[86:90])
+        d8 = struct.unpack('<I', s.result.obj2(0x18E00, 4))[0]
+        s.shot('record')
+        info.append(f'season {idx + 1} OCL line {k}: saved {res[k]} after the load + REGISTRO {now[k]} '
+                    f'([D8CAA+12] {d8:#x}); lines {res} -> {now}')
+        check(now[k] == res[k], f'OCL line changed after the load: {res[k]} -> {now[k]} (slot 3 re-read)', errs)
+        check(now == res, f'record results changed after the load: {res} -> {now}', errs)
+    mid = os.environ.get('REGR_MID_CAR')
+    if mid and os.path.exists(mid):
+        want = int(os.environ.get('REGR_MID_WANT', '1'))
+        keep = {k_: os.environ.get(k_) for k_ in ('W8485_BUILD', 'W8485_FROM', 'W8485_SAVE_END', 'SWOSTEST_SCENARIO')}
+        try:
+            os.environ.update(W8485_BUILD=exe, W8485_FROM=mid, W8485_SAVE_END='REGMID',
+                              SWOSTEST_SCENARIO='conti_registro_reload_mid')
+            ok, msg = world8485()
+        finally:
+            for k_, v in keep.items():
+                os.environ.pop(k_, None) if v is None else os.environ.__setitem__(k_, v)
+        endc = msg.split('saved ', 1)[1] if ok and 'saved ' in msg else None
+        if not endc or not os.path.exists(endc):
+            errs.append(f'mid-season load: no season-end save ({msg[:200]})')
+        else:
+            d2 = open(endc, 'rb').read()
+            i2 = struct.unpack_from('<H', d2, 0xD5C4)[0]
+            l2, r2 = line(d2, i2)
+            got = [r if r < 128 else r - 256 for x, r in zip(l2, r2) if x == ocl]
+            info.append(f'mid-season load -> season end: OCL line {got} (want [{want}])')
+            check(got == [want], f'mid-season load: the OCL line {got}, want [{want}] (no recompute after the load)', errs)
+    return not errs, '; '.join(errs + info)
 
 
 @scenario

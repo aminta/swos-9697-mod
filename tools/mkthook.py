@@ -277,7 +277,7 @@ H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mk
             'mkt_deal_s', 'mkt_deal_b', 'mkt_xtb_s', 'mkt_xlr_s', 'mkt_xwr_s', 'mkt_age', 'mkt_age_nf',
             'mkt_age_f1', 'mkt_age_px', 'mkt_age_on', 'mkt_opt_row', 'mkt_opt_tog', 'mkt_opt_s', 'mkt_age_load',
             'mkt_age_new', 'mkt_name_tog', 'mkt_acpp_b', 'mkt_acpp_s', 'mkt_pl_s', 'mkt_sl_s', 'mkt_unration',
-            'mkt_win_on', 'mkt_win_s', 'mkt_win_shut', 'mkt_offp', 'mkt_win_open', 'mkt_neg_s']
+            'mkt_win_on', 'mkt_win_s', 'mkt_win_shut', 'mkt_offp', 'mkt_win_open', 'mkt_neg_s', 'mkt_ttn_s', 'mkt_negot']
 
 
 def h3_patch(p, ext, flags, at):
@@ -329,6 +329,8 @@ def h3_patch(p, ext, flags, at):
     ws = win_sites(p)                           # (4.3 player windows, Davide 26/11: the calendar week, message 1, the
     ext.update(MKT_CAL=(2, ws['cal']), MKT_CALCUR=(2, ws['cal_cur']), MKT_CLUBMSG=(2, ws['msg']),   #  offers' test)
                MKT_OFFP_PREV=p.call_target(1, ws['offp'][0]), MKT_BUYRET=(1, ws['buyret']))
+    tn = ttn_sites(p)                           # (item (2) 7c: timeToNegotiate's two `sub`)
+    ext['MKT_TTN'] = (2, tn['ttn'])
     import gameplay
     if gameplay.on():                           # (GAMEPLAY ORIGINALE keeps the ration: GM_W 1)
         ext['MKT_GMW'] = (4, swreg.GAMEPLAY_AT + gameplay.GM_W_OFF)
@@ -364,6 +366,9 @@ def h3_patch(p, ext, flags, at):
         p.branch(1, o, 0xE8, *syms['mkt_offp'][:2])                 #  -> mkt_offp: the game's test, then the club's window
     p.remove(1, ws['neg'] + 3)                                      # cseg_584D7's `cmp D0, 30` (D0's fixup) -> `call
     p.branch(1, ws['neg'], 0xE8, *syms['mkt_neg_s'][:2], 8)         #  mkt_neg_s; nop x 3`: a closed window refuses
+    for o in tn['sub']:                                             # the two `sub timeToNegotiate, 1` (item 2 7c) ->
+        p.remove(1, o + 3)                                          #  `call mkt_ttn_s; nop x 3`: no 2-deal limit
+        p.branch(1, o, 0xE8, *syms['mkt_ttn_s'][:2], 8)
     p.put(*syms['mkt_win_s'][:2], b''.join(t.encode('ascii').ljust(52, b'\0') for t in WIN_MSG[lang]))
     p.branch(1, ag['nf'], 0xE8, *syms['mkt_age_nf'][:2])            # cseg_54116's ExtractSurname (namefit nf_mk): age room
     p.remove(1, ag['cmp'] + 2)                                      # its `cmp A4, 0` before the club builder (A4's address)
@@ -385,7 +390,9 @@ def h3_patch(p, ext, flags, at):
           f'deals: sale obj1+{ds["sale_call"]:#x}, buy obj1+{ds["buy_call"]:#x}; XTRA blocks: xt_block obj1+{xb["xt_block"]:#x}, '
           f'job xtra_load obj1+{xj["call"]:#x}, wage xtra_wage obj1+{xj["wage"]:#x}; moves: counters obj1+{mv["pl"]:#x} / '
           f'{mv["sl"]:#x}, deal tails obj1+{mv["buy"]:#x} / {mv["sale"]:#x}' + (' (GAMEPLAY ORIGINALE: the ration)' if gameplay.on() else '') +
-          f'; mkt_unration {bytes(p.get(*syms["mkt_unration"][:2], 1))[0]} (1: no 6 + 6 count with the market on, Davide 26/11)')
+          f'; mkt_unration {bytes(p.get(*syms["mkt_unration"][:2], 1))[0]} (1: no 6 + 6 count with the market on, Davide 26/11)'
+          f'; negotiation time obj1+{tn["sub"][0]:#x} / {tn["sub"][1]:#x}, mkt_negot {bytes(p.get(*syms["mkt_negot"][:2], 1))[0]} '
+          f'(1: no 2-deal limit between matches with the market on, Davide 24/11)')
     return end
 
 
@@ -629,6 +636,29 @@ def win_sites(p):
                                               d1, re.S) if m.start() + 5 + struct.unpack_from('<i', d1, m.start() + 1)[0] == pl]
     assert len(buy) == 1, ('windows: BuyPlayerMenu\'s count', [hex(o) for o in buy])
     return {'cal': ps['cal'], 'cal_cur': ps['cal_cur'], 'msg': ms[0], 'offp': calls, 'neg': neg[0], 'buyret': buy[0]}
+
+
+def ttn_sites(p):
+    """item (2) 7c (Davide 24/11, translist-43-study.md §7c): timeToNegotiate (dseg_D6F24) = the one obj2 word with
+    exactly two `sub word [X], 1` (66 83 2D X 01: OffersCommon's cseg_5545F, PlayerOffersOnSelect12's cseg_58072), one
+    `mov word [X], 2` (cseg_2D553, after a match) and one `mov word [X], 6` (cseg_8D839, the season start). -> {'ttn':
+    X, 'sub': [the two sites]}, each still the original 8 bytes with the one fixup at +3. One match in every language"""
+    import collections
+    import re
+    import struct
+    d1 = bytes(p.le.obj_bytes(1))
+    subs = collections.defaultdict(list)
+    for m in re.finditer(rb'\x66\x83\x2d(.{4})\x01', d1, re.S):
+        subs[m.group(1)].append(m.start())
+    hit = [(a, o) for a, o in subs.items() if len(o) == 2
+           and len(re.findall(rb'\x66\xc7\x05' + re.escape(a) + rb'\x02\x00', d1)) == 1
+           and len(re.findall(rb'\x66\xc7\x05' + re.escape(a) + rb'\x06\x00', d1)) == 1]
+    assert len(hit) == 1, ('7c: timeToNegotiate', [(a.hex(), o) for a, o in hit])
+    a, sub = hit[0]
+    for o in sub:
+        assert bytes(p.get(1, o, 8)) == d1[o:o + 8] and fixups_over(p, 1, o, 8) == [o + 3] and p.target(1, o + 3)[0] == 2, \
+            ('7c: a negotiation site rewritten by another hook', hex(o), bytes(p.get(1, o, 8)).hex())
+    return {'ttn': p.target(1, sub[0] + 3)[1], 'sub': sub}
 
 
 def moves_sites(p):

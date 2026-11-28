@@ -1899,6 +1899,35 @@ __asm__(".globl mkt_sl_s\nmkt_sl_s:\n\tpushal\n\tpushl $0\n\tpushl $0\n\tcall mk
    closed window -> "above" (CF = ZF = 0: the game's refusal path, message 2 = ours), else the game's own compare */
 __asm__(".globl mkt_neg_s\nmkt_neg_s:\n\tpushal\n\tcall mkt_neg_c\n\ttestl %eax, %eax\n\tpopal\n\tjz 1f\n"
         "\ttestl %esp, %esp\n\tret\n1:\tcmpw $30, MKT_REGS\n\tret\n");
+
+/* ---- item (2) 7c, the negotiation time (Davide 24/11, translist-43-study.md §7c) -------------------------------
+   timeToNegotiate (dseg_D6F24, a .CAR word) is 6 at a season start (cseg_8D839) and 2 after each match (cseg_2D553);
+   each handled offer (OffersCommon's cseg_55F53 path) and each new own bid (PlayerOffersOnSelect12) takes 1, and at 0
+   TRASFERIMENTI answers NO_MORE_TIME_TO_NEGOTIATE ("MORE TIME TO NEGOTIATE BEFORE OUR NEXT GAME") and the offers no
+   longer blink: at most 2 deals between matches. Real football has no such limit inside a window. With the CPU market
+   on and GAMEPLAY not ORIGINALE (item 1's gate) and mkt_negot 1, the two `sub timeToNegotiate, 1` (-> `call
+   mkt_ttn_s; nop x 3`) take nothing: the word keeps the value the game gave it, so the menu, the blinking and the
+   .CAR stay the game's own (no save change; an older exe reads a valid word). Market off / ORIGINALE / mkt_negot 0:
+   the game's `sub`. The windows (mkt_neg_c / mkt_left) still refuse what they refuse. */
+extern volatile uint16_t MKT_TTN;       /* (timeToNegotiate) */
+__attribute__((section(".data"))) uint8_t mkt_negot = 1;      /* (Davide 24/11 7c: no 2-deal limit; 0 = the original) */
+
+int mkt_ttn_c(void)                     /* 1: the deal takes no negotiation time */
+{
+    if (!mkt_ctx || !mkt_negot)
+        return 0;
+#ifdef MKT_GM
+    if (MKT_GMW == 1)
+        return 0;
+#endif
+    return 1;
+}
+
+/* mkt_ttn_s: OffersCommon's / PlayerOffersOnSelect12's `sub timeToNegotiate, 1` (8 B, its fixup removed); the
+   instructions after them read no flag */
+__asm__(".globl mkt_ttn_s\nmkt_ttn_s:\n\tpushal\n\tcall mkt_ttn_c\n\ttestl %eax, %eax\n\tpopal\n\tjnz 1f\n"
+        "\tsubw $1, MKT_TTN\n1:\tret\n");
+
 void MKT_OFFP_PREV(void);               /* (cseg_5B3B5, or what a site's call reached before) */
 /* mkt_offp: cseg_5AB36's `call cseg_5B3B5` (two sites, the candidate clubs of a weekly offer): the game's test first
    (ZF = 1 keep); a kept club whose window is closed -> ZF = 0. Registers as the game's left them */

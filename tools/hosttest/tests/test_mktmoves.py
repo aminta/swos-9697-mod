@@ -32,12 +32,12 @@ import test_mktbin as M  # noqa: E402
 
 MV = {k: B.MKT_SWEEP_EXT[k] for k in ('MKT_NFM2', 'MKT_NEWN', 'MKT_JOBS', 'MKT_LLEXT', 'MKT_PLX', 'MKT_SLX',
       'MKT_PLY', 'MKT_SLY', 'MKT_GMW', 'MKT_D2', 'MKT_ACPPB_PREV', 'MKT_ACPPS_PREV', 'MKT_PL_BODY', 'MKT_SL_BODY',
-      'MKT_CFMP', 'MKT_CAL', 'MKT_CALCUR', 'MKT_CLUBMSG', 'MKT_OFFP_PREV', 'MKT_BUYRET')}   # (sm_run_blob's stand-ins: every MKT_SITES
+      'MKT_CFMP', 'MKT_CAL', 'MKT_CALCUR', 'MKT_CLUBMSG', 'MKT_OFFP_PREV', 'MKT_BUYRET', 'MKT_TTN')}   # (sm_run_blob's stand-ins: every MKT_SITES
                                                                               #  image needs them)
 assert MV['MKT_D2'] == B.MKT_SWEEP_EXT['MKT_REGS'] + 8
 E0048 = 0xF4F4                                          # (AddCareerPoolPlayer's dseg_E0048: the entry's +3 byte)
 ROOTS = ['mkt_acpp_b', 'mkt_acpp_s', 'mkt_pl_s', 'mkt_sl_s', 'mkt_unration', 'mkt_win_on', 'mkt_win_s', 'mkt_offp',
-         'mkt_neg_s']
+         'mkt_neg_s', 'mkt_ttn_s', 'mkt_negot']
 CFMP_N = 352
 
 
@@ -230,6 +230,50 @@ def test_mktmoves_counters():
         out.append(('GM' if gm else 'no GM') + ': off / ORIGINALE / mkt_unration 0 = the game\'s body, the 7th deal refused; '
                    'mkt_unration 1 (default) = min(99, room) jobs 0/7/9')
     return True, '; '.join(out) + '; red twin: ration = made -> the original 0, ours 99'
+
+
+def test_mktmoves_negot():
+    """item (2) 7c (Davide 24/11): mkt_ttn_s, the two `sub timeToNegotiate, 1`. Market on, not ORIGINALE, mkt_negot 1:
+    the word is left as it was (2 -> 2, 1 -> 1: the third deal between matches is allowed); market off, GAMEPLAY
+    ORIGINALE (GM build) or mkt_negot 0: the game's `sub` (2 -> 1 -> 0, the third refused). Every register the game
+    sees kept. Red twin: the original sub reaches 0 after two deals where ours stays at 2. The sites: one pair per
+    language, the exe's `sub` bytes."""
+    import mkthook
+    from lepatch import LEPatch
+    out = []
+    for L in ('ITALIAN', 'ENGLISH', 'FRENCH', 'GERMAN'):
+        t = mkthook.ttn_sites(LEPatch(os.path.join(M.ORIG, L + '.EXE')))
+        assert len(t['sub']) == 2 and t['sub'][0] < t['sub'][1], (L, t)
+        out.append(f"{L[:2]} {t['ttn']:#x}")
+    for gm in (False, True):
+        h, syms = _image(gm)
+        a = B.LOADER_AT + MV['MKT_TTN']
+        rd = lambda: struct.unpack('<H', h.rd(a, 2))[0]
+
+        def deals(n, ctx, gmw=0, neg=1, t0=2):
+            h.uc.mem_write(syms['mkt_ctx'], struct.pack('<I', ctx))
+            h.uc.mem_write(syms['mkt_negot'], bytes([neg]))
+            if gm:
+                h.uc.mem_write(B.LOADER_AT + MV['MKT_GMW'], struct.pack('<H', gmw))
+            h.uc.mem_write(a, struct.pack('<H', t0))
+            seen = []
+            for _ in range(n):
+                regs = {r: h.reg(r) for r in ('eax', 'ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp')}
+                h.call(syms['mkt_ttn_s'])
+                assert {r: h.reg(r) for r in regs} == regs, ('registers', gm, ctx, gmw, neg)
+                seen.append(rd())
+            return seen
+        assert deals(3, 0x500000) == [2, 2, 2], ('market on', gm)
+        assert deals(2, 0x500000, t0=1) == [1, 1], ('market on, 1 left', gm)
+        assert deals(2, 0) == [1, 0], ('market off: the game\'s sub', gm)
+        assert deals(2, 0x500000, neg=0) == [1, 0], ('mkt_negot 0', gm)
+        if gm:
+            assert deals(2, 0x500000, gmw=1) == [1, 0], 'GAMEPLAY ORIGINALE: the game\'s sub'
+            assert deals(2, 0x500000, gmw=0) == [2, 2], 'GAMEPLAY PERSONALIZZATO: no limit'
+        assert deals(2, 0)[-1] != deals(2, 0x500000)[-1], 'red twin: the original reaches 0 where ours stays'
+        assert _image(gm)[0].rd(syms['mkt_negot'], 1) == b'\x01', 'mkt_negot not 1 by default (Davide 24/11)'
+    return True, ('sites ' + ', '.join(out) + '; market on 2 -> 2 -> 2 (3rd deal allowed); off / ORIGINALE / '
+                  'mkt_negot 0 = the game\'s sub 2 -> 1 -> 0; registers kept; red twin')
 
 
 def test_mktmoves_reload():

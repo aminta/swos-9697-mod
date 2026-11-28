@@ -73,6 +73,9 @@
          original); squad max 30 (cseg_584D7) unchanged; the player's club has no windows (as the original; human
          windows = an option for Davide, Regia 26/11). README + notes section. Host twins test_mktmoves; DOSBox
          mkt_moves_lift (buy past the ration, squad 30 refused, DISATTIVATO red twin); 8+8 / 5 / 5 after 43-mktx
+     [x] item 2 / 7c (Davide 24/11, translist-43-study.md §7c): the 2 deals between matches (timeToNegotiate) LIFTED
+         with the market on (mkth3 mkt_ttn_s at the two `sub`, mkt_negot 1; market OFF / GAMEPLAY ORIGINALE = the
+         original); no save change. README + notes section. Host twin test_mktmoves_negot; DOSBox mkt_negot
      [ ] 1996-97 ages from benefactor_r's table (OpenSWOS Career+ fork; measure only, internal/ages9697): credit in
          README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it -->
 ## English
@@ -91,11 +94,12 @@ by itself; there is nothing to choose when you start a career. The computer's cl
 in 4.2. Careers started before 4.3 keep playing as before, without it, with no message. Under SWOS++ it works the
 same way.
 
-#### Your own transfers: no limit of 6 purchases + 6 sales
+#### Your own transfers: no limit of 6 purchases + 6 sales, no limit of 2 deals between matches
 In a World 2026-27 career your club no longer has a limit of 6 purchases and 6 sales a season: the chairman's message
 refusing more purchases or sales no longer comes, and offers for your players, and players offered to you, keep
-coming all season. Real football has no such count. Your squad still holds at most 30 players. With GAMEPLAY ORIGINAL
-the original limit stays.
+coming all season. Real football has no such count. You can also make as many deals as you like between two matches:
+the original allowed two, then the chairman said there was no more time to negotiate before the next game. Your squad
+still holds at most 30 players. With GAMEPLAY ORIGINAL the original limits stay.
 
 #### Transfer windows
 In a World 2026-27 career you can buy players only while your country's transfer window is open: summer and winter,
@@ -227,11 +231,13 @@ qui sotto). È attivo da solo; quando inizi una carriera non c'è niente da sceg
 continuano a scambiarsi giocatori come nella 4.2. Le carriere iniziate prima della 4.3 continuano come prima, senza,
 e senza messaggi. Con SWOS++ funziona allo stesso modo.
 
-#### I tuoi trasferimenti: nessun limite di 6 acquisti + 6 cessioni
+#### I tuoi trasferimenti: nessun limite di 6 acquisti + 6 cessioni, nessun limite di 2 trattative tra le partite
 In una carriera del Mondo 2026-27 la tua squadra non ha più il limite di 6 acquisti e 6 cessioni a stagione: il
 messaggio del presidente che rifiuta altri acquisti o cessioni non arriva più, e le offerte per i tuoi giocatori, e i
-giocatori proposti a te, continuano ad arrivare per tutta la stagione. Nel calcio vero questo limite non esiste. La
-tua rosa resta di massimo 30 giocatori. Con GAMEPLAY ORIGINALE il limite resta quello originale.
+giocatori proposti a te, continuano ad arrivare per tutta la stagione. Nel calcio vero questo limite non esiste. Puoi
+anche fare tutte le trattative che vuoi tra una partita e l'altra: l'originale ne permetteva due, poi il presidente
+diceva che non c'era più tempo per trattare prima della prossima partita. La tua rosa resta di massimo 30 giocatori.
+Con GAMEPLAY ORIGINALE i limiti restano quelli originali.
 
 #### Finestre di mercato
 In una carriera del Mondo 2026-27 puoi comprare giocatori solo quando è aperta la finestra di mercato del tuo paese:

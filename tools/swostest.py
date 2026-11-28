@@ -45379,6 +45379,77 @@ def mkt_moves_lift():
     return not errs, '; '.join(errs + info)
 
 @scenario
+def mkt_negot():
+    """4.3 item (2) 7c, Davide 24/11 (translist-43-study.md §7c): with the CPU market on (not GAMEPLAY ORIGINALE) a deal
+    takes no negotiation time (mkth3 mkt_ttn_s at the two `sub timeToNegotiate, 1`), so the game's "2 deals between
+    matches" is gone. MKT_BUILD = a market release SWOS dir (IT only). A new World 2026-27 career (MKT_TEAM): the week
+    poked into Italy's window (mkt_win_weeks) and restored after; timeToNegotiate (mkthook.ttn_sites) poked to 1 = one
+    deal left. REALISTICO: a NATIONAL purchase (market_buy) -> the word stays 1 and TRASFERIMENTI opens the transfer
+    menu again (another deal possible; a second purchase is not used: the next listed player's club may refuse to
+    sell, run negot3). Red twin, DISATTIVATO with the same poke: the purchase takes the last unit (1 -> 0) and
+    TRASFERIMENTI then shows no transfer menu (the chairman's NO_MORE_TIME_TO_NEGOTIATE). Nothing saved."""
+    x = it_only('mkt_negot')
+    if x:
+        return x
+    if not os.environ.get('MKT_BUILD'):
+        return True, 'SKIP: MKT_BUILD (a market release SWOS dir) not set'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import mkthook
+    import xtra
+    orig = lambda: lepatch.LEPatch(os.path.join(ROOT, 'orig', 'ITALIAN.EXE'))
+    ttn = mkthook.ttn_sites(orig())['ttn']
+    ws = mkthook.win_sites(orig())
+    wopen, _ = mkt_win_weeks()
+    errs, info = [], []
+    b = mkt_build()
+    _, cnp, _, _, _ = xtra.sites(lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE')))
+    w2 = lambda s, o: struct.unpack('<H', bytes(s.result.obj2(o, 2)))[0]
+
+    def buy(s, tag):
+        n0 = w2(s, cnp)
+        x_ = market_buy(s, tag, 'NAZIONALE', errs, info)
+        if 'fail' in x_:
+            errs.append(x_['fail'][1])
+            return None
+        return w2(s, cnp) - n0
+
+    def menu(s):                                # TRASFERIMENTI: the transfer menu (True) or the chairman's note
+        walk(s, 'TRASFERIMENTI', 3)
+        tx = s.screen().texts()
+        for _ in range(6):
+            if 'PROSS. PARTITA' in s.screen().texts():
+                break
+            press(s, s.screen(), 'CONTINUA', 3) or press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+        return any('ACQUISTA' in t for t in tx), tx
+
+    def on(s):
+        w0 = mkt_week(s, ws, wopen)
+        try:
+            s.poke(s.result.base2 + ttn, struct.pack('<H', 1))
+            d1 = buy(s, 'REALISTICO')
+            t1 = w2(s, ttn)
+            check(d1 == 1 and t1 == 1, f'REALISTICO: purchase +{d1}, timeToNegotiate 1 -> {t1} (want +1, 1)', errs)
+            m, tx = menu(s)
+            check(m, f'REALISTICO: no transfer menu after the deal: {tx[:6]}', errs)
+            info.append(f'REALISTICO: week {w0} -> {wopen}; time 1, purchase +{d1}, time {t1}, TRASFERIMENTI: {tx[:3]}')
+        finally:
+            mkt_week(s, ws, w0)
+
+    def off(s):
+        s.poke(s.result.base2 + ttn, struct.pack('<H', 1))
+        d1 = buy(s, 'DISATTIVATO')
+        t1 = w2(s, ttn)
+        check(d1 == 1 and t1 == 0, f'DISATTIVATO (red twin): purchase +{d1}, timeToNegotiate 1 -> {t1} (want +1, 0)', errs)
+        m, tx = menu(s)
+        check(not m, f'DISATTIVATO (red twin): the transfer menu opened at time 0: {tx[:6]}', errs)
+        info.append(f'DISATTIVATO: time 1 -> {t1}, TRASFERIMENTI: {tx[:3]}')
+
+    for prof, fn in ((0, on), (2, off)):
+        mkt_career(f'mkt_negot{prof}', b, mkt_files(b), prof, None, errs, info, timeout=1800, started=fn)
+    return not errs, '; '.join(errs + info)
+
+@scenario
 def mkt_win_closed():
     """4.3 player transfer windows (Davide 26/11, MC 26/11): with the CPU market on, a purchase outside the human's
     country window is refused by the chairman (mkthook.WIN_MSG, message 2's lines while shut) and ACQUISTA GIOCATORE

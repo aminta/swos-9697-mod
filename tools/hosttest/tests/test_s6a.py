@@ -156,6 +156,12 @@ CT_READS = {   # S6a (c), MC 15/11: GP_MGR / GP_IN.mgr and split's 'SH' block + 
     # 4 obj3 reads listed as ('?obj3', '') on it (FX-babf7f7 HTW: '?obj3' 4 -> 2, MKT_MDIR_PREV 0 -> 2, the same sites):
     # obj3+0x125e (benchx, after bx_mdir) and obj3+0x22fe (squadnum, the squad screen's shirt numbers): C, as listed.
     ('mkthook', 'MKT_MDIR_PREV'): (2, 'C'),
+    # REGISTRO F2 ee85852 (Mercato 28/11, m43fin11 on f3c7692): NOT a new read. Its 116 B of obj1 gplay glue moved the
+    # two old gplay reads after gp_cdmem by +0x74 (FX-babf7f7 HTW obj1 0xbdb18 / 0xbdb96 -> FX-f3c7692 0xbdb8c / 0xbdc0a,
+    # the same bytes: movzx eax, word [CAREERTEAM]; push; call - and mov dx, [CAREERTEAM] before a word scan), past
+    # practice's GAME.* equates, which are constants and do not move: the nearest-label scan now reads gp_notin 1 -> 0,
+    # GAME.BOTT_O 1 -> 0, gp_cdmem 0 -> 1, GAME.SET_O 0 -> 1 (total 60 = 60). C, as listed for the old labels.
+    ('practice', 'GAME.SET_O'): (1, 'C'),
 }
 
 

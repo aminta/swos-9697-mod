@@ -40,6 +40,15 @@ OLD_LIB_MAX = 40
 NSA = 4                                   # SA items first: Lib, Sup, CON, Intercontinental pair
 OLD_SIZE = 103                            # 1.0/1.1 block in someLeaguesTable (sum 0)
 TEAM_SIZE, SELECTED_ROOM = 684, 68400
+W0_NMAX = 90                    # 4.3 (MC 28/11, 43-slot4: 'SC' in every career): a world-0 career's 'EN' block must still be
+                                # written with W0_NMAX cached teams - the harness's 1030 saves (28/11) show at most 82 in a
+                                # world-0 career (1996-97 MANCHESTER UTD, seasons 1-2), so 90 keeps 8 spare; 4.3 builds: 95
+
+
+def w0_nmax(block, en_block0):
+    """the cached teams up to which a world-0 career's save still holds the 'EN' block (the game's 68400-B cache: N records +
+    the main block + EN; save_trailer drops EN past it)"""
+    return (SELECTED_ROOM - block - en_block0) // TEAM_SIZE
 
 EN_SAVE = '''
     lea eax, [ebx + TOTAL]              ; the engine block, if it fits too (else a load clears its items)
@@ -517,8 +526,8 @@ def patch(p, cave, items, tails=False):
     en0 = [e for e in en if e[0] not in engine.WORLD_ONLY]     # 4.0.1: a world-0 career's block (the world-only items
     assert en[:len(en0)] == en0, [e[0] for e in en]            # last, not written for it)
     en_block0 = 4 + sum(4 + sz for _, _, sz, _, _ in en0) if en else 0
-    nmax = (SELECTED_ROOM - block - en_block0) // TEAM_SIZE  # save_trailer writes 'EN' only if N*684 + all <= 68400
-    assert en_block < 0x10000 and nmax >= 80, (block, en_block0, nmax)  # (the main block alone: N <= 98; EN in the
+    nmax = w0_nmax(block, en_block0)              # save_trailer writes 'EN' only if N*684 + all <= 68400
+    assert en_block < 0x10000 and nmax >= W0_NMAX, (block, en_block0, nmax, W0_NMAX)  # (the main block alone: N <= 98; EN in the
                                                   # normal cache matters for world-0 careers; a world's: its big cache)
     import careerworld                            # a big world's cache (its own SELBASEV / ROOMV): the save budget
     import bigtables                              # (MC 23/11: the one list of the 4.3 items paid by SEL_ROOM)

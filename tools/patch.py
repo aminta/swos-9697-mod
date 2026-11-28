@@ -262,7 +262,7 @@ def patch_exe(src, dst, remap, lang='it'):
     sc_on = bool(mkseason.worlds()) and any(pk.meta.get('id', '').startswith('world-2026-27-') for pk in mkseason.packs())
     if sc_on:                                    # 4.0.5 national supercups: the cups' winners / finalists (supercup.py)
         import supercup
-        engine.save_item('SC', supercup.SC_SIZE, world_only=True)
+        engine.save_item('SC', supercup.SC_SIZE)   # 4.3 slot-4 item 2 (MC 28/11): any world - a 1996-97 career's UEFA Super Cup (SC_U) survives a load
     if xtra_on:
         engine.save_item('XS', xtra.XS_SIZE, world_only=True)    # 4.0.2 the XTRA players bought from other clubs (xtra.py)
         engine.save_item('XL', xleft.XL_SIZE, world_only=True)   # 4.0.6 the XTRA players who left their club, XS's overflow (xleft.py)

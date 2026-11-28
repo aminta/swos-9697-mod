@@ -5145,6 +5145,12 @@ def world8485():
                         for at, part in zip(rng_sites(os.path.join(exe, 'ITALIAN.EXE')), (v[:3], v[3:6])):   # its
                             s.poke(s.result.base2 + at, part)                       # CareerInitVars draws the
                         s.log.append(f'[rng early] {v.hex()}')                      # fixtures from them)
+                    if os.environ.get('W8485_POKE_EARLY') and k == len(path) - 1:   # (slot-4 probe: 'o1:off:hex,...'
+                        for a in os.environ['W8485_POKE_EARLY'].split(','):        #  poked before the club's press,
+                            ob, off, hx = a.split(':')                             #  e.g. sacups INT_S1 read by
+                            b0 = s.result.base1 if ob == 'o1' else s.result.base2  #  sa_int_new at the career start)
+                            s.poke(b0 + int(off, 16), bytes.fromhex(hx))
+                        s.log.append(f'[poke early] {os.environ["W8485_POKE_EARLY"]}')
                     if k == len(path) - 1:                # (CAREER_TICK: the career's draw pinned before the club's press -
                         career_tick_pin(s, exe, t)            #  the exe's load time moves it otherwise, notes/harness.md bench_world_top)
                     if all(press(s, s.screen(), x) is None for x in ([t] + [x for x in alts if x != t])) \

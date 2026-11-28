@@ -3462,7 +3462,8 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
                                                                    'GP_TOPR': top_r, 'GP_TOPW': top_w, **ftic,
                                                                    'SEC_SLT': careerworld.SITES['slt'],
                                                                    'SEC_COPY': careerworld.SITES['sltcopy'],
-                                                                   'GP_HLT': (2, hlt), 'GP_SEASP': uesum.season_var(p)},
+                                                                   'GP_HLT': (2, hlt), 'GP_SEASP': uesum.season_var(p),
+                                                                   'GP_S4P': (2, ps['d8caa'] + 16), 'GP_S4CAL': (2, ps['cal']), 'GP_S4CUR': (2, ps['cal_cur'])},   # (4.3 slot-4 guard)
                                 **(dict(limit=limit) if c_room is None else
                                    dict(limit=c_room[2] - X3ALL_FLOOR, text_obj=c_room[0])))
     c_end = cend                                     # (the C's end in its own object)

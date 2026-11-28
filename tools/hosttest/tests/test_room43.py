@@ -69,3 +69,24 @@ def test_room43_paid():
 
 if __name__ == '__main__':
     print(test_room43_paid())
+
+
+def test_room43_w0_nmax():
+    """4.3 (MC 28/11, 43-slot4): 'SC' is saved in every career (patch.py: no world_only), so a world-0 career's 'EN' block
+    grows by 208 B. trailer.patch asserts w0_nmax(main block, world-0 EN block) >= W0_NMAX (90: the harness's world-0 saves
+    reach 82 cached teams). Here: the 4.3 release figures (main 948 B; world-0 EN 1789..1996 B: 96 teams before the 208 B, 95 after)
+    pass; red twin: the same EN grown by 6 x 684 B (a 4.3 item of that size saved in every career) is refused."""
+    import trailer
+    src = open(os.path.join(TOOLS, 'patch.py')).read()
+    m = re.search(r"engine\.save_item\('SC', supercup\.SC_SIZE([^)]*)\)", src)
+    bad = []
+    if not m or 'world_only' in m.group(1):
+        bad.append(f"patch.py: 'SC' not saved in every career ({m and m.group(0)})")
+    ok = lambda en0: trailer.w0_nmax(948, en0) >= trailer.W0_NMAX
+    if not (ok(1789) and ok(1996) and trailer.w0_nmax(948, 1789) == 95 and trailer.w0_nmax(948, 1788 - 208) == 96):
+        bad.append(f'w0_nmax: release figures refused ({trailer.w0_nmax(948, 1789)}, {trailer.w0_nmax(948, 1996)})')
+    if ok(1996 + 6 * 684):
+        bad.append(f'red twin: EN0 +6 records still passes (w0_nmax {trailer.w0_nmax(948, 1996 + 6 * 684)})')
+    assert not bad, bad
+    return True, (f"'SC' in every career; w0_nmax 95 at the release figures >= W0_NMAX {trailer.W0_NMAX}; "
+                  f"red: +6 x 684 B -> {trailer.w0_nmax(948, 1996 + 6 * 684)} refused")

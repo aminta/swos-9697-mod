@@ -2398,10 +2398,11 @@ static void port_rlines(void);
 static u32 usc_rline(void);             /* (4.0.6: the UEFA Super Cup's) */
 static void rl_put(void);
 int sc_busy(void);                      /* (4.0.5: the slot-4 guard) */
+static int s4_native(void);             /* (4.3: a native contest in slot 4, days to come) */
 #if GP_FRND
-int slot4_busy(void);                   /* (4.2: + the friendlies) */
+int slot4_busy(void);                   /* (4.2: + the friendlies; 4.3 + a native contest) */
 #else
-#define slot4_busy sc_busy
+#define slot4_busy() (sc_busy() || s4_native())
 #endif   /* (CDP: preliminary ties at most, CDP + 2 x CD1 - 1 <= CDT) */
 struct cd_state { u16 magic; u8 season, round, built, bt, drawn, pad; u8 res[CDT], home[CDT]; u8 sd[4];
                   u8 ent[256];          /* cd_season (the season end): per ordinal of the file, the entry order's key
@@ -4920,8 +4921,26 @@ static void sc_ko(struct gp_ko *k, const u8 *e, u16 home, u16 away, int final) {
     for (int i = 0; i < KG; i++) GP_ST.rn[i] = 0;
     GP_ST.rn[0] = e[28 + (final || e[6] == 2)];      /* (the round's name: semi-final / final) */
 }
-static int sc_free(void) {              /* slot 4 not holding a contest of this season still to decide */
-    return !(GP_ST.magic == MAGIC && GP_ST.ko[0].magic == MAGIC && GP_ST.ko[0].season == GP_SEAS &&
+extern u8 *GP_S4P;                      /* 4.3 slot-4 guard (MC 28/11, shaved-slot4.md): dseg_D8CBA, slot 4's contest */
+extern const u8 GP_S4CAL[];             /* the career calendar (count word at -4; entries: slot, week, len word) */
+extern const u16 GP_S4CUR;              /* its current entry's offset */
+static int s4_native(void) {            /* slot 4 holds a native contest (the Intercontinental, a division's play-offs:
+                                           D8CBA set, not one of our kos) with a slot-4 day still to come in the
+                                           calendar - every gplay builder waits for it (sc_free, slot4_busy), never
+                                           installs over it */
+    const u8 *c = GP_S4P, *e = GP_S4CAL;
+    if (!c || c == GP_ST.ko[0].con || c == GP_ST.ko[1].con) return 0;
+    for (int n = *(const u16 *)(e - 4); n; n--) {
+        u16 l = *(const u16 *)(e + 2);
+        if (!l) break;
+        if (e > GP_S4CAL + GP_S4CUR && e[0] == 4) return 1;
+        e += l;
+    }
+    return 0;
+}
+static int sc_free(void) {              /* slot 4 not holding a contest of this season still to decide (4.3: ours or
+                                           a native one) */
+    return !s4_native() && !(GP_ST.magic == MAGIC && GP_ST.ko[0].magic == MAGIC && GP_ST.ko[0].season == GP_SEAS &&
              GP_ST.ko[0].tw[0] == NOC);
 }
 int sc_busy(void) {                     /* 4.0.5: slot 4 holds this season's supercup tie, not played yet (built early:
@@ -4934,7 +4953,7 @@ int slot4_busy(void) {                  /* 4.2 friendlies (Convergence 16/11): s
                                            (sc_busy), or the friendlies (FR_OPEN: from the season start to the last one
                                            decided, between them too), or a friendly being played. sc_busy keeps its
                                            supercup-only meaning (sc_wline_c's VINCITORI line) */
-    return FR_HELD() || sc_busy() || (GP_ST.magic == MAGIC && GP_ST.ko[0].magic == MAGIC &&
+    return FR_HELD() || sc_busy() || s4_native() || (GP_ST.magic == MAGIC && GP_ST.ko[0].magic == MAGIC &&
            GP_ST.ko[0].season == GP_SEAS && GP_ST.ko[0].kind == K_FR && GP_ST.ko[0].tw[0] == NOC);
 }
 #endif
@@ -4967,7 +4986,8 @@ static int usc_step(void) {             /* 4.0.6 the UEFA Super Cup at the advan
     const u8 *e = usc_entry();
     if (!e) return 0;
     if (SC_U[0] == GP_SEAS) return SC_U[1] == 1 ? -1 : 0;
-    if (!sc_free()) return 0;
+    if (!sc_free()) { if (s4_native()) SC_TRACE = 0x98; return 0; }   /* (4.3: waits for a native slot-4 contest - the
+                                           Intercontinental; still 0x98 at the season end = not played, never forced) */
     SC_U[0] = GP_SEAS; SC_U[1] = 3; SC_U[2] = 0; SC_U[4] = SC_U[5] = 0;
     if (GP_SCFIRST && (e[2] & 0x7F) > 1) { SC_TRACE = 0x91; return 0; }   /* (played before the world's first season) */
     u16 c[2];

@@ -99,8 +99,10 @@ def patch(p):
                 'KC_TLOADED': (2, s['teamsloaded']), 'KC_LASTEXT': s['lastext'],
                 'DBO_KCPROBE': swe.LABELS['DBO_KCPROBE'][:2]})
     obj = cobj.compile_c(SRC, ['-Oz', '-fno-zero-initialized-in-bss', '-I' + os.path.dirname(SRC),
-                               f'-DKC_SELCAP={careerworld.SEL_CAP}u'], sections=True)
-    syms, end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4, roots=ROOTS)
+                               f'-DKC_SELCAP={careerworld.SEL_CAP}u']
+                          + (['-DKC50_TIME'] if os.environ.get('KC50_TIME') == '1' else []), sections=True)
+    syms, end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4,
+                               roots=ROOTS + (['KC_TICKS'] if os.environ.get('KC50_TIME') == '1' else []))
     assert bss == 0, ('kc50.c: no .bss (its state is .data in the band)', bss)
     floor(lim, end)
     p.branch(1, ww, 0xE9, *syms['kc_write'][:2], n=5)

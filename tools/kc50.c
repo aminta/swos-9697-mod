@@ -203,7 +203,21 @@ void kc_wpost(void)
     KC_LOST = lost;
 }
 
+#ifdef KC50_TIME                    /* (test builds only, KC50_TIME=1: the BIOS tick count 0x46C before / after) */
+uint32_t KC_TICKS[2] = { 1, 1 };
+#define KC_TICK(i) (KC_TICKS[i] = *(volatile uint32_t *)0x46Cu)
+#else
+#define KC_TICK(i) ((void)0)
+#endif
+static void kc_load_(void);
 void kc_load(void)
+{
+    KC_TICK(0);
+    kc_load_();
+    KC_TICK(1);
+}
+
+static void kc_load_(void)
 {
     uint8_t *s = kc_sec();
     kc_fam();

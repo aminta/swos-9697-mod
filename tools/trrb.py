@@ -53,7 +53,7 @@ def on():
 
 def page_end():
     import swreg
-    return -(-swreg.TRRB_END // 0x1000) * 0x1000
+    return (swreg.TRRB_END + 0xFFF) & ~0xFFF           # (the ceiling form obj4check --static reads as 'rounds up': MC 28/11)
 
 
 def rows(tab):

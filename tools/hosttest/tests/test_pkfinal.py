@@ -14,7 +14,8 @@ Checks (MC 22/11):
   team keeps maroon, the away parts pass the table; friendly: pink keeps; all-specials kits: the game's own fallback;
 - 4.2: pairs of clubs without purple / maroon / pink (every club in its first kit twice against a copy of itself =
   every pair clashes; every club against its copy; a seeded random sample) -> the in-game structs and marks byte-identical to the 4.2 build's.
-Exes: PK_EXE (this build), PK_OFF_EXE (PKFINAL=0), PK_BASE_EXE (4.2, the branch's base)."""
+Exes: PK_EXE (this build), PK_OFF_EXE (PKFINAL=0), PK_BASE_EXE (the branch's base); PK_ORIG the original exe of
+their language (default orig/ITALIAN.EXE)."""
 import glob
 import os
 import random
@@ -32,7 +33,8 @@ SCR = 0x1F00000
 TA, TB = SCR, SCR + 0x400
 STACK = 0x1E00000
 SENT = 0x1E80000
-ORIG_EXE = os.path.join(TOOLS, '..', 'orig', 'ITALIAN.EXE')
+ORIG_EXE = os.environ.get('PK_ORIG') or os.path.join(TOOLS, '..', 'orig', 'ITALIAN.EXE')   # (PK_ORIG: the original
+                                                                    # exe of PK_EXE's language, orig/ENGLISH.EXE ...)
 PURPLE, MAROON, PINK = 10, 6, 11
 PMK = (PURPLE, MAROON, PINK)
 SHIRT = [1, 2, 3, 6, 10, 11, 12, 13, 14, 15, 12, 12]      # kit colour -> palette entry (purple.py's table)

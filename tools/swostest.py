@@ -22499,17 +22499,16 @@ def full_graphics():
 PURPLE_RGB, MAROON_MENU = (24, 8, 34), (27, 0, 9)
 
 
-def italy_friendly(s, home, away):
-    """Main menu -> AMICHEVOLE, ITALIA SERIE A: home (human) and away (computer) -> pre-match screen of home."""
-    for t in ('AMICHEVOLE', 'OK', 'SCEGLI SQUADRE', 'SQUADRE CLUB', 'EUROPA'):
-        walk(s, t, 2)
-    for _ in range(30):                         # ITALIA (49): one key at a time down the middle column
-        sel = s.screen().selected
-        if sel == 49:
-            break
-        s.send(('down' if sel < 49 else 'up') + ' dump:0.5')
-    s.send('fire dump:3')
+def italy_friendly(s, home, away, after_league=None):
+    """Main menu -> AMICHEVOLE, ITALIA SERIE A: home (human) and away (computer) -> pre-match screen of home.
+    after_league: called once SERIE A's list is open (pink_swospp: the SWOS++ menu feed off for the team picks)."""
+    w9697(s)                                    # (4.3: a factory SETUP.DAT opens World 2026-27; SERIE A is 1996-97's)
+    for t in ('AMICHEVOLE', 'OK', 'SCEGLI SQUADRE', 'SQUADRE CLUB', 'EUROPA', 'ITALIA'):
+        walk(s, t, 2)                           # (ITALIA by its label, as friendly_prematch's GERMANIA: the index
+                                                # 49 of the IT 1996-97 picker moves in 4.3 / other languages)
     walk(s, 'SERIE A', 2)
+    if after_league:
+        after_league()
     walk(s, home, 2)
     s.send('fire dump:2')                       # home: COMPUTER -> GIOCA-ALLENA
     walk(s, away, 2)
@@ -22663,7 +22662,13 @@ def pf_edit_teams(s, working, errs, nine):
     press(s, s.screen(), 'MODIFICA SQUADRE', 3)
     if s.screen().find('CONTINUA', exact=True) is not None:
         press(s, s.screen(), 'CONTINUA', 3)
-    press(s, s.screen(), tn_nth(s.screen(), 0, raw=True), 3)
+    orig = {'en': 'ORIGINAL CUSTOM TEAMS', 'fr': 'EQUIPES PERS. ORIG'}.get(UI, 'SQUADRE ORIGINALI')
+    scr = s.screen()                            # (4.3 release recipe, DBEDIT: MODIFICA SQUADRE opens a menu - title,
+    if scr.find('DATABASE', exact=True) is not None:   # MODIFICA SQUADRE (the custom teams), DATABASE, ... - whose
+        press(s, scr, tn_nth(scr, 1, raw=True), 3)     # second text entry leads to SQUADRE ORIGINALI as in 4.2)
+        scr = s.screen()
+    k = scr.find(orig, exact=False)
+    press(s, scr, k if k is not None else tn_nth(scr, 0, raw=True), 3)
     s.send('fire dump:2')
     t = s.screen().texts()
     if 'OK' not in t:
@@ -22888,8 +22893,31 @@ def pink_spp_run(out, pp, path, errs, info):
             return None
         on, why = swospp_on(s.result, os.path.join(out, 'ITALIAN.EXE'))
         check(on, f'SWOS++ not running: {why}', errs)
-        scr = italy_friendly(s, 'FIORENTINA', 'INTER')
-        global SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP          # PLAY MATCH under SWOS++: its fire held (SPP_PM_HOLD,
+        global SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP, SPP_STEP
+        old_step, old_hold, old_nl = SPP_STEP, HOLD, os.environ.get('SWOSTEST_SPP_NOLATCH')
+        SPP_STEP, HOLD = True, SPP_HOLD             # (4.3: bench_world's SWOS++ feed for the menus - no latch, keys
+        os.environ['SWOSTEST_SPP_NOLATCH'] = '1'    # held SPP_HOLD ticks, one tap at a time; walk()'s bare keys
+        def feed_off(fix=True):                     # were lost / doubled in the 4.3 picker; the team picks
+            global SPP_STEP, HOLD                   # with the plain feed, as in 4.2)
+            SPP_STEP, HOLD = old_step, old_hold
+            if old_nl is None:
+                os.environ.pop('SWOSTEST_SPP_NOLATCH', None)
+            else:
+                os.environ['SWOSTEST_SPP_NOLATCH'] = old_nl
+            sc = s.screen()                         # (SERIE A's fire held into the list picks the club under the
+            if fix and any('1 MORE' in x for x in sc.texts()):   # cursor: fire cycles its control to none)
+                pick = sc.entries[sc.selected][1]
+                for _ in range(6):
+                    s.send('fire:1 dump:1')
+                    if any('2 MORE' in x for x in s.screen().texts()):
+                        break
+                check(any('2 MORE' in x for x in s.screen().texts()), f'SWOS++ picker: {pick} (picked by the held '
+                      f'fire) not deselected: {s.screen().texts()[-3:]}', errs)
+                info.append(f'SWOS++ picker: {pick} picked by the held fire, deselected')
+        try:
+            scr = italy_friendly(s, 'FIORENTINA', 'INTER', feed_off)
+        finally:
+            feed_off(False)          # PLAY MATCH under SWOS++: its fire held (SPP_PM_HOLD,
         SLOW_FIRE, hold0 = 3, HOLD                                #  as euro_swospp / world_cgame_swospp)
         HOLD, SPP_FIRE_HOLD, WALK_SPP = SPP_CONTI_HOLD, SPP_PM_HOLD, True
         try:

@@ -73,6 +73,9 @@ BUILD_SWITCHES += ('FRVIEW_NOHOOK', 'FRVIEW_COPYONLY', 'FRVIEW_GTP0', 'FRVIEW_NO
 TEST_VARS += ('TKUNP_OFF',)                         # 4.3 takers A1 in place: tk_unp stores menuSize only (takers_inplace's twin)
 BUILD_SWITCHES += ('TKUNP_OFF',)
 
+TEST_VARS += ('PKFINAL',)                          # 4.3 pink: PKFINAL=0 = pk_final not called (pink_kits / test_pkfinal red twin)
+BUILD_SWITCHES += ('PKFINAL',)
+
 RELEASE_ON = ('DBEDIT', 'STARS', 'DBSC', 'STYLE', 'GKSK')   # 4.3 (MC 24/11): switches the release recipe turns ON by default (STYLE: MC 27/11, 43-mktx; GKSK: MC 28/11, the KEEPERS landing unit)
 # (buildrel.sh exports NAME=1 unless the environment sets it; an explicit NAME=0 turns one off - DBSC=1 with STARS=0 is
 # still refused at link, dbsc.require). Never in BUILD_SWITCHES (those buildrel clears). tools/relon.py checks a release

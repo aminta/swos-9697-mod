@@ -151,6 +151,11 @@ CT_READS = {   # S6a (c), MC 15/11: GP_MGR / GP_IN.mgr and split's 'SH' block + 
     ('mkthook', 'mkt_xwr_s'): (1, 'C'), ('mkthook', 'mkt_h3_sweep'): (1, 'C'), ('mkthook', 'mkt_buy_site'): (1, 'C'),
     ('mkthook', 'mkt_sale_site'): (1, 'C'), ('mkthook', 'MKT_SAVE_PREV'): (1, 'C'),
     ('difficulty', 'SYMS.GM_CHK'): (1, 'C'), ('gkinj', 'SYMS.GK_TAG'): (3, 'C'), ('usmenu', 'SCR'): (4, 'C'),
+    # 43-xlist (Mercato 28/11, m43fin10 on babf7f7): NOT new reads. mkthook exports the extern MKT_MDIR_PREV = the call
+    # target of MenuProc's direction store = benchx's bx_mdir (obj3+0x10b7), so the nearest-label scan now puts 2 of the
+    # 4 obj3 reads listed as ('?obj3', '') on it (FX-babf7f7 HTW: '?obj3' 4 -> 2, MKT_MDIR_PREV 0 -> 2, the same sites):
+    # obj3+0x125e (benchx, after bx_mdir) and obj3+0x22fe (squadnum, the squad screen's shirt numbers): C, as listed.
+    ('mkthook', 'MKT_MDIR_PREV'): (2, 'C'),
 }
 
 

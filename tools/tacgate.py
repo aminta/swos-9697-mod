@@ -65,7 +65,25 @@ def expected(club):
     return None
 
 
-def run(path, club, tag):
+def played_roles(club):
+    """{XI name: (slot role G / D / M / A, league starts in that role)} of the club's reallineups2.txt line, or {}."""
+    f = os.path.join(data_dir(), 'reallineups2.txt')
+    for ln in open(f) if os.path.exists(f) else []:
+        if ln.startswith(club + ' ['):
+            out = {}
+            for x in ln.split('XI ', 1)[1].split(' | ')[0].split(', '):
+                m = re.fullmatch(r'(.*) ([GDMA])(\d+)', x.strip())
+                if m:
+                    out[m.group(1)] = (m.group(2), int(m.group(3)))
+            return out
+    return {}
+
+
+def run(path, club, tag, country='ITALIA', strict=False):
+    """strict (row 24 leagues, Motore 28/11): the club MUST have a real line-up line, and its XI must cover the tactic's
+    roles: every outfield slot holds a player of that slot's class, or a full-back (RB / LB) in a wide midfield slot, or
+    a winger (RW / LW) in a forward slot (the reallineups2 flexibility), or a player who has started in that role in this
+    season's league (the line's tag, e.g. PARIS-SG ZAIRE-EMERY D6: a midfielder by position, 6 league starts at the back)."""
     import lepatch, mkseason, xtra
     exe, skip = exe_for(tag)
     if skip:
@@ -78,7 +96,7 @@ def run(path, club, tag):
     _, cnp, ct, cmp_, _ = xtra.sites(lepatch.LEPatch(os.path.join(exe, 'ITALIAN.EXE')))
     with T.Session('tacgate_' + re.sub(r'[^A-Z]', '', club)[:12], exe, {}, 'dump:2', 600) as s:   # (one dir per club: -j)
         s.wait()
-        for t in CAREER + list(path) + [club]:
+        for t in CAREER[:-1] + [country] + list(path) + [club]:
             if T.press(s, s.screen(), t, 3) is None:
                 return False, f'new career: {t} not reached ({s.screen().texts()[:6]})'
         s.send('fire dump:3')
@@ -97,6 +115,23 @@ def run(path, club, tag):
         slot = [sum(1 for p in mkseason.slots_of(rec[24]) if mkseason._POS_CLASS[p] == c) for c in (1, 2, 3)]
         info.append(f'{club} {tac} XI {", ".join(xi)} | bench {", ".join(be)} (D/M/A {cls}, slots {slot})')
         exp = expected(club)
+        if strict:
+            T.check(exp is not None, f'{club}: no real line-up line in the data dir', errs)
+            sl = mkseason.slots_of(rec[24])
+            pr, off, real = played_roles(club), [], []
+            for j in range(1, 11):
+                p, q = rec[76 + 38 * rec[60 + j] + 26] >> 5, sl[j]
+                pc, qc = mkseason._POS_CLASS[p], mkseason._POS_CLASS[q]
+                nm, want = pname(rec, rec[60 + j]), 'GDMA'[qc]
+                if pc == qc or (qc == 2 and p in (1, 2)) or (qc == 3 and p in (4, 5)):
+                    continue
+                if pr.get(nm, ('', 0))[0] == want and pr[nm][1] > 0:
+                    real.append(f'{nm} {want}{pr[nm][1]}')
+                else:
+                    off.append(f'{nm} (pos {p} in slot {q})')
+            T.check(not off, f'{club} XI does not cover the roles of its tactic: {off}', errs)
+            if real:
+                info.append(f'played out of his position this season: {", ".join(real)}')
         if exp:
             T.check(sorted(xi) == sorted(exp[0]), f'{club} XI in game {xi} != reallineups {exp[0]}', errs)
             T.check(sorted(be) == sorted(exp[1]), f'{club} bench in game {be} != reallineups {exp[1]}', errs)
@@ -184,6 +219,24 @@ def register(mod):
         """4.2 club tactics + real line-ups: as world_tactics_juve at a Serie B club (TACGATE_B, default PALERMO)"""
         return run(['SERIE B'], os.environ.get('TACGATE_B', 'PALERMO'), 'tacgate')
 
+
+    for fn, country, lg, envk, club in (('eng', 'INGHILTERRA', 'PREMIER LEAGUE', None, 'ARSENAL'),
+                                        ('esp', 'SPAGNA', 'LALIGA', None, 'REAL MADRID'),
+                                        ('ger', 'GERMANIA', 'BUNDESLIGA', None, 'BAYERN'),
+                                        ('fra', 'FRANCIA', 'LIGUE 1', None, 'PARIS-SG'),
+                                        ('por', 'PORTOGALLO', 'LIGA PORTUGAL', 'TACGATE_POR', 'BENFICA'),
+                                        ('ned', 'OLANDA', 'EREDIVISIE', 'TACGATE_NED', 'AJAX AMSTERDAM')):
+        def mk(country=country, lg=lg, envk=envk, club=club):
+            def f():
+                return run([lg], os.environ.get(envk, club) if envk else club, 'tacgate', country, strict=True)
+            return f
+        f = mk()
+        f.__name__ = f'world_tactics_{fn}'
+        f.__doc__ = (f'4.3 row 24 real line-ups by role: a new World 2026-27 career at {club} ({lg}' +
+                     (f'; {envk} picks another club' if envk else '') + ') - tactic / lineup = DATA, XI / bench = the '
+                     'data\'s reallineups2.txt line (it must exist), the XI covers its tactic\'s roles; every other club = '
+                     'DATA. Red twin: W2627REL_DATA=world5tm-43tw (no line) -> FAIL')
+        sc(f)
 
     @sc
     def world_tactics_seried():

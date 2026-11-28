@@ -211,6 +211,9 @@ the skills of the players of England, Spain, France, Germany, Italy, the Netherl
 #### Shirt numbers (World 2026-27)
 Shirt numbers: an outfield player whose real number was not known no longer takes the 1 of his club's goalkeeper (338 clubs had one such player, reported by Playaveli); he gets the first free number from 12 up, and two players of a club never share a number.
 
+#### Foreign transfer list (World 2026-27)
+Foreign transfer list (World 2026-27): the players you can sign from abroad at the start of a career now also come from the top leagues of the countries that are not in the world (for example Uzbekistan, Thailand, Indonesia, Vietnam, Iraq, Nigeria, Senegal), at their real values, and the pool clubs no longer have two players with the same shirt number. The list still has no stars, as in no other part of this world: the real stars already play in the clubs of the world, so the foreign players left are the second-tier and far-away ones.
+
 ### Good to know
 - A World 2026-27 career save now writes a second file next to the .CAR with the same name and the extension .MKT: it
   holds the transfer market's data. Keep the two files together when you copy a save.
@@ -366,6 +369,9 @@ le abilità dei giocatori di Inghilterra, Spagna, Francia, Germania, Italia, Ola
 
 #### Numeri di maglia (Mondo 2026-27)
 Numeri di maglia: un giocatore di movimento di cui non si conosceva il numero vero non prende più l'1 del portiere del suo club (338 club ne avevano uno, segnalato da Playaveli); riceve il primo numero libero dal 12 in su, e due giocatori di un club non hanno mai lo stesso numero.
+
+#### Lista degli stranieri sul mercato (Mondo 2026-27)
+Lista degli stranieri sul mercato (Mondo 2026-27): i giocatori che puoi comprare dall'estero a inizio carriera ora vengono anche dai primi campionati dei paesi che non sono nel mondo (per esempio Uzbekistan, Thailandia, Indonesia, Vietnam, Iraq, Nigeria, Senegal), con i loro valori veri, e i club della lista non hanno più due giocatori con lo stesso numero di maglia. Nella lista continuano a non esserci stelle: le vere stelle giocano già nei club del mondo, quindi restano i giocatori di seconda fascia e dei paesi lontani.
 
 ### Da sapere
 - Il salvataggio di una carriera del Mondo 2026-27 ora scrive accanto al .CAR un secondo file con lo stesso nome e

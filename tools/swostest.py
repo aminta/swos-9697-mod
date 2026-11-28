@@ -46121,6 +46121,79 @@ def mkt_win_closed():
         mkt_career(f'mkt_win_closed{prof}', b, mkt_files(b), prof, None, errs, info, timeout=1800, started=fn)
     return not errs, '; '.join(errs + info)
 
+@scenario
+def mkt_win_load():
+    """4.3 FINESTRE MERCATO, option 3 (MC 28/11: mkt_win_on fixed 1 in 4.3, no row): the windows follow the market, also
+    in loaded careers. Two careers at MKT_TEAM started and saved at the career menu on MKT_OLD43 (default MKT_BUILD
+    itself: no 4.3 exe ever had the row, every 4.3 save is "windows on"; a 4.3 exe before 1df3aa7 writes a format-5
+    NAME.MKT that this build refuses, rc -22 - Shaved 28/11, reported), REALISTICO (market on) and DISATTIVATO (off), each loaded on
+    MKT_BUILD (IT only; CARICA VECCHIA COMPETIZIONE), then mkt_win_closed's purchase probe: the current week poked
+    outside / inside Italy's windows (mkt_win_weeks), restored after. ON save: closed -> refused (WIN_MSG), open ->
+    bought (+1). OFF save: the market stays off (rc 3) and the closed week -> bought (no windows without the market).
+    New careers: mkt_win_closed. Nothing saved after the load."""
+    x = it_only('mkt_win_load')
+    if x:
+        return x
+    if not os.environ.get('MKT_BUILD'):
+        return True, 'SKIP: MKT_BUILD (a market release SWOS dir) not set'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import mkthook
+    import xtra
+    ws = mkthook.win_sites(lepatch.LEPatch(os.path.join(ROOT, 'orig', 'ITALIAN.EXE')))
+    msg = mkthook.WIN_MSG['it']
+    wopen, wshut = mkt_win_weeks()
+    errs, info = [], []
+    b = mkt_build()
+    files = mkt_files(b)
+    _, cnp, _, _, _ = xtra.sites(lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE')))
+    w2 = lambda s, o: struct.unpack('<H', bytes(s.result.obj2(o, 2)))[0]
+    old = os.environ.get('MKT_OLD43') or b
+    if not check(os.path.isdir(old), f'old build {old} missing', errs):
+        return False, '; '.join(errs)
+
+    def buy(s, tag):
+        n0, k = w2(s, cnp), len(info)
+        x_ = market_buy(s, tag, 'NAZIONALE', errs, info)
+        if 'fail' in x_:
+            errs.append(x_['fail'][1])
+        return w2(s, cnp) - n0, msg[0].replace('%a ', '').split(' MA ')[-1] in ' '.join(info[k:])
+
+    for tag, prof in (('ON', 0), ('OFF', 2)):
+        nm = 'OWL' + tag[:2]
+        r = mkt_career(f'mkt_win_load_{nm}_make', old, mkt_files(old), prof, None, errs, info, timeout=1800)
+        car = r[1] if r else None
+        if not check(car and os.path.exists(car), f'{tag}: the old save was not written ({car})', errs):
+            continue
+        mk = car[:-4] + '.MKT'
+        load = dict(files, **{f'{nm}.CAR': car}, **({f'{nm}.MKT': mk} if os.path.exists(mk) else {}))
+        with Session(f'mkt_win_load_{nm}', b, load, 'dump:3', 1800) as s:
+            if s.wait().outcome != 'dump':
+                errs.append(f'{tag}: no first pause ({s.result})')
+                continue
+            _, box, st = mkt_load(s, nm, b, False)
+            want_rc = 3 if prof == 2 else 0
+            if not check(box is None and st['menu'] and st['rc'] == want_rc, f'{tag} load: box {box}, {st} '
+                         f'(want rc {want_rc})', errs):
+                continue
+            w0 = mkt_week(s, ws, wshut)
+            d, said = buy(s, f'{tag} week {wshut}')
+            if prof == 2:
+                check(d == 1 and not said, f'{tag} save, week {wshut} (closed): careerNumPlayers {d:+d}, window '
+                      f'message {said} (want bought: no market, no windows)', errs)
+                info.append(f'{tag} old save: rc 3, closed week {wshut} -> bought (no windows)')
+            else:
+                check(d == 0 and said, f'{tag} save, week {wshut} (closed): careerNumPlayers {d:+d}, window message '
+                      f'{said} (want refused)', errs)
+                mkt_week(s, ws, wopen)
+                d2, said2 = buy(s, f'{tag} week {wopen}')
+                check(d2 == 1 and not said2, f'{tag} save, week {wopen} (open): careerNumPlayers {d2:+d}, window '
+                      f'message {said2} (want bought)', errs)
+                info.append(f'{tag} old save: rc 0, closed week {wshut} -> refused (WIN_MSG), open {wopen} -> bought')
+            mkt_week(s, ws, w0)
+    return not errs, '; '.join(errs + info)
+
+
 MKT_XENT, MKT_XNC = 4 + 14 * 38, 4             # (xtra.py's xcache: NC 4 entries of dw team, db players, db valid, 14 x 38 B)
 
 

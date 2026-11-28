@@ -208,6 +208,9 @@ The bench goalkeeper is the one with the most minutes played (Serie A and Serie 
 #### Player skills revised (World 2026-27)
 the skills of the players of England, Spain, France, Germany, Italy, the Netherlands and Portugal were revised with data from Football Manager 27 (a derived value, never copied: the total strength of a player stays the same, only how it is split between the skills changes). Coverage is complete for the top divisions of England, Spain, Italy, Germany and France; in Portugal and the Netherlands only part of the players are in the data (about two thirds and a half of the top flights), and in the lower divisions (above all Serie C and Serie D) most are missing: these players keep their old skills.
 
+#### Shirt numbers (World 2026-27)
+Shirt numbers: an outfield player whose real number was not known no longer takes the 1 of his club's goalkeeper (338 clubs had one such player, reported by Playaveli); he gets the first free number from 12 up, and two players of a club never share a number.
+
 ### Good to know
 - A World 2026-27 career save now writes a second file next to the .CAR with the same name and the extension .MKT: it
   holds the transfer market's data. Keep the two files together when you copy a save.
@@ -360,6 +363,9 @@ Il portiere in panchina è quello con più minuti giocati (Serie A e Serie B) e,
 
 #### Abilità dei giocatori riviste (Mondo 2026-27)
 le abilità dei giocatori di Inghilterra, Spagna, Francia, Germania, Italia, Olanda e Portogallo sono state riviste con i dati di Football Manager 27 (un valore derivato, mai copiato: la forza totale di un giocatore resta la stessa, cambia solo come è divisa tra le abilità). La copertura è quasi completa per le massime divisioni di Inghilterra, Spagna, Italia, Germania e Francia; in Portogallo e Olanda nei dati c'è solo una parte dei giocatori (circa due terzi e la metà della massima divisione) e nelle divisioni minori (soprattutto Serie C e Serie D) la maggior parte manca: questi giocatori tengono le abilità di prima.
+
+#### Numeri di maglia (Mondo 2026-27)
+Numeri di maglia: un giocatore di movimento di cui non si conosceva il numero vero non prende più l'1 del portiere del suo club (338 club ne avevano uno, segnalato da Playaveli); riceve il primo numero libero dal 12 in su, e due giocatori di un club non hanno mai lo stesso numero.
 
 ### Da sapere
 - Il salvataggio di una carriera del Mondo 2026-27 ora scrive accanto al .CAR un secondo file con lo stesso nome e

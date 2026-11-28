@@ -2472,7 +2472,8 @@ LABEL_ERRS, LABEL_STATS = [], {'rows': 0, 'keyed': 0, 'fallback': set(), 'menus'
 # Scenarios that by design see career menus with NO fixture-list row (season-end menu -> the next season's start only):
 # an explicit flag (MC 28/11), never inferred from "zero rows read". label_verdict: no flag + menus + 0 rows -> FAIL
 # (backlog-43: a check that read nothing); flag + any fixture row read -> FAIL (the flag hides a real screen).
-NO_FIXTURE_ROWS = {'conti_ocl122_oldsave'}
+NO_FIXTURE_ROWS = {'conti_ocl122_oldsave',
+                   'mkt_h3_9697'}   # (MC ok 28/11: its verdict is the byte compare of two .CARs; it never opens a fixture list)
 
 
 def label_verdict(name, st):

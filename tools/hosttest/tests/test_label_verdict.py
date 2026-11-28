@@ -14,9 +14,11 @@ def test_label_verdict():
     st = lambda rows, menus: {'rows': rows, 'keyed': 0, 'fallback': set(), 'menus': menus}
     flagged = sorted(T.NO_FIXTURE_ROWS)
     errs = []
-    if flagged != ['conti_ocl122_oldsave']:
-        errs.append(f'NO_FIXTURE_ROWS = {flagged} (only the row 122 old-save twin is approved)')
-    f = flagged[0] if flagged else 'conti_ocl122_oldsave'
+    APPROVED = ['conti_ocl122_oldsave',          # (the row 122 old-save twin, MC 28/11)
+                'mkt_h3_9697']                   # (MC ok 28/11: the h3 byte guard, .CAR compare, no fixture list)
+    if flagged != APPROVED:
+        errs.append(f'NO_FIXTURE_ROWS = {flagged} (approved: {APPROVED})')
+    f = 'conti_ocl122_oldsave'
     green = [T.label_verdict(f, st(0, 2)), T.label_verdict('career_plain', st(5, 2)), T.label_verdict('career_plain', st(0, 0))]
     if any(e for e, _ in green) or 'n/a' not in green[0][1] or '5 rows' not in green[1][1]:
         errs.append(f'green: {green}')

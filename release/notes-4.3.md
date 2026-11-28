@@ -202,6 +202,12 @@ first divisions of England, Spain, Germany, France, Portugal and the Netherlands
 started most in each role in this season's league matches, on the formation they have used most, with the bench by
 call-ups and minutes.
 
+#### Bench goalkeepers (World 2026-27)
+The bench goalkeeper is the one with the most minutes played (Serie A and Serie B) and, in the other leagues, a goalkeeper from the extras who is worth at least twice the bench keeper takes his place in the squad of 16, so a real second keeper is no longer left among the extras with a very low price (for example Svilar at Roma).
+
+#### Player skills revised (World 2026-27)
+the skills of the players of England, Spain, France, Germany, Italy, the Netherlands and Portugal were revised with data from Football Manager 27 (a derived value, never copied: the total strength of a player stays the same, only how it is split between the skills changes). Coverage is complete for the top divisions of England, Spain, Italy, Germany and France; in Portugal and the Netherlands only part of the players are in the data (about two thirds and a half of the top flights), and in the lower divisions (above all Serie C and Serie D) most are missing: these players keep their old skills.
+
 ### Good to know
 - A World 2026-27 career save now writes a second file next to the .CAR with the same name and the extension .MKT: it
   holds the transfer market's data. Keep the two files together when you copy a save.
@@ -348,6 +354,12 @@ Le squadre del Mondo 2026-27 si schierano come nelle partite vere della stagione
 i club delle prime divisioni di Inghilterra, Spagna, Germania, Francia, Portogallo e Olanda ora partono con i
 giocatori più spesso titolari in ogni ruolo nelle partite di campionato di questa stagione, con il modulo che hanno
 usato di più, e la panchina secondo convocazioni e minuti.
+
+#### Portieri in panchina (Mondo 2026-27)
+Il portiere in panchina è quello con più minuti giocati (Serie A e Serie B) e, negli altri campionati, un portiere tra gli extra che vale almeno il doppio di quello in panchina prende il suo posto tra i 16, così un vero secondo portiere non resta più tra gli extra con un prezzo bassissimo (per esempio Svilar alla Roma).
+
+#### Abilità dei giocatori riviste (Mondo 2026-27)
+le abilità dei giocatori di Inghilterra, Spagna, Francia, Germania, Italia, Olanda e Portogallo sono state riviste con i dati di Football Manager 27 (un valore derivato, mai copiato: la forza totale di un giocatore resta la stessa, cambia solo come è divisa tra le abilità). La copertura è quasi completa per le massime divisioni di Inghilterra, Spagna, Italia, Germania e Francia; in Portogallo e Olanda nei dati c'è solo una parte dei giocatori (circa due terzi e la metà della massima divisione) e nelle divisioni minori (soprattutto Serie C e Serie D) la maggior parte manca: questi giocatori tengono le abilità di prima.
 
 ### Da sapere
 - Il salvataggio di una carriera del Mondo 2026-27 ora scrive accanto al .CAR un secondo file con lo stesso nome e

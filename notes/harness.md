@@ -391,6 +391,17 @@ of an rc uses it once the twins exist. `SWOSTEST_TWIN=off` (developing a scenari
 offsets: 'calendar offsets'), `calpoke` (CALPOKE_TWIN: the last calendar entry's week poked to 0 in the game at the
 first check: the next check FAILs 'C1 weeks out of order'; FAIL it/en/fr/de 27/11).
 
+**Empty fixture reads and NO_FIXTURE_ROWS** (backlog-43, MC 28/11): a scenario that sees career menus but reads no
+fixture-list row FAILs (`label_verdict`: the check read nothing). A scenario that by design stays between seasons (the
+season-end menu -> the next season's start draws no fixture row) is listed in `NO_FIXTURE_ROWS` (today only
+conti_ocl122_oldsave): its labels are reported n/a, and it FAILs if a fixture row IS read. The flag is explicit, never
+inferred from "zero rows". Red twins in `test_label_verdict` (host): no flag + 0 rows -> FAIL; flag + rows -> FAIL.
+
+**REGISTRO_HARD** (MC 28/11): the management record's OCL line shows the next slot-3 contest's result (the REGISTRO row,
+pre-existing). Until its fix, conti_ocl_gate's two "OCL WINNERS in the record" checks print `ADVISORY (REGISTRO row,
+pending)` instead of FAILing; every other check is hard and `OCL_GATE_EXPECT` is row 122's verdict. The REGISTRO fix sets
+`REGISTRO_HARD = True`.
+
 **Canaries.** The release's 12 DOSBox checks (plan 6.3) are listed in `tools/probe.py` (`CANARIES`).
 `python3 tools/probe.py canaries` prints each one with its scenarios, its environment, its twin state and its gaps.
 

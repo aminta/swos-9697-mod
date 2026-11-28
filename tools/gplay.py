@@ -918,6 +918,15 @@ gp_install:                             ; GP_BUILT (gp_lend_c): each ko built in
     popad
     jmp .n
 .free:
+    cmp byte [esi + KO_SLOT], 3         ; 4.3 row 122 (Enzo, MC 27/11 site A): slot 3 reloaded - the contest leaving it
+    jne .f0                             ; (the OFC CL's final just played) to conti first (ct_s3out, through
+    mov eax, [GP_S3OUTP]                ; GP_S3OUTP: conti.patch fills it; 0 without conti)
+    test eax, eax
+    jz .f0
+    pushad
+    call eax
+    popad
+.f0:
     mov al, [esi + KO_SLOT]
     call gp_calold
     cmp byte [esi + KO_SLOT], 4
@@ -1773,6 +1782,7 @@ GP_BUILT: dd 0
 GP_PNEXT: dd 0                          ; (dplay's dp_perm, or gp_stc)
 GP_RSTP: dd 0                           ; (pgroups' RS_TAB: link_reserve, or 0)
 GP_RITP: dd 0                           ; (ripool's RI_TAB: link_reserve, or 0)
+GP_S3OUTP: dd 0                         ; (4.3 row 122: conti's ct_s3out - conti.patch, or 0)
     db 'GPLOGPTR'                       ; (the harness: GP_LOG, GP_ST in obj2, their sizes; D8CB6, the euro cup won
     dd GP_LOG, GP_ST, LOG_SIZE, ST_SIZE ; flags D6C64 / D6C66 / D6C68)
     dd D8CAA + 12, EUW0, EUW1, EUW2, SEASREC   ; (+ the season records, 106 B each)

@@ -1207,6 +1207,8 @@ u32 ct_gamein(u32 id, u32 nx, u32 won) {
 #endif
     if (mr < 0 || !gid[c] || gid[c] != (u8)id) return 0;
     int k = CT_SEG.round, g = nx == 0xFFFF ? -1 : GAME_RB(c, mr, (int)nx);
+    for (int i = 0; i < CT_ED.nf; i++)  /* 4.3 row 122: (cup, round) recorded once (ct_s3out, then ct_daily's .gk) */
+        if (CT_ED.f[i].c == c && CT_ED.f[i].r == k) return 0;
     if (g == k || (g >= 0 && g < k) || g >= nrd[c]) return 0;    /* (its other leg / not this contest's) */
     int grp = RND(c, k)[0] == K_GROUPS;  /* (its group stage unreported - a 4.1 save, ct_gpre's miss: past it, 1st;
                                            none left, out: 4th; a 3rd's move is ct_gpre's) */

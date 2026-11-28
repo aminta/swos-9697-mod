@@ -12,10 +12,13 @@ sm_hash (players, clubs): the same numbers as sm_run's traces / the oracle's gol
 import struct
 import sys
 
-MAGIC, FORMAT, RULES = b'SMK1', 5, 4          # (RULES = the engine's SM_RULES_VERSION; 4: C6, a v3 file is refused;
-                                              #  FORMAT 5: ABI 11 - formats 2 (no game section), 3 (one every-club
-                                              #  window record), 4 (open records, no loans) read; format 1 refused)
-FORMATS = (2, 3, 4, FORMAT)
+MAGIC, FORMAT, RULES = b'SMK1', 6, 4          # (RULES = the engine's SM_RULES_VERSION; 4: C6, a v3 file is refused;
+                                              #  FORMAT 6: ABI 12, the host tail - formats 2 (no game section), 3 (one
+                                              #  every-club window record), 4 (open records, no loans), 5 (no host
+                                              #  tail) read; format 1 refused)
+FORMATS = (2, 3, 4, 5, FORMAT)
+HTAIL_MAX = 512                               # SM_MKT_HTAIL: the host tail (HOSTX, after LOAN), a TLV chain the engine
+                                              #  only walks ({u8 tag, u16 len, bytes}); a bad / longer one is ignored
 WIN_HEAD4, WIN_OPEN_MAX = 72, 64              # format 4+: an open record's head (+ g grp pad cset[32]), SM_WIN_OPEN_MAX
 LOAN = struct.Struct('<IHHBBH')               # SmLoan, 12 B (ABI 11): pa (pid | apps << 24) parent borrower kind ca price4
 LK_KIND, LK_VOID, LK_ARMED, LOAN_RIGHT = 3, 32, 128, 2
@@ -35,8 +38,9 @@ HEAD = [  # (offset, struct code, name) in the 128-B header (sm_mkt.c f_head + t
     (24, 'B', 'lg_open'), (25, 'B', 'ageing'), (26, 'H', 'nkeys'), (28, 'H', 'nc'), (30, 'H', 'human'),
     (32, 'H', 'human2'), (34, 'H', 'start_year'), (36, 'I', 'season'), (40, 'I', 'next_pid'), (44, 'I', 'np'),
     (48, 'I', 'freed'), (52, 'I', 'nlog'), (56, 'Q', 'seed'), (64, 'i', 'q0'), (68, 'i', 'drift'), (72, 'i', 'base_min'),
-    (112, 'B', 'mode'), (114, 'H', 'nnew'), (116, 'H', 'ngame'), (118, 'B', 'nwin'), (120, 'I', 'nln'), (124, 'B', 'loans')]
-#   (+118 nwin: format 4+; +120 nln, +124 loans: format 5 - 0 in older files)
+    (112, 'B', 'mode'), (114, 'H', 'nnew'), (116, 'H', 'ngame'), (118, 'B', 'nwin'), (120, 'I', 'nln'), (124, 'B', 'loans'),
+    (126, 'H', 'htail_len')]
+#   (+118 nwin: format 4+; +120 nln, +124 loans: format 5+; +126 htail_len: format 6 - 0 in older files)
 SECTIONS = ('hpid', 'c6', 'levels', 'players', 'clubs', 'win', 'se', 'lg', 'log')
 PLAYER = struct.Struct('<IHHHhHBB')          # pid nat born q club fa_since role flags
 CLUB = struct.Struct('<iihhHHHHHHBBBB4B')    # cash income brand div home lcountry level place nplace nat streak
@@ -91,8 +95,9 @@ def parse(b, nc=None, nkeys=None, start_year=None):
         raise Bad('short')
     h = {k: struct.unpack_from('<' + c, b, o)[0] for o, c, k in HEAD}
     f = h['format']
-    top = {2: 117, 3: 117, 4: 118, 5: 124}.get(f, 117)  # (the engine: b[114..top] may be set, the rest of 113..127 0)
+    top = {2: 117, 3: 117, 4: 118, 5: 124, 6: 127}.get(f, 117)  # (the engine: b[114..top] may be set, the rest of
     if h['magic'] != MAGIC or f not in FORMATS or h['rules'] != RULES or h['mode'] != MODE_FULL or b[113] \
+            or b[119] or b[125] \
             or any(b[top + 1:128]) or (f == 2 and h['ngame']) or h['ngame'] > GAME_MAX or h['nwin'] > WIN_OPEN_MAX \
             or h['loans'] > 1:
         raise Bad('header')
@@ -106,7 +111,9 @@ def parse(b, nc=None, nkeys=None, start_year=None):
     z = list(struct.unpack_from('<9I', b, 76))
     if not 32 * h['nc'] <= z[4] <= (32 + 4 * SQUAD_CAP) * h['nc'] or z != _sizes(h, z[4], z[5] if f >= 4 else None):
         raise Bad('a section size')
-    if h['size'] != 132 + sum(z) + GAME_REC * h['ngame'] + LOAN.size * h['nln'] or len(b) != h['size']:
+    #  113..127 0 - 113, 119 and 125 always)
+    if h['size'] != 132 + sum(z) + GAME_REC * h['ngame'] + LOAN.size * h['nln'] + h['htail_len'] \
+            or len(b) != h['size']:
         raise Bad('the file size')
     if struct.unpack_from('<I', b, len(b) - 4)[0] != fnv1a(b[:-4]):
         raise Bad('FNV')
@@ -142,8 +149,39 @@ def parse(b, nc=None, nkeys=None, start_year=None):
                  for i in range(h['ngame'])]       # (format 3: [(pid, the game's 38-B record)])
     at += GAME_REC * h['ngame']
     d['loans'] = [LOAN.unpack_from(b, at + LOAN.size * i) for i in range(h['nln'])]   # (format 5: SmLoan records)
+    at += LOAN.size * h['nln']
+    d['htail'] = b[at:at + h['htail_len']]       # (format 6: the raw host tail; htail_ok(): what the engine keeps)
     _check(d)
     return d
+
+
+def htail_ok(t):
+    """sm_htail_ok: a whole TLV chain of at most HTAIL_MAX bytes (the engine keeps nothing of a tail that fails)"""
+    if len(t) > HTAIL_MAX:
+        return False
+    o = 0
+    while o < len(t):
+        if o + 3 > len(t):
+            return False
+        o += 3 + struct.unpack_from('<H', t, o + 1)[0]
+    return o == len(t)
+
+
+def htail_items(t):
+    """{tag: bytes} of a valid tail (the first of a repeated tag; {} for a bad one, as the engine drops it whole)"""
+    if not htail_ok(t):
+        return {}
+    d, o = {}, 0
+    while o < len(t):
+        n = struct.unpack_from('<H', t, o + 1)[0]
+        d.setdefault(t[o], t[o + 3:o + 3 + n])
+        o += 3 + n
+    return d
+
+
+def htail_pack(items):
+    """the TLV chain of [(tag, bytes)]"""
+    return b''.join(struct.pack('<BH', t, len(v)) + bytes(v) for t, v in items)
 
 
 def _check(d):
@@ -254,11 +292,15 @@ def encode(d):
             b''.join(PLAYER.pack(*p) for p in d['players']), cb, d['win'], d['se'], d['lg'], d['log']]
     h['np'], h['nlog'], h['ngame'] = len(d['players']), len(d['log']) // 16, len(d.get('game', []))
     h.setdefault('format', FORMAT)
-    for k in ('nwin', 'nln', 'loans'):
+    for k in ('nwin', 'nln', 'loans', 'htail_len'):
         h.setdefault(k, 0)
     h['nln'] = len(d.get('loans', []))
     gs = b''.join(struct.pack('<I', pid) + bytes(r) for pid, r in d.get('game', []))
     gs += b''.join(LOAN.pack(*l) for l in d.get('loans', []))
+    ht = bytes(d.get('htail', b''))
+    assert not ht or h['format'] >= 6, 'a host tail needs format 6'
+    h['htail_len'] = len(ht)
+    gs += ht
     h['size'] = 132 + sum(map(len, secs)) + len(gs)
     hd = bytearray(128)
     for o, c, k in HEAD:

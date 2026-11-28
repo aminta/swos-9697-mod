@@ -101,6 +101,13 @@ coming all season. Real football has no such count. You can also make as many de
 the original allowed two, then the chairman said there was no more time to negotiate before the next game. Your squad
 still holds at most 30 players. With GAMEPLAY ORIGINAL the original limits stay.
 
+#### A longer transfer list (asked by Enzo)
+In a World 2026-27 career the players you put on the transfer list are no longer limited to 5: the list holds your
+squad size minus 16, at least 5 and at most 32 (a squad of 25 lists 9, a squad of 30 lists 14), so selling all of
+them still leaves you 16 players, a full team and bench. With more than 5 the list scrolls: DOWN on its last row, UP
+on its first. With GAMEPLAY ORIGINAL you see 5, as in the original game; the others are kept and come back when you
+switch back. The whole list is saved with the career.
+
 #### Transfer windows
 In a World 2026-27 career you can buy players only while your country's transfer window is open: summer and winter,
 with the real 2026-27 dates. Outside it the chairman tells you the transfer window is closed. Offers for your players
@@ -258,6 +265,13 @@ giocatori proposti a te, continuano ad arrivare per tutta la stagione. Nel calci
 anche fare tutte le trattative che vuoi tra una partita e l'altra: l'originale ne permetteva due, poi il presidente
 diceva che non c'era più tempo per trattare prima della prossima partita. La tua rosa resta di massimo 30 giocatori.
 Con GAMEPLAY ORIGINALE i limiti restano quelli originali.
+
+#### Una lista trasferimenti più lunga (richiesta di Enzo)
+In una carriera del Mondo 2026-27 i giocatori che metti sul mercato non sono più al massimo 5: la lista ne tiene
+quanti sono i giocatori della rosa meno 16, almeno 5 e al massimo 32 (con una rosa di 25 se ne mettono 9, con 30 se ne
+mettono 14), così anche vendendoli tutti ti restano 16 giocatori, squadra e panchina. Con più di 5 la lista scorre:
+GIU' sull'ultima riga, SU sulla prima. Con GAMEPLAY ORIGINALE ne vedi 5, come nel gioco originale; gli altri restano e
+tornano quando lo rimetti com'era. Tutta la lista si salva con la carriera.
 
 #### Finestre di mercato
 In una carriera del Mondo 2026-27 puoi comprare giocatori solo quando è aperta la finestra di mercato del tuo paese:

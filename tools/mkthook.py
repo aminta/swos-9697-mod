@@ -211,8 +211,12 @@ def prepare():
         engine.save_item(ITEM, MKT_SIZE, world_only=True)
         engine.after_new('mkt_new')
         engine.after_process('mkt_loaded')
+        engine.after_process('mkt_xl_load')     # (item 3 7d: the transfer list from the .CAR's 5 at every load + NAME.MKT's
+                                                #  HOSTX tag XLIST, read by mkt_loaded just before - after_load runs first)
         engine.after_load('mkt_age_load')       # (COLONNA GIOCATORI: MKT0's ageing bit 1 <-> the row; a new career
         engine.after_new('mkt_age_new')         #  keeps the session's value - after mkt_new, which zeroes the item)
+        engine.before_save('mkt_xl_save')       # (its first 5 back into the .CAR, the rest into HOSTX, at every save;
+                                                #  before the .CAR's write and mkt_saved's NAME.MKT)
 
 
 def patch(p):
@@ -225,7 +229,8 @@ def patch(p):
     assert p.le.obj(4).npages * 0x1000 >= page_end(), 'mkthook: obj4 pages (patch.py)'
     assert all(k in swefile.LABELS for k in FILE_LAYER), 'mkthook: the file layer is not linked (swefile)'
     site = h2_site(p)
-    flags = ['-I' + os.path.dirname(SRC), '-DMKT_SITES', f'-DMKT_PROFILE0={0 if ROWS else PROFILE0}']
+    flags = ['-I' + os.path.dirname(SRC), '-DMKT_SITES', f'-DMKT_PROFILE0={0 if ROWS else PROFILE0}'] \
+        + swreg.mkt_flags()
     assert not ROWS or (TEST and modver.is_test()), 'MKT_ROWS: MKT_TEST test builds only (4.3 A\': no rows)'
     if TEST:
         assert modver.is_test(), 'MKT_TEST: test builds only'
@@ -277,7 +282,9 @@ H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mk
             'mkt_deal_s', 'mkt_deal_b', 'mkt_xtb_s', 'mkt_xlr_s', 'mkt_xwr_s', 'mkt_age', 'mkt_age_nf',
             'mkt_age_f1', 'mkt_age_px', 'mkt_age_on', 'mkt_opt_row', 'mkt_opt_tog', 'mkt_opt_s', 'mkt_age_load',
             'mkt_age_new', 'mkt_name_tog', 'mkt_acpp_b', 'mkt_acpp_s', 'mkt_pl_s', 'mkt_sl_s', 'mkt_unration',
-            'mkt_win_on', 'mkt_win_s', 'mkt_win_shut', 'mkt_offp', 'mkt_win_open', 'mkt_neg_s', 'mkt_ttn_s', 'mkt_negot']
+            'mkt_win_on', 'mkt_win_s', 'mkt_win_shut', 'mkt_offp', 'mkt_win_open', 'mkt_neg_s', 'mkt_ttn_s', 'mkt_negot', 'mkt_xl_cap_s', 'mkt_xl_rst_s', 'mkt_xl_row_s', 'mkt_xl_sel_s',
+            'mkt_xl_old_s', 'mkt_xl_tmi_s', 'mkt_xl_offw_s', 'mkt_xl_rm_s', 'mkt_xl_mdir', 'mkt_xl_load', 'mkt_xl_save',
+            'mkt_xl', 'mkt_xl_n', 'mkt_xl_hs', 'mkt_xh_n', 'mkt_xl_off', 'mkt_xl_on']
 
 
 def h3_patch(p, ext, flags, at):
@@ -331,11 +338,18 @@ def h3_patch(p, ext, flags, at):
                MKT_OFFP_PREV=p.call_target(1, ws['offp'][0]), MKT_BUYRET=(1, ws['buyret']))
     tn = ttn_sites(p)                           # (item (2) 7c: timeToNegotiate's two `sub`)
     ext['MKT_TTN'] = (2, tn['ttn'])
+    xs = xl_sites(p)                            # (item (3) 7d: your transfer list of up to 32)
+    ext.update(MKT_XLN0=(2, xs['n']), MKT_XLT0=(2, xs['t']), MKT_CNP=(2, xs['cnp']),
+               MKT_TMINIT=(1, xs['tminit']), MKT_CHKN_PREV=p.call_target(1, xs['chkn']),
+               MKT_OFFW_PREV=p.call_target(1, xs['offw']), MKT_FAE_PREV=p.call_target(1, xs['fae']),
+               MKT_CIPS=(1, xs['cips']))
+    if xs['mdir_call']:
+        ext['MKT_MDIR_PREV'] = p.call_target(1, xs['mdir'])
     import gameplay
     if gameplay.on():                           # (GAMEPLAY ORIGINALE keeps the ration: GM_W 1)
         ext['MKT_GMW'] = (4, swreg.GAMEPLAY_AT + gameplay.GM_W_OFF)
     flags = flags + [f'-DMKT_OPT_SRCP={difficulty.SRCP}u', f'-DMKT_OPT_NB={difficulty.NB}u'] + \
-        (['-DMKT_GM'] if gameplay.on() else [])
+        (['-DMKT_GM'] if gameplay.on() else []) + ([] if xs['mdir_call'] else ['-DMKT_MDIR_ORIG'])
     syms, end, bss = cobj.link(p, cobj.compile_c(H3_SRC, flags, sections=True), at, (4, 0), externs=ext,
                                limit=swreg.MKTAGE_END, text_obj=4, roots=H3_ROOTS + (['mkt_sweep_one'] if TEST else []))
     assert not bss, 'mkth3.c: no .bss'
@@ -369,6 +383,7 @@ def h3_patch(p, ext, flags, at):
     for o in tn['sub']:                                             # the two `sub timeToNegotiate, 1` (item 2 7c) ->
         p.remove(1, o + 3)                                          #  `call mkt_ttn_s; nop x 3`: no 2-deal limit
         p.branch(1, o, 0xE8, *syms['mkt_ttn_s'][:2], 8)
+    xl_link(p, xs, syms)                                            # item (3) 7d: the list of up to 32
     p.put(*syms['mkt_win_s'][:2], b''.join(t.encode('ascii').ljust(52, b'\0') for t in WIN_MSG[lang]))
     p.branch(1, ag['nf'], 0xE8, *syms['mkt_age_nf'][:2])            # cseg_54116's ExtractSurname (namefit nf_mk): age room
     p.remove(1, ag['cmp'] + 2)                                      # its `cmp A4, 0` before the club builder (A4's address)
@@ -636,6 +651,117 @@ def win_sites(p):
                                               d1, re.S) if m.start() + 5 + struct.unpack_from('<i', d1, m.start() + 1)[0] == pl]
     assert len(buy) == 1, ('windows: BuyPlayerMenu\'s count', [hex(o) for o in buy])
     return {'cal': ps['cal'], 'cal_cur': ps['cal_cur'], 'msg': ms[0], 'offp': calls, 'neg': neg[0], 'buyret': buy[0]}
+
+
+def xl_sites(p):
+    """item (3) 7d (study translist-43-study.md §10): numPlayersOnTransferMarket n = timeToNegotiate + 2 and
+    playersOnTransferMarket t = + 4 (the 5 `mov A?, offset t; mov ax, [n]` pairs asserted). Their obj1 references by
+    fixup: 18 to n, 9 to t, every language. -> {'n', 't', 'caps' (4 `cmp word [n], 5` starts), 'rst' (2 `mov word [n], 0`
+    starts), 'row' (TransferMarketAfterDrawCommon's `mov ax, [n]` start, after `sub word [D6], ax`), 'ref_n' / 'ref_t'
+    (the other fixup sites: retargeted), 'sel' (TransferMarketCommon's `sub word [D7], ax`), 'old' (its `add word [D0], 9`),
+    'ps' playerSelected, 'tminit' TransferMarketInit, 'chkn' its `call CheckNumPlayersOnTransferMarket`, 'cips'
+    CheckIfPlayerSelected, 'fae' cseg_5400D's first `call cseg_53FAE`, 'offw' cseg_5A8DE's `call cseg_5A90B` (the weekly
+    offers: the function that starts with `call cseg_53F13`), 'mdir' MenuProc's direction store (`mov [D6], ax`, or
+    benchx's `call bx_mdir; nop`: mdir_call)}. The sites still hold the original bytes (or a call where noted)."""
+    import re
+    import struct
+    import sacups
+    d1 = bytes(p.le.obj_bytes(1))
+    r = sacups.regs(d1)
+    D7 = r['D7']
+    D0, D6 = D7 - 28, D7 - 4
+    pk = lambda a: re.escape(struct.pack('<I', a))
+    rel = lambda o: o + 5 + struct.unpack_from('<i', d1, o + 1)[0]
+    ttn = ttn_sites(p)['ttn']
+    n, t = ttn + 2, ttn + 4
+    pairs = re.findall(rb'\xc7\x05.{4}' + pk(t) + rb'\x66\xa1' + pk(n), d1, re.S)
+    assert len(pairs) == 5, ('xlist: the 5 table / count pairs', len(pairs))
+
+    def refs(a):
+        out = []
+        for m in re.finditer(pk(a), d1):
+            try:
+                if p.target(1, m.start()) == (2, a):
+                    out.append(m.start())
+            except AssertionError:
+                pass
+        return out
+    rn, rt = refs(n), refs(t)
+    assert len(rn) == 18 and len(rt) == 9, ('xlist: the references', len(rn), len(rt))
+    caps = [o - 3 for o in rn if d1[o - 3:o] == b'\x66\x83\x3d' and d1[o + 4] == 5]
+    rst = [o - 3 for o in rn if d1[o - 3:o] == b'\x66\xc7\x05' and d1[o + 4:o + 6] == b'\0\0']
+    row = [o - 2 for o in rn if d1[o - 2:o] == b'\x66\xa1' and d1[o - 9:o - 2] == b'\x66\x29\x05' + struct.pack('<I', D6)]
+    assert len(caps) == 4 and len(rst) == 2 and len(row) == 1, ('xlist: caps / resets / row', caps, rst, row)
+    used = set(c + 3 for c in caps) | set(c + 3 for c in rst) | {row[0] + 2}
+    sel = [(m.start(), struct.unpack('<I', m.group(1))[0]) for m in re.finditer(
+        rb'\x66\x29\x05' + pk(D7) + rb'\x66\xa1(.{4})\x66\x39\x05' + pk(D7) + rb'\x75.\x66\xc7\x05' + pk(D7) + rb'\xff\xff', d1, re.S)]
+    assert len(sel) == 1, ('xlist: TransferMarketCommon', sel)
+    so, ps = sel[0]
+    old = [m.start(1) for m in re.finditer(rb'\x66\x0b\xc0\x78.(\x66\x83\x05' + pk(D0) + rb'\x09)\xe8', d1[so:so + 0x60], re.S)]
+    assert len(old) == 1, ('xlist: TransferMarketCommon\'s redraw', old)
+    old = so + old[0]
+    chk = sorted(caps)[2]                       # (CheckNum...'s cap: the function's first instruction)
+    tmi = [m.start() for m in re.finditer(rb'\x66\xc7\x05.{4}\x00\x00\x66\xc7\x05' + pk(ps) + rb'\xff\xff\xe8', d1, re.S)
+           if rel(m.end() - 1) == chk]
+    assert len(tmi) == 1, ('xlist: TransferMarketInit', tmi)
+    ci = [struct.unpack('<i', m.group(1))[0] + m.end() for m in re.finditer(     # (GiveFreeTransfer, TakeOffMarketMenu:
+        rb'\x66\xc7\x05' + pk(ps) + rb'\xff\xff\xe8(?:.{4})\xe8(.{4})', d1, re.S) if rel(m.start() + 9) == chk]
+    ci = {c for c in ci if ci.count(c) == 2}    #  `mov ps, -1; call CheckNum; call CheckIfPlayerSelected`; Init's 2nd call differs)
+    assert len(ci) == 1, ('xlist: CheckIfPlayerSelected', ci)
+    fae0 = [o - 2 for o in rn if d1[o - 3] == 0xC3 and d1[o - 2:o] == b'\x66\xa1']      # (cseg_53FAE: `mov ax, [n]` after a ret)
+    assert len(fae0) == 1, ('xlist: cseg_53FAE', fae0)
+    fae = [m.start() for m in re.finditer(rb'\xe8.{4}\x75.\x66\xa1' + pk(n), d1, re.S) if rel(m.start()) == fae0[0]]
+    assert len(fae) == 1, ('xlist: cseg_5400D', fae)
+    sl = moves_sites(p)['sl']
+    offw = [m.start() for m in re.finditer(rb'\xe8', d1) if 0 <= rel(m.start()) < len(d1) - 5
+            and d1[rel(m.start())] == 0xE8 and rel(rel(m.start())) == sl]
+    assert len(offw) == 1, ('xlist: cseg_5A90B\'s call', [hex(o) for o in offw])
+    cnp = {struct.unpack('<I', m.group(1))[0] for m in re.finditer(     # (PutPlayerOnMarketMenu's squad loop: careerNumPlayers)
+        rb'\xc7\x05' + pk(D7) + rb'\x00\x00\x00\x00\x66\xa1(.{4})\x66\xa3' + pk(D7 - 20) + rb'\x66\x83\x2d' + pk(D7 - 20) + rb'\x01',
+        d1, re.S)}
+    assert len(cnp) == 1, ('xlist: careerNumPlayers', cnp)
+    md = [x.start() + 3 for x in re.finditer(rb'\x66\x8b\x06\x66\xa3' + pk(D6) + rb'\x8b\x35' + pk(r['A0']) + rb'\x03\x35' + pk(D6), d1)]
+    assert len(md) == 1, ('xlist: MenuProc\'s direction store', md)
+    md = md[0]
+    cur = bytes(p.get(1, md, 6))
+    mcall = cur[0] == 0xE8 and cur[5] == 0x90
+    assert mcall or cur == d1[md:md + 6], ('xlist: MenuProc\'s store rewritten', cur.hex())
+    for o, k in [(c, 8) for c in caps] + [(c, 9) for c in rst] + [(row[0], 6), (so, 7), (old, 8)]:
+        assert bytes(p.get(1, o, k)) == d1[o:o + k], ('xlist: a site rewritten by another hook', hex(o))
+    for o in (tmi[0] + 18, fae[0], offw[0]):
+        assert bytes(p.get(1, o, 1)) == b'\xe8', ('xlist: a call site', hex(o))
+    return {'n': n, 't': t, 'cnp': next(iter(cnp)), 'caps': caps, 'rst': rst, 'row': row[0], 'sel': so, 'old': old, 'ps': ps,
+            'ref_n': [o for o in rn if o not in used], 'ref_t': rt, 'tminit': tmi[0], 'chkn': tmi[0] + 18,
+            'cips': next(iter(ci)), 'fae': fae[0], 'offw': offw[0], 'mdir': md, 'mdir_call': mcall}
+
+
+def xl_link(p, xs, syms):
+    """item (3) 7d: the stubs at xl_sites' sites and the 20 retargeted references (study §10); the save / load hooks"""
+    import engine
+    for o in xs['caps']:                        # `cmp word [n], 5` (8 B) -> call mkt_xl_cap_s; nop x 3
+        p.remove(1, o + 3)
+        p.branch(1, o, 0xE8, *syms['mkt_xl_cap_s'][:2], 8)
+    for o in xs['rst']:                         # `mov word [n], 0` (9 B) -> call mkt_xl_rst_s; nop x 4
+        p.remove(1, o + 3)
+        p.branch(1, o, 0xE8, *syms['mkt_xl_rst_s'][:2], 9)
+    p.remove(1, xs['row'] + 2)                  # AfterDraw's `mov ax, [n]` (6 B) -> call mkt_xl_row_s; nop
+    p.branch(1, xs['row'], 0xE8, *syms['mkt_xl_row_s'][:2], 6)
+    p.remove(1, xs['sel'] + 3)                  # TransferMarketCommon's `sub word [D7], ax` (7 B)
+    p.branch(1, xs['sel'], 0xE8, *syms['mkt_xl_sel_s'][:2], 7)
+    p.remove(1, xs['old'] + 3)                  # its `add word [D0], 9` (8 B)
+    p.branch(1, xs['old'], 0xE8, *syms['mkt_xl_old_s'][:2], 8)
+    p.branch(1, xs['chkn'], 0xE8, *syms['mkt_xl_tmi_s'][:2])
+    p.branch(1, xs['offw'], 0xE8, *syms['mkt_xl_offw_s'][:2])
+    p.branch(1, xs['fae'], 0xE8, *syms['mkt_xl_rm_s'][:2])
+    if not xs['mdir_call']:
+        p.remove(1, xs['mdir'] + 2)
+    p.branch(1, xs['mdir'], 0xE8, *syms['mkt_xl_mdir'][:2], 6)
+    for o in xs['ref_n']:
+        p.retarget(1, o, *syms['mkt_xl_n'][:2])
+    for o in xs['ref_t']:
+        p.retarget(1, o, *syms['mkt_xl'][:2])
+    engine.CALL_AT['mkt_xl_load'] = syms['mkt_xl_load'][:2]
+    engine.CALL_AT['mkt_xl_save'] = syms['mkt_xl_save'][:2]
 
 
 def ttn_sites(p):

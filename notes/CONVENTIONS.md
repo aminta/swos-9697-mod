@@ -315,3 +315,7 @@ with Fable and, where it helps, hand the work to Fable.
     never inferred from its own empty read ("zero rows -> n/a" hides a broken read). Every such flag has a red twin that
     FAILs when the flagged condition is false (`test_label_verdict`), and an advisory check says so in the result
     (`ADVISORY (<row>, pending)`) and names the row whose fix makes it hard again.
+
+31. **Hooks on LoadTeamFile honour kc_probe** (MC 28/11, KC50 §12.5 ruling, word for word): a hook on LoadTeamFile (or
+    its SETGLOBALS chain) that writes anything but teamFileBuffer must honour kc_probe (skip, or prove idempotence here).
+    This binds future 5.0 hooks too: Nazionali's G1' remap and STRMAP41 are checked against it when they land.

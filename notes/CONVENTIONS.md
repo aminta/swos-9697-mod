@@ -310,3 +310,8 @@ with Fable and, where it helps, hand the work to Fable.
     (5, 8) are real contests. A legend box exists only for a zone that paints a place (`zones._merge`); gate `test_zone_legend` over every pack, red twin = the 4.2 tables on
     the World 2026-27's Serie A.
 
+30. **No harness check is turned off by what it read** (MC 28/11, row 122's old-save twin): a check that cannot apply to a
+    scenario is switched off by an explicit, named flag on that scenario (swostest `NO_FIXTURE_ROWS`, `REGISTRO_HARD`),
+    never inferred from its own empty read ("zero rows -> n/a" hides a broken read). Every such flag has a red twin that
+    FAILs when the flagged condition is false (`test_label_verdict`), and an advisory check says so in the result
+    (`ADVISORY (<row>, pending)`) and names the row whose fix makes it hard again.

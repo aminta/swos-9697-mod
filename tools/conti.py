@@ -1650,6 +1650,38 @@ ct_newcup:                              ; 4.0.5 (world_sc_bra, FLAMENGO 3rd in i
 .x: popad
     ret
 
+ct_s3out:                               ; 4.3 row 122 (Enzo; MC 27/11 site A): gplay's gp_install is about to reload
+    push es                             ; slot 3 (a contest of its own: NZ's championship after the OFC CL's final).
+    push ds                             ; The game contest leaving it -> conti.c ct_gamein as ct_daily's .gk would read
+    pop es                              ; it on the next day: slot 3's id = the cup's gid first, then its round not in
+    cld                                 ; f yet; the winner the club -> won. Called inside gplay's pushad. CT_SEG / the
+    mov dword [CT_SPEC], SPEC           ; slot stay: the next ct_daily resumes from the edition (ct_seen differs).
+    xor ecx, ecx                        ; nx = none left (FFFFh): gp_install takes this path only once slot 3 has no
+    mov dx, [SLOT3 + 39h]               ; day to come (gp_s3busy); the calendar cursor may still be on the final's own
+    cmp dx, [SEL]                       ; entry (ct_gscan would return its round: "its other leg", refused)
+    jne .w
+    inc ecx
+.w:
+%if S3TRACE_
+    call ct_gscan                       ; (CONTI_S3TRACE test builds: CT_SEG +64 = 5Ah, won, slot 3's id, ct_gscan's
+    mov byte [CT_SEG + 64], 5Ah         ;  word, ct_gamein's result)
+    mov [CT_SEG + 65], cl
+    mov dl, [SLOT3 + 2Dh]
+    mov [CT_SEG + 66], dl
+    mov [CT_SEG + 67], ax
+%endif
+    push ecx
+    push dword 0FFFFh
+    movzx eax, byte [SLOT3 + 2Dh]
+    push eax
+    call CT_GAMEIN
+    add esp, 12
+%if S3TRACE_
+    mov [CT_SEG + 69], al
+%endif
+    pop es
+    ret
+
 ct_gscan:                               ; 4.1.1 -> eax = the round byte (+7) of the club's next slot-3 calendar entry
     push ecx                            ; from the cursor (+5 its matches: the club's, 0 when it is not in that round),
     push esi                            ; FFFFh none
@@ -1825,6 +1857,7 @@ def patch(p, at, limit, bss_at, area):
     import sacups
     symbols['STR_BASE_'] = (2, sacups.STR_BASE)
     symbols['KOLOSE_'] = (0, int(bool(os.environ.get('CONTI_KOLOSE'))))   # (test builds only)
+    symbols['S3TRACE_'] = (0, int(bool(os.environ.get('CONTI_S3TRACE'))))   # (test builds only: ct_s3out's trace)
     symbols['KOWIN_'] = (0, int(bool(os.environ.get('CONTI_KOWIN'))))     # (test builds only)
     symbols['CGTEST_'] = (0, int(bool(os.environ.get('CONTI_CGTEST'))))   # (test builds only: ctgame's self-test)
     if os.environ.get('CONTI_KOLOSE'):
@@ -1866,6 +1899,13 @@ def patch(p, at, limit, bss_at, area):
     p.put(1, glue, code)
     for off, tobj, toff in fix:
         cobj.add_ptr(p, glue + off, tobj, toff)
+    import gplay                                        # 4.3 row 122: gplay's gp_install calls ct_s3out before it
+    gs = gplay.LABELS.get('GP_S3OUTP')                  # reloads slot 3 (GP_S3OUTP 0: no conti, no call)
+    if isinstance(gs, int):
+        assert p.get(1, gs, 4) == b'\0' * 4, hex(gs)
+        p.put(1, gs, struct.pack('<I', lab['ct_s3out']))
+        cobj.add_ptr(p, gs, 1, lab['ct_s3out'])
+        print(f'exe: conti ct_s3out obj1+{lab["ct_s3out"]:#x} <- gplay GP_S3OUTP obj1+{gs:#x}')
     rel = lambda a, to: struct.pack('<i', to - (a + 5))
     for c in c927:
         p.put(1, c + 1, rel(c, lab['ct_tab']))

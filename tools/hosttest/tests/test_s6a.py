@@ -25,7 +25,7 @@ C = {('gplay', 'gp_notin'), ('gplay', 'cf_a6'), ('gplay', 'cf_mem'), ('gplay', '
      ('kitcolors', 'km_keep'), ('kits', 'kk_club'), ('kits', 'kk_rec'), ('kits', 'kk_human'),   # (4.3 kk_human: a career's kept keeper kit goes to the human side only)
       ('quietend', 'qe_call'), ('winners', '.close'),
      ('winners', '.x'),
-     ('gplay', '.free'), ('gplay', '.t'),
+     ('gplay', '.f0'), ('gplay', '.t'),   # ('.f0': gp_install's .free site, its label after row 122's ct_s3out hook, 4.3)
      ('nasmcave', None)}   # (rc4, MC 21/11: nasmcave's WGT_STUB - a world-less build's `call W_GT` becomes the pre-S6a
      # `cmp word [GAMETYPE], 4` = w_gt with world byte 0, ZF = 1 only in a career. Proof: test_wgt_stub (stub = cmp;
      # world build without W_GT errors; a defined W_GT wins; test_wgt_sites_were_cmp4))   # (S6a (A), 4.2: gp_install's slot-4 CAREERTEAM swap and gp_hrest_c - a career

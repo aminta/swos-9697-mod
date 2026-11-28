@@ -2469,6 +2469,24 @@ def nat_callups(s, limit=120):
 # slot 4: the country's play-offs, the supercups, the Coppa D), else -- an id the data does not know (the continental
 # cups, the original game's contests) -- one of every known name (logged as a fallback). Errors FAIL the scenario.
 LABEL_ERRS, LABEL_STATS = [], {'rows': 0, 'keyed': 0, 'fallback': set(), 'menus': 0}
+# Scenarios that by design see career menus with NO fixture-list row (season-end menu -> the next season's start only):
+# an explicit flag (MC 28/11), never inferred from "zero rows read". label_verdict: no flag + menus + 0 rows -> FAIL
+# (backlog-43: a check that read nothing); flag + any fixture row read -> FAIL (the flag hides a real screen).
+NO_FIXTURE_ROWS = {'conti_ocl122_oldsave'}
+
+
+def label_verdict(name, st):
+    """-> (error or None, note for the result) for scenario `name` with LABEL_STATS `st`"""
+    if name in NO_FIXTURE_ROWS:
+        if st['rows']:
+            return (f"label_check: {name} is flagged NO_FIXTURE_ROWS but {st['rows']} fixture-list row(s) were read on "
+                    f"{st['menus']} menu(s)"), ''
+        return None, ' [labels: n/a - NO_FIXTURE_ROWS scenario (between seasons), 0 rows read]'
+    if st['menus'] and not st['rows']:
+        return f"label_check: {st['menus']} career menu(s), no fixture-list row read", ''
+    if st['menus']:
+        return None, f" [labels: {st['rows']} rows on {st['menus']} menus]"
+    return None, ''
 CTSD_ERRS, CTSD_STATS = [], {'sessions': 0, 'n': 0, 'nosyms': 0}
 CTSD_NEED = {'world_conti_q1q2', 'world_conti_drop_lib', 'world_conti_drop_acl', 'world_conti_drop_acl_add'}
 # (MC 17/11) scenarios whose verdict needs ctdraw's counters (CT_SDRAW_ERR / HIT): on a build without them (no
@@ -28238,6 +28256,12 @@ def world_winners_oldsave():
     return not errs, '; '.join(errs + [f'{msg[:120]}; page {title!r} {[x for x in lines if x]}; last season {last[:1]} {got}'])
 
 
+# The management record's OCL line shows the NEXT slot-3 contest's result (the REGISTRO row, pre-existing, owner Shaved,
+# credit Enzo): until its fix lands, conti_ocl_gate's two 'OCL WINNERS in the record' checks are ADVISORY (MC 28/11);
+# every other check stays hard and OCL_GATE_EXPECT is row 122's verdict. The REGISTRO fix sets this back to True.
+REGISTRO_HARD = False
+
+
 @scenario
 def conti_ocl_gate():
     """4.3 row 122 gate (MC 26/11, PLAIN arm): a fresh World 2026-27 career at AUCKLAND CITY (OCL_GATE_BUILD = a
@@ -28247,7 +28271,14 @@ def conti_ocl_gate():
     CT item 'CT' (season, hold[16] of 12 B) and 'CE' (the edition, mark 'CE') at three points - season start (before
     ct_finish), season-end menu (after ct_finish), next season's start (after the set-up) - plus the management record
     (.CAR 0xE092 + 106 * season: line string offsets +22..+34, result bytes +86..+89, 1 = WINNERS). FAIL: a season whose
-    OCL line is WINNERS for the career club while hold[10] at the next season's start is not the career club."""
+    OCL line is WINNERS for the career club while hold[10] at the next season's start is not the career club, or while
+    the played final (cup 10, round 3, v 1) is missing from CT_ED.f at the season-end menu.
+    Red shape (MC 27/11): a test build with CONTI_FORCE=ocl:groups + CONTI_GPLACE=1 (the club in the OCL, 1st in its
+    group -> the game contest's semi-final and final) and OCL_GATE_BOOST=k: season k's start save gets the career squad
+    at skills 7 / value 49 (every copy of its team record), so it wins its played games 3-0, while conti's strength for
+    it stays the snapshot taken before that save (the previous season end's).
+    Twins (MC 27/11): OCL_GATE_SET="k:NAME=s,..." sets named clubs' squads (every cached copy in season k's start save) to
+    skill nibble s; OCL_GATE_EXPECT="k:c,r,v/..." FAILs when CT_ED.f at season k's end menu lacks one of those results."""
     exe = ui_dir(os.environ.get('OCL_GATE_BUILD'))
     if not exe:
         return True, 'SKIP: OCL_GATE_BUILD not set'
@@ -28265,6 +28296,7 @@ def conti_ocl_gate():
     lname = lambda x: 'OCL' if x == ocl else 'IC' if x == ics else o2[scn + x:o2.index(b'\0', scn + x)].decode('latin-1') \
         if x and 0 < scn + x < len(o2) else '-'
     n = int(os.environ.get('OCL_GATE_SEASONS', 4))
+    conti_rounds_ocl = ('qual', 'groups', 'sf', 'final')    # (internal/conti/ofc.format.json: the final = round 3)
     me = os.environ.get('SWOSTEST_SCENARIO') or 'conti_ocl_gate'
     keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_FILL',
             'W8485_ONE', 'W8485_FROM', 'W8485_SAVE_END', 'SWOSTEST_SCENARIO')
@@ -28274,8 +28306,8 @@ def conti_ocl_gate():
         for k in ('W8485_ONE', 'W8485_FROM', 'W8485_SAVE_END'):
             os.environ.pop(k, None)
         os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_WNUM='5', W8485_K='108+',
-                          W8485_TEAM='OCEANIA,NUOVA ZELANDA,NORTHERN LGE|NORTHERN LEAGUE,'
-                          + os.environ.get('OCL_GATE_TEAM', 'AUCKLAND CITY'),
+                          W8485_TEAM=os.environ.get('OCL_GATE_PATH', 'OCEANIA,NUOVA ZELANDA,NORTHERN LGE|NORTHERN LEAGUE') + ','
+                          + os.environ.get('OCL_GATE_TEAM', 'AUCKLAND CITY'),   # (OCL_GATE_PATH: MC 27/11's UEFA CL case)
                           W8485_NOSACK='1', W8485_FILL=f'{at:x}:30:3072', SWOSTEST_SCENARIO=f'{me}_{tag}')
         if frm:
             os.environ['W8485_FROM'] = frm
@@ -28304,12 +28336,65 @@ def conti_ocl_gate():
         e = d[0xE092 + 106 * (k - 1):0xE092 + 106 * k]
         return dict(club=struct.unpack_from('<H', e, 0)[0], lines=list(struct.unpack_from('<4I', e, 22)),
                     res=list(e[86:90]))
-    errs, rep = [], []
+    boost_k = {int(x) for x in os.environ.get('OCL_GATE_BOOST', '').split(',') if x.strip()}
+
+    def boost(car, k):                                  # (red shape: the career club wins its played games - simdraw
+        d = bytearray(open(car, 'rb').read())           # 3-0 for the stronger side - while conti's strength for it
+        hdr = bytes(d[56192:56192 + 76 + 38])           # stays the season-end snapshot's, taken before this save)
+        hits, i = [], d.find(hdr)
+        while i >= 0:
+            hits.append(i)
+            for p in range(16):
+                r = i + 76 + 38 * p
+                d[r + 28] = (d[r + 28] & 0xF0) | 7
+                d[r + 29:r + 32] = b'\x77\x77\x77'
+                d[r + 32] = 49
+            i = d.find(hdr, i + 1)
+        out = car[:-4] + f'_BOOST{k}.CAR'
+        open(out, 'wb').write(bytes(d))
+        rep.append(f's{k}: squad boosted at {[hex(x) for x in hits]} ({hdr[5:22].split(bytes(1))[0].decode("latin-1")})')
+        return out
+    sets = {}                                           # OCL_GATE_SET="k:NAME=s,NAME=s;k2:...": season k's start save gets
+    for part in filter(None, os.environ.get('OCL_GATE_SET', '').split(';')):   # those clubs' squads (every cached copy,
+        k_, lst = part.split(':', 1)                    # found by the name in the team record) at skill nibble s, value
+        sets[int(k_)] = [(n.split('=')[0].strip(), int(n.split('=')[1])) for n in lst.split(',') if '=' in n]   # 49
+    expect = {}                                         # OCL_GATE_EXPECT="k:c,r,v/c,r,v;...": CT_ED.f at season k's end
+    for part in filter(None, os.environ.get('OCL_GATE_EXPECT', '').split(';')):   # menu must hold these results
+        k_, lst = part.split(':', 1)
+        expect[int(k_)] = [tuple(int(x) for x in t.split(',')) for t in lst.split('/')]
+
+    def setsk(car, k):                                  # (twins, MC 27/11: the LOST final / the NZ title lost - the
+        d = bytearray(open(car, 'rb').read())           # stronger side wins every played game)
+        got = []
+        for name, sk in sets[k]:
+            nb, i, hits = name.encode('latin-1') + b'\0', 0, 0
+            i = d.find(nb)
+            while i >= 0:
+                r0 = i - 5
+                if r0 >= 56192 and (r0 - 56192) % 684 in (0, 657):   # (the fixed part's career record; the cached records
+                                                                     #  after it, 684 apart from 56192 + 657)
+                    for p in range(16):
+                        r = r0 + 76 + 38 * p
+                        d[r + 28] = (d[r + 28] & 0xF0) | sk
+                        d[r + 29:r + 32] = bytes([sk * 17] * 3)
+                        d[r + 32] = 49
+                    hits += 1
+                i = d.find(nb, i + 1)
+            got.append(f'{name}={sk} x{hits}')
+        out = car[:-4] + f'_SET{k}.CAR'
+        open(out, 'wb').write(bytes(d))
+        rep.append(f's{k}: squads set {got}')
+        return out
+    errs, rep, adv = [], [], []                         # (adv: the 'OCL WINNERS in the record' checks while REGISTRO_HARD is off)
     try:
         start, msg = run('s1', None, False)
         if not start:
             return False, f'season 1: {msg[:300]}'
         for k in range(2, n + 1):
+            if k in boost_k:
+                start = boost(start, k)
+            if k in sets:
+                start = setsk(start, k)
             st0 = state(start)
             endc, m1 = run(f's{k}end', start, True)
             nxt, m2 = run(f's{k}', start, False)
@@ -28325,8 +28410,16 @@ def conti_ocl_gate():
                        + f' | mrec {[(lname(x), r if r < 128 else r - 256) for x, r in zip(mr["lines"], mr["res"]) if x]}'
                        + f' mgr {h(st2["mgr"])}')
             won = any(x == ocl and r == 1 for x, r in zip(mr['lines'], mr['res']))
+            fin = len(conti_rounds_ocl) - 1
+            check(not won or not st1 or (10, fin, 1) in (st1['f'] or []), f's{k}: OCL WINNERS in the record but the played '
+                  f'final (10, {fin}, 1) not in CT_ED.f {st1["f"] if st1 else None} at the season-end menu - row 122',
+                  errs if REGISTRO_HARD else adv)
+            for t in expect.get(k, []):
+                check(st1 and t in (st1['f'] or []), f's{k}: expected {t} in CT_ED.f at the season-end menu, got '
+                      f'{st1["f"] if st1 else None} (OCL_GATE_EXPECT)', errs)
             check(not won or st2['hold10'] == st2['mgr'], f's{k}: OCL WINNERS in the record but hold10 '
-                  f'{h(st2["hold10"])} at season {k + 1}\'s start (career club {h(st2["mgr"])}) - row 122', errs)
+                  f'{h(st2["hold10"])} at season {k + 1}\'s start (career club {h(st2["mgr"])}) - row 122',
+                  errs if REGISTRO_HARD else adv)
             start = nxt
     finally:
         for k, v in keep.items():
@@ -28334,7 +28427,58 @@ def conti_ocl_gate():
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
-    return not errs, '; '.join(errs + rep)
+    return not errs, '; '.join(errs + [f'ADVISORY (REGISTRO row, pending): {a}' for a in adv] + rep)
+
+
+@scenario
+def conti_ocl122_oldsave():
+    """4.3 row 122 (MC 27/11 condition (5), the old-save twin): a 4.2 .CAR saved at the season-end menu after a won OCL
+    final (OCL122_CAR: conti_ocl_gate's s2end save on c/REL42, OCLEND) loaded on the fix (OCL122_BUILD, a release dir) and on
+    the 4.3 exe before row 122 (OCL122_BASE, default c/REL43g13; not REL42: there the edition seed, from the season's
+    standings, differs - 4.3 plays the season differently): each plays on into the next season (world8485 from it). A
+    season already ended keeps what 4.2 recorded - the hook acts only when slot 3 is reloaded mid-season - so the next
+    season's 'CT' / 'CE' items must be byte-identical on both exes, and neither run traps. The career menus there draw no
+    fixture row (between seasons): the scenario is flagged NO_FIXTURE_ROWS (MC 28/11), so label_verdict reports the
+    labels n/a - and FAILs it if a fixture row is ever read."""
+    car = os.environ.get('OCL122_CAR')
+    exe = ui_dir(os.environ.get('OCL122_BUILD'))
+    base = ui_dir(os.environ.get('OCL122_BASE') or os.path.join(MAIN, 'c', 'REL43g13'))   # (the 4.3 exe before row 122: vs REL42 the edition seed differs - the season plays differently)
+    bname = os.path.basename(os.path.dirname(base)) if base else '?'
+    if not car or not os.path.exists(car) or not exe or not base:
+        return True, f'SKIP: OCL122_CAR / OCL122_BUILD / OCL122_BASE missing ({car}, {exe}, {base})'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import conti
+    keys = ('W8485_BUILD', 'W8485_FROM', 'W8485_NOSACK', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K',
+            'SWOSTEST_SCENARIO')
+    keep = {k: os.environ.get(k) for k in keys}
+    me = os.environ.get('SWOSTEST_SCENARIO') or 'conti_ocl122_oldsave'
+    got, errs = {}, []
+    try:
+        for tag, b in (('fix', exe), ('base', base)):
+            os.environ.update(W8485_BUILD=b, W8485_FROM=car, W8485_NOSACK='1', SWOSTEST_SCENARIO=f'{me}_{tag}')
+            ok, msg = world8485()
+            nxt = os.path.join(RUNS, w84_tag() + '_2', 'SWOS', 'W84B.CAR')
+            if not os.path.exists(nxt) or 'trap' in msg:
+                errs.append(f'{tag}: the old save did not play on: {msg[:200]}')
+                continue
+            got[tag] = (car_item(nxt, 'CT', conti.ST_SIZE), car_item(nxt, 'CE', conti.ED_SIZE))
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    f0 = car_item(car, 'CE', conti.ED_SIZE)
+    nf = f0[10] if f0 else 0
+    fl = [tuple(f0[12 + 3 * i:15 + 3 * i]) for i in range(nf)] if f0 else None
+    if not errs:
+        (ct1, ce1), (ct0, ce0) = got['fix'], got['base']
+        check(ct1 and ct1[:2] == b'CT' and ce1 is not None, 'fix: the next save has no CT / CE', errs)
+        check(ct1 == ct0, f'the next season\'s CT item differs between the fix and the base {bname}', errs)
+        check(ce1 == ce0, f'the next season\'s CE item differs between the fix and the base {bname}', errs)
+    s1 = struct.unpack_from('<H', got['fix'][0], 2)[0] if 'fix' in got and got['fix'][0] else None
+    return not errs, '; '.join(errs) or (f'4.2 save at the season-end menu (CT_ED.f {fl}) played on by the fix and by the '
+                                         f'base {bname}: next season CT {s1}, CT / CE byte-identical, no trap')   # (labels: NO_FIXTURE_ROWS)
 
 
 @scenario
@@ -48795,10 +48939,10 @@ def main(argv):
                 FIELD_STATS.update(checks=0, notes=[])
                 CTSD_STATS.update(sessions=0, n=0, nosyms=0)
                 ok, msg = SCENARIOS[n]()
-                if LABEL_STATS['menus'] and not LABEL_STATS['rows']:   # (backlog-43: a check that read nothing)
-                    LABEL_ERRS.append(f"label_check: {LABEL_STATS['menus']} career menu(s), no fixture-list row read")
-                elif LABEL_STATS['menus']:
-                    msg += f" [labels: {LABEL_STATS['rows']} rows on {LABEL_STATS['menus']} menus]"
+                le, ln = label_verdict(n, LABEL_STATS)          # (backlog-43 empty read; NO_FIXTURE_ROWS flag, MC 28/11)
+                if le:
+                    LABEL_ERRS.append(le)
+                msg += ln
                 if ok and LABEL_ERRS:                       # (4.0.5: a wrong competition name FAILs the scenario)
                     ok, msg = False, f'contest names: {LABEL_ERRS[:3]}; ' + msg
                 if ok and CAL_ERRS:                         # (4.2 C3: a broken calendar invariant FAILs it)

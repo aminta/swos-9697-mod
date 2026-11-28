@@ -28919,7 +28919,9 @@ def foreign_buy(exe, mode, market='STRANIERO'):
             press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
         walk(s, 'SQUADRA', 3)                      # the bought player's data as the squad screen shows it
         sq = s.screen().texts()
-        miss = [x for x in offer if x not in sq]
+        # (the offer screen also shows the player's AGE, a bare number: GIACOMO RASPADORI '26' = born 2000, his shirt is 18;
+        # the squad screen shows no ages, so a match there was only a shirt number that happened to equal it - REL43g21)
+        miss = [x for x in offer if x not in sq and not x.isdigit()]
         check(not miss, f'{mode}: the squad screen lacks the offer\'s {miss} (offer {offer})', errs)
         info.append(f'{mode}: bought {offer} {"= squad screen" if not miss else "MISMATCH"}')
         for _ in range(3):

@@ -2138,4 +2138,159 @@ void mkt_age_link(void)
 __asm__(".globl mkt_name_tog\nmkt_name_tog:\n\tpushal\n\tcall mkt_opt_tog_c\n\tpopal\n\tjmp MKT_DRAWMENU\n");
 __asm__(".globl mkt_opt_row\nmkt_opt_row:\n\tpushal\n\tpushl %ebx\n\tcall mkt_opt_row_c\n\taddl $4, %esp\n\tpopal\n\tret\n");
 __asm__(".globl mkt_opt_tog\nmkt_opt_tog:\n\tpushal\n\tcall mkt_opt_tog_c\n\tpopal\n\tjmp MKT_DRAWITEM\n");
+
+/* ---- item (3) 7d, your transfer list of up to 32 (Davide 24/11; MC 26/11 translist-43-study.md §8, 28/11 GO) ---------
+   The game keeps the list as numPlayersOnTransferMarket + playersOnTransferMarket[5] (squad places 0..31) in the .CAR
+   fixed part. mkthook.xl_sites retargets the game's 27 references (study §10) to mkt_xl_n / mkt_xl here, except:
+   - the 4 caps `cmp word [n], 5` (PutPlayerOnMarketMenu x 2, CheckNumPlayersOnTransferMarket, cseg_540A0) ->
+     mkt_xl_cap_s: ZF = the list is full, at mkt_xl_capz's cap: 5, or with the market on and not ORIGINALE (mkt_xl_wide)
+     max(5, min(32, careerNumPlayers - XL_MIN)) - the original 5 for squads up to 21;
+   - the 2 resets `mov word [n], 0` (cseg_8CB18 InitCareer, cseg_942F2 the job change) -> mkt_xl_rst_s (+ the masked
+     tail and the window);
+   - TransferMarketAfterDrawCommon's `mov ax, [n]` (rows 9..13) -> mkt_xl_row_s: its row + the window mkt_xl_off.
+   TransferMarketCommon's `sub word [D7], ax` (the row picked) -> mkt_xl_sel_s (+ the window: playerSelected is an
+   index in the list) and its `add word [D0], 9` (the old selection redrawn) -> mkt_xl_old_s (- the window).
+   The window: on the transfer market menu (g_currentMenu's onInit = TransferMarketInit) with more than 5 listed,
+   DOWN on the 5th row moves it one place on, UP on the 1st one place back (mkt_xl_mdir, chained in front of MenuProc's
+   direction store - benchx's bx_mdir), the selection cleared (CheckIfPlayerSelected), the menu redrawn; the rows
+   show the list's numbers (the game's D6 + 1).
+   GAMEPLAY ORIGINALE (or the market off) with more than 5 listed (MC 28/11): the first 5 count, the others stay
+   inert in mkt_xh (the masked tail) and come back with PERSONALIZZATO (mkt_xl_sync: at TransferMarketInit's
+   CheckNum call, before the weekly offers cseg_5A90B and before a save); a player who leaves the squad leaves the
+   tail too (cseg_5400D's first call, mkt_xl_rm_s); a player listed again while masked is not doubled.
+   The .CAR keeps the first min(n, 5) entries (mkt_xl_save, engine.before_save: an older exe reads a valid list);
+   every career load starts from them (mkt_xl_load, engine.after_load); NAME.MKT's HOSTX section (pending MC's ABI 12
+   ruling) brings the rest. */
+#define XL_MAX 32u
+#ifndef XL_MIN
+#define XL_MIN 16u                      /* (PROVISIONAL, to MC 28/11: the original has no squad minimum) */
+#endif
+extern volatile uint16_t MKT_XLN0;      /* (numPlayersOnTransferMarket, the .CAR's) */
+extern volatile uint16_t MKT_XLT0[5];   /* (playersOnTransferMarket, the .CAR's) */
+extern volatile uint16_t MKT_CNP;       /* (careerNumPlayers) */
+extern volatile int16_t MKT_PS;         /* (playerSelected) */
+void MKT_TMINIT(void);                  /* (TransferMarketInit: the transfer market menu's onInit) */
+void MKT_CHKN_PREV(void);               /* (TransferMarketInit's call CheckNumPlayersOnTransferMarket's target) */
+void MKT_OFFW_PREV(void);               /* (cseg_5A8DE's call cseg_5A90B's target: the weekly offers) */
+void MKT_FAE_PREV(void);                /* (cseg_5400D's first call: cseg_53FAE, the listed search) */
+void MKT_MDIR_PREV(void);               /* (MenuProc's direction store's call: benchx's bx_mdir) */
+void MKT_CIPS(void);                    /* (CheckIfPlayerSelected) */
+__attribute__((section(".data"))) uint16_t mkt_xl_n = 0;              /* (the game's count: the visible entries) */
+__attribute__((section(".data"))) uint16_t mkt_xl[XL_MAX] = { 0xFFFFu };  /* (the list; the masked tail at mkt_xl_hs) */
+__attribute__((section(".data"))) uint16_t mkt_xl_hs = 0;             /* (the masked tail: mkt_xl[hs .. hs + xh_n)) */
+__attribute__((section(".data"))) uint16_t mkt_xh_n = 0;
+__attribute__((section(".data"))) uint16_t mkt_xl_off = 0;            /* (the window's first entry) */
+__attribute__((section(".data"))) uint8_t mkt_xl_on = 1;              /* (0: the original 5 everywhere) */
+
+static uint32_t mkt_xl_wide(void)       /* lists of up to 32: market on, not ORIGINALE */
+{
+    if (!mkt_ctx || !mkt_xl_on)
+        return 0;
+#ifdef MKT_GM
+    if (MKT_GMW == 1)
+        return 0;
+#endif
+    return 1;
+}
+
+int mkt_xl_capz(void)                   /* 0: full (the game's ZF = 1 at `cmp n, 5`). A masked tail sits right after the
+                                           visible entries: the cap never reaches it (the game appends at mkt_xl[n]) */
+{
+    uint32_t c = 5;
+    if (mkt_xl_wide() && !mkt_xh_n) {
+        c = MKT_CNP > XL_MIN ? MKT_CNP - XL_MIN : 0;
+        c = c < 5 ? 5 : c > XL_MAX ? XL_MAX : c;
+    }
+    return mkt_xl_n < c;
+}
+
+void mkt_xl_sync(void)                  /* visible = the first 32 (5 masked) of the list + its tail, duplicates dropped */
+{
+    uint32_t n = mkt_xl_n, k = n, i, j, h = mkt_xh_n, hs = mkt_xl_hs, lim = mkt_xl_wide() ? XL_MAX : 5;
+    if (hs < n || hs + h > XL_MAX)      /* (the game appends only below hs: n <= hs; else no tail) */
+        h = 0, hs = n;
+    if (n > lim) {                      /* masked now: the visible past lim join the tail's front (contiguous) */
+        if (hs != n)
+            h = 0;
+        h += n - lim, hs = lim, k = n = lim;
+    }
+    for (i = hs; i < hs + h; i++) {     /* the tail down to n (hs >= n: never overwrites what it still reads) */
+        for (j = 0; j < k && mkt_xl[j] != mkt_xl[i]; j++)   /* (the visible + the tail moved so far) */
+            ;
+        if (j == k)
+            mkt_xl[k++] = mkt_xl[i];
+    }
+    if (k > lim)
+        n = lim;
+    else
+        n = k;
+    mkt_xl_n = (uint16_t)n, mkt_xl_hs = (uint16_t)n, mkt_xh_n = (uint16_t)(k - n);
+    if (mkt_xl_off + 5u > n)
+        mkt_xl_off = (uint16_t)(n > 5 ? n - 5 : 0);
+}
+void mkt_xl_rm_c(void)                  /* cseg_5400D (D1 = the place leaving the list): out of the tail too */
+{
+    uint32_t v = MKT_REGS[1] & 0xFFFF, i, k = mkt_xl_hs, e = k + mkt_xh_n;
+    for (i = k; i < e && i < XL_MAX; i++)
+        if (mkt_xl[i] != v)
+            mkt_xl[k++] = mkt_xl[i];
+    mkt_xh_n = (uint16_t)(k - mkt_xl_hs);
+}
+
+int mkt_xl_dir(uint32_t dir)            /* MenuProc's move (2 up, 3 down): 1 = the window moved */
+{
+    const uint8_t *m = MKT_CURMENU, *e;
+    uint32_t n = mkt_xl_n, row;
+    if (*(const uint32_t *)m != (uint32_t)(uintptr_t)MKT_TMINIT || n <= 5 || n > XL_MAX)
+        return 0;
+    if (!(e = *(const uint8_t *const *)(m + 0x0C)))
+        return 0;
+    row = (uint32_t)*(const uint16_t *)(e + 2) - 9u;
+    dir &= 0xFFFF;
+    if (dir == 3 && row == 4 && mkt_xl_off + 5u < n)
+        mkt_xl_off++;
+    else if (dir == 2 && row == 0 && mkt_xl_off)
+        mkt_xl_off--;
+    else
+        return 0;
+    MKT_PS = -1;
+    return 1;
+}
+
+void mkt_xl_load(void)                  /* (engine.after_load) the .CAR's list; NAME.MKT's tail after it */
+{
+    uint32_t n = MKT_XLN0 > 5 ? 5 : MKT_XLN0, i;
+    for (i = 0; i < n; i++)
+        mkt_xl[i] = MKT_XLT0[i];
+    mkt_xl_n = mkt_xl_hs = (uint16_t)n, mkt_xh_n = 0, mkt_xl_off = 0;
+}
+
+void mkt_xl_save(void)                  /* (engine.before_save) the list's first 5 into the .CAR's */
+{
+    uint32_t i;
+    mkt_xl_sync();
+    MKT_XLN0 = (uint16_t)(mkt_xl_n < 5 ? mkt_xl_n : 5);
+    for (i = 0; i < MKT_XLN0; i++)
+        MKT_XLT0[i] = mkt_xl[i];
+}
+
+__asm__(".globl mkt_xl_cap_s\nmkt_xl_cap_s:\n\tpushal\n\tcall mkt_xl_capz\n\ttestl %eax, %eax\n\tpopal\n\tret\n");
+__asm__(".globl mkt_xl_rst_s\nmkt_xl_rst_s:\n\tmovw $0, mkt_xl_n\n\tmovw $0, mkt_xl_hs\n\tmovw $0, mkt_xh_n\n\tmovw $0, mkt_xl_off\n\tret\n");
+__asm__(".globl mkt_xl_row_s\nmkt_xl_row_s:\n\tmovw mkt_xl_off, %ax\n\taddw %ax, MKT_REGS+24\n\tmovw mkt_xl_n, %ax\n\tret\n");
+__asm__(".globl mkt_xl_sel_s\nmkt_xl_sel_s:\n\tsubw %ax, MKT_REGS+28\n\tmovw mkt_xl_off, %ax\n\taddw %ax, MKT_REGS+28\n\tret\n");
+__asm__(".globl mkt_xl_old_s\nmkt_xl_old_s:\n\tpushl %eax\n\taddw $9, MKT_REGS\n\tmovw mkt_xl_off, %ax\n\tsubw %ax, MKT_REGS\n"
+        "\tpopl %eax\n\tret\n");
+__asm__(".globl mkt_xl_tmi_s\nmkt_xl_tmi_s:\n\tpushal\n\tcall mkt_xl_sync\n\tmovw $0, mkt_xl_off\n\tpopal\n\tjmp MKT_CHKN_PREV\n");
+__asm__(".globl mkt_xl_offw_s\nmkt_xl_offw_s:\n\tpushal\n\tcall mkt_xl_sync\n\tpopal\n\tjmp MKT_OFFW_PREV\n");
+__asm__(".globl mkt_xl_rm_s\nmkt_xl_rm_s:\n\tpushal\n\tcall mkt_xl_rm_c\n\tpopal\n\tjmp MKT_FAE_PREV\n");
+/* mkt_xl_mdir: MenuProc's direction store (`mov [D6], ax`, benchx's `call bx_mdir; nop`): the window moved -> the
+   store, the selection's buttons (CheckIfPlayerSelected), the whole menu redrawn (not back into MenuProc's next-entry
+   search, as bx_mdir); else bx_mdir (MKT_MDIR_ORIG: no benchx - the store itself) */
+__asm__(".globl mkt_xl_mdir\nmkt_xl_mdir:\n\tpushal\n\tpushl %eax\n\tcall mkt_xl_dir\n\taddl $4, %esp\n\ttestl %eax, %eax\n"
+        "\tpopal\n\tjz 1f\n\tmovw %ax, MKT_REGS+24\n\tpushal\n\tcall MKT_CIPS\n\tpopal\n\taddl $4, %esp\n\tjmp MKT_DRAWMENU\n"
+#ifdef MKT_MDIR_ORIG
+        "1:\tmovw %ax, MKT_REGS+24\n\tret\n");
+#else
+        "1:\tjmp MKT_MDIR_PREV\n");
+#endif
 #endif

@@ -147,7 +147,11 @@ MKT_SWEEP_EXT = {'MKT_SELP': 0xF900, 'MKT_NSEL': 0xF904, 'MKT_CURN': 0xF906, 'MK
                  'MKT_SL_BODY': 0x13240, 'MKT_CFMP': 0x14000,
                  # (4.3 player windows: the career calendar + its current entry, clubMessagesTable, cseg_5B3B5)
                  'MKT_CAL': 0x14800, 'MKT_CALCUR': 0xF4F2, 'MKT_CLUBMSG': 0x14C00, 'MKT_OFFP_PREV': 0x13280,
-                 'MKT_BUYRET': 0x132C0, 'MKT_TTN': 0xF4F6}  # (the age on screen: namefit's nf_mk, cseg_247C8 stand-ins)   # (the job's XTRA block: xl_read's
+                 'MKT_BUYRET': 0x132C0, 'MKT_TTN': 0xF4F6,
+                 # (item 3 / 7d xlist: the .CAR list, careerNumPlayers, playerSelected; the code stand-ins, test_mktxl)
+                 'MKT_XLN0': 0xF4F8, 'MKT_XLT0': 0xF4FA, 'MKT_CNP': 0xF504, 'MKT_PS': 0xF506,
+                 'MKT_TMINIT': 0x13300, 'MKT_CHKN_PREV': 0x13310, 'MKT_OFFW_PREV': 0x13320, 'MKT_FAE_PREV': 0x13330,
+                 'MKT_MDIR_PREV': 0x13340, 'MKT_CIPS': 0x13350}  # (the age on screen: namefit's nf_mk, cseg_247C8 stand-ins)   # (the job's XTRA block: xl_read's
                                                 # stand-in, xtra's xblock 14 x 38 B and xcount, past the XTRA cache)
                                                 # past the image, zero memory = no cached block)
                                                 # (the deal's direction, MC 21/11: the two deals + offerAmount / 17A6CE)

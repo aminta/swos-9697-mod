@@ -19,16 +19,6 @@ static const uint8_t kc_col[8] = { 27, 28, 29, 30, 32, 33, 34, 35 };
 enum { KCOL_OK, KCOL_E_SHORT, KCOL_E_MAGIC, KCOL_E_FORMAT, KCOL_E_FIRST, KCOL_E_CAP, KCOL_E_LEN, KCOL_E_HASH,
        KCOL_E_FAMILY, KCOL_E_RGB, KCOL_E_ORDER };    /* = kcol.py's OK .. E_ORDER */
 
-static uint32_t kc_u16(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8; }
-
-static uint32_t kc_fnv(const uint8_t *p, uint32_t n)
-{
-    uint32_t h = 0x811C9DC5u;
-    while (n--)
-        h = (h ^ *p++) * 0x01000193u;
-    return h;
-}
-
 /* the career club's 8 colour codes, 6 bits each, LSB first -> out[6] ('KC') */
 void kc_pack(const uint8_t *rec, uint8_t *out)
 {
@@ -90,49 +80,31 @@ void kc_restore_club(uint8_t *rec, const uint8_t *codes)
         rec[kc_col[k]] = codes[k];
 }
 
-/* KCOL.DAT -> KCOL_OK or the first refusal (kcol.read's order); OK: fam[12 ..] = the file's families, *ncat = the
-   codes known (12 + n). fam[0..10] = themselves, fam[11] = pink's family (the caller's), the rest 0 - set here. */
-int kcol_family(const uint8_t *d, uint32_t len, uint8_t *fam, uint8_t pinkfam, uint32_t *ncat)
+/* KCOL.DAT -> KCOL_OK or the first refusal (kcol.read_exe, MC 28/11 trim: <= 150 B); fam = the caller's identity
+   table (0..10 themselves, pink's family at 11, 0 after), untouched by a refusal. OK: fam[12 ..] = the file's
+   families (a family past 10 -> 0), *ncat = 12 + n. The header bytes 8..11, the RGB and the order are not checked
+   here: the hash covers the body, and kcol.write (the only writer, mkpatcher's entry) writes them valid; kcol.read
+   keeps every check (build side, test_kcol). */
+int kcol_family(const uint8_t *d, uint32_t len, uint8_t *fam, uint32_t *ncat)
 {
-    uint32_t n, nord, k;
-    uint8_t seen[KCOL_CAP];
-    for (k = 0; k < 64; k++)
-        fam[k] = k <= 10 ? (uint8_t)k : 0;
-    fam[11] = pinkfam;
-    *ncat = KCOL_FIRST;
+    uint32_t k, n, h = 0x811C9DC5u;
     if (len < KCOL_HDR)
         return KCOL_E_SHORT;
-    if (d[0] != 'K' || d[1] != 'C' || d[2] != 'O' || d[3] != 'L')
+    if (*(const uint32_t *)d != 0x4C4F434Bu)
         return KCOL_E_MAGIC;
-    if (kc_u16(d + 4) != 1)
+    if (*(const uint16_t *)(d + 4) != 1)
         return KCOL_E_FORMAT;
-    n = kc_u16(d + 6);
-    nord = d[9];
-    if (d[8] != KCOL_FIRST || d[10] || d[11])
-        return KCOL_E_FIRST;
-    if (KCOL_FIRST + n > KCOL_CAP || nord != KCOL_FIRST + n)
-        return KCOL_E_CAP;
-    if (len != KCOL_HDR + 4 * n + nord)
+    n = *(const uint16_t *)(d + 6);
+    if (n > KCOL_CAP - KCOL_FIRST || len != KCOL_HDR + 5 * n + KCOL_FIRST)
         return KCOL_E_LEN;
-    if (kc_fnv(d + KCOL_HDR, len - KCOL_HDR) != (kc_u16(d + 12) | kc_u16(d + 14) << 16))
+    for (k = KCOL_HDR; k < len; k++)
+        h = (h ^ d[k]) * 0x01000193u;
+    if (h != *(const uint32_t *)(d + 12))
         return KCOL_E_HASH;
     for (k = 0; k < n; k++) {
-        const uint8_t *e = d + KCOL_HDR + 4 * k;
-        if (e[0] > 10)
-            return KCOL_E_FAMILY;
-        if (e[1] > 63 || e[2] > 63 || e[3] > 63)
-            return KCOL_E_RGB;
+        uint8_t f = d[KCOL_HDR + 4 * k];
+        fam[KCOL_FIRST + k] = f > 10 ? 0 : f;
     }
-    for (k = 0; k < KCOL_CAP; k++)
-        seen[k] = 0;
-    for (k = 0; k < nord; k++) {
-        uint8_t c = d[KCOL_HDR + 4 * n + k];
-        if (c >= nord || seen[c])
-            return KCOL_E_ORDER;
-        seen[c] = 1;
-    }
-    for (k = 0; k < n; k++)
-        fam[KCOL_FIRST + k] = d[KCOL_HDR + 4 * k];
     *ncat = KCOL_FIRST + n;
     return KCOL_OK;
 }

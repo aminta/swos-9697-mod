@@ -4,8 +4,10 @@
   kcg1.records == kcg1.neutral; then kc_restore_data_rec (data = the records before neutral, some hand-set) +
   kc_restore_club == kcg1.restore, byte for byte;
 - on the real harness saves (test_kc_g1's REAL): the C neutral + restore with no code > 10 leaves them identical;
-- kcol_family == kcol.read on the round trip and on every crafted refusal (code + fam table + ncat; a refusal leaves
-  0..10 identity, pink's family at 11, the rest 0, ncat 12). Red twin: a kc_pack with the bit carry dropped (a C
+- kcol_family == kcol.read_exe (the exe's trimmed reader, MC 28/11) on the round trip and on crafted files (code + fam
+  table + ncat; a refusal leaves the caller's identity table and ncat 12); read_exe == kcol.read wherever read()
+  answers OK / SHORT / MAGIC / FORMAT / LEN / HASH (the header bytes 8..11, RGB, order and families past 10 are
+  read()'s alone: build side). Red twin: a kc_pack with the bit carry dropped (a C
   edit) would differ on codes past bit 2 - covered by the random sets (every offset)."""
 import ctypes
 import os
@@ -115,16 +117,39 @@ def test_kc50g1():
             bad.append(f'{f}: changed by the C neutral')
     codes = [(2, (60, 10, 10)), (5, (10, 20, 60))]
     d = K.pack(codes, list(range(K.FIRST + 2)))
-    variants = [d, d[:10], b'KCOX' + d[4:], d + b'\0', d[:-1] + bytes([d[-1] ^ 1])]
+
+    def rehash(b):
+        b = bytearray(b)
+        b[12:16] = struct.pack('<I', K.fnv(bytes(b[16:])))
+        return bytes(b)
+    hdr = bytearray(d)
+    hdr[8] = 13                                         # (header bytes 8..11: read() E_FIRST, the exe does not look)
+    fam11 = bytearray(d)
+    fam11[16] = 11                                      # (a family past 10: read() E_FAMILY, the exe -> 0)
+    rgb = bytearray(d)
+    rgb[17] = 64
+    order = bytearray(d)
+    order[-1] = order[-2]
+    cap = bytearray(d)
+    cap[6:8] = struct.pack('<H', 39)
+    variants = [d, d[:10], b'KCOX' + d[4:], d[:4] + b'\2\0' + d[6:], bytes(cap), d + b'\0', d[:-1] + bytes([d[-1] ^ 1]),
+                bytes(hdr), rehash(fam11), rehash(rgb), rehash(order)]
+    shared = (K.OK, K.E_SHORT, K.E_MAGIC, K.E_FORMAT, K.E_LEN, K.E_HASH)
+    nsh = 0
     for v in variants:
-        fam = (ctypes.c_uint8 * 64)()
-        nc = ctypes.c_uint32()
-        rc = L.kcol_family(v, len(v), fam, 3, ctypes.byref(nc))
-        prc, t_ = K.read(v)
-        want = list(range(11)) + [3] + ([f for f, _ in t_[0]] if t_ else []) + [0] * 64
-        if rc != prc or list(fam) != want[:64] or nc.value != K.FIRST + (len(t_[0]) if t_ else 0):
-            bad.append(f'kcol_family: rc {rc} vs {prc}, ncat {nc.value}')
+        fam = (ctypes.c_uint8 * 64)(*(list(range(11)) + [3]))
+        nc = ctypes.c_uint32(K.FIRST)
+        rc = L.kcol_family(v, len(v), fam, ctypes.byref(nc))
+        prc, fs = K.read_exe(v)
+        want = (list(range(11)) + [3] + (fs or []) + [0] * 64)[:64]
+        if rc != prc or list(fam) != want or nc.value != K.FIRST + len(fs or []):
+            bad.append(f'kcol_family: rc {rc} vs read_exe {prc}, ncat {nc.value}')
+        rrc, t_ = K.read(v)
+        if rrc in shared:                               # (read() and the exe agree wherever read() refuses early)
+            nsh += 1
+            if rrc != prc or (t_ and [f for f, _ in t_[0]] != fs):
+                bad.append(f'read_exe {prc} vs read {rrc}')
     if bad:
         return False, '; '.join(bad)
     return True, (f'pack / unpack 3000 sets; neutral + restore (steps 1 + 2, hand-set kept) == kcg1 on 40 buffers; '
-                  f'{len(real)} real saves identical; kcol_family == kcol.read ({len(variants)} files)')
+                  f'{len(real)} real saves identical; kcol_family == kcol.read_exe ({len(variants)} files), read_exe == read on {nsh}')

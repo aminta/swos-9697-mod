@@ -39,7 +39,7 @@ int swe_fclose(int h);
 extern void KC_WRITEFILE(void);
 
 uint8_t KC_ITEM[KC_SIZE];           /* engine ITEM_AT['KC'] */
-uint8_t KC_FAM[64] = { 1 };         /* (.data: no .bss in the band) */
+uint8_t KC_FAM[64] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, KC_PINKFAM };    /* identity (.data: no .bss in the band) */
 uint32_t KC_NCAT = KCOL_FIRST;
 uint8_t KC_RC = 0xFF;
 uint8_t KC_EV;                      /* last load: 0 ok / no 'KC', 1 corrupt 'KC' (step 2 skipped) */
@@ -51,7 +51,7 @@ static const char kc_name[] = "data/kcol.dat";
 
 static void kc_fam(void)
 {
-    uint8_t d[KCOL_HDR + 4 * (KCOL_CAP - KCOL_FIRST) + KCOL_CAP + 1];
+    uint8_t d[KCOL_HDR + 5 * (KCOL_CAP - KCOL_FIRST) + KCOL_FIRST + 1];
     int h, n;
     if (KC_RC != 0xFF)
         return;
@@ -59,9 +59,7 @@ static void kc_fam(void)
     n = h < 0 ? h : swe_fread(h, d, sizeof d);
     if (h >= 0)
         swe_fclose(h);
-    KC_RC = (uint8_t)kcol_family(d, n < 0 || n >= (int)sizeof d ? 0 : (uint32_t)n, KC_FAM, KC_PINKFAM, &KC_NCAT);
-    if (n < 0)
-        KC_RC = (uint8_t)n;
+    KC_RC = (uint8_t)(n < 0 ? n : kcol_family(d, (uint32_t)n, KC_FAM, &KC_NCAT));
 }
 
 static uint8_t kc_codes[8];

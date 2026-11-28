@@ -75,6 +75,24 @@ def read(d):
     return OK, (codes, order)
 
 
+def read_exe(d):
+    """the exe's reader (kc50g1.c kcol_family, MC 28/11 trim) -> (code, families of codes FIRST ..) or (code, None):
+    SHORT / MAGIC / FORMAT as read(); a count past CAP is E_LEN; then the hash; nothing else checked (header bytes
+    8..11, RGB, order: kcol.write writes them valid, read() checks them build side); a family past 10 -> 0."""
+    if len(d) < HDR:
+        return E_SHORT, None
+    if d[:4] != MAGIC:
+        return E_MAGIC, None
+    ver, n = struct.unpack_from('<HH', d, 4)
+    if ver != FORMAT:
+        return E_FORMAT, None
+    if FIRST + n > CAP or len(d) != HDR + 5 * n + FIRST:
+        return E_LEN, None
+    if fnv(d[HDR:]) != struct.unpack_from('<I', d, 12)[0]:
+        return E_HASH, None
+    return OK, [f if f <= 10 else 0 for f in d[HDR:HDR + 4 * n:4]]
+
+
 def from_catalogue(cat_rows, fixed_family):
     """kccat's kept clusters [(family, -lum, rgb6, ...)] in code order (FIRST ..) + the fixed codes' families
     [family of code 0 .. FIRST - 1] -> (codes, order): order by (family, fixed before new, light to dark)."""

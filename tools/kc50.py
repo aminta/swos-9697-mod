@@ -38,6 +38,15 @@ def prepare():
     engine.after_process('kc_load')
 
 
+def floor(lim, end):
+    """the KC50 band floor (MC 23/11: 512 B free at link). KC50_NOFLOOR=1 (MC 28/11: test builds only) drops it only
+    with a MODVER_TAG (a test / beta build); a release build (no MODVER_TAG) with it is refused here, and the release
+    recipe clears it anyway (modver.BUILD_SWITCHES). test_kc50_nofloor + its red twin."""
+    nofloor = os.environ.get('KC50_NOFLOOR') == '1'
+    assert not nofloor or os.environ.get('MODVER_TAG'), 'KC50_NOFLOOR: test builds only (MC 28/11; no MODVER_TAG = a release)'
+    assert lim - end >= (0 if nofloor else FLOOR), ('kc50: the KC50 band floor (512 B free, MC 23/11)', hex(end), hex(lim))
+
+
 def patch(p):
     """links kc50.c in KC50 (after careerworld, trailer and swefile); returns its end, or None (KC50 off)"""
     if not on():
@@ -66,10 +75,7 @@ def patch(p):
     obj = cobj.compile_c(SRC, ['-Oz', '-fno-zero-initialized-in-bss', '-I' + os.path.dirname(SRC)], sections=True)
     syms, end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4, roots=ROOTS)
     assert bss == 0, ('kc50.c: no .bss (its state is .data in the band)', bss)
-    import modver
-    nofloor = os.environ.get('KC50_NOFLOOR') == '1'
-    assert not nofloor or modver.is_test(), 'KC50_NOFLOOR: test builds only (the band floor waits MC\'s size ruling)'
-    assert lim - end >= (0 if nofloor else FLOOR), ('kc50: the KC50 band floor (512 B free, MC 23/11)', hex(end), hex(lim))
+    floor(lim, end)
     p.branch(1, ww, 0xE9, *syms['kc_write'][:2], n=5)
     for n in ('kc_save', 'kc_load'):
         engine.CALL_AT[n] = syms[n][:2]

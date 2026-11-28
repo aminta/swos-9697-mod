@@ -187,6 +187,12 @@ When a club has more players than fit on the squad screen, a yellow "+N" (for ex
 #### Real transfer windows for every country
 Real 2026-27 transfer window dates for every country (Kosovo's summer window provisional).
 
+#### Real line-ups in the big leagues
+World 2026-27 teams line up as in the current season's real matches: besides Serie A and Serie B, the clubs of the
+first divisions of England, Spain, Germany, France, Portugal and the Netherlands now start with the players who have
+started most in each role in this season's league matches, on the formation they have used most, with the bench by
+call-ups and minutes.
+
 ### Good to know
 - A World 2026-27 career save now writes a second file next to the .CAR with the same name and the extension .MKT: it
   holds the transfer market's data. Keep the two files together when you copy a save.
@@ -320,6 +326,12 @@ Quando una squadra ha più giocatori di quanti ne entrino nello schermo della ro
 
 #### Finestre di mercato reali per ogni paese
 Date reali delle finestre di mercato 2026-27 per ogni paese (la finestra estiva del Kosovo è provvisoria).
+
+#### Formazioni vere nei grandi campionati
+Le squadre del Mondo 2026-27 si schierano come nelle partite vere della stagione in corso: oltre a Serie A e Serie B,
+i club delle prime divisioni di Inghilterra, Spagna, Germania, Francia, Portogallo e Olanda ora partono con i
+giocatori più spesso titolari in ogni ruolo nelle partite di campionato di questa stagione, con il modulo che hanno
+usato di più, e la panchina secondo convocazioni e minuti.
 
 ### Da sapere
 - Il salvataggio di una carriera del Mondo 2026-27 ora scrive accanto al .CAR un secondo file con lo stesso nome e

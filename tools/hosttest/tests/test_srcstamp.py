@@ -19,6 +19,8 @@ def _copy(dst, pack_text):
     shutil.copy(os.path.join(TOOLS, 'srcstamp.py'), os.path.join(dst, 'tools'))
     open(os.path.join(dst, 'tools', 'patch_stub.py'), 'w').write('# a build input\n')
     open(os.path.join(dst, 'packs', 'x', 'pack.json'), 'w').write(pack_text)
+    os.makedirs(os.path.join(dst, 'tools', 'hosttest'), exist_ok=True)       # (28/11: the tree's own harness list, 533063c)
+    shutil.copy(os.path.join(TOOLS, 'hosttest', 'harness_files.txt'), os.path.join(dst, 'tools', 'hosttest'))
     return dst
 
 
@@ -76,7 +78,6 @@ def test_stamp_is_the_build_inputs():
     try:
         with tempfile.TemporaryDirectory() as t:
             g = _copy(os.path.join(t, 'g'), '{"n": 1}')
-            os.makedirs(os.path.join(g, 'tools', 'hosttest'))
             open(os.path.join(g, 'tools', 'hosttest', 'run.py'), 'w').write('# harness\n')
             open(os.path.join(g, 'tools', 'swostest.py'), 'w').write('# harness\n')
             run = lambda *a: subprocess.run(['git', '-C', g, '-c', 'user.name=t', '-c', 'user.email=t@t', *a], capture_output=True, check=True)

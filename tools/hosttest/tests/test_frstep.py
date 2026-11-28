@@ -45,7 +45,7 @@ static void mock_ko_one(struct gp_ko *k, u16 h, u16 a, int w1, int w2, int legs,
     *(u16 *)b = C_MAGIC; b[O_SEASON] = GP_SEAS; b[O_KIND] = (u8)kind; b[O_TW] = C_NOC;
     b[O_D1] = (u8)(w1 > (int)GP_WK ? w1 : (int)GP_WK + 1) + bad_d1;
 }
-void *GP_PAPI[1] = { (void *)mock_ko_one };
+void *GP_PAPI[2] = { (void *)mock_ko_one, 0 };
 u32 tc_room(void) { return 50; }
 u32 fr_cached_asm(u32 w) { (void)w; return 0; }
 static const u8 *FILEB; static u32 FILEN, FPOS; static int opens;

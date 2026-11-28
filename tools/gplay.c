@@ -5014,7 +5014,7 @@ static int usc_step(void) {             /* 4.0.6 the UEFA Super Cup at the advan
 /* 4.2 fixture port (MC 14/11 (b)+(c)): fpad.c (obj4) builds the K_PORT tie itself, through ko_one's pointer; the rest
    - GP_ST, GP_IN, GP_SCT, the pseudo registers - it reads at their symbols, the struct offsets from GP_OFFS (a
    -DGP_OFFSETS compile of this file, fpad.py: no byte of them in the exe) */
-void *GP_PAPI[1] GP_DATA_SECTION = { (void *)ko_one };
+void *GP_PAPI[2] GP_DATA_SECTION = { (void *)ko_one, (void *)s4_native };   /* [1] 4.3: the slot-4 guard for fpad's K_PORT (shared, no copy) */
 #ifdef GP_OFFSETS
 #define OF(t, f) __builtin_offsetof(t, f)
 const u16 GP_OFFS[] = { OF(struct gp_state, ko), OF(struct gp_ko, season), OF(struct gp_ko, kind), OF(struct gp_ko, tw),

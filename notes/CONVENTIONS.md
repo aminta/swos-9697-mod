@@ -315,3 +315,12 @@ with Fable and, where it helps, hand the work to Fable.
     never inferred from its own empty read ("zero rows -> n/a" hides a broken read). Every such flag has a red twin that
     FAILs when the flagged condition is false (`test_label_verdict`), and an advisory check says so in the result
     (`ADVISORY (<row>, pending)`) and names the row whose fix makes it hard again.
+
+31. **Hooks on LoadTeamFile honour kc_probe** (MC 28/11, KC50 §12.5 ruling, word for word): a hook on LoadTeamFile (or
+    its SETGLOBALS chain) that writes anything but teamFileBuffer must honour kc_probe (skip, or prove idempotence here).
+    This binds future 5.0 hooks too: Nazionali's G1' remap and STRMAP41 are checked against it when they land.
+
+32. **obj1 world cave CLOSED in 4.3** (MC 28/11): 8 B left on 43-int. A new save item or callback must cost 0 B there:
+    a SWC1 section (SWC1 is FULL too: ask MC), a chained CALL_AT, or a retargeted fixup. Otherwise MC rules first. The
+    build assert (>= 0) stays. (~405 B of registration glue since 15/11 took the cave from 520 to 8 B; audit
+    internal/handoff/shaved-worldcave-20261128.md; the reclaim, an obj4 dispatcher, is a 5.0 item in backlog-50.)

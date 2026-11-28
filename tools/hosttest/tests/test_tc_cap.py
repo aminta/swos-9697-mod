@@ -26,11 +26,17 @@ CAPLINE = re.compile(r'exe: big cache save room: (-?\d+) B left at TC_CAP (\d+) 
 TEAM = 684
 
 
+def rel_logs():
+    """the release dir's build.log, + the swospp dir's only when built from the same source (tc_rel.same_build): its log
+    repeats the CD / GOG lines, so an older swospp dir (REL43tw1, before room21) would feed a stale TC_CAP line"""
+    rel, _, _, sd = tc_rel.release()
+    return [os.path.join(d, 'build.log') for d in ([rel] + ([sd] if sd and sd != rel and tc_rel.same_build(rel, sd) else [])) if d]
+
+
 def flavours():
     """{(main, EN, has FP): [where]} from the build logs"""
     import fixroot
-    rel, _, _, sd = tc_rel.release()
-    logs = [os.path.join(d, 'build.log') for d in {rel, sd} if d]
+    logs = rel_logs()
     r = fixroot.root()
     if r != fixroot.LEGACY:
         logs += sorted(glob.glob(os.path.join(r, '*', 'build.log')) + glob.glob(os.path.join(r, '*.log')))
@@ -74,8 +80,7 @@ def floor_for(fp):
 def logged():
     """{(main, EN): {TC_CAP logged}} from the same logs as flavours()"""
     import fixroot
-    rel, _, _, sd = tc_rel.release()
-    logs = [os.path.join(d, 'build.log') for d in {rel, sd} if d]
+    logs = rel_logs()
     r = fixroot.root()
     if r != fixroot.LEGACY:
         logs += sorted(glob.glob(os.path.join(r, '*', 'build.log')) + glob.glob(os.path.join(r, '*.log')))
@@ -84,7 +89,11 @@ def logged():
         if os.path.exists(f):
             for m in CAPLINE.finditer(open(f, errors='replace').read()):
                 out.setdefault((int(m[3]), int(m[4])), set()).add((int(m[2]), int(m[1])))     # (TC_CAP, B left)
+                WHERE.setdefault((int(m[3]), int(m[4]), int(m[2]), int(m[1])), set()).add(os.path.relpath(f, tc_rel.C))
     return out
+
+
+WHERE = {}                                              # (main, EN, TC_CAP, left) -> the logs that said it
 
 
 def test_tc_cap_arith():
@@ -142,7 +151,7 @@ def test_tc_cap_const():
         left = room_for(ext) - want * TEAM - main - en
         if caps != {(want, left)} or want < tcache.TC_FLOOR_FP:
             errs.append(f'main {main} + EN {en}{f" (SEL_ROOM +{ext})" if ext else ""}: logged {sorted(caps)} (TC_CAP, B left), '
-                        f'formula ({want}, {left})')
+                        f'formula ({want}, {left}) - from ' + ', '.join(sorted(set().union(*(WHERE.get((main, en) + c, set()) for c in caps)))))
     assert not errs, '; '.join(errs)
     return True, 'TC_CAP ' + ', '.join(f'{sorted(c)} (main {m} + EN {e})' for (m, e), c in sorted(lg.items()))
 

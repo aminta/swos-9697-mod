@@ -1662,6 +1662,10 @@ static int playable(const u8 *s) {      /* knockouts only (promotion, placement,
 
 /* test builds (GPLAY_FORCE=k): the league's own final table too (competitionFileBuffer at GP_CFB, before gp_need): the
    career club's row and place k's swap their figures and places, so the game's own moves see the forced place */
+#if GP_FORCE
+u8 *GP_LRBLK = (u8 *)1;                 /* (lrank.c's LR_BLK {u8 ss, n (|80h void), u16 t0, u8 p[20 * 20]}; 1: none - not in
+                                           .bss; patch.py: gplay.link_lrblk after lrank.patch) */
+#endif
 void gp_forcecfb(void) {
     u8 *d = (u8 *)GP_CFB;
     int n = *(u16 *)(d + 0x31), m = -1;
@@ -1682,6 +1686,16 @@ void gp_forcecfb(void) {
     }
 #endif
     x = *pa; *pa = *pb; *pb = x;
+#if GP_FORCE                            /* (4.3, MC: lrank's head-to-head block too - the two clubs' rows AND columns, by
+                                           their DIY row index. Without it a points tie at the forced place (LIGORNA /
+                                           TRENTO 70 / 70) went back to the natural order at lr_rank's avulsa: c_po built
+                                           on the forced order counted a club twice -> S7 size refusal (S7_LOG 13)) */
+    if (GP_LRBLK != (u8 *)1 && (GP_LRBLK[1] & 0x7F) == n && n <= 20) {
+        u8 *q = GP_LRBLK + 4, ia = *pa / 0x12, ib = *pb / 0x12, y;
+        for (int k = 0; k < n; k++) { y = q[ia * n + k]; q[ia * n + k] = q[ib * n + k]; q[ib * n + k] = y; }
+        for (int k = 0; k < n; k++) { y = q[k * n + ia]; q[k * n + ia] = q[k * n + ib]; q[k * n + ib] = y; }
+    }
+#endif
 }
 
 /* a group contest (the Poule Scudetto): a title whose rounds are g groups of m entrants (one meeting count), then

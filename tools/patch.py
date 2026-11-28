@@ -1180,6 +1180,8 @@ def patch_exe(src, dst, remap, lang='it'):
         conti.d4_patch(p)
     if lr_tabs or conti.LABELS.get('syms'):      # 4.2 S1.3: the tie-breaker lists, obj4+lrank.LR_AT (after the
         lrank.patch(p, lr_tabs, split.ST, split.MAGIC)     # obj1 hooks it chains onto: split's sp_res, lp36's lp_sort)
+        if lr_tabs and gp_mod:                  # (4.3 GPLAY_FORCE test builds: gp_forcecfb's head-to-head swap)
+            gp_mod.link_lrblk(p, lrank.LABELS['LR_BLK'])
         if lr_tabs:                             # (4.2 P7 fix: conti linked in a world with no tie-breaker list - a user
             engine.ITEM_AT['LR'] = lrank.LABELS['LR_BLK']   # world, 11 self-built scenarios - links lrank with an
                                                 # empty LR_TAB, so ct_place's band follows it: lrank's hooks find no

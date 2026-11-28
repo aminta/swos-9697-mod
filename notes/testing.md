@@ -165,9 +165,12 @@ What changed (tools/swostest.py):
 
 ## 2026-11-26 world_cf_pergola / world_s7_plain2 (Shaved, Pergola's Coppa Italia report)
 - `world_cf_pergola`: LIGORNA D -> C (S7 crossing) -> C -> B forced (GPLAY_FORCE=1, 2 seasons, release world h3s7r), S3: the
-  COPPA ITALIA has it, COMPETIZ. lists it, S3's REGISTRO GESTIONE lists the cup. **FLAKY (not a FAIL)** until the GPLAY_FORCE
-  fix: on a points tie at the forced place gp_forcecfb swaps places + figures but not lrank's LR_BLK, lr_rank's avulsa puts
-  the natural 1st back at the season end while c_po was built on the forced order -> one club promoted twice, Serie B 19,
-  S7_SIZE refusal (status 13). Fix queued (Regia / MC 26/11): swap the two clubs' LR_BLK rows + columns under #if GP_FORCE,
-  plus a forced points-tie twin. Not reachable unforced (lr_rank sorts before gp_lend).
+  COPPA ITALIA has it, COMPETIZ. lists it, S3's REGISTRO GESTIONE lists the cup. Was FLAKY (not a FAIL) until the
+  GPLAY_FORCE fix of 2026-11-28: on a points tie at the forced place gp_forcecfb swapped places + figures but not lrank's
+  LR_BLK, lr_rank's avulsa put the natural 1st back at the season end while c_po was built on the forced order -> one club
+  promoted twice, Serie B 19, S7_SIZE refusal (status 13). Fixed: gp_forcecfb swaps the two clubs' LR_BLK rows + columns
+  (GP_LRBLK, gplay.link_lrblk after lrank.patch; GPLAY_FORCE builds only, release exes byte-identical). Twin:
+  hosttest test_gp_forcecfb_h2h (HT_LRFORCE_BUILD = a GPLAY_FORCE=1 world build): points ties at the top decided by the
+  head to head keep the forced club 1st; red (GP_LRBLK 1 = the code before) puts the natural 1st back. Never reachable
+  unforced (lr_rank sorts before gp_lend).
 - `world_s7_plain2`: the same world, no force, two natural seasons: S7_LOG ok at both season ends.

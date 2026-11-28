@@ -62,10 +62,10 @@ LEG = {'it': 'SINISTRA/DESTRA CAMBIA FUOCO: AVANTI', 'en': 'LEFT/RIGHT CHANGE FI
 # takers: not in yet (its texts are ready, the 'present' flag off); RUOLI (Marco's traits): in, GM_NOROLES takes it out
 TAKERS = {'it': 'TIRATORI', 'en': 'TAKERS', 'fr': 'TIREURS', 'de': 'SCHUETZEN'}
 TAKERS_V = {'it': ('AUTOMATICI', 'SCELTI'), 'en': ('AUTO', 'CHOSEN'), 'fr': ('AUTO', 'CHOISIS'), 'de': ('AUTO', 'GEWAEHLT')}
-# 4.3 KEEPER SKILLS (backlog-43 row 61, gkengine.py): the page's 8th row (MC 23/11), value 0 = BY PRICE (= today, the default)
+# 4.3 KEEPER SKILLS (backlog-43 row 61, gkengine.py): the page's 8th row (MC 23/11), value 0 = ORIGINAL (= today, the default)
 KEEPERS = {'it': 'PORTIERI', 'en': 'KEEPERS', 'fr': 'GARDIENS', 'de': 'TORHUETER'}
-KEEPERS_V = {'it': ('DA PREZZO', 'DA ABILITA'), 'en': ('BY PRICE', 'BY SKILLS'), 'fr': ('PAR PRIX', 'PAR APTITUDES'),
-             'de': ('NACH PREIS', 'NACH WERTEN')}
+KEEPERS_V = {'it': ('ORIGINALI', 'CON ABILITA'), 'en': ('ORIGINAL', 'BY SKILLS'), 'fr': ('ORIGINAUX', 'PAR QUALITES'),
+             'de': ('ORIGINAL', 'NACH FAEHIGKEIT')}   # (Davide 28/11: "DA PREZZO" unclear -> ORIGINALI; font has no accents)
 # 4.3 HEADER TAP-TAP (backlog-43 row 61; Motore, design header-hold-43-design.md (c)): page 2's row, value 0 = NORMAL (= 4.2, the default)
 HEADERS = {'it': 'COLPI DI TESTA', 'en': 'HEADERS', 'fr': 'JEU DE TETE', 'de': 'KOPFBAELLE'}
 HEADERS_V = {'it': ('NORMALI', 'DOPPIO TOCCO'), 'en': ('NORMAL', 'DOUBLE TAP'), 'fr': ('NORMAL', 'DOUBLE APPUI'),
@@ -194,8 +194,8 @@ def gp_hdtap():
     return 4, swreg.GAMEPLAY_AT + GP_HDTAP_OFF
 
 
-GM_K_OFF, GP_GKSK_OFF = 0x23, 0x25      # KEEPERS: the row's word (0 BY PRICE / 1 BY SKILLS) and THE byte gkengine reads
-GM_K_BIT = 0x80                         # (the save: bit 7 of the item's byte 4 = GM_U[2]; set = BY SKILLS, absolute; none = BY PRICE)
+GM_K_OFF, GP_GKSK_OFF = 0x23, 0x25      # KEEPERS: the row's word (0 ORIGINAL / 1 BY SKILLS) and THE byte gkengine reads
+GM_K_BIT = 0x80                         # (the save: bit 7 of the item's byte 4 = GM_U[2]; set = BY SKILLS, absolute; none = ORIGINAL)
 
 
 GM_S_OFF = 0x29                         # STILE AVVERSARI (STYLE=1 builds): the row's word 0..7, which styles' st_kick reads (its own GM_CHK
@@ -318,7 +318,7 @@ GM_U: db 0, 0, 0
 GM_SH: dd ((ROLES * (1 - RU_START)) << 23) | ((HEAD * HD_START) << 31) ; the session's copy (a new career zeroes the item); its RUOLI bit as GM_U's
     db 0
 GM3: dd GM3S                            ; obj3's base (cpucards / gkinj: CC_W, CC_I, GI_W, their session copies)
-GM_K: dw 0                              ; +23h  KEEPERS, the row's word: 0 BY PRICE (default) / 1 BY SKILLS (saved: GM_U[2] bit 7)
+GM_K: dw 0                              ; +23h  KEEPERS, the row's word: 0 ORIGINAL (default) / 1 BY SKILLS (saved: GM_U[2] bit 7)
 GP_GKSK: db 0                           ; +25h  THE keeper-skills switch: 1 = BY SKILLS and PERSONALIZZATO, else 0 (gm_rs keeps it)
 GM_H: dw HD_START                       ; +26h  HEADERS (4.3, page 2), the row's word: 0 NORMAL (default) / 1 DOUBLE TAP (GM_U[1] bit 7)
 GP_HDTAP: db HD_START                   ; +28h  THE tap-tap switch: 1 = DOUBLE TAP and PERSONALIZZATO, else 0 (gm_rs keeps it)
@@ -380,7 +380,7 @@ gm_ru:                                  ; ebp = the band: the item's RUOLI bit -
     xor eax, 1
     mov [ebp + GMO_R], ax
 %if KEEP
-    movzx eax, byte [ebp + GMO_U + 2]   ; KEEPERS: the item's byte 4 bit 7 (absolute: set = BY SKILLS; none = BY PRICE)
+    movzx eax, byte [ebp + GMO_U + 2]   ; KEEPERS: the item's byte 4 bit 7 (absolute: set = BY SKILLS; none = ORIGINAL)
     shr eax, 7
     mov [ebp + GMO_K], ax
 %endif
@@ -859,7 +859,7 @@ def patch(p, lang, at3=None):
             code[GM_U_OFF] == code[GM_SH_OFF + 2] == (1 - RUOLI_START) * GM_R_BIT, 'gameplay: RUOLI starts at RUOLI_START (word, GP_RUOLI, the item / session bit)'
         if keepers():
             assert (lab['GM_K'] - at, lab['GP_GKSK'] - at) == (GM_K_OFF, GP_GKSK_OFF) and (4, lab['GP_GKSK']) == gp_gksk() and \
-                code[GM_K_OFF:GM_K_OFF + 3] == bytes(3), ('gameplay: GM_K / GP_GKSK offsets + start (BY PRICE)', hex(lab['GM_K'] - at))
+                code[GM_K_OFF:GM_K_OFF + 3] == bytes(3), ('gameplay: GM_K / GP_GKSK offsets + start (ORIGINAL)', hex(lab['GM_K'] - at))
         if headers():
             assert (lab['GM_H'] - at, lab['GP_HDTAP'] - at) == (GM_H_OFF, GP_HDTAP_OFF) and (4, lab['GP_HDTAP']) == gp_hdtap() and \
                 code[GM_H_OFF:GM_H_OFF + 3] == bytes([HD_START, 0, HD_START]), ('gameplay: GM_H / GP_HDTAP offsets + start (NORMALI)', hex(lab['GM_H'] - at))

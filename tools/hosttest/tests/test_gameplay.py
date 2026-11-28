@@ -490,7 +490,7 @@ def _p2(fn):
 
 
 def test_page2_rows_start_and_four_combinations():
-    """Start: 0 (HEADERS NORMALI / KEEPERS BY PRICE: the word 0, the GP byte 0, no bit). Row x GAMEPLAY (gm_sync / gm_apply as
+    """Start: 0 (HEADERS NORMALI / KEEPERS ORIGINAL: the word 0, the GP byte 0, no bit). Row x GAMEPLAY (gm_sync / gm_apply as
     the page and the OPTIONS row do): the GP byte (GP_HDTAP / GP_GKSK) = 1 only for 1 + PERSONALIZZATO; the bit and the session
     copy's follow the word; RUOLI untouched; back to PERSONALIZZATO the choice comes back."""
     import swreg

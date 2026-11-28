@@ -106,7 +106,7 @@ gk_bp:                                  ; ebp = the band (PC-relative), edi = ob
     mov edi, [dword ebp + SPB_ - GKB]
     ret
 
-gk_live:                                ; ebp = the band. ZF = 1: off (KEEPERS BY PRICE / ORIGINALE, SWOS++, a plain training game)
+gk_live:                                ; ebp = the band. ZF = 1: off (KEEPERS ORIGINAL / ORIGINALE, SWOS++, a plain training game)
 %if FORCE
     or ebp, ebp                         ; (GKSK_FORCE test build: always on; ZF = 0)
     ret

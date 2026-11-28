@@ -69,8 +69,9 @@ def p32(x):
     return struct.pack('<I', x)
 
 
-def sites(exe):
-    """Every address the probe needs, from the build (obj1 / obj2 / obj3 offsets) and its ITALIAN.syms.json."""
+def sites(exe, bps=True):
+    """Every address the probe needs, from the build (obj1 / obj2 / obj3 offsets) and its ITALIAN.syms.json.
+    bps=False: the snapshot addresses only (no breakpoints, no syms: any release build - pid_order_ops)."""
     sys.path.insert(0, os.path.join(T.ROOT, 'tools'))
     import lepatch
     import sacups
@@ -90,6 +91,9 @@ def sites(exe):
                   e1, re.S)                     # cseg_639F9's lookup (squad_order_xtra): the squad order
     v['tmsp'] = struct.unpack('<I', a.group(2))[0]
     assert struct.unpack('<I', a.group(3))[0] == cnp
+    if not bps:
+        v['bps'] = {}
+        return v
     r = {}
     for k in TABLE.keys() | EXTRA.keys():
         if k.startswith('cseg_') and k != 'cseg_243BD':
@@ -148,8 +152,8 @@ def show(i):
 
 
 class Probe:
-    def __init__(self, s, exe):
-        self.s, self.v = s, sites(exe)
+    def __init__(self, s, exe, bps=True):
+        self.s, self.v = s, sites(exe, bps)
         self.n, self.prev, self.since, self.rows = 0, None, [], []
         self.hits, self.marks, self.lorigin = {}, [], {}
         self.events = []                       # (pause, action, team, slot, kind, old, new, routines, via)
@@ -667,6 +671,91 @@ def probe_run(tag):
     return (good1 and not errs), '; '.join(errs + lines[:6] + info)
 
 
+def order_ops():
+    """backlog-43 row 18 (4.3 gate, MC 13/11; mercato-pid.md §2 'not exercised' on 13/11): the tactics editor, the
+    squad screens' bench window + a swap past row 11, and the match (the game's own line-up / substitution reorder -
+    there is no sort control on these screens) move only the order arrays, never whole 38-byte records. bench_world
+    (BENCH_SQUAD=2: SQUADRA window + swap row 17 at window 5 <-> row 11, the pre-match screen the same, the tactics
+    editor the same, the first match played) on PIDORDER_BUILD (default the suite's release dir), with a Probe without
+    breakpoints (any release build) snapshotting careerTeam, the team cache, currentTeam and the change list at every
+    pause. PASS = bench_world PASS + 0 PERMUTATION / DUPCOPY + an order-array change in each of the three screens.
+    PIDORDER_RED=1 (the red twin): two careerTeam records swapped by a poke after the SQUADRA screen -> PERMUTATION."""
+    exe = os.environ.get('PIDORDER_BUILD') or T.foreign_exe()
+    if not exe:
+        return True, 'SKIP: no release SWOS dir (PIDORDER_BUILD, or SWOSTEST_BUILD / W8485_BUILD)'
+    exe = T.ui_dir(exe)
+    hold = {}
+    Base = T.Session
+
+    class PS(Base):                             # (bench_world's own Session, with the probe on every dump)
+        def __enter__(self):
+            s = Base.__enter__(self)
+            hold['P'] = Probe(s, exe, bps=False)
+            hold['s'] = s
+            return s
+
+        def _tick(self, res):
+            P = hold.get('P')
+            if P is not None and res.outcome == 'dump':
+                try:
+                    P.snap()
+                except Exception as x:          # (a dump without the game's memory up: before the menu)
+                    self.log.append(f'[pid] snap skipped: {x}')
+            return res
+
+        def wait(self):
+            return self._tick(Base.wait(self))
+
+        def send(self, keys):
+            return self._tick(Base.send(self, keys))
+    orig_bs, orig_bt = T.bench_squad, T.bench_tactics
+    seen = {}
+
+    def bs(s, scr, *a, tag='squad', **k):
+        P = hold['P']
+        P.mark(f'{tag} window + swap past row 11')
+        n0 = P.ordern
+        out = orig_bs(s, scr, *a, tag=tag, **k)
+        seen[tag] = P.ordern - n0
+        if tag == 'squadra' and os.environ.get('PIDORDER_RED'):   # (red twin: a whole-record move, by hand)
+            r = s.result
+            ct = P.v['ct'] + 76
+            a3, a5 = bytes(r.obj2(ct + 3 * PL, PL)), bytes(r.obj2(ct + 5 * PL, PL))
+            s.poke(r.base2 + ct + 3 * PL, a5)
+            s.poke(r.base2 + ct + 5 * PL, a3)
+            s.log.append('[pid] RED: careerTeam slots 3 <-> 5 swapped by a poke')
+        P.mark('after ' + tag)
+        return out
+    T.bench_squad = bs
+    keep = {x: os.environ.get(x) for x in ('BENCH_BUILD', 'BENCH_SQUAD')}
+    os.environ.update(BENCH_BUILD=exe, BENCH_SQUAD='2')
+    T.Session = PS
+    try:
+        ok, msg = T.bench_world()
+    finally:
+        T.Session, T.bench_squad, T.bench_tactics = Base, orig_bs, orig_bt
+        for x, y in keep.items():
+            if y is None:
+                os.environ.pop(x, None)
+            else:
+                os.environ[x] = y
+    P = hold.get('P')
+    if P is None:
+        return False, f'no probe (no session): {msg}'
+    good1, _, lines = P.write(P.s.run)
+    errs = []
+    if not good1:
+        errs.append('WHOLE-RECORD MOVE: ' + lines[1] + ' ' + ' / '.join(x for x in lines if x.startswith('  PERM'))[:300])
+    for tag in ('squadra', 'squad', 'tactics'):
+        if not seen.get(tag):
+            errs.append(f'{tag}: no order-array change seen ({seen.get(tag, "not reached")})')
+    played = 'squad screen: GIOCA PARTITA' in msg or 'kick-off named:used' in msg
+    if not played:
+        errs.append('the match was not played: ' + msg[:300])
+    other = [] if ok else ['bench_world\'s own checks (not this gate: bench_world / its owners): ' + msg[:300]]
+    return not errs, '; '.join(errs + [f'order changes per screen {seen}', lines[0], lines[1]] + other)
+
+
 def register(mod):
     global T
     T = mod
@@ -680,3 +769,12 @@ def register(mod):
         diffed per slot (probe.tsv). PASS = no whole-record move (PERMUTATION / DUPCOPY); the summary lists slot writes
         outside the table and the table's routines never hit"""
         return probe_run('pid_probe')
+
+    @sc
+    @mod.probe.red_twin(env={'PIDORDER_RED': '1'}, why='two careerTeam records swapped by a poke = a whole-record move',
+                        expect=r'WHOLE-RECORD MOVE')
+    def pid_order_ops():
+        """backlog-43 row 18 (4.3 gate): tactics editor, bench window + swaps past row 11 on the squad screens and the
+        match move only the order arrays (pidprobe classifier, no breakpoints, release build); red twin = a poked
+        record swap"""
+        return order_ops()

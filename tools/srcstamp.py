@@ -20,7 +20,8 @@ def _git(root, *a):
     return subprocess.run(['git', '-C', root, *a], capture_output=True, check=True).stdout
 
 
-HARNESS = ('tools/hosttest/', 'tools/swostest.py', 'tools/probe.py', 'tools/swostest_index.py', 'tools/fpgate.py')   # (+ PROBE 19/11)   # (MC 17/11: files that never go into an exe or its DATA: a commit that touches only
+HARNESS = ('tools/hosttest/', 'tools/swostest.py', 'tools/probe.py', 'tools/swostest_index.py', 'tools/fpgate.py',
+           'tools/xfersweep.py')   # (+ xfersweep 28/11: harness-only, never in an exe/DATA, MC ok 28/11)   # (+ PROBE 19/11)   # (MC 17/11: files that never go into an exe or its DATA: a commit that touches only
                                                      #  these keeps the stamp, so it never invalidates a release dir / a build. A harness file
                                                      #  missing here only costs a rebuild - the safe direction; owners extend the list)
 TREE_DIRS = ('tools', 'packs')          # (a tree without its own .git: the build's inputs remote_run.sh copies - notes/

@@ -1242,7 +1242,7 @@ def patch_exe(src, dst, remap, lang='it'):
     import dbsc                                  # 4.3 DB editor screen (obj4 DBSC band; DBSC=1 only): after dbedx
     dbsc.patch(p, lang)                          # (dbo_load_main) and fmtpage (WN: ESCI, ShowMenu)
     import kc50                                  # 4.3 KC50 K2 (obj4 KC50 band; KC50=1 only): after careerworld (w_write),
-    kc50.patch(p)                                # trailer (EN_FOUND) and swefile
+    kc50.patch(p, os.path.join(os.path.dirname(os.path.abspath(dst)), 'DATA'))   # trailer (EN_FOUND), swefile; KC_FILES from this DATA
     if R17_ON[0]:
         import r17                               # 4.2 the row-17 hint ("+13"), after benchx (its counts) and kits
         r17.patch(p)

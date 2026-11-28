@@ -63,6 +63,11 @@ uint8_t KC_PLAIN = 1;               /* last save: 1 plain path (live), 0 copy (S
 uint16_t KC_NCH = 1;                /* last save: colour bytes neutralised */
 uint16_t KC_LOST = 1;               /* last save: of those, bytes outside the career club's records */
 uint16_t KC_NFILE;                  /* last step 1: team files read (0xFFFF: skipped, no catalogue) */
+#ifndef KC_RESTORE_MIN
+#error "KC_RESTORE_MIN: kcg1.RESTORE_MIN, passed by kc50.py"
+#endif
+uint8_t KC_FILES[32] = { 1 };       /* (MC 28/11) team file numbers holding a code >= KC_RESTORE_MIN: kc50.py writes
+                                       it from the DATA the build packs; step 1 loads only these ({ 1 }: .data) */
 
 static const char kc_name[] = "data/kcol.dat";
 
@@ -118,7 +123,7 @@ static uint32_t kc_walk(uint32_t mode, uint32_t f)
         }
         for (k = 0; k < 8; k++) {
             uint8_t *p = r + kc_col[k], c = *p, d = src ? src[kc_col[k]] : 0;
-            uint8_t v = mode == 2 ? (c == KC_FAM[d & 63] ? d : c) : mode ? (club ? kc_codes[k] : c) : KC_FAM[c & 63];
+            uint8_t v = mode == 2 ? (d >= KC_RESTORE_MIN && c == KC_FAM[d & 63] ? d : c) : mode ? (club ? kc_codes[k] : c) : KC_FAM[c & 63];
             if (v != c) {
                 *p = v;
                 ch++;
@@ -129,7 +134,8 @@ static uint32_t kc_walk(uint32_t mode, uint32_t f)
     return ch;
 }
 
-/* step 1 (§12.3 / §12.5): LoadTeamFile once per distinct team file of the records (careerTeam's too), then
+/* step 1 (§12.3 / §12.5): LoadTeamFile once per distinct team file of the records (careerTeam's too) that KC_FILES
+   lists (MC 28/11: only files with a code to restore - the disk cost), then
    mode 2; DBO_KCPROBE set around it (hooks on the chain that write outside teamFileBuffer skip); at the end the
    game's file cache is invalidated (teamsLoaded 0, lastLoadedExtNumber 0FFh: ri_after's way) and D0 put back.
    No catalogue (KC_NCAT 12): no data code > 10 exists, nothing to restore - skipped. */
@@ -145,7 +151,7 @@ static void kc_step1(void)
         uint8_t f = kc_rec(i)[0];
         for (j = 0; j < i && kc_rec(j)[0] != f; j++)
             ;
-        if (j < i)
+        if (j < i || !(KC_FILES[f >> 3] >> (f & 7) & 1))
             continue;
         KC_D0R = f;
         kc_ltf();

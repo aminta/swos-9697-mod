@@ -21,7 +21,7 @@ ITEM, ITEM_SIZE = 'KC', 6
 FLOOR = 512                     # (MC 23/11: the band keeps 512 B free at link)
 LABELS = {}
 ROOTS = ['kc_save', 'kc_load', 'kc_bsave', 'kc_ltail', 'kc_write', 'KC_ITEM', 'KC_FAM', 'KC_NCAT', 'KC_RC', 'KC_EV',
-         'KC_PLAIN', 'KC_NCH', 'KC_LOST', 'KC_NFILE']
+         'KC_PLAIN', 'KC_NCH', 'KC_LOST', 'KC_NFILE', 'KC_FILES']
 
 
 def on():
@@ -52,6 +52,31 @@ def loadteamfile(p, d0, teamsloaded):
     return m[0]
 
 
+FILES_WARN = 10                 # (MC 28/11) more team files to read at a load than this: a warning, MC gets the number
+
+
+def files_bitmap(data_dir):
+    """KC_FILES (MC 28/11): the team file numbers whose records hold a kit byte kcg1.needs_restore() (>= RESTORE_MIN),
+    over every NAME.nnn team file of the build's DATA (big-endian count + 684-B records; other .nnn files skipped) -
+    namespaces share the number (TEAM.105 / TMW5.105: one bit, a superset). -> (32 bytes, sorted numbers)"""
+    import glob
+    import re
+    import kcg1
+    bits = bytearray(32)
+    for f in glob.glob(os.path.join(data_dir, '*.*')):
+        m = re.fullmatch(r'[A-Z0-9]+\.(\d{3})', os.path.basename(f).upper())
+        if not m or int(m.group(1)) > 255:
+            continue
+        b = open(f, 'rb').read()
+        n = struct.unpack_from('>H', b, 0)[0] if len(b) >= 2 else -1
+        if len(b) != 2 + kcg1.TEAM * n:
+            continue
+        if any(kcg1.needs_restore(b[2 + k * kcg1.TEAM + i]) for k in range(n) for i in kcg1.COLOUR):
+            x = int(m.group(1))
+            bits[x >> 3] |= 1 << (x & 7)
+    return bytes(bits), [x for x in range(256) if bits[x >> 3] >> (x & 7) & 1]
+
+
 def floor(lim, end):
     """the KC50 band floor (MC 23/11: 512 B free at link). KC50_NOFLOOR=1 (MC 28/11: test builds only) drops it only
     with a MODVER_TAG (a test / beta build); a release build (no MODVER_TAG) with it is refused here, and the release
@@ -61,8 +86,9 @@ def floor(lim, end):
     assert lim - end >= (0 if nofloor else FLOOR), ('kc50: the KC50 band floor (512 B free, MC 23/11)', hex(end), hex(lim))
 
 
-def patch(p):
-    """links kc50.c in KC50 (after careerworld, trailer and swefile); returns its end, or None (KC50 off)"""
+def patch(p, data_dir):
+    """links kc50.c in KC50 (after careerworld, trailer and swefile); KC_FILES from data_dir (the DATA beside the exe,
+    written before the exe: patch.py / bfull.py); returns its end, or None (KC50 off)"""
     if not on():
         return None
     import careerworld
@@ -91,6 +117,7 @@ def patch(p):
     for n in ('swe_fopen_r', 'swe_fread', 'swe_fclose'):
         ext[n] = swefile.LABELS[n]
     assert ext['KC_LTAIL'], 'kc50: careerworld w_load_tail not in its LABELS'
+    import kcg1
     import ripool                               # step 1 (§12.5): LoadTeamFile per distinct file
     _, _, tfb, r = ripool._load_site(p)
     s = careerworld.SITES
@@ -99,12 +126,19 @@ def patch(p):
                 'KC_TLOADED': (2, s['teamsloaded']), 'KC_LASTEXT': s['lastext'],
                 'DBO_KCPROBE': swe.LABELS['DBO_KCPROBE'][:2]})
     obj = cobj.compile_c(SRC, ['-Oz', '-fno-zero-initialized-in-bss', '-I' + os.path.dirname(SRC),
-                               f'-DKC_SELCAP={careerworld.SEL_CAP}u']
+                               f'-DKC_SELCAP={careerworld.SEL_CAP}u', f'-DKC_RESTORE_MIN={kcg1.RESTORE_MIN}u']
                           + (['-DKC50_TIME'] if os.environ.get('KC50_TIME') == '1' else []), sections=True)
     syms, end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4,
                                roots=ROOTS + (['KC_TICKS'] if os.environ.get('KC50_TIME') == '1' else []))
     assert bss == 0, ('kc50.c: no .bss (its state is .data in the band)', bss)
     floor(lim, end)
+    assert os.path.isdir(data_dir), ('kc50: no DATA beside the exe for KC_FILES', data_dir)
+    fb, fl = files_bitmap(data_dir)
+    assert bytes(p.get(4, syms['KC_FILES'][1], 32)) == b'\x01' + bytes(31), 'kc50: KC_FILES not at its link image'
+    p.put(4, syms['KC_FILES'][1], fb)
+    print(f'exe: KC_FILES {len(fl)} files (team files with a kit code >= {kcg1.RESTORE_MIN}: step 1 reads only these)'
+          + (f' {fl}' if fl else '') + (f' - WARNING: more than {FILES_WARN} (MC 28/11: tell MC before the rc)'
+                                         if len(fl) > FILES_WARN else ''))
     p.branch(1, ww, 0xE9, *syms['kc_write'][:2], n=5)
     engine.CALL_AT['swe_st_save'] = syms['kc_bsave'][:2]
     p.retarget(1, load_dd, *syms['kc_ltail'][:2])

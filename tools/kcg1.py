@@ -22,6 +22,13 @@ WMARK = 0x3157
 EN_MARK = 0x4E45
 COLOUR = (27, 28, 29, 30, 32, 33, 34, 35)
 KC_SIZE = 6
+RESTORE_MIN = 11         # (MC 28/11) the first code whose family differs (pink 11 -> 6, the catalogue's 12.. -> 0..10):
+                         # step 1 restores a data byte only from it up; kc50.py passes it to kc50.c as KC_RESTORE_MIN
+
+
+def needs_restore(code):
+    """a team file's kit byte that step 1 must put back (its family is another code)"""
+    return code >= RESTORE_MIN
 
 
 def item_id(name):
@@ -127,7 +134,7 @@ def restore(b, family, data, kc, ncat, step1=True):
                 continue
             for i in COLOUR:
                 db = d[i - 26]
-                if b[o + i] == family[db] and b[o + i] != db:
+                if needs_restore(db) and b[o + i] == family[db] and b[o + i] != db:
                     b[o + i] = db
     if kc is None:
         return ev

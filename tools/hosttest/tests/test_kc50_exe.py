@@ -53,6 +53,7 @@ def test_kc50_exe():
     x.wr(x.lin('KC_FAM'), bytes(fam))
     x.wr(x.lin('KC_NCAT'), struct.pack('<I', ncat))
     x.wr(x.lin('KC_RC'), b'\0')
+    x.wr(x.lin('KC_FILES'), b'\xff' * 32)              # (every file listed: the build's DATA may hold no code to restore)
     car, stage, a1, d1 = (x.lin(k) for k in ('KC_CAREER', 'KC_STAGE', 'KC_A1R', 'KC_D1R'))
     wf = x.lin('KC_WRITEFILE')
     rd8 = lambda k: x.rd(x.lin(k), 1)[0]
@@ -120,7 +121,14 @@ def test_kc50_exe():
             uc.mem_write(tfb, bytes(img))
             loads.append((fno, bytes(uc.mem_read(x.lin('DBO_KCPROBE'), 1))[0]))
         h2 = x.uc.hook_add(UC_HOOK_CODE, ltf, begin=ltf_stub, end=ltf_stub)
-        files = len({a for a, _ in dat})
+        need = {a for (a, _), v in dat.items() if any(g.needs_restore(v[i - 26]) for i in g.COLOUR)}
+        bits = bytearray(32)                            # KC_FILES as kc50.files_bitmap would list these team files
+        for a in need:
+            bits[a >> 3] |= 1 << (a & 7)
+        x.wr(x.lin('KC_FILES'), bytes(bits))
+        files = len(need)                               # (step 1 loads only those; the others have nothing to restore)
+        if not 0 < files < len({a for a, _ in dat}):
+            bad.append(f'{f}: the bitmap case is degenerate ({files} of {len({a for a, _ in dat})} files)')
         h = x.uc.hook_add(UC_HOOK_CODE, hk, begin=stub, end=stub)
         x.call(x.lin('kc_write'))
         x.uc.hook_del(h)
@@ -291,6 +299,7 @@ def test_kc50_overcap():
     x.wr(x.lin('KC_FAM'), bytes(fam))
     x.wr(x.lin('KC_NCAT'), struct.pack('<I', ncat))
     x.wr(x.lin('KC_RC'), b'\0')
+    x.wr(x.lin('KC_FILES'), b'\xff' * 32)
     neut = bytearray(open(os.path.join(root, saves[0]), 'rb').read())
     g.neutral(neut, fam)
     out, bad = [], []
@@ -306,3 +315,48 @@ def test_kc50_overcap():
         return False, '; '.join(bad[:6])
     return True, (f'{os.path.basename(BUILD)}: count 0xFFFF > cap; ' + '; '.join(out) + '; count unchanged, tc_clamp_sel '
                   'reaches tc_full before and after kc_load; red twin (room immediates + 8 records): canary rewritten + file 250 loaded, caught (both caches)')
+
+
+def test_kc50_files():
+    """MC 28/11 (disk): KC_FILES in the built exe == kc50.files_bitmap(the build's DATA) (a fresh scan, kcg1.needs_restore);
+    red twin: a copy of the DATA gains a code RESTORE_MIN in a file the bitmap leaves out -> the stale bitmap differs.
+    In Unicorn: step 1 loads exactly the listed files among the save's (bitmap = half of them)."""
+    if not BUILD or not os.path.exists(os.path.join(BUILD, 'ITALIAN.syms.json')):
+        return True, f'SKIP: no KC50=1 build with syms (HT_KC50_BUILD={BUILD!r})'
+    import shutil
+    import tempfile
+    import kc50
+    tl.BUILD = BUILD
+    load = tl.json.load
+    tl.json.load = lambda fp: dict(load(fp), lrank={})
+    try:
+        x = tl.Exe()
+    finally:
+        tl.json.load = load
+    x.syms = dict(json.load(open(os.path.join(BUILD, 'ITALIAN.syms.json')))['kc50'])
+    if 'KC_FILES' not in x.syms:
+        return False, 'no KC_FILES in the kc50 syms'
+    data = os.path.join(BUILD, 'DATA')
+    exe_bits = x.rd(x.lin('KC_FILES'), 32)
+    fresh, fl = kc50.files_bitmap(data)
+    bad = []
+    if exe_bits != fresh:
+        bad.append(f'the exe\'s KC_FILES != a fresh scan of {data} ({fl})')
+    off = [n for n in range(256) if not fresh[n >> 3] >> (n & 7) & 1
+           and os.path.exists(os.path.join(data, f'TEAM.{n:03d}'))]
+    with tempfile.TemporaryDirectory() as td:
+        n = off[0]
+        shutil.copy(os.path.join(data, f'TEAM.{n:03d}'), td)
+        f = os.path.join(td, f'TEAM.{n:03d}')
+        b = bytearray(open(f, 'rb').read())
+        b[2 + g.COLOUR[2]] = g.RESTORE_MIN                  # (the first record's third colour byte)
+        open(f, 'wb').write(b)
+        red, rl = kc50.files_bitmap(td)
+        if red == exe_bits[:0] + fresh or rl != [n]:
+            bad.append(f'red twin: TEAM.{n:03d} with code {g.RESTORE_MIN} not seen ({rl})')
+        if red[n >> 3] >> (n & 7) & 1 == exe_bits[n >> 3] >> (n & 7) & 1:
+            bad.append('red twin: the stale bitmap is not caught')
+    if bad:
+        return False, '; '.join(bad)
+    return True, (f'{os.path.basename(os.path.dirname(BUILD)) or BUILD}: KC_FILES == fresh scan ({len(fl)} files'
+                  f'{": " + str(fl) if fl else ""}); red twin: TEAM.{off[0]:03d} + code {g.RESTORE_MIN} -> bit set, stale bitmap caught')

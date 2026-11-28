@@ -2159,11 +2159,14 @@ __asm__(".globl mkt_opt_tog\nmkt_opt_tog:\n\tpushal\n\tcall mkt_opt_tog_c\n\tpop
    CheckNum call, before the weekly offers cseg_5A90B and before a save); a player who leaves the squad leaves the
    tail too (cseg_5400D's first call, mkt_xl_rm_s); a player listed again while masked is not doubled.
    The .CAR keeps the first min(n, 5) entries (mkt_xl_save, engine.before_save: an older exe reads a valid list);
-   every career load starts from them (mkt_xl_load, engine.after_load); NAME.MKT's HOSTX section (pending MC's ABI 12
-   ruling) brings the rest. */
+   every career load starts from them (mkt_xl_load, engine.after_process after mkt_loaded); NAME.MKT's host tail
+   (HOSTX, engine ABI 12, MC 28/11) brings the whole list: tag MKT_HT_XLIST = u16 n + XL_MAX words, n the visible
+   count, the masked tail after them (n + tail <= XL_MAX, the rest 0xFFFF). Taken only when the market came on from
+   that NAME.MKT (mkt_ctx set after mkt_loaded: any refusal or market-off load ends in mkt_stop, mkt_ctx 0), its entries are places of the squad and its first min(n, 5) are the .CAR's - any other
+   tag stays as read (a later exe's), a bad XLIST is ignored: the .CAR's 5. */
 #define XL_MAX 32u
 #ifndef XL_MIN
-#define XL_MIN 16u                      /* (PROVISIONAL, to MC 28/11: the original has no squad minimum) */
+#error "XL_MIN: swreg.mkt_flags() (the squad minimum, MC 28/11: 11 + the original bench of 5)"
 #endif
 extern volatile uint16_t MKT_XLN0;      /* (numPlayersOnTransferMarket, the .CAR's) */
 extern volatile uint16_t MKT_XLT0[5];   /* (playersOnTransferMarket, the .CAR's) */
@@ -2256,21 +2259,74 @@ int mkt_xl_dir(uint32_t dir)            /* MenuProc's move (2 up, 3 down): 1 = t
                                            the buttons below the rows are reached through the scroll) */
 }
 
-void mkt_xl_load(void)                  /* (engine.after_load) the .CAR's list; NAME.MKT's tail after it */
+#define XL_TLV (3u + 2u + 2u * XL_MAX)  /* (the XLIST item: tag, len, n, the words) */
+
+static uint8_t *mkt_ht_find(uint8_t *t, uint32_t n, uint32_t tag)   /* a tag's item in a host tail, or 0 */
 {
-    uint32_t n = MKT_XLN0 > 5 ? 5 : MKT_XLN0, i;
+    uint32_t o = 0;
+    while (o + 3u <= n) {
+        if (t[o] == tag)
+            return t + o;
+        o += 3u + (t[o + 1] | (uint32_t)t[o + 2] << 8);
+    }
+    return 0;                           /* (the engine kept a whole chain only: no partial item) */
+}
+
+void mkt_xl_load(void)                  /* (engine.after_process, after mkt_loaded) the .CAR's list, then NAME.MKT's */
+{
+    uint32_t n = MKT_XLN0 > 5 ? 5 : MKT_XLN0, i, m, h;
+    const uint8_t *t;
     for (i = 0; i < n; i++)
         mkt_xl[i] = MKT_XLT0[i];
     mkt_xl_n = mkt_xl_hs = (uint16_t)n, mkt_xh_n = 0, mkt_xl_off = 0;
+    if (!mkt_ctx                        /* (mkt_load_car: a refused / missing NAME.MKT or no market -> mkt_stop) */
+        || !(t = mkt_ht_find(mkt_ctx->h.htail, mkt_ctx->h.htail_len, MKT_HT_XLIST)) || (t[1] | t[2] << 8) != XL_TLV - 3u)
+        return;
+    t += 3, m = t[0] | t[1] << 8;
+    for (h = 0; h < XL_MAX && (t[2 + 2 * h] | t[3 + 2 * h] << 8) != 0xFFFFu; h++)
+        if ((t[2 + 2 * h] | t[3 + 2 * h] << 8) >= XL_MAX)
+            return;                     /* (not a place of the squad: the .CAR's 5) */
+    if (m > h || m < n || (m < 5 && m != n))
+        return;
+    for (i = 0; i < n; i++)
+        if ((t[2 + 2 * i] | t[3 + 2 * i] << 8) != mkt_xl[i])
+            return;                     /* (another list than the .CAR's: an older exe saved it since) */
+    for (i = 0; i < h; i++)
+        mkt_xl[i] = (uint16_t)(t[2 + 2 * i] | t[3 + 2 * i] << 8);
+    mkt_xl_n = (uint16_t)m, mkt_xl_hs = (uint16_t)m, mkt_xh_n = (uint16_t)(h - m);
+    mkt_xl_sync();                      /* (masked again if ORIGINALE / the market's mode says so) */
 }
 
-void mkt_xl_save(void)                  /* (engine.before_save) the list's first 5 into the .CAR's */
+void mkt_xl_save(void)                  /* (engine.before_save) the list's first 5 into the .CAR's, all of it into HOSTX */
 {
-    uint32_t i;
+    uint32_t i, n, o, e, k;
+    uint8_t *t, *p;
     mkt_xl_sync();
     MKT_XLN0 = (uint16_t)(mkt_xl_n < 5 ? mkt_xl_n : 5);
     for (i = 0; i < MKT_XLN0; i++)
         MKT_XLT0[i] = mkt_xl[i];
+    if (!mkt_ctx)
+        return;
+    t = mkt_ctx->h.htail, n = mkt_ctx->h.htail_len;
+    if (n > MKT_HT_MAX)
+        n = 0;
+    for (o = 0; o + 3u <= n; o = e) {   /* (the old XLIST out, the other tags kept in their order) */
+        e = o + 3u + (t[o + 1] | (uint32_t)t[o + 2] << 8);
+        if (t[o] == MKT_HT_XLIST) {
+            for (k = e; k < n; k++)
+                t[o + k - e] = t[k];
+            n -= e - o, e = o;
+        }
+    }
+    if (n + XL_TLV > MKT_HT_MAX)
+        n = 0;                          /* (no room: the others dropped - never with today's tags) */
+    p = t + n, k = mkt_xl_n + mkt_xh_n;
+    p[0] = MKT_HT_XLIST, p[1] = (uint8_t)(XL_TLV - 3u), p[2] = 0, p[3] = (uint8_t)mkt_xl_n, p[4] = 0;
+    for (i = 0; i < XL_MAX; i++) {
+        uint32_t v = i < k ? mkt_xl[i] : 0xFFFFu;
+        p[5 + 2 * i] = (uint8_t)v, p[6 + 2 * i] = (uint8_t)(v >> 8);
+    }
+    mkt_ctx->h.htail_len = (uint16_t)(n + XL_TLV);
 }
 
 __asm__(".globl mkt_xl_cap_s\nmkt_xl_cap_s:\n\tpushal\n\tcall mkt_xl_capz\n\ttestl %eax, %eax\n\tpopal\n\tret\n");

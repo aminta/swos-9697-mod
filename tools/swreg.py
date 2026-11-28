@@ -380,6 +380,31 @@ assert TEST_REGION == SP_METER_AT < SP_METER_END == DIFF_TC_AT < DIFF_TC_END <= 
 # '4.3' (a reservation, unlinked in 4.2) or 'test' (test-only builds). Release bands end before any 4.3 band starts, 4.3
 # bands before the test region: a release obj4 never carries a reservation's all-zero page (obj4check (a)).
 BAND_CLASS_43 = ('MKTHOOK', 'MKTLOAD', 'MKTAGE', 'STARS', 'COS4', 'GKSK', 'KC50', 'DBED', 'STYLE', 'DBSC', 'HDTT', 'GPX', 'BENCHX')   # (COS4: linked in every 4.3 build - 43-cos2 - but after the 4.2 tail; GKSK: GKSK=1)
+# NAME.MKT's host tail (engine ABI 12, MC 28/11: HOSTX after LOAN, a TLV chain {u8 tag, u16 len, bytes} of at most
+# SM_MKT_HTAIL 512 B that the engine only walks): the tags are the mod's, one registry, every tag once
+# (test_mktxl_tags). An exe skips a tag it does not know and keeps it at the next save.
+HTAIL_TAGS = {
+    'XLIST': 1,                         # 4.3 row 113 item 3: the transfer list beyond the .CAR's 5 (u16 n + 32 words)
+    'XOFFR': 2,                         # (reserved: row 113 item 4, the offers list - 4.3 or 4.4)
+}
+HTAIL_MAX = 512
+# The long transfer list's squad minimum (row 113 item 3, MC 28/11 "XL_MIN revisited"): with the market on the list holds
+# max(5, min(32, squad - XL_MIN)) players. 16 = 11 + the original bench of 5, one number for every competition: selling
+# every listed player leaves 16, the game's own check for a bench of 5 (ShowOrHidePlayMatchButton's
+# GetNumberOfAvailablePlayers(16), benchx pm_nr); with a longer bench the places past the squad are empty, as with an
+# injured or suspended player (benchx bx_next: the managed club's players end at careerNumPlayers, the rest of
+# 11 + max(5, bench) zeroed, substituted, position -1). Not the named substitutes of the competition: they range 0..15
+# (bench2627.json; Serie A 15 would keep Italy's list at 5).
+XL_MIN = 16
+
+
+def mkt_flags():
+    """the C side's -D names: the host tail's tags (MKT_HT_<NAME>, MKT_HT_MAX) and XL_MIN"""
+    assert len(set(HTAIL_TAGS.values())) == len(HTAIL_TAGS) and all(0 < t < 256 for t in HTAIL_TAGS.values())
+    return [f'-DMKT_HT_{k}={v}' for k, v in sorted(HTAIL_TAGS.items())] + [f'-DMKT_HT_MAX={HTAIL_MAX}',
+                                                                            f'-DXL_MIN={XL_MIN}u']
+
+
 BAND_CLASS_TEST = ('CDKN', 'SP_METER', 'DIFF_TC', 'DRP8D_TC', 'PRESS2_TC')
 BAND_CLASS_50 = ('SWST', 'NTPORT', 'E2')   # 5.0 (MC 19/11): never linked in 4.2 / 4.3; after the 4.3 bands, before the test region
 def bands():

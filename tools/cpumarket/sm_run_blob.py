@@ -27,8 +27,8 @@ TOOLS = os.path.dirname(HERE)
 sys.path.insert(0, TOOLS)
 sys.path.insert(0, HERE)
 
-SCE = os.path.expanduser(os.environ.get('SCE_DIR', '~/sce-wt/market-v43l'))   # (the vendored header's engine,
-#   MARKET_SHA 8ab788b = ABI 11 + the FIFA-exact loans (4.3, MC 27/11; was 1aa428f in ~/sce-wt/market-abi11): a
+SCE = os.path.expanduser(os.environ.get('SCE_DIR', '~/sce-wt/market-v43m'))   # (the vendored header's engine,
+#   MARKET_SHA fa4fc5c = ABI 12, NAME.MKT format 6's host tail (4.3 xlist, MC 28/11; was 8ab788b in ~/sce-wt/market-v43l): a
 #   detached worktree pinned there, so the blob never follows the moving market branch)
 CACHE = os.path.expanduser(os.environ.get('MKT_CACHE', '~/swos-mod/internal/swostest/mktbin'))
 
@@ -167,8 +167,9 @@ def loader_image(defines=(), roots=ROOTS, externs=None):
     open(src, 'w').write('#define SWEFILE_IMPL\n#include "%s/swefile.h"\n#include "%s/mkthook.c"\n#include "%s/mktload.c"\n'
                          '#include "%s/mkth3.c"\n' % (TOOLS, TOOLS, TOOLS, TOOLS))   # (the load half and h3 too: one
     #                                                                  image here, three bands in the exe)
+    import swreg                                # (the host tail's tag registry -DMKT_HT_* + XL_MIN, as mkthook.patch)
     try:
-        obj = cobj.compile_c(src, flags=['-I' + TOOLS, *defines], sections=True)
+        obj = cobj.compile_c(src, flags=['-I' + TOOLS, *defines, *swreg.mkt_flags()], sections=True)
     finally:
         os.remove(src)
     p = _Rec()

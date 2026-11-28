@@ -211,10 +211,12 @@ def prepare():
         engine.save_item(ITEM, MKT_SIZE, world_only=True)
         engine.after_new('mkt_new')
         engine.after_process('mkt_loaded')
+        engine.after_process('mkt_xl_load')     # (item 3 7d: the transfer list from the .CAR's 5 at every load + NAME.MKT's
+                                                #  HOSTX tag XLIST, read by mkt_loaded just before - after_load runs first)
         engine.after_load('mkt_age_load')       # (COLONNA GIOCATORI: MKT0's ageing bit 1 <-> the row; a new career
         engine.after_new('mkt_age_new')         #  keeps the session's value - after mkt_new, which zeroes the item)
-        engine.after_load('mkt_xl_load')        # (item 3 7d: the transfer list from the .CAR's 5 at every load,
-        engine.before_save('mkt_xl_save')       #  its first 5 back into the .CAR at every save)
+        engine.before_save('mkt_xl_save')       # (its first 5 back into the .CAR, the rest into HOSTX, at every save;
+                                                #  before the .CAR's write and mkt_saved's NAME.MKT)
 
 
 def patch(p):
@@ -227,7 +229,8 @@ def patch(p):
     assert p.le.obj(4).npages * 0x1000 >= page_end(), 'mkthook: obj4 pages (patch.py)'
     assert all(k in swefile.LABELS for k in FILE_LAYER), 'mkthook: the file layer is not linked (swefile)'
     site = h2_site(p)
-    flags = ['-I' + os.path.dirname(SRC), '-DMKT_SITES', f'-DMKT_PROFILE0={0 if ROWS else PROFILE0}']
+    flags = ['-I' + os.path.dirname(SRC), '-DMKT_SITES', f'-DMKT_PROFILE0={0 if ROWS else PROFILE0}'] \
+        + swreg.mkt_flags()
     assert not ROWS or (TEST and modver.is_test()), 'MKT_ROWS: MKT_TEST test builds only (4.3 A\': no rows)'
     if TEST:
         assert modver.is_test(), 'MKT_TEST: test builds only'

@@ -13,7 +13,12 @@
   through the scroll), UP on the first row back; inside the rows, on
   another menu or with 5 entries or fewer: benchx's bx_mdir (the original move). row / sel / old stubs add the window.
 - test_mktxl_saveload: before_save puts the first min(n, 5) entries into the .CAR's list (an older exe reads a valid
-  one), after_load reads it back (5 at most), the window and the tail cleared; the resets clear all."""
+  one), after_load reads it back (5 at most), the window and the tail cleared; the resets clear all.
+- test_mktxl_hostx: NAME.MKT's host tail (engine ABI 12, MC 28/11): the save writes tag XLIST (u16 n + 32 words) into
+  mkt_ctx->h.htail, any other tag kept in its order; the load (after mkt_loaded) takes the whole list when the market
+  came on from NAME.MKT and the tag pairs the .CAR (8 -> masked 5 + 3 -> 8 across a save); a format-5 file (no tail),
+  another .CAR list (an older exe edited the 5: the tail dropped, the next save rewrites it), a place >= 32, a wrong
+  length or a refused NAME.MKT (mkt_stop: mkt_ctx 0): the .CAR's 5. Red twin: a player sold while masked is gone from the hidden tail after the reload."""
 import os
 import struct
 import sys
@@ -32,6 +37,8 @@ REGS = B.LOADER_AT + B.MKT_SWEEP_EXT['MKT_REGS']
 ROOTS = ['mkt_xl_cap_s', 'mkt_xl_rst_s', 'mkt_xl_row_s', 'mkt_xl_sel_s', 'mkt_xl_old_s', 'mkt_xl_tmi_s',
          'mkt_xl_offw_s', 'mkt_xl_rm_s', 'mkt_xl_mdir', 'mkt_xl_load', 'mkt_xl_save', 'mkt_xl', 'mkt_xl_n',
          'mkt_xl_hs', 'mkt_xh_n', 'mkt_xl_off', 'mkt_xl_on', 'mkt_xl_sync']
+CTX = 0x500000                                          # (set()'s fake mkt_ctx)
+_OFF = {}
 CODE = ('MKT_TMINIT', 'MKT_CHKN_PREV', 'MKT_OFFW_PREV', 'MKT_FAE_PREV', 'MKT_MDIR_PREV', 'MKT_CIPS', 'MKT_DRAWMENU')
 MENU_E = B.LOADER_AT + 0x11100                          # (the selected entry's stand-in, past g_currentMenu's)
 GPR = ('eax', 'ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp')
@@ -61,7 +68,7 @@ class _H:
         return struct.unpack('<H', self.h.rd(a, 2))[0]
 
     def set(self, ctx=1, on=1, gmw=0, cnp=22):
-        self.h.uc.mem_write(self.s['mkt_ctx'], struct.pack('<I', 0x500000 if ctx else 0))
+        self.h.uc.mem_write(self.s['mkt_ctx'], struct.pack('<I', CTX if ctx else 0))
         self.h.uc.mem_write(self.s['mkt_xl_on'], bytes([on]))
         if self.gm:
             self.w16(XA['MKT_GMW'], gmw)
@@ -146,7 +153,9 @@ def test_mktxl_cap():
         x = _H(gm)
         rows = [(dict(), 5, True), (dict(), 6, False), (dict(cnp=30), 13, True), (dict(cnp=30), 14, False),
                 (dict(cnp=60), 31, True), (dict(cnp=60), 32, False), (dict(cnp=10), 4, True), (dict(cnp=10), 5, False),
-                (dict(ctx=0), 4, True), (dict(ctx=0), 5, False), (dict(on=0, cnp=30), 5, False)]
+                (dict(ctx=0), 4, True), (dict(ctx=0), 5, False), (dict(on=0, cnp=30), 5, False),
+                (dict(cnp=20), 4, True), (dict(cnp=20), 5, False), (dict(cnp=21), 4, True), (dict(cnp=21), 5, False)]
+        #   (MC 28/11 twins, XL_MIN 16: squads 20 / 21 / 22 / 30 -> caps 5 / 5 / 6 / 14)
         if gm:
             rows += [(dict(gmw=1, cnp=30), 5, False), (dict(gmw=1, cnp=30), 4, True), (dict(gmw=2, cnp=30), 9, True)]
         for kw, n, room in rows:
@@ -166,8 +175,8 @@ def test_mktxl_cap():
         x.lst(range(5))
         assert not x.game_add(9), ('red twin: the original 5 refuses the 6th', gm)
         seen.append(gm)
-    return True, ('cap 5 (off / ORIGINALE / mkt_xl_on 0 / masked tail), squad - 16 in 5..32 (22 -> 6, 30 -> 14, 60 -> '
-                  '32, 10 -> 5); ZF = full; registers kept; red twin: the 6th refused by the original 5')
+    return True, ('cap 5 (off / ORIGINALE / mkt_xl_on 0 / masked tail), squad - swreg.XL_MIN 16 in 5..32 (20 -> 5, '
+                  '21 -> 5, 22 -> 6, 30 -> 14, 60 -> 32, 10 -> 5); ZF = full; registers kept; red twin: the 6th refused by the original 5')
 
 
 def test_mktxl_mask():
@@ -278,3 +287,112 @@ def test_mktxl_saveload():
     x.call('mkt_xl_load')
     assert x.get() == ([3, 1, 4, 1, 5], []) and x.r16(x.s['mkt_xl_off']) == 0, ('load', x.get())
     return True, 'save: .CAR = first min(n, 5); load: the .CAR list (5 at most), window 0, no tail'
+
+
+def _ht_off():
+    if not _OFF:
+        import mkthook
+        _OFF.update(mkthook.ctx_off('h.htail', 'h.htail_len'))
+    return _OFF
+
+
+def test_mktxl_hostx():
+    import mkt
+    import swreg
+    tag = swreg.HTAIL_TAGS['XLIST']
+    o = _ht_off()
+    x = _H(False)
+    x.set(cnp=30)
+
+    def tail(b=None):
+        if b is None:
+            n = x.r16(CTX + o['h.htail_len'])
+            return bytes(x.h.rd(CTX + o['h.htail'], n)) if n else b''
+        x.w16(CTX + o['h.htail_len'], len(b))
+        x.h.uc.mem_write(CTX + o['h.htail'], bytes(b))
+
+    def item(n, ent):
+        return mkt.htail_pack([(tag, struct.pack('<H32H', n, *(list(ent) + [0xFFFF] * (32 - len(ent)))))])
+
+    def reload(t, car=None):
+        """a career load: the .CAR's list (default: what the save left), NAME.MKT's tail t, mkt_xl_load"""
+        if car is not None:
+            x.w16(XA['MKT_XLN0'], len(car))
+            x.h.uc.mem_write(XA['MKT_XLT0'], struct.pack(f'<{len(car)}H', *car))
+        tail(t)
+        x.lst([0xDDDD] * 3, tail=(0xDDDD,))
+        x.call('mkt_xl_load')
+        return x.get()
+
+    seven = [4, 8, 12, 16, 20, 24, 28]
+    other = mkt.htail_pack([(9, b'abc')])
+    tail(other + item(2, [1, 2]) + mkt.htail_pack([(2, b'')]))
+    x.lst(seven)
+    x.call('mkt_xl_save')
+    t = tail()
+    assert mkt.htail_ok(t) and t == other + mkt.htail_pack([(2, b'')]) + item(7, seven), \
+        ('save: the old XLIST out, the others kept, the new one last', t.hex())
+    assert reload(t) == (seven, []), ('load: the whole list from HOSTX', x.get())
+    assert reload(b'') == (seven[:5], []), 'a format-5 file (no tail): the .CAR\'s 5'
+    assert reload(t, car=[4, 8, 12, 16, 99]) == ([4, 8, 12, 16, 99], []), 'another .CAR list: the .CAR\'s'
+    # (MC 28/11 twin: an older exe loads the pair, sells place 8 off the list and saves the .CAR only - its 4 entries,
+    #  NAME.MKT untouched with the 7: the 4.3 load drops the tail, and the next save writes the 4 into it)
+    assert reload(t, car=[4, 12, 16, 20]) == ([4, 12, 16, 20], []), ('older exe edited the 5: the tail dropped', x.get())
+    x.call('mkt_xl_save')
+    assert tail() == other + mkt.htail_pack([(2, b'')]) + item(4, [4, 12, 16, 20]), ('the next save', tail().hex())
+    tail(t)
+    assert reload(item(7, seven[:6] + [32]), car=seven[:5]) == (seven[:5], []), 'a place >= 32: the .CAR\'s'
+    bad = bytearray(item(7, seven))
+    bad[1] -= 2
+    assert reload(bytes(bad[:-2])) == (seven[:5], []), 'a wrong XLIST length: the .CAR\'s'
+    x.set(ctx=0, cnp=30)                                # (a refused NAME.MKT: mkt_load_car's mkt_stop, no market)
+    assert reload(t) == (seven[:5], []), 'a refused NAME.MKT (mkt_ctx 0): the .CAR\'s 5'
+    x.set(cnp=30)
+    eight = seven + [2]                                 # (ORIGINALE / market's off: 8 -> 5 masked + 3 -> 8)
+    x.lst(eight)
+    x.h.uc.mem_write(x.s['mkt_xl_on'], b'\x00')
+    x.call('mkt_xl_save')
+    t = tail()
+    assert x.get() == (eight[:5], eight[5:]) and t == other + mkt.htail_pack([(2, b'')]) + item(5, eight), \
+        ('save while masked', x.get(), t.hex())
+    x.h.uc.mem_write(x.s['mkt_xl_on'], b'\x01')
+    assert reload(t) == (eight, []), ('masked list back whole', x.get())
+    x.h.uc.mem_write(x.s['mkt_xl_on'], b'\x00')        # (red twin: sold while masked -> gone after the reload)
+    x.call('mkt_xl_sync')
+    x.game_rm(24)
+    x.call('mkt_xl_save')
+    x.h.uc.mem_write(x.s['mkt_xl_on'], b'\x01')
+    got = reload(tail())
+    assert got == ([4, 8, 12, 16, 20, 28, 2], []), ('sold while masked', got)
+    return True, (f'HOSTX tag {tag}: save keeps other tags, load = whole list when paired; fmt-5 / other .CAR / older exe edit / bad '
+                  'place / bad length / refused file: the .CAR\'s 5; masked 8 round trip; sold-while-masked gone')
+
+
+def test_mktxl_tags():
+    """the host tail's tag registry (swreg.HTAIL_TAGS): every tag once, 1..255; its size = the engine's SM_MKT_HTAIL
+    (the vendored header) = mkt.HTAIL_MAX; the XLIST item fits. Red twin: a tag twice is refused"""
+    import re
+    import mkt
+    import swreg
+    tags = swreg.HTAIL_TAGS
+    assert len(set(tags.values())) == len(tags) and all(0 < v < 256 for v in tags.values()), tags
+    assert tags['XLIST'] == 1 and tags['XOFFR'] == 2, ('MC 28/11: tag 1 xlist, tag 2 xoffr', tags)
+    hdr = open(os.path.join(TOOLS, 'swce_market', 'swosmarket.h')).read()
+    m = re.search(r'#define SM_MKT_HTAIL (\d+)u', hdr)
+    assert m and int(m.group(1)) == swreg.HTAIL_MAX == mkt.HTAIL_MAX, ('SM_MKT_HTAIL', m and m.group(1))
+    assert 3 + 2 + 2 * 32 <= swreg.HTAIL_MAX
+    fl = swreg.mkt_flags()
+    assert '-DMKT_HT_XLIST=1' in fl and f'-DMKT_HT_MAX={swreg.HTAIL_MAX}' in fl and '-DXL_MIN=16u' in fl, fl
+    old = dict(tags)
+    try:
+        tags['DUP'] = 1
+        try:
+            swreg.mkt_flags()
+            red = False
+        except AssertionError:
+            red = True
+    finally:
+        tags.clear()
+        tags.update(old)
+    assert red, 'red twin: a tag twice accepted'
+    return True, f'{len(tags)} tags unique ({tags}), SM_MKT_HTAIL {swreg.HTAIL_MAX} = mkt = swreg; red twin: a tag twice refused'

@@ -812,12 +812,25 @@ def test_mktbin_mkt_format():
                     bad += 1
             fix = lambda x: bytes(x[:-4]) + struct.pack('<I', mkt.fnv1a(bytes(x[:-4])))
             h5 = d['head']
-            assert h5['format'] == 5 and not d['game'] and not h5['nwin'] and not d['loans'], \
-                (tag, 'format 5, no game entries, no open record, no loans (SM_RUN_LOANS off)')
+            assert h5['format'] == 6 and not d['game'] and not h5['nwin'] and not d['loans'], \
+                (tag, 'format 6 (ABI 12), no game entries, no open record, no loans (SM_RUN_LOANS off)')
             x = bytearray(b)
             x[4] = 4
             f4 = fix(x)
             assert mkt.encode(mkt.parse(f4)) == f4, (tag, 'a format-4 file')
+            x[4] = 5
+            f5 = fix(x)
+            assert mkt.encode(mkt.parse(f5)) == f5, (tag, 'a format-5 file (ABI 11, no host tail)')
+            tl = mkt.htail_pack([(1, bytes(66)), (9, b'abc')])     # (ABI 12: the host tail, MC 28/11)
+            tb = mkt.encode(dict(d, htail=tl))
+            td = mkt.parse(tb)
+            assert mkt.encode(td) == tb and td['htail'] == tl and mkt.htail_items(tl) == {1: bytes(66), 9: b'abc'} \
+                and struct.unpack_from('<H', tb, 126)[0] == len(tl), (tag, 'a host-tail round trip')
+            tbad = mkt.encode(dict(d, htail=tl[:-1]))               # (a cut chain: the file loads, the tail is dropped)
+            assert not mkt.htail_ok(mkt.parse(tbad)['htail']) and not mkt.htail_items(tl[:-1]), (tag, 'a bad tail')
+            x = bytearray(tb)
+            x[4] = 5
+            tail5 = fix(x)                                          # (format 5 with a tail size: refused)
             f3 = mkt.encode(dict(d, head=dict(h5, format=3), win=bytes(mkt.WIN_HEAD + 2 * h5['nc']) + d['win']))
             assert mkt.encode(mkt.parse(f3)) == f3, (tag, 'a format-3 file (one every-club record, closed)')
             x = bytearray(f3)
@@ -843,20 +856,22 @@ def test_mktbin_mkt_format():
             gd = mkt.parse(gb)
             assert mkt.encode(gd) == gb and gd['game'] == g['game'] and gb[116] == 1, (tag, 'a game entry round trip')
             x = bytearray(b)
-            x[4] = 6
+            x[4] = 7
             y = bytearray(mkt.encode(dict(g, head=dict(h5, format=3), win=bytes(mkt.WIN_HEAD + 2 * h5['nc']) + d['win'])))
             y[4] = 2
-            for z in [fix(x), fix(y), mkt.encode(dict(g, game=[])), mkt.encode(dict(g, game=g['game'] * 2))] + lrefuse:
+            for z in [fix(x), fix(y), mkt.encode(dict(g, game=[])), mkt.encode(dict(g, game=g['game'] * 2)), tail5] \
+                    + lrefuse:
                 try:
                     mkt.parse(z)
                 except mkt.Bad:
                     bad += 1
-            assert bad == 17, (tag, bad)
+            assert bad == 18, (tag, bad)
             out.append(f'{tag} {len(b)} B')
     return True, ', '.join(out) + ': host = blob bytes, mkt.py round trip, hashes = the golden; format 2 read, a game entry ' \
-        'round trip; formats 4 / 3 read, a loan round trip; 17 refusals each (ABI 7: format 1, ageing 0 / 3, nnew past np, ' \
-        'open 4; ABI 8: format 6, format 2 + game, a game player without his entry, an entry twice; ABI 11: a loan with ' \
-        'the switch off, a live loan of a player not on loan, nwin 1 closed)'
+        'round trip; formats 5 / 4 / 3 read, a loan round trip, a host-tail round trip (a cut tail: the file read, the ' \
+        'tail dropped); 18 refusals each (ABI 7: format 1, ageing 0 / 3, nnew past np, ' \
+        'open 4; ABI 8: format 7, format 2 + game, a game player without his entry, an entry twice; ABI 11: a loan with ' \
+        'the switch off, a live loan of a player not on loan, nwin 1 closed; ABI 12: format 5 with a tail size)'
 
 
 def _canon(d):

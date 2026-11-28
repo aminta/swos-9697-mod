@@ -45005,7 +45005,7 @@ def mkt_oldsave_win():
     career start (week 48: shut with the default windows, already open with the real ones of world5tm-43tw) into / through
     Italy's summer window (cal.winh over world_data() = W2627REL_DATA: 3 distinct open weeks reached) with the minimal line-up, saved, and the save loaded back once. No crash, no stuck screen; 4.2:
     the market silently off on both loads (rc 3), no .MKT written; 4.3: the market on (rc 0) on both loads, the new
-    NAME.MKT parses (format 5) and pairs the new .CAR, nln 0 and the loans flag 0 (no ghost loans)."""
+    NAME.MKT parses (format 6 since ABI 12, the host tail) and pairs the new .CAR, nln 0 and the loans flag 0 (no ghost loans)."""
     x = it_only('mkt_oldsave_win')
     if x:
         return x
@@ -45569,6 +45569,68 @@ def mkt_xlist():
 
     for prof, fn in ((0, on), (2, off)):
         mkt_career(f'mkt_xlist{prof}', b, mkt_files(b), prof, None, errs, info, timeout=1800, started=fn)
+    return not errs, '; '.join(errs + info)
+
+@scenario
+def mkt_xlist_save():
+    """4.3 item (3) 7d, the long list through a save (MC 28/11 (A): NAME.MKT format 6's host tail HOSTX, tag XLIST).
+    MKT_BUILD = a market release SWOS dir (IT only). A new World 2026-27 career (REALISTICO, MKT_TEAM): 8 squad places
+    poked into mkthook's list, then the timed save: NAME.MKT parses as format 6, its tail holds tag XLIST with n 8 and
+    the 8 places (mkt.htail_items). The pair loaded through CARICA VECCHIA COMPETIZIONE: no box, the market on, the list
+    = the 8 (mkt_xl_load after mkt_loaded). Red twin: the same pair with the tail taken out of NAME.MKT (mkt.encode,
+    htail empty, FNV made valid): it loads, the list = the .CAR's first 5."""
+    x = it_only('mkt_xlist_save')
+    if x:
+        return x
+    if not os.environ.get('MKT_BUILD'):
+        return True, 'SKIP: MKT_BUILD (a market release SWOS dir) not set'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
+    import mkt
+    import swreg
+    errs, info = [], []
+    b = mkt_build()
+    files = mkt_files(b)
+    sy = mkt_syms(b)
+    eight = [0, 2, 3, 5, 7, 8, 10, 11]
+    r16 = lambda s, k: struct.unpack('<H', s.result.read(s.result.lin(sy[k]), 2))[0]
+
+    def put(s):
+        s.poke(s.result.lin(sy['mkt_xl']), struct.pack('<8H', *eight))
+        for k, v in (('mkt_xl_n', 8), ('mkt_xl_hs', 8), ('mkt_xh_n', 0), ('mkt_xl_off', 0)):
+            s.poke(s.result.lin(sy[k]), struct.pack('<H', v))
+
+    def lst(s):
+        n = r16(s, 'mkt_xl_n')
+        return list(struct.unpack(f'<{n}H', s.result.read(s.result.lin(sy['mkt_xl']), 2 * n))) if n else []
+
+    got = mkt_career('mkt_xlist_save', b, files, 0, None, errs, info, timeout=1800, started=put)
+    if not got:
+        return False, '; '.join(errs) or 'no career saved'
+    car = got[1]
+    mk = car[:-4] + '.MKT'
+    if not check(os.path.exists(mk), f'no {mk}', errs):
+        return False, '; '.join(errs)
+    d = mkt.parse(open(mk, 'rb').read())
+    it = mkt.htail_items(d['htail'])
+    tag = swreg.HTAIL_TAGS['XLIST']
+    v = it.get(tag, b'')
+    xl = list(struct.unpack('<H32H', v)) if len(v) == 66 else None
+    check(d['head']['format'] == 6 and xl is not None and xl[0] == 8 and xl[1:9] == eight and set(xl[9:]) == {0xFFFF},
+          f'NAME.MKT: format {d["head"]["format"]}, tail items {sorted(it)}, XLIST {xl and xl[:10]}', errs)
+    info.append(f'NAME.MKT format {d["head"]["format"]}, tail {len(d["htail"])} B, XLIST n {xl and xl[0]}')
+    nm = os.path.basename(car)[:-4]
+    w = os.path.join(RUNS, 'mkt_xlist_save_files')
+    shutil.rmtree(w, ignore_errors=True)
+    os.makedirs(w)
+    open(os.path.join(w, 'NOTAIL.MKT'), 'wb').write(mkt.encode(dict(d, htail=b'')))
+    for tag_, mkf, want in (('pair', mk, eight), ('notail', os.path.join(w, 'NOTAIL.MKT'), eight[:5])):
+        with Session(f'mkt_xlist_save_{tag_}', b, dict(files, **{f'{nm}.CAR': car, f'{nm}.MKT': mkf}), 'dump:3',
+                     600) as s:
+            _, box, st = mkt_load(s, nm, b, False)
+            l1 = lst(s)
+            check(box is None and l1 == want, f'{tag_}: box {box!r}, state {st}, list {l1} (want {want})', errs)
+            info.append(f'{tag_}: list {l1}')
     return not errs, '; '.join(errs + info)
 
 @scenario

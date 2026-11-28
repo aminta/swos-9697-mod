@@ -518,6 +518,7 @@ int sm_gen_pos(uint8_t role, uint32_t pid, const uint8_t *cnt);
    listed player is the club's, every club player listed once), rebuilds the role and division counts, the phases
    against open / lg_open. Any refusal: SM_E_ARG (SM_E_NOMEM: the arena), the world undefined (the market-off path:
    the snapshot again + sm_init). The layout: sm_mkt.c's head comment. */
+#define SM_MKT_HTAIL 512u                  /* (ABI 12) the host tail's room (SmMktHost.htail) */
 #define SM_MKT_HPID 32u                    /* the human squad's records (a TEAM record 16 + XTRA 14 + 2: <= 32) */
 #define SM_MKT_MODE_FULL 0u               /* NAME.MKT header +112, the form of the sections (MC 14/11): 0 = the full state
                                               (the only one; any other is refused). Reserved for a later form, e.g.
@@ -525,10 +526,16 @@ int sm_gen_pos(uint8_t role, uint32_t pid, const uint8_t *cnt);
 typedef struct {
     uint32_t car_fnv, played_fnv;          /* the .CAR's FNV-1a (pairing), SmLeague.played's (host) */
     uint8_t  world, mk;                    /* the world id, the 'MK' save item's copy (the ageing option) */
-    uint8_t  pad[2];
+    uint16_t htail_len;                    /* (ABI 12, NAME.MKT format 6, MC 28/11) the host tail's bytes in htail
+                                              (<= SM_MKT_HTAIL; header +126); was pad[2] */
     uint32_t hpid[SM_MKT_HPID];            /* host: the human squad's record slot -> pid (SM_PID_NONE: none) */
     uint8_t  c6_season[SM_MKT_NCO];        /* C6: per country the career season of its last season end (0 until C6) */
     uint16_t c6_year[SM_MKT_NCO];          /* C6: per country its year counter (ages; 0 until C6) */
+    uint8_t  htail_bad, hpad[3];           /* (the reader: 1 = the file's tail was malformed or longer than
+                                              SM_MKT_HTAIL - ignored, htail_len 0; the host logs it, the market stays on) */
+    uint8_t  htail[SM_MKT_HTAIL];          /* the host's opaque tail (section HOSTX): TLV records {u8 tag, u16 len LE,
+                                              len bytes}, walking exactly to htail_len. The engine checks only the
+                                              chain and never reads a tag: the tags are the host's (the Mod's registry) */
 } SmMktHost;
 typedef int (*SmPut)(void *ctx, const void *p, uint32_t n);
 typedef struct {
@@ -545,6 +552,7 @@ typedef struct {
     int8_t err;
     uint8_t k, f4;                     /* (row 13: the open record being read / written; the file is format 4) */
     uint16_t oo;                       /* (format 4: the packed order's entries so far) */
+    uint16_t hskip;                    /* (format 6: a tail too long for htail, still to skip) */
 } SmMkt;
 int sm_mkt_save(const SmWorld *w, const SmWin *win, const SmSeasonEnd *se, const SmLeague *lg, const SmMoves *log,
                 const SmMktHost *h, SmPut put, void *ctx);
@@ -552,6 +560,7 @@ int sm_mkt_begin(SmMkt *s, SmWorld *w, SmWin *win, SmSeasonEnd *se, SmLeague *lg
                  SwcArena *a);
 int sm_mkt_feed(SmMkt *s, const uint8_t *p, uint32_t n);
 int sm_mkt_end(SmMkt *s);
+int sm_htail_ok(const uint8_t *p, uint32_t n);    /* (ABI 12) 1: a host tail's TLV chain walks exactly to n (<= SM_MKT_HTAIL) */
 
 /* ---- MARKET.BIN (MC 13/11, option B): the market as a blob the exe loads at career load into its market alloc.
    The Mod's tools/cpumarket/mkmarketbin.py links `make market-blob`'s objects (sm_abi first) into one image at 0
@@ -559,7 +568,7 @@ int sm_mkt_end(SmMkt *s);
    exe calls the market ONLY through this table (sm_abi, the image's first bytes), and the blob calls nothing in the
    exe: its data comes in as pointer arguments. SM_ABI_VERSION goes up with any change to the table or to a record
    the host shares (the sz_* fields let the loader check its own header against the blob's). */
-#define SM_ABI_VERSION 11u                /* (2: the SMW1 stream, MC 13/11 option b; 3: q_skills, gen_pos; 4: NAME.MKT;
+#define SM_ABI_VERSION 12u                /* (2: the SMW1 stream, MC 13/11 option b; 3: q_skills, gen_pos; 4: NAME.MKT;
                                              5: sm_init's season; 6: C6, the per-country season ends;
                                              7: item 3b's need slices (SmWin kn / nn / need, open 3), nnew, the
                                              ageing tri-state; NAME.MKT format 2;
@@ -572,7 +581,10 @@ int sm_mkt_end(SmMkt *s);
                                              NAME.MKT format 5;
                                              11: loans 2b (MC 24/11 (c)): SmLoan 16 -> 12 B (pa / ca / price4,
                                              sm_loan_pack, SM_LN_*); NAME.MKT format 5 kept - never shipped - its
-                                             loan records 12 B) */
+                                             loan records 12 B;
+                                             12: the host tail (MC 28/11): SmMktHost htail_len / htail_bad / htail,
+                                             SmMkt hskip; NAME.MKT format 6, section HOSTX - format 5 read with no
+                                             tail) */
 typedef struct {
     uint32_t abi, size;                /* SM_ABI_VERSION, sizeof(SmAbi) */
     uint16_t sz[14];                   /* SM_ABI_SIZES: SmWorld, SmPlayer, SmClub, SmMove, SmMoves, SmWin, SmSeasonEnd,

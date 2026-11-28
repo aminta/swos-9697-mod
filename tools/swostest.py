@@ -29749,12 +29749,15 @@ def gp_cb(exe):
     return struct.unpack_from('<I', d1, k + 8)[0] if k >= 0 else None
 
 
-def cf_follow(name, team, pack, cid, gpforce, career_div):
+def cf_follow(name, team, pack, cid, gpforce, career_div, seasons=1, record=False):
     """World 2026-27 cups follow promotions (cupsf.py, gplay.c cf_list_c): a new career at team (its last path entry)
     forced to place gpforce (GPLAY_FORCE) in its division, season 1 played, the next season saved and reloaded:
     cup cid's list (the slot buffer: +2Dh id, +31h clubs, team words +24Dh) has the career club (now in division
     career_div) and, by every club's CURRENT division (base + someLeaguesTable), exactly the real list's format:
-    n_d entrants per division, b_d of them byes at the list's end; VISUAL. COMPETIZ. lists the cup."""
+    n_d entrants per division, b_d of them byes at the list's end; VISUAL. COMPETIZ. lists the cup.
+    seasons=2 (Pergola 26/11): two seasons played (the force at both ends, W8485_RENEW), season 3 saved and reloaded;
+    the career club's file = selTeamNumber's (an S7 crossing on the way). record: season 3 then played from that save
+    (W8485_FROM, its own run dirs) and its REGISTRO GESTIONE (W8485_RECSHOT) must list the cup."""
     src = world_data()
     if not os.path.isdir(src):
         return True, f'SKIP: private data {src} missing'
@@ -29777,8 +29780,12 @@ def cf_follow(name, team, pack, cid, gpforce, career_div):
     slt = cf_slt(exe) if not br else None
     keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_ONE')
     keep = {k: os.environ.get(k) for k in keys}
+    keep.update({k: os.environ.get(k) for k in ('W8485_RENEW', 'W8485_FROM', 'W8485_RECSHOT', 'SWOSTEST_SCENARIO')})
     os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM=team, W8485_WNUM='5', W8485_K='108+',
                       W8485_NOSACK='1', W8485_ONE='1')
+    if seasons > 1:
+        os.environ.pop('W8485_ONE', None)
+        os.environ['W8485_RENEW'] = '1'
     try:
         ok, msg = world8485()
     finally:
@@ -29787,7 +29794,8 @@ def cf_follow(name, team, pack, cid, gpforce, career_div):
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
-    car = os.path.join(RUNS, w84_tag() + '_1', 'SWOS', 'W84A.CAR')
+    car = os.path.join(RUNS, w84_tag() + f'_{seasons}', 'SWOS', 'W84' + 'AB'[seasons - 1] + '.CAR')   # (world8485's
+    #                                                          next_season_save: season 1 -> W84A, season 2 -> W84B)
     if not ok or not os.path.exists(car):
         return False, f'season: {msg}'
     errs = []
@@ -29830,7 +29838,8 @@ def cf_follow(name, team, pack, cid, gpforce, career_div):
     moved = [names[w >> 8] for w in words if cur(w >> 8) != base[w >> 8]]
     magic, cseas, cfile = struct.unpack_from('<HBB', cfs, 0)
     rank = cfs[4:260]
-    myfile = next((pk.where[k][0] for k in pk.league_clubs if pk.clubs[k]['name'] == club), None)
+    myfile = next((pk.where[k][0] for k in pk.league_clubs if pk.clubs[k]['name'] == club), None) if seasons == 1 \
+        else selw & 0xFF                            # (seasons > 1: its file at the last season end, after any crossing)
     check(cfile == myfile, f'CF_ST file {cfile} != the career club\'s file {myfile} at the season end (MC 22/11: the season '
                            f'end captures every league - CF must be the career club\'s own, gp_cap\'s first table)', errs)
     if magic == 0x4643 and cfile != lfile and cbs[0] == (cseas + 1) & 0xFF and cbs[1] == lfile:
@@ -29857,8 +29866,32 @@ def cf_follow(name, team, pack, cid, gpforce, career_div):
                                                                         key=lambda o: key(o, dv))[:3]]
             for dv, _, _ in fmt[2]}
     check(any(cup in x for x in vc for cup in ('COPPA', 'CUP', 'COPA')), f'competitions {vc}', errs)
-    return not errs, '; '.join(errs) or (f'season 2 cup {cid:#x}: {n} clubs by current division {got}, {club} in; '
-                                         f'clubs that changed division: {moved}; best placed {tops}; competitions {vc}')
+    rec = ''
+    if record and not errs:                         # (season 3 played from the checked save: its own run dirs)
+        car3 = os.path.join(RUNS, f'world_cf_{name}_s{seasons + 1}.CAR')
+        shutil.copy(car, car3)
+        os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM=team, W8485_WNUM='5', W8485_K='108+',
+                          W8485_NOSACK='1', W8485_RENEW='1', W8485_FROM=car3, W8485_RECSHOT='1',
+                          SWOSTEST_SCENARIO=f'world_cf_{name}_s{seasons + 1}')
+        os.environ.pop('W8485_ONE', None)
+        try:
+            ok3, msg3 = world8485()
+            log3 = os.path.join(RUNS, w84_tag() + '_2', 'session.log')
+        finally:
+            for k, v in keep.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+        lines = open(log3, errors='replace').read().splitlines() if os.path.exists(log3) else []
+        rl = [ln for ln in lines if ln.startswith('[record] ')]
+        check(ok3, f'season {seasons + 1}: {msg3[:200]}', errs)
+        check(bool(rl) and any(c in rl[-1] for c in ('COPPA ITALIA', 'ITALIAN CUP')),
+              f'season {seasons + 1} REGISTRO GESTIONE: {rl[-1][:300] if rl else "not shown"}', errs)
+        rec = f'; season {seasons + 1} record: {rl[-1][9:300] if rl else "-"}'
+    return not errs, '; '.join(errs) or (f'season {seasons + 1} cup {cid:#x}: {n} clubs by current division {got}, {club} '
+                                         f'in (word {selw:#06x}); clubs that changed division: {moved}; best placed '
+                                         f'{tops}; competitions {vc}{rec}')
 
 
 @scenario
@@ -29956,6 +29989,59 @@ def world_cf_coppa_b():
     """4.0.1 (a user's SIRACUSA report): CATANIA forced 1st of Serie C girone C (promoted into Serie B), season 2: the
     COPPA ITALIA (0x82, Serie A 13 + Serie B 3) has it - the career club first among its division's entrants"""
     return cf_follow('coppa_b', 'EUROPA,ITALIA,SERIE C GIRONE C,CATANIA', 'ita', 0x82, 1, (1,))
+
+
+@scenario
+def world_cf_pergola():
+    """Pergola 26/11 (internal/handoff/coppaitalia-entry-diag.md): LIGORNA forced 1st of Serie D girone A, then 1st of
+    its Serie C group (D -> C with the S7 crossing, then C -> B), season 3 saved and reloaded: the COPPA ITALIA (0x82,
+    Serie A 13 + Serie B 3) has it first among Serie B's 3, VISUAL. COMPETIZ. lists it; season 3 played: its REGISTRO
+    GESTIONE lists the COPPA ITALIA"""
+    k = os.environ.get('W2627REL_DATA')             # (the S7 two-file Italy, as Pergola's game: the 4.2 release world
+    if not k:                                       #  S7_REL_WORLD unless the caller names one - h2 has Italy in one file)
+        os.environ['W2627REL_DATA'] = os.path.join(MAIN, 'internal', 'world2526', S7_REL_WORLD)
+    try:
+        return cf_follow('pergola', 'EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA', 'ita', 0x82, 1, (1,), seasons=2,
+                         record=True)
+    finally:
+        if not k:
+            os.environ.pop('W2627REL_DATA', None)
+
+
+@scenario
+def world_s7_plain2():
+    """Pergola 26/11 (Regia): the 4.2 release world (S7_REL_WORLD, Italy 102 / 144), NO force: LIGORNA (Serie D
+    girone A), two natural seasons; the harness-wide S7_SIZE check (S7_LOG status 13) must never fire - does a plain
+    career reach world_cf_pergola's season-2 refusal (Serie B 19 / 20)?"""
+    w = os.path.join(MAIN, 'internal', 'world2526', S7_REL_WORLD)
+    if not os.path.isdir(w):
+        return True, f'SKIP: {w} missing'
+    order = [ln.split()[0].lower() for ln in open(w + '.txt') if ' file ' in ln]
+    exe = build('world_s7_plain2', env={'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(w, x) for x in order])})
+    import json
+    sy = json.load(open(os.path.join(exe, 'ITALIAN.syms.json')))
+    s7 = sy.get('s7swap', {})
+    keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_RENEW',
+            'W8485_ONE', 'W8485_HEX', 'W2627REL_DATA')
+    keep = {k: os.environ.get(k) for k in keys}
+    os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM='EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA',
+                      W8485_WNUM='5', W8485_K='108+', W8485_NOSACK='1', W8485_RENEW='1', W2627REL_DATA=w,
+                      W8485_HEX=f"o4/{s7['S7_LOG'][1]:x}:8,o4/{s7['S7_SZ'][1]:x}:12")
+    os.environ.pop('W8485_ONE', None)
+    try:
+        ok, msg = world8485()
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    logs = []
+    for season in (1, 2):
+        f = os.path.join(RUNS, w84_tag() + f'_{season}', 'session.log')
+        lines = open(f, errors='replace').read().splitlines() if os.path.exists(f) else []
+        logs.append([ln.split()[2] for ln in lines if ln.startswith(f"HEX o4/{s7['S7_LOG'][1]:x} ")][-1:])
+    return ok, f'S7_LOG per season end {logs}; {msg[:400]}'
 
 
 @scenario

@@ -2979,6 +2979,14 @@ def link_usrec(p, us_rec):
         cobj.add_ptr(p, LABELS['GP_USRP'][1], *us_rec[:2], objn=LABELS['GP_USRP'][0])
 
 
+def link_lrblk(p, lr_blk):
+    """After lrank.patch, GPLAY_FORCE test builds only: gplay.c's GP_LRBLK -> lrank's LR_BLK (gp_forcecfb swaps the two
+    clubs' head-to-head rows and columns too); none / a release build: no such symbol, nothing done."""
+    import cobj
+    if lr_blk and LABELS.get('GP_LRBLK'):
+        cobj.add_ptr(p, LABELS['GP_LRBLK'][1], *lr_blk[:2], objn=LABELS['GP_LRBLK'][0])
+
+
 def link_reserve(p, ri=None):
     """After pgroups.patch (and ripool.patch): gp_sack's reserve tables, pgroups.LABELS['RS_TAB'] and the off-file
     pool's RI_TAB (ri: ripool.patch's labels); none: their pointers stay 0."""
@@ -3803,6 +3811,7 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
         for k in ct_names:                             #  thunk, what other modules' code calls; generated: the
             if isinstance(LABELS.get(k), tuple) and tuple(LABELS[k][:2]) == tuple(syms[k][:2]):   # table's own set.
                 LABELS[k] = (1, lab[f'gpx_{k}'])       #  The C address: LABELS['csyms'][name])
+    LABELS.update({k: syms[k] for k in ('GP_LRBLK',) if k in syms})   # (GPLAY_FORCE test builds: link_lrblk)
     LABELS.update({k: syms[k] for k in ('GP_RIPOOL', 'GP_CDSTR', 'GP_S7SNAP', 'GP_GEOCH', 'GP_CDKN') if k in syms})
     if fpad.on() or __import__('frnd').on():                  # (fpad.py / frnd.py link fpad.c / frstep.c to these)
         LABELS.update({k: syms[k] for k in ('GP_PAPI', 'GP_PSTEP', 'GP_PDONE', 'GP_PLEG', 'GP_PSEAS', 'GP_PNAMES', 'GP_WK', 'GP_PMID', 'GP_SCT',

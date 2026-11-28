@@ -9,7 +9,8 @@
 - test_mktxl_mask: 8 entries, ORIGINALE switched on: the first 5 count, 3 masked (inert); a sale / removal while masked;
   ORIGINALE off: 8 again (the twin 8 -> 5 -> 8, MC 28/11); duplicates dropped; the window clamped.
 - test_mktxl_scroll: mkt_xl_mdir on the transfer menu (onInit = TransferMarketInit): DOWN on the last row moves the
-  window (CheckIfPlayerSelected + DrawMenu, MenuProc's frame left), UP on the first row back; inside the rows, on
+  window (CheckIfPlayerSelected + DrawMenu, MenuProc's frame left, playerSelected kept: the buttons below are reached
+  through the scroll), UP on the first row back; inside the rows, on
   another menu or with 5 entries or fewer: benchx's bx_mdir (the original move). row / sel / old stubs add the window.
 - test_mktxl_saveload: before_save puts the first min(n, 5) entries into the .CAR's list (an older exe reads a valid
   one), after_load reads it back (5 at most), the window and the tail cleared; the resets clear all."""
@@ -235,7 +236,7 @@ def test_mktxl_scroll():
         return x.r16(x.s['mkt_xl_off']), list(x.hits), x.r16(XA['MKT_PS']), x.r16(REGS + 24), sp
     base = B.STACK_AT + 0xF0000
     o, hits, ps, d6, sp = move(3, 4)
-    assert (o, hits, ps, d6, sp) == (1, ['MKT_CIPS', 'MKT_DRAWMENU'], 0xFFFF, 3, base + 8), ('down at the edge', o, hits, ps, d6, sp)
+    assert (o, hits, ps, d6, sp) == (1, ['MKT_CIPS', 'MKT_DRAWMENU'], 2, 3, base + 8), ('down at the edge', o, hits, ps, d6, sp)
     assert move(3, 4, off=3)[:2] == (3, ['MKT_MDIR_PREV']), 'down at the end: the original move'
     assert move(2, 0, off=2)[:2] == (1, ['MKT_CIPS', 'MKT_DRAWMENU']), 'up at the edge'
     assert move(2, 0)[:2] == (0, ['MKT_MDIR_PREV']), 'up at the top'
@@ -254,7 +255,7 @@ def test_mktxl_scroll():
     x.w16(REGS, 4)
     b = x.call('mkt_xl_old_s', eax=0x1234)
     assert x.r16(REGS) == 10 and x.kept(b), ('old: 4 + 9 - 3', x.r16(REGS))
-    return True, ('DOWN on row 5 -> window +1 (CheckIfPlayerSelected + DrawMenu, playerSelected -1, MenuProc frame '
+    return True, ('DOWN on row 5 -> window +1 (CheckIfPlayerSelected + DrawMenu, playerSelected kept, MenuProc frame '
                   'left), UP on row 1 -> -1; ends / inside / 5 entries / other menu -> bx_mdir; row / sel / old + window')
 
 

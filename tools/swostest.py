@@ -45450,6 +45450,121 @@ def mkt_negot():
     return not errs, '; '.join(errs + info)
 
 @scenario
+def mkt_xlist():
+    """4.3 item (3) 7d (Enzo / Davide 24/11, MC GO 28/11): with the CPU market on (not GAMEPLAY ORIGINALE) the transfer
+    list holds up to squad - 16 players (5..32) and the 5 rows scroll. MKT_BUILD = a market release SWOS dir (IT only,
+    HOSTTEST_SYMS' ITALIAN.syms.json). A new World 2026-27 career (MKT_TEAM). REALISTICO: 8 squad places poked into
+    mkthook's list (mkt_xl, n 8) -> TRASFERIMENTI: the 5 rows shown, AGG. GIOCATORE AL CALCIOMERC. still there (8 < cap);
+    DOWN on the last row x3 -> the window 1, 2, 3 (the row stays selected), a 4th leaves the rows (window kept); UP back
+    to the first row, UP -> window 2; FIRE on it = playerSelected 2 (the third place), TOGLI DA MERCATO -> 7 left, place
+    2 gone. The cap: n = cap -> no AGG. button, cap - 1 -> back. Red twin DISATTIVATO with the same 8: TRASFERIMENTI
+    shows the original 5 (3 masked), no AGG. button, DOWN on the last row leaves the rows (window 0). Nothing saved."""
+    x = it_only('mkt_xlist')
+    if x:
+        return x
+    if not os.environ.get('MKT_BUILD'):
+        return True, 'SKIP: MKT_BUILD (a market release SWOS dir) not set'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import mkthook
+    import xtra
+    errs, info = [], []
+    b = mkt_build()
+    ps = mkthook.xl_sites(lepatch.LEPatch(os.path.join(ROOT, 'orig', 'ITALIAN.EXE')))['ps']
+    _, cnp, _, _, _ = xtra.sites(lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE')))
+    sy = mkt_syms(b)
+    AGG = 'AGG. GIOCATORE AL CALCIOMERC.'
+    w2 = lambda s, o: struct.unpack('<H', bytes(s.result.obj2(o, 2)))[0]
+    r16 = lambda s, k: struct.unpack('<H', s.result.read(s.result.lin(sy[k]), 2))[0]
+
+    def put(s, vals):
+        s.poke(s.result.lin(sy['mkt_xl']), struct.pack(f'<{len(vals)}H', *vals))
+        for k, v in (('mkt_xl_n', len(vals)), ('mkt_xl_hs', len(vals)), ('mkt_xh_n', 0), ('mkt_xl_off', 0)):
+            s.poke(s.result.lin(sy[k]), struct.pack('<H', v))
+
+    def lst(s):
+        n = r16(s, 'mkt_xl_n')
+        return list(struct.unpack(f'<{n}H', s.result.read(s.result.lin(sy['mkt_xl']), 2 * n))) if n else []
+
+    def enter(s):                               # TRASFERIMENTI from the career screen: the transfer menu's Screen
+        walk(s, 'TRASFERIMENTI', 3)
+        return s.screen()
+
+    def leave(s):
+        for _ in range(6):
+            scr = s.screen()
+            if 'PROSS. PARTITA' in scr.texts():
+                return
+            press(s, scr, 'ESCI', 3) or press(s, scr, 'CONTINUA', 3) or s.send('fire dump:2')
+
+    def to_row(s, row):                         # the selection onto entry 9 + row (the buttons' up = entry 13)
+        for _ in range(14):
+            sel = s.screen().selected
+            if sel == 9 + row:
+                return True
+            s.send(('up' if sel is None or sel in (5, 6, 7) or (sel is not None and 9 <= sel and sel > 9 + row)
+                    else 'down') + ' dump:1')
+        return False
+
+    def key(s, k):
+        s.send(k + ' dump:1')
+        return r16(s, 'mkt_xl_off'), s.screen().selected
+
+    def rows_vis(scr):
+        return [not scr.entries[i][2] for i in range(9, 14)]
+
+    def on(s):
+        n0 = w2(s, cnp)
+        cap = max(5, min(32, n0 - 16))
+        put(s, list(range(8)))
+        scr = enter(s)
+        check('ACQUISTA' in ' '.join(scr.texts()), f'REALISTICO: no transfer menu: {scr.texts()[:6]}', errs)
+        check(rows_vis(scr) == [True] * 5, f'REALISTICO: rows {rows_vis(scr)} (want 5 shown)', errs)
+        check((AGG in scr.texts()) == (8 < cap), f'REALISTICO: squad {n0}, cap {cap}: AGG. shown {AGG in scr.texts()}', errs)
+        check(to_row(s, 4), f'REALISTICO: last row not reached (selected {s.screen().selected})', errs)
+        mv = [key(s, 'down') for _ in range(4)]
+        check(mv[:3] == [(1, 13), (2, 13), (3, 13)] and mv[3][0] == 3 and mv[3][1] != 13,
+              f'REALISTICO: DOWN on the last row: (window, entry) {mv} (want 1, 2, 3 on 13, then out)', errs)
+        check(to_row(s, 0), f'REALISTICO: first row not reached (window {r16(s, "mkt_xl_off")})', errs)
+        up = key(s, 'up')
+        check(up == (2, 9), f'REALISTICO: UP on the first row: {up} (want window 2, entry 9)', errs)
+        s.send('fire dump:2')
+        p = w2(s, ps)
+        check(p == 2, f'REALISTICO: FIRE on row 1 at window 2: playerSelected {p} (want 2)', errs)
+        r = press(s, s.screen(), 'TOGLI DA MERCATO', 3)
+        l1 = lst(s)
+        check(r is not None and l1 == [0, 1, 3, 4, 5, 6, 7], f'REALISTICO: TOGLI DA MERCATO: list {l1} (want place 2 out)', errs)
+        info.append(f'REALISTICO: squad {n0}, cap {cap}; DOWN {mv}; UP {up}; selected {p}; after TOGLI {l1}')
+        leave(s)
+        if cap > 5:
+            put(s, list(range(cap)))
+            t1 = enter(s).texts()
+            leave(s)
+            put(s, list(range(cap - 1)))
+            t2 = enter(s).texts()
+            leave(s)
+            check(AGG not in t1 and AGG in t2, f'REALISTICO: cap {cap}: AGG. at n = cap {AGG in t1}, at cap - 1 {AGG in t2}', errs)
+            info.append(f'cap {cap}: AGG. hidden at {cap}, shown at {cap - 1}')
+        else:
+            info.append(f'squad {n0}: cap 5, the cap row not checked (MKT_TEAM with a 22+ squad)')
+
+    def off(s):
+        put(s, list(range(8)))
+        scr = enter(s)
+        l0, h = lst(s), r16(s, 'mkt_xh_n')
+        check(l0 == [0, 1, 2, 3, 4] and h == 3, f'DISATTIVATO (red twin): list {l0}, masked {h} (want the first 5, 3)', errs)
+        check(AGG not in scr.texts(), 'DISATTIVATO (red twin): AGG. shown with 5 listed', errs)
+        to_row(s, 4)
+        d = key(s, 'down')
+        check(d[0] == 0 and d[1] != 13, f'DISATTIVATO (red twin): DOWN on the last row {d} (want window 0, out)', errs)
+        info.append(f'DISATTIVATO: list {l0} + {h} masked, DOWN {d}')
+        leave(s)
+
+    for prof, fn in ((0, on), (2, off)):
+        mkt_career(f'mkt_xlist{prof}', b, mkt_files(b), prof, None, errs, info, timeout=1800, started=fn)
+    return not errs, '; '.join(errs + info)
+
+@scenario
 def mkt_win_closed():
     """4.3 player transfer windows (Davide 26/11, MC 26/11): with the CPU market on, a purchase outside the human's
     country window is refused by the chairman (mkthook.WIN_MSG, message 2's lines while shut) and ACQUISTA GIOCATORE

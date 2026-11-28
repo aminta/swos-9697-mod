@@ -2168,7 +2168,6 @@ __asm__(".globl mkt_opt_tog\nmkt_opt_tog:\n\tpushal\n\tcall mkt_opt_tog_c\n\tpop
 extern volatile uint16_t MKT_XLN0;      /* (numPlayersOnTransferMarket, the .CAR's) */
 extern volatile uint16_t MKT_XLT0[5];   /* (playersOnTransferMarket, the .CAR's) */
 extern volatile uint16_t MKT_CNP;       /* (careerNumPlayers) */
-extern volatile int16_t MKT_PS;         /* (playerSelected) */
 void MKT_TMINIT(void);                  /* (TransferMarketInit: the transfer market menu's onInit) */
 void MKT_CHKN_PREV(void);               /* (TransferMarketInit's call CheckNumPlayersOnTransferMarket's target) */
 void MKT_OFFW_PREV(void);               /* (cseg_5A8DE's call cseg_5A90B's target: the weekly offers) */
@@ -2253,8 +2252,8 @@ int mkt_xl_dir(uint32_t dir)            /* MenuProc's move (2 up, 3 down): 1 = t
         mkt_xl_off--;
     else
         return 0;
-    MKT_PS = -1;
-    return 1;
+    return 1;                           /* (playerSelected kept: an absolute index, row + window -
+                                           the buttons below the rows are reached through the scroll) */
 }
 
 void mkt_xl_load(void)                  /* (engine.after_load) the .CAR's list; NAME.MKT's tail after it */

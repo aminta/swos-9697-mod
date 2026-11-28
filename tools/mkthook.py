@@ -336,7 +336,7 @@ def h3_patch(p, ext, flags, at):
     tn = ttn_sites(p)                           # (item (2) 7c: timeToNegotiate's two `sub`)
     ext['MKT_TTN'] = (2, tn['ttn'])
     xs = xl_sites(p)                            # (item (3) 7d: your transfer list of up to 32)
-    ext.update(MKT_XLN0=(2, xs['n']), MKT_XLT0=(2, xs['t']), MKT_CNP=(2, xs['cnp']), MKT_PS=(2, xs['ps']),
+    ext.update(MKT_XLN0=(2, xs['n']), MKT_XLT0=(2, xs['t']), MKT_CNP=(2, xs['cnp']),
                MKT_TMINIT=(1, xs['tminit']), MKT_CHKN_PREV=p.call_target(1, xs['chkn']),
                MKT_OFFW_PREV=p.call_target(1, xs['offw']), MKT_FAE_PREV=p.call_target(1, xs['fae']),
                MKT_CIPS=(1, xs['cips']))

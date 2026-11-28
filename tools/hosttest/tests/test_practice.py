@@ -177,6 +177,38 @@ def _run_site(exe, site, n, skip, kind=None):
     return pc, ret, w, code
 
 
+def _fixups(exe, objn, off, n):
+    """[(j, target object, target offset)] of the LE fixups whose source lies at objn:off+j, 0 <= j < n"""
+    import lepatch
+    p, out = lepatch.LEPatch(exe), []
+    for j in range(n):
+        try:
+            out.append((j,) + tuple(p.target(objn, off + j)))
+        except AssertionError:
+            pass
+    return out
+
+
+def _same_code(exe, ref, pc, a, b):
+    """(True, note) when the code bytes a (exe) and b (ref) at pc are the same code: equal outside the 4-byte fixup
+    operands, the fixups at the same places into the same objects, and every target moved by ONE delta per object (a
+    data layout shift of a later merge, Regia 28/11: 43-int b1a58ea's .bss is +0x6eec from REF_PMM's - the same mov
+    [x], 0 / call / mov esi, x code). (False, why) otherwise."""
+    objn, base = (1, B1) if pc < B2 else (4, B4)
+    fa, fb = _fixups(exe, objn, pc - base, len(a)), _fixups(ref, objn, pc - base, len(b))
+    if [(j, t) for j, t, _ in fa] != [(j, t) for j, t, _ in fb]:
+        return False, f'fixups differ: {fa} vs {fb}'
+    mask = {j + k for j, _, _ in fa for k in range(4)}
+    if any(a[i] != b[i] for i in range(min(len(a), len(b))) if i not in mask):
+        return False, 'bytes differ outside the fixup operands'
+    d = {}
+    for (j, t, x), (_, _, y) in zip(fa, fb):
+        d.setdefault(t, set()).add(x - y)
+    if any(len(v) > 1 for v in d.values()):
+        return False, f'fixup targets moved by more than one delta: { {t: sorted(map(hex, v)) for t, v in d.items()} }'
+    return True, ', '.join(f'obj{t} {next(iter(v)):+#x}' for t, v in d.items() if next(iter(v))) or 'identical'
+
+
 def test_practice_off_sites():
     """MC 15/11 (step 3's obj1 sites): with practice off, ShowPlayMatchMenu's call pr_pmm and UpdateTime's call
     pr_time (and 15/11 the restart's call pr_rbar) reach the very code the exe without them runs (HT_PRACTICE_REF, else c/RELpr5: 4.2 with practice step 2;
@@ -220,10 +252,13 @@ def test_practice_off_sites():
                               ('restart score bar', rb, 9, REF_RBAR)):
         new = _run_site(EXE, site, n, band)
         ref = _run_site(rf, site, n, (0, 0))
-        if new[0] is None or new != ref:
+        same, note = (True, 'identical') if new[3] == ref[3] else (_same_code(EXE, rf, new[0], new[3], ref[3]) if new[0] == ref[0] else (False, ''))
+        if new[0] is None or new[:3] != ref[:3] or not same:
             errs.append(f'{name} obj1+{site:#x}: practice off {new[:3]} vs the reference {ref[:3]}'
-                        + ('' if new[3] == ref[3] else ' (code differs)'))
+                        + ('' if same else f' (code differs{": " + note if note else ""})'))
         else:
+            if note != 'identical':
+                info.append(f'{name}: code = the reference but for a data layout shift ({note})')
             info.append(f'{name} obj1+{site:#x} -> {new[0]:#x} (ret {new[1] and hex(new[1])}, writes '
                         f'{ {hex(a): v.hex() for a, v in new[2].items()} })')
     on = _run_site(EXE, rb, 9, band, kind=3)                # (Davide 15/11: a practice - CORNER - no score bar)

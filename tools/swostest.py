@@ -45097,7 +45097,7 @@ def mkt_oldsave_win():
         elif check(os.path.exists(mk2), f'{tag}: no NAME.MKT after the window', errs):
             d = mkt.parse(open(mk2, 'rb').read())
             h = d['head']
-            check(h['format'] == 5 and h['nln'] == 0 and h['loans'] == 0 and not d['loans'] and
+            check(h['format'] == 6 and h['nln'] == 0 and h['loans'] == 0 and not d['loans'] and
                   h['car_fnv'] == mkt.fnv1a(open(car2, 'rb').read()),
                   f"{tag}: new .MKT format {h['format']} nln {h['nln']} loans {h['loans']} car_fnv {h['car_fnv']:08x}", errs)
             info.append(f"{tag} new save: .MKT format {h['format']}, nln {h['nln']}, loans flag {h['loans']}, season "
@@ -45627,6 +45627,9 @@ def mkt_xlist_save():
     for tag_, mkf, want in (('pair', mk, eight), ('notail', os.path.join(w, 'NOTAIL.MKT'), eight[:5])):
         with Session(f'mkt_xlist_save_{tag_}', b, dict(files, **{f'{nm}.CAR': car, f'{nm}.MKT': mkf}), 'dump:3',
                      600) as s:
+            if s.wait().outcome != 'dump':
+                errs.append(f'{tag_}: no first pause ({s.result})')
+                continue
             _, box, st = mkt_load(s, nm, b, False)
             l1 = lst(s)
             check(box is None and l1 == want, f'{tag_}: box {box!r}, state {st}, list {l1} (want {want})', errs)

@@ -47119,7 +47119,7 @@ def gameplay_menu():
     PERSONALIZZATO gives it back, PREDEFINITI = the default again (the same logic in Unicorn: hosttest test_gameplay; the RUOLI
     part of this scenario was written under the DOSBox hold of 16/11, first run pending).
     4.3 page 2 (gameplay.PAGE2): page 1's last row ALTRE OPZIONI (FIRE) opens it; its INDIETRO comes back to page 1. Its rows
-    HEADERS (COLPI DI TESTA, GP_HDTAP: NORMALI 0 / DOPPIO TOCCO 1, item byte 3 bit 7) and KEEPERS (GKSK=1 builds: BY PRICE 0 /
+    HEADERS (COLPI DI TESTA, GP_HDTAP: NORMALI 0 / DOPPIO TOCCO 1, item byte 3 bit 7) and KEEPERS (GKSK=1 builds: ORIGINAL 0 /
     BY SKILLS 1, GP_GKSK, item byte 4 bit 7) start at 0; RIGHT / LEFT / FIRE move the word, the GP byte and the bit together;
     labels and values inside their 140-px boxes (run with SWOSTEST_UI it / en / fr / de); left on 1: ORIGINALE gives the GP
     byte 0 (word and bit kept), PERSONALIZZATO gives it back; page 1's PREDEFINITI keeps them, page 2's PREDEFINITI = 0."""
@@ -47474,7 +47474,7 @@ def gk_live():
     """4.3 keeper skills (backlog-43 row 61) in a real match: friendly HAMBURG v SCHALKE on a GKSK=1 build
     (GKSK_BUILD, else a harness build; SWOSTEST_UI picks the language), the team screen's keeper (file position 0)
     made rated at the pre-match screen (GK_LIVE_NIB). KEEPERS BY SKILLS (GP_GKSK 1): his team's shotChanceTable = his band row, built
-    from his skills + the match bonus exactly as gk_w / gk_row (gk_live_check); BY PRICE (GP_GKSK 0, the red twin):
+    from his skills + the match bonus exactly as gk_w / gk_row (gk_live_check); ORIGINAL (GP_GKSK 0, the red twin):
     the game's own tables, his entry stored but never built (gk_w ran, the lookup off). SWOSPP_BUILD (a flag; SWOSTEST_UI
     =en, GKSK_BUILD's ITALIAN.EXE = the English GKSK exe): the same friendly under SWOS++ 1.9.2.2 with GP_GKSK 1 = the
     game's tables (SP_OK clear: as before)."""
@@ -47494,7 +47494,7 @@ def gk_live():
         o = gk_live_run(d, 1, 'gk_live_spp', extra, timer=True, spp=True)
         gk_live_check(o, 0, errs, notes, 'SWOS++ BY SKILLS')
         return not errs, '; '.join(errs + notes)
-    for mode, tag in ((1, 'BY SKILLS'), (0, 'BY PRICE')):
+    for mode, tag in ((1, 'BY SKILLS'), (0, 'ORIGINAL')):
         o = gk_live_run(b, mode, f'gk_live_{mode}')
         gk_live_check(o, mode, errs, notes, tag)
     return not errs, '; '.join(errs + notes)

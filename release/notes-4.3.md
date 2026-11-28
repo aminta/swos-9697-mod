@@ -187,6 +187,9 @@ When a club has more players than fit on the squad screen, a yellow "+N" (for ex
 #### Real transfer windows for every country
 Real 2026-27 transfer window dates for every country (Kosovo's summer window provisional).
 
+#### The real eleven in the historic seasons and the World Cup 1934
+in CLASSIC SEASONS (Italy 1947-48, DDR 1988-89) and in the World Cup 1934 the teams start with their real eleven of the time: Italy 1947-48 and DDR 1988-89 field the players with the most league appearances of that season (Valentino Mazzola now starts for Torino), the World Cup 1934 the line-up of each nation's first match whose eleven are all in the game's squad. Where the sources of the time name a team's system, its tactic follows it: the WM ("sistema") of Torino and Internazionale plays 3-4-3, Triestina's "mezzo sistema" and Salernitana's "Vianema" play SWEEP, and the 1934 nations (Italy's "metodo", the others' 2-3-5) play 3-4-3, as SWOS has no tactic with two defenders. The other teams keep their tactic, and Juventus and Internazionale keep their eleven (their 1947-48 appearances are incomplete). Shirt numbers 1 to 11 follow the new eleven.
+
 ### Good to know
 - A World 2026-27 career save now writes a second file next to the .CAR with the same name and the extension .MKT: it
   holds the transfer market's data. Keep the two files together when you copy a save.
@@ -320,6 +323,9 @@ Quando una squadra ha più giocatori di quanti ne entrino nello schermo della ro
 
 #### Finestre di mercato reali per ogni paese
 Date reali delle finestre di mercato 2026-27 per ogni paese (la finestra estiva del Kosovo è provvisoria).
+
+#### Gli undici veri nelle stagioni storiche e nel Mondiale 1934
+nelle STAG. STORICHE (Italia 1947-48, DDR 1988-89) e nel Mondiale 1934 le squadre partono con i loro undici veri dell'epoca: Italia 1947-48 e DDR 1988-89 schierano i giocatori con più presenze in campionato in quella stagione (ora Valentino Mazzola è titolare nel Torino), il Mondiale 1934 la formazione della prima partita di ogni nazionale con tutti gli undici nella rosa del gioco. Dove le fonti dell'epoca dicono il modulo di una squadra, la sua tattica lo segue: il WM ("sistema") di Torino e Internazionale gioca 3-4-3, il "mezzo sistema" della Triestina e il "Vianema" della Salernitana giocano SWEEP, e le nazionali del 1934 (il "metodo" dell'Italia, il 2-3-5 delle altre) giocano 3-4-3, perché SWOS non ha tattiche con due difensori. Le altre squadre tengono la loro tattica, e Juventus e Internazionale i loro undici (le presenze 1947-48 sono incomplete). I numeri di maglia da 1 a 11 seguono i nuovi undici.
 
 ### Da sapere
 - Il salvataggio di una carriera del Mondo 2026-27 ora scrive accanto al .CAR un secondo file con lo stesso nome e

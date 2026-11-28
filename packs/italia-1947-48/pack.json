@@ -18,7 +18,8 @@
     "Napoli finished on 34 points but was placed last for an attempted bribe (Bologna-Napoli): the game cannot replay that, so the bottom 4 on the pitch go down.",
     "Juventus and Inter: the club pages have no appearance table; players with known appearances first (sources above), then the others in squad-box order.",
     "Kits: 1996-97 game kits; Alessandria, Triestina from the 1947-48 page kit box; Pro Patria (white, blue shorts) and Livorno (maroon, white shorts) by hand.",
-    "Ratings: Torino from the 1900s Retro Pack; the other 20 clubs calibrated on the final points (average price 18 at 26 points to 30 at 49 points)."
+    "Ratings: Torino from the 1900s Retro Pack; the other 20 clubs calibrated on the final points (average price 18 at 26 points to 30 at 49 points).",
+    "4.3 tactics.csv (row 27): the XI of 19 clubs by league appearances 1947-48 (their season pages); systems from the sources of the time: Torino and Inter sistema -> 3-4-3, Triestina mezzo sistema and Salernitana Vianema -> SWEEP; the other clubs keep the template's tactic. Juventus (12 players with appearances) and Inter (11) keep their XI."
   ],
 
   "files": {

@@ -86,6 +86,19 @@ vicino quando quello è finito). `?` come nome = giocatore sconosciuto: ne viene
 Il compilatore ne ricava il sorteggio fisso di ogni turno: se vincono le stesse squadre della realtà, il gioco
 ripropone il tabellone vero.
 
+### tactics.csv (facoltativo, 4.3)
+
+Il modulo vero delle squadre di un pacchetto storico, una riga per squadra: `club` (la chiave di clubs.csv), `formation`,
+`xi`, `source`. `formation` è il sistema di gioco come lo chiamano le fonti dell'epoca: `sistema` / `WM` / `3-2-2-3` e
+`metodo` / `2-3-2-3` / `piramide` / `2-3-5` danno 3-4-3 (SWOS non ha tattiche con due difensori), `mezzo sistema` /
+`vianema` / `catenaccio` / `libero` danno SWEEP, un modulo moderno (`4-4-2`, `3-5-2` ...) la sua tattica; vuota = la squadra
+tiene la sua tattica. `xi` sono gli undici titolari: 11 nomi separati da `;` (una formazione vera), `apps` (il portiere e i
+10 giocatori di movimento con più `apps` in players.csv), `order` (lo stesso nell'ordine di players.csv, quando la fonte
+elenca i giocatori per presenze); vuota = la squadra tiene i suoi undici. Possono partire titolari solo i 16 che il gioco
+ha in rosa. `source` è obbligatoria e deve contenere un anno (una fonte datata per squadra). Cambiano solo la tattica e la
+formazione (i numeri di maglia la seguono quando pack.json dice `"numbers": "place"`); una squadra senza riga tiene tutto,
+e la compilazione la elenca.
+
 ### pack.json
 
 ```json

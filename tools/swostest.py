@@ -46125,8 +46125,11 @@ def mkt_win_closed():
 def mkt_win_load():
     """4.3 FINESTRE MERCATO, option 3 (MC 28/11: mkt_win_on fixed 1 in 4.3, no row): the windows follow the market, also
     in loaded careers. Two careers at MKT_TEAM started and saved at the career menu on MKT_OLD43 (default MKT_BUILD
-    itself: no 4.3 exe ever had the row, every 4.3 save is "windows on"; a 4.3 exe before 1df3aa7 writes a format-5
-    NAME.MKT that this build refuses, rc -22 - Shaved 28/11, reported), REALISTICO (market on) and DISATTIVATO (off), each loaded on
+    itself: no 4.3 exe ever had the row, every 4.3 save is "windows on"; the old build must carry the same World 2026-27
+    data as MKT_BUILD - its DATA/SMW5.DAT byte-equal, asserted below: an older world (SMW5 nkeys 121 vs 122) makes the
+    load refuse the save, rc -22, which is a data mismatch and not a format refusal (Regia 28/11: a pre-1df3aa7 4.3 exe
+    on the same data, c/REL43g26 + its syms, loads fine); W2627REL_DATA = that data, for mkt_win_weeks),
+    REALISTICO (market on) and DISATTIVATO (off), each loaded on
     MKT_BUILD (IT only; CARICA VECCHIA COMPETIZIONE), then mkt_win_closed's purchase probe: the current week poked
     outside / inside Italy's windows (mkt_win_weeks), restored after. ON save: closed -> refused (WIN_MSG), open ->
     bought (+1). OFF save: the market stays off (rc 3) and the closed week -> bought (no windows without the market).
@@ -46150,6 +46153,11 @@ def mkt_win_load():
     w2 = lambda s, o: struct.unpack('<H', bytes(s.result.obj2(o, 2)))[0]
     old = os.environ.get('MKT_OLD43') or b
     if not check(os.path.isdir(old), f'old build {old} missing', errs):
+        return False, '; '.join(errs)
+    sm = [open(os.path.join(d, 'DATA', 'SMW5.DAT'), 'rb').read() if os.path.isfile(os.path.join(d, 'DATA', 'SMW5.DAT'))
+          else None for d in (old, b)]
+    if not check(sm[0] == sm[1], f'old build {old}: DATA/SMW5.DAT differs from {b}\'s (another World 2026-27 data: the '
+                 f'load would refuse the save, rc -22)', errs):
         return False, '; '.join(errs)
 
     def buy(s, tag):

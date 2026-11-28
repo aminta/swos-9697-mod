@@ -14,13 +14,14 @@ kc50g1.c) at obj4 swreg.KC50_AT..KC50_END (one band, no fixups but its externs).
 Build switch KC50=1 (unset: nothing linked, the exe byte for byte as before). Needs a career world build (w_save_tail).
 """
 import os
+import struct
 
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'kc50.c')
 ITEM, ITEM_SIZE = 'KC', 6
 FLOOR = 512                     # (MC 23/11: the band keeps 512 B free at link)
 LABELS = {}
 ROOTS = ['kc_save', 'kc_load', 'kc_bsave', 'kc_ltail', 'kc_write', 'KC_ITEM', 'KC_FAM', 'KC_NCAT', 'KC_RC', 'KC_EV',
-         'KC_PLAIN', 'KC_NCH', 'KC_LOST']
+         'KC_PLAIN', 'KC_NCH', 'KC_LOST', 'KC_NFILE']
 
 
 def on():
@@ -36,6 +37,19 @@ def prepare():
     import swreg
     swe.SWEFILE = True
     swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.KC50_END // 0x1000))
+
+
+def loadteamfile(p, d0, teamsloaded):
+    """obj1 offset of the game's LoadTeamFile: its 15 pushes of the pseudo registers D0..A6 (push dword [Dn],
+    FF 35) then `mov ax, [teamsLoaded]` (66 A1) - the only function that starts so (ref/swos.asm LoadTeamFile)."""
+    import re
+    d1 = p.le.obj_bytes(1)
+    pro = b''.join(b'\xff\x35' + struct.pack('<I', d0 + 4 * k) for k in range(15)) + b'\x66\xa1' + \
+        struct.pack('<I', teamsloaded)
+    m = [x.start() for x in re.finditer(re.escape(pro), d1)]
+    assert len(m) == 1, ('kc50: LoadTeamFile not found once', len(m))
+    assert bytes(p.get(1, m[0], len(pro))) == pro, 'kc50: LoadTeamFile\'s start is patched'
+    return m[0]
 
 
 def floor(lim, end):
@@ -77,6 +91,13 @@ def patch(p):
     for n in ('swe_fopen_r', 'swe_fread', 'swe_fclose'):
         ext[n] = swefile.LABELS[n]
     assert ext['KC_LTAIL'], 'kc50: careerworld w_load_tail not in its LABELS'
+    import ripool                               # step 1 (§12.5): LoadTeamFile per distinct file
+    _, _, tfb, r = ripool._load_site(p)
+    s = careerworld.SITES
+    d0 = r['D7'] - 28
+    ext.update({'KC_D0R': (2, d0), 'KC_LOADTEAM': (1, loadteamfile(p, d0, s['teamsloaded'])), 'KC_TFB': tfb,
+                'KC_TLOADED': (2, s['teamsloaded']), 'KC_LASTEXT': s['lastext'],
+                'DBO_KCPROBE': swe.LABELS['DBO_KCPROBE'][:2]})
     obj = cobj.compile_c(SRC, ['-Oz', '-fno-zero-initialized-in-bss', '-I' + os.path.dirname(SRC),
                                f'-DKC_SELCAP={careerworld.SEL_CAP}u'], sections=True)
     syms, end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4, roots=ROOTS)
@@ -90,5 +111,5 @@ def patch(p):
     LABELS['ext'] = ext
     print(f'exe: KC50 kit colours K2 (KC50=1): obj4+{at:#x}..{end:#x} ({end - at} B, {lim - end} B left in KC50); '
           f'w_save_tail obj1+{ww:#x} -> kc_write (then {ext["KC_WRITEFILE"]}); \'{ITEM}\' = SWC1 section ({ITEM_SIZE} B, 0 B '
-          f'in obj1); before_save swe_st_save -> kc_bsave; LOAD_TAIL -> kc_ltail (kc_load: step 2)')
+          f'in obj1); before_save swe_st_save -> kc_bsave; LOAD_TAIL -> kc_ltail (kc_load: step 1 LoadTeamFile obj1+{ext["KC_LOADTEAM"][1]:#x} + step 2)')
     return end

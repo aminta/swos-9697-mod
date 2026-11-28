@@ -17,7 +17,8 @@
      end -, then kc_load, before the engine's after_process callbacks; the cache count bounded by its memory as
      tc_clamp's): step 2 - SWC1's section 'KC' (in the save) -> careerTeam and
      its cached copies; a corrupt 'KC' (a code past the catalogue) skips step 2 only, KC_EV = 1 (the harness reads
-     it). Step 1 (the data colours of the other clubs, LoadTeamFile per file) waits for MC's §12.5 ruling. */
+     it). Step 1 first, on every load (kc_step1: the data colours of the other clubs, LoadTeamFile per distinct file,
+     §12.5 - MC 28/11 GO). */
 #include <stdint.h>
 #include "kc50g1.c"
 
@@ -44,6 +45,13 @@ int swe_fopen_r(const char *name);
 int swe_fread(int h, void *buf, unsigned int n);
 int swe_fclose(int h);
 extern void KC_WRITEFILE(void);
+extern uint32_t KC_D0R;             /* pseudo register D0: LoadTeamFile's file number */
+extern void KC_LOADTEAM(void);      /* the game's LoadTeamFile (keeps D0..A6 itself) */
+extern uint8_t KC_TFB[];            /* teamFileBuffer: count word, then the file's 684-B records */
+extern uint16_t KC_TLOADED;         /* teamsLoaded */
+extern uint8_t KC_LASTEXT;          /* lastLoadedExtNumber */
+extern uint8_t DBO_KCPROBE;         /* swe.c kc_probe (CONVENTIONS 24): != 0 while step 1 reads team files */
+void kc_ltf(void);                  /* LoadTeamFile with the C registers kept (asm below) */
 
 #define SEC_KC 0x434Bu              /* SWC1 section 'KC' (MC 28/11: 0 B in obj1's world cave, inside SWC1's room) */
 uint8_t KC_ITEM[KC_SIZE];           /* the last 'KC' packed (kc_wpost's source; the section holds a copy) */
@@ -54,6 +62,7 @@ uint8_t KC_EV;                      /* last load: 0 ok / no 'KC', 1 corrupt 'KC'
 uint8_t KC_PLAIN = 1;               /* last save: 1 plain path (live), 0 copy (STAGE) */
 uint16_t KC_NCH = 1;                /* last save: colour bytes neutralised */
 uint16_t KC_LOST = 1;               /* last save: of those, bytes outside the career club's records */
+uint16_t KC_NFILE;                  /* last step 1: team files read (0xFFFF: skipped, no catalogue) */
 
 static const char kc_name[] = "data/kcol.dat";
 
@@ -71,33 +80,82 @@ static void kc_fam(void)
 }
 
 static uint8_t kc_codes[8];
+static uint8_t *kc_base, *kc_cache;
+static uint32_t kc_t, kc_n;
 
-/* every 684-B record holding kit bytes, as kcg1.records: careerTeam, the 80-record area (no W1 block), the cache
-   (room: its bytes). mode 0: each colour byte -> its family (KC_LOST: those outside the career club); 1: the career
-   club's records take kc_codes. -> bytes changed */
-static uint32_t kc_walk(uint8_t *base, uint8_t *cache, uint32_t room, uint32_t mode)
+/* the records holding kit bytes, as kcg1.records: careerTeam, the 80-record area (no W1 block), the cache (room: its
+   bytes); kc_rec(i) = record i, 0 = careerTeam */
+static void kc_set(uint8_t *base, uint8_t *cache, uint32_t room)
 {
-    uint8_t *ct = base + CT_AT, *r = ct;
-    uint32_t i, k, ch = 0, n = *(uint16_t *)(base + NUMSEL_AT);
-    uint32_t t = *(uint16_t *)(base + TMD_AT) != WMARK ? TMD_N : 0;
-    if (n > room / TEAM)
-        n = room / TEAM;
+    uint32_t n = *(uint16_t *)(base + NUMSEL_AT);
+    kc_base = base;
+    kc_cache = cache;
+    kc_t = *(uint16_t *)(base + TMD_AT) != WMARK ? TMD_N : 0;
+    kc_n = n > room / TEAM ? room / TEAM : n;
+}
+
+static uint8_t *kc_rec(uint32_t i)
+{
+    return !i ? kc_base + CT_AT : i <= kc_t ? kc_base + TMD_AT + (i - 1) * TEAM : kc_cache + (i - 1 - kc_t) * TEAM;
+}
+
+/* one walk over every record. mode 0: each colour byte -> its family (KC_LOST: outside the career club); 1: the career
+   club's records take kc_codes (step 2); 2: step 1 for the records of file f (all, as kcg1.restore) - a byte ==
+   fam[data byte] and != it -> the data byte (a hand-set colour stays), the data = the record's ordinal in
+   teamFileBuffer (kcg1.restore, kc_restore_data_rec). -> bytes changed */
+static uint32_t kc_walk(uint32_t mode, uint32_t f)
+{
+    uint8_t *ct = kc_rec(0);
+    uint32_t i, k, ch = 0, nr = 1 + kc_t + kc_n;
     KC_LOST = 0;
-    for (i = 0; i <= t + n; i++) {
-        uint32_t club;
-        if (i)
-            r = i <= t ? base + TMD_AT + (i - 1) * TEAM : cache + (i - 1 - t) * TEAM;
-        club = r[0] == ct[0] && r[1] == ct[1];
+    for (i = 0; i < nr; i++) {
+        uint8_t *r = kc_rec(i), *src = 0;
+        uint32_t club = r[0] == ct[0] && r[1] == ct[1];
+        if (mode == 2) {
+            if (r[0] != f || r[1] >= *(uint16_t *)KC_TFB)
+                continue;
+            src = KC_TFB + 2 + r[1] * TEAM;
+        }
         for (k = 0; k < 8; k++) {
-            uint8_t *p = r + kc_col[k], c = *p, f = mode ? (club ? kc_codes[k] : c) : KC_FAM[c & 63];
-            if (f != c) {
-                *p = f;
+            uint8_t *p = r + kc_col[k], c = *p, d = src ? src[kc_col[k]] : 0;
+            uint8_t v = mode == 2 ? (c == KC_FAM[d & 63] ? d : c) : mode ? (club ? kc_codes[k] : c) : KC_FAM[c & 63];
+            if (v != c) {
+                *p = v;
                 ch++;
                 KC_LOST += !club;
             }
         }
     }
     return ch;
+}
+
+/* step 1 (§12.3 / §12.5): LoadTeamFile once per distinct team file of the records (careerTeam's too), then
+   mode 2; DBO_KCPROBE set around it (hooks on the chain that write outside teamFileBuffer skip); at the end the
+   game's file cache is invalidated (teamsLoaded 0, lastLoadedExtNumber 0FFh: ri_after's way) and D0 put back.
+   No catalogue (KC_NCAT 12): no data code > 10 exists, nothing to restore - skipped. */
+static void kc_step1(void)
+{
+    uint32_t i, j, nr = 1 + kc_t + kc_n, d0 = KC_D0R;
+    KC_NFILE = 0xFFFF;
+    if (KC_NCAT <= KCOL_FIRST)
+        return;
+    KC_NFILE = 0;
+    DBO_KCPROBE = 1;
+    for (i = 0; i < nr; i++) {
+        uint8_t f = kc_rec(i)[0];
+        for (j = 0; j < i && kc_rec(j)[0] != f; j++)
+            ;
+        if (j < i)
+            continue;
+        KC_D0R = f;
+        kc_ltf();
+        KC_NFILE++;
+        kc_walk(2, f);
+    }
+    KC_D0R = d0;
+    KC_TLOADED = 0;
+    KC_LASTEXT = 0xFF;
+    DBO_KCPROBE = 0;
 }
 
 static uint8_t *kc_sec(void)        /* SWC1's 'KC' section, or 0 (none / another length) */
@@ -130,15 +188,18 @@ uint32_t kc_wpre(void)
     uint8_t *b = KC_A1R;
     kc_fam();
     KC_PLAIN = b != KC_STAGE;
-    KC_NCH = KC_D1R < FIXED ? 0 : kc_walk(b, b + FIXED, KC_D1R - FIXED, 0);
+    KC_NCH = KC_D1R < FIXED ? 0 : (kc_set(b, b + FIXED, KC_D1R - FIXED), kc_walk(0, 0));
     return KC_PLAIN && KC_NCH;
 }
 
 void kc_wpost(void)
 {
     uint16_t lost = KC_LOST;
+    kc_set(KC_CAREER, KC_CAREER + FIXED, KC_D1R - FIXED);
     kc_unpack(KC_ITEM, kc_codes);
-    kc_walk(KC_CAREER, KC_CAREER + FIXED, KC_D1R - FIXED, 1);
+    kc_walk(1, 0);
+    if (lost)                       /* (§12.2: step 1 only when bytes outside the career club were neutralised) */
+        kc_step1();
     KC_LOST = lost;
 }
 
@@ -147,17 +208,20 @@ void kc_load(void)
     uint8_t *s = kc_sec();
     kc_fam();
     KC_EV = 0;
+    kc_set(KC_CAREER, KC_SELBASE, (KC_SELBASE == KC_NEWSEL ? KC_SELCAP : 100u) * TEAM);   /* (before tc_clamp) */
+    kc_step1();                     /* (every load: a 4.2 save's cached clubs take the data colours too, §11.3.3) */
     if (!s)
         return;
     if (kc_unpack(s, kc_codes) >= KC_NCAT) {
         KC_EV = 1;
         return;
     }
-    kc_walk(KC_CAREER, KC_SELBASE, (KC_SELBASE == KC_NEWSEL ? KC_SELCAP : 100u) * TEAM, 1);   /* (before tc_clamp) */
+    kc_walk(1, 0);
 }
 
 /* w_save_tail's `jmp WRITEFILE` -> here (WriteFile answers in ZF, kept for SaveCareerFile) */
 __asm__(".globl kc_write\nkc_write:\n\tpushal\n\tcall kc_wpre\n\ttestl %eax, %eax\n\tpopal\n\tjz 1f\n"
         "\tcall KC_WRITEFILE\n\tpushfl\n\tpushal\n\tcall kc_wpost\n\tpopal\n\tpopfl\n\tret\n"
         "1:\tjmp KC_WRITEFILE\n"
+        ".globl kc_ltf\nkc_ltf:\n\tpushal\n\tcall KC_LOADTEAM\n\tpopal\n\tret\n"
         ".globl kc_ltail\nkc_ltail:\n\tcall KC_LTAIL\n\tpushfl\n\tpushal\n\tcall kc_load\n\tpopal\n\tpopfl\n\tret\n");

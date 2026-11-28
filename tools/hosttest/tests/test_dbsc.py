@@ -571,12 +571,13 @@ def test_relon():
     import obj4check
     import relon
     bad = []
-    if set(modver.RELEASE_ON) & set(modver.BUILD_SWITCHES) or set(modver.RELEASE_ON) != {'DBEDIT', 'STARS', 'DBSC', 'STYLE'}:
+    if set(modver.RELEASE_ON) & set(modver.BUILD_SWITCHES) or set(modver.RELEASE_ON) != {'DBEDIT', 'STARS', 'DBSC', 'STYLE', 'GKSK'}:
         bad.append(f'(1) RELEASE_ON {modver.RELEASE_ON}')
     lines = ['exe: DATABASE editor db_ovl (4.3, DBEDIT=1): obj4+0x2ff00..0x3077c', 'exe: stars: obj4+0x2d800..0x2e37c (x)',
              'exe: DB editor screen (4.3, DBSC=1) steps: obj4+0x31400..0x329aa',
-             'exe: CPU STYLES (NEUTRO): obj4+0x30c00..0x30ff1 (1009 B)']   # (STYLE in RELEASE_ON: MC 27/11)
-    if set(obj4check.release_on_linked('\n'.join(lines))) != {'DBED', 'STARS', 'DBSC', 'STYLE'}:
+             'exe: CPU STYLES (NEUTRO): obj4+0x30c00..0x30ff1 (1009 B)',   # (STYLE in RELEASE_ON: MC 27/11)
+             'exe: KEEPER SKILLS (GKSK): obj4+0x2f200 (1048 B, 488 B left); obj1 W 0x213d4']   # (GKSK: MC 28/11)
+    if set(obj4check.release_on_linked('\n'.join(lines))) != {'DBED', 'STARS', 'DBSC', 'STYLE', 'GKSK'}:
         bad.append(f'(2) linked {obj4check.release_on_linked(chr(10).join(lines))}')
     if obj4check.release_on_linked('exe: something else\nOK /x/SWOS/ITALIAN.EXE'):
         bad.append('(2) red twin: no link lines -> still linked')
@@ -590,5 +591,5 @@ def test_relon():
     br = open(os.path.join(os.path.dirname(TOOLS), 'internal', 'release-tools', 'buildrel.sh')).read()
     if 'RELEASE_ON' not in br or 'tools/relon.py' not in br:
         bad.append('(4) buildrel.sh: no RELEASE_ON export / relon.py run')
-    return not bad, '; '.join(bad) or ('RELEASE_ON = DBEDIT STARS DBSC STYLE (not BUILD_SWITCHES); obj4check: the 4 link lines '
+    return not bad, '; '.join(bad) or ('RELEASE_ON = DBEDIT STARS DBSC STYLE GKSK (not BUILD_SWITCHES); obj4check: the 5 link lines '
                                        '-> release bands, none without (red twin); relon sections 8 exes; buildrel wired')

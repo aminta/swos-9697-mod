@@ -302,7 +302,7 @@ bx_look:                                ; (phase 2) [bx_lkres] = the current com
     mov [bx_lketk], al
     jmp .found
 .frc:
-    call bx_frcar
+    call BXFRCAR
     mov ax, [bx_frkeep]
     mov [bx_lkkeep], ax
     mov al, [bx_fretk]
@@ -315,30 +315,6 @@ bx_look:                                ; (phase 2) [bx_lkres] = the current com
     mov al, [bx_lketk]
     mov [bx_lket], al
 .out:
-    popad
-    ret
-
-bx_info:                                ; (4.3 row 107) CompetitionInfo's first instruction (`cmp diyCompetitionType, 2`: the competition info screen of a
-    pushad                              ; table's STAT, league / cup / tournament, dispatched on that type): the real bench of the viewed competition
-    mov bx, [DTYPE]                     ; (bx_look: its title = DIYNAME) written into the look-only menu's own variables, SOSTITUTI [used] DA [named]
-    call bx_look                        ; (the record's 3 from 5 otherwise); each type's pair = (min substitutes, the 'from' word right after it)
-    mov ax, [bx_lkres]
-    test al, al
-    jz .o
-    movzx ecx, ah
-    movzx eax, al
-    mov edx, DMIN
-    test bx, bx
-    jz .w
-    mov edx, CMIN
-    cmp bx, 2
-    jne .w
-    mov edx, TMIN
-.w:
-    mov [edx + 2], ax
-    mov [edx], cx
-.o:
-    cmp bx, 2                           ; the replaced instruction `cmp [type], 2`: its flags for the game's jz that follows (popad keeps them)
     popad
     ret
 
@@ -514,15 +490,6 @@ bx_frcalc:                              ; esi, edi -> the two team files
 .out:
     ret
 
-bx_frcar:                               ; (4.3, Enzo) a career friendly: [bx_frkeep] / [bx_fretk] = the longer real bench of
-    mov word [bx_frkeep], 0             ; the two clubs (this match's PMT1 / PMT2: the career club's record + the opponent's
-    mov byte [bx_fretk], 0              ; team file), each one's (country, division) entry of bx_frtab as bx_frcalc's
-    mov esi, [PMT1]
-    call bx_frone
-    mov esi, [PMT2]
-    call bx_frone
-    ret
-
 bx_frone:                               ; esi -> a team file: its entry's bench if longer than [bx_frkeep]'s
     test esi, esi
     jz .r
@@ -545,7 +512,7 @@ bx_frone:                               ; esi -> a team file: its entry's bench 
 bx_frfind:                              ; al = a team file (countryNumber), ah = a division -> ebx = its bx_frtab entry,
     push ecx                            ; else its country's (division 0FFh: its top league / confederation), else 0
     push edx
-    mov edx, bx_frtab
+    mov edx, BXFRTAB
     mov ecx, [bx_frn]
     xor ebx, ebx
 .f:
@@ -2635,12 +2602,57 @@ def bench_table(lang):
     return out + sorted(pre, key=lambda e: -len(e[0]))
 
 
+ASM4 = """; (4.3, MC 27/11 obj3 collision) benchx's BENCHX band (obj4, swreg BENCHX 0x34B00..0x35000): the leaf code and the friendly table that nothing in
+; obj3 has to sit next to; it reaches back into obj3 (bx_look, bx_lkres, bx_frone ... as symbols) and the game's sites branch straight into it
+bx_info:                                ; (4.3 row 107) CompetitionInfo's first instruction (`cmp diyCompetitionType, 2`: the competition info screen of a
+    pushad                              ; table's STAT, league / cup / tournament, dispatched on that type): the real bench of the viewed competition
+    mov bx, [DTYPE]                     ; (bx_look: its title = DIYNAME) written into the look-only menu's own variables, SOSTITUTI [used] DA [named]
+    call bx_look                        ; (the record's 3 from 5 otherwise); each type's pair = (min substitutes, the 'from' word right after it)
+    mov ax, [bx_lkres]
+    test al, al
+    jz .o
+    movzx ecx, ah
+    movzx eax, al
+    mov edx, DMIN
+    test bx, bx
+    jz .w
+    mov edx, CMIN
+    cmp bx, 2
+    jne .w
+    mov edx, TMIN
+.w:
+    mov [edx + 2], ax
+    mov [edx], cx
+.o:
+    cmp bx, 2                           ; the replaced instruction `cmp [type], 2`: its flags for the game's jz that follows (popad keeps them)
+    popad
+    ret
+
+
+bx_frcar:                               ; (4.3, Enzo) a career friendly: [bx_frkeep] / [bx_fretk] = the longer real bench of
+    mov word [bx_frkeep], 0             ; the two clubs (this match's PMT1 / PMT2: the career club's record + the opponent's
+    mov byte [bx_fretk], 0              ; team file), each one's (country, division) entry of bx_frtab as bx_frcalc's
+    mov esi, [PMT1]
+    call bx_frone
+    mov esi, [PMT2]
+    call bx_frone
+    ret
+
+"""
+
+
+def table4_asm():
+    """bx_frtab: FR_TAB's (country, division, named, used, et) entries (bx_frfind reads them through BXFRTAB)."""
+    lines = ['align 4', 'bx_frtab:']
+    lines += ['    db ' + ','.join(str(x) for x in e) for e in FR_TAB]
+    return '\n' + '\n'.join(lines) + '\n'
+
+
 def table_asm(tab):
     """bx_tabn / bx_tab: the entries of bench_table; bx_frn / bx_frtab: FR_TAB's (country, division, named, used, et)."""
     lines = ["fr_mark: db 'FRTB'", 'fr_on: db 0, 0', 'fr_next: db 0', 'fr_gn: db 0', 'align 4', f'fr_tab: times {FRN * FRE} db 0']   # (B) fr_find's orders
     lines += ['bx_frkeep: dw 0', 'bx_fretk: db 0', 'align 4', 'bx_w27p: dd 0']   # (bx_w27p: link_w27's pointer)        # (4.0.6) bx_frset: the friendly / DIY match's named subs,
-    lines += ['align 4', f'bx_frn: dd {len(FR_TAB)}', 'bx_frtab:']   # subs used and its extra-time substitute
-    lines += ['    db ' + ','.join(str(x) for x in e) for e in FR_TAB]
+    lines += ['align 4', f'bx_frn: dd {len(FR_TAB)}']           # (the entries themselves: BENCHX band, table4_asm)
     lines += ['align 4', f'bx_tabn: dd {len(tab)}', 'bx_tab:']
     for t, n, u, e in tab:                          # (4.0.5: titles NUL-terminated, no padding: the 2 pages)
         b = t + b'\0' + bytes((n, u, e))
@@ -2743,19 +2755,39 @@ def patch(p, at, ns_at, lang='it'):
     if sfr:
         sym.update({k: sfr[k] for k in ('GTP', 'GETPLAYER', 'CTTP', 'SWPM', 'SWET', 'PNTS')})
         sym.update({'XSGA': p.call_target(1, sfr['ga']), 'ETNP': s6['ETNP'], 'XTS': (1, xtra.LABELS['xt_slot'])})
+    import swreg
     asm = ASM + table_asm(tab)
+    asm4 = ASM4 + table4_asm()
+    at4 = swreg.BENCHX_AT                           # (4.3, MC 27/11) the BENCHX band: bx_info, bx_frcar, FR_TAB's entries (BXFRTAB); obj3 reaches them
+    ext3 = ('bx_look', 'bx_lkres', 'bx_frkeep', 'bx_fretk', 'bx_frone')   # through BXFRCAR / BXFRTAB, they reach back into obj3
+    lab4 = nasmcave.labels(asm4, at4, {**sym, **{k: (3, 0) for k in ext3}})      # (their offsets do not depend on the values: fixed-size operands)
+    sym = {**sym, 'BXFRCAR': (4, lab4['bx_frcar']), 'BXFRTAB': (4, lab4['bx_frtab'])}
     code, fix, rel = nasmcave.assemble_obj(asm, at, sym, 3)
     lab = nasmcave.labels(asm, at, sym)
+    sym4 = {**sym, **{k: (3, lab[k]) for k in ext3}}
+    code4, fix4, rel4 = nasmcave.assemble_obj(asm4, at4, sym4, 4)
+    assert len(code4) <= swreg.BENCHX_END - at4 - 256, ('benchx: BENCHX band < 256 B left', len(code4))
+    assert nasmcave.labels(asm4, at4, sym4) == lab4, 'benchx: BENCHX labels moved between the passes'
     INFO.update(TABLE=(3, lab['bx_table']), GMAX=(2, gmax), SUBST=v2['SUBST'], IDX=v2['IDX'])   # (oppl.py, 4.0.6)
     INFO['S7'] = s7                                 # (stadium.py, 4.0.6: the line-ups screen's sites)
     INFO['SYM'] = {k: sym[k] for k in ('CT', 'CNP', 'NPS', 'ETNP', 'SQCNT', 'VOPP') if k in sym}   # (r17.py, 4.2: the row-17 hint's counts)
     LOG.append(f'benchx phase 2: {len(tab)} competitions with a real bench ({lang}), friendlies {len(FR_TAB)} entries')
+    if os.environ.get('BENCHX_SIZES'):                # (4.3 diag: the size of every label's block, BENCHX move)
+        ls = sorted(lab.items(), key=lambda kv: kv[1])
+        open(os.environ['BENCHX_SIZES'], 'w').write(''.join(f'{k} {v - at:#x} {(ls[i + 1][1] if i + 1 < len(ls) else at + len(code)) - v}\n' for i, (k, v) in enumerate(ls)))
     assert not any(p.get(3, at, len(code)))
     p.put(3, at, code)
     for o, t_obj, t_off in fix:
         p.add_ptr(3, at + o, t_obj, t_off)
     for o, t_obj, t_off in rel:                     # its calls / jmps into the game (obj1)
         p.add_rel(3, at + o, t_obj, t_off)
+    assert not any(p.get(4, at4, len(code4)))
+    p.put(4, at4, code4)                            # the BENCHX band
+    for o, t_obj, t_off in fix4:
+        p.add_ptr(4, at4 + o, t_obj, t_off)
+    for o, t_obj, t_off in rel4:
+        p.add_rel(4, at4 + o, t_obj, t_off)
+    LOG.append(f'benchx BENCHX band: obj4+{at4:#x}..{at4 + len(code4):#x} ({len(code4)} B, {swreg.BENCHX_END - at4 - len(code4)} B left): bx_info, bx_frcar, FR_TAB ({len(FR_TAB)} entries)')
     def go(o, lbl, n=5, op=0xE8):                   # a game site -> call / jmp lbl (obj3) + nops
         p.branch(1, o, op, 3, lab[lbl], n)
     # gameMaxSubstitutes store (6 bytes: 66 A3 addr) -> call bx_max + nop
@@ -2776,7 +2808,8 @@ def patch(p, at, ns_at, lang='it'):
     def call9(o, n, lbl, fixat):                     # an n-byte instruction with an address at o + fixat -> call + nops
         p.remove(1, o + fixat)
         go(o, lbl, n)
-    call9(ci_.start(), 8, 'bx_info', 3)             # (4.3 row 107) CompetitionInfo: cmp word [diyCompetitionType], 2 (66 83 3D addr 02)
+    p.remove(1, ci_.start() + 3)                     # (4.3 row 107) CompetitionInfo: cmp word [diyCompetitionType], 2 (66 83 3D addr 02) -> call bx_info (BENCHX)
+    p.branch(1, ci_.start(), 0xE8, 4, lab4['bx_info'], 8)
     call9(s2['c5'], 8, 'bx_cmp_last', 3)            # cmp word [IDX], 5 (66 83 3D addr 05)
     call9(s2['c6'], 8, 'bx_cmp_last1', 3)
     call9(s2['d7e'], 8, 'bx_win_end', 3)            # cmp word [D7], 6 (66 83 3D addr 06)

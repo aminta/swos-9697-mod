@@ -1,0 +1,11 @@
+# The harness files (MC 17/11; the list moved here 28/11, MC ok, owner Mercato): files that never go into an exe or its
+# DATA. srcstamp leaves them out of the build stamp, so a commit that touches only these keeps every release dir and
+# build valid. This file sits under tools/hosttest/ (always harness): editing it never stales a build either.
+# One path per line, relative to the repository root; a directory ends in '/'. A harness file missing here only costs a
+# rebuild (the safe direction); test_harness_files checks that no build module imports any of them. Owners extend it.
+tools/hosttest/
+tools/swostest.py
+tools/probe.py
+tools/swostest_index.py
+tools/fpgate.py
+tools/xfersweep.py

@@ -1,7 +1,7 @@
 """The source stamp of a build (MC 16/11, rule 0: a harness never silently tests a prebuilt exe older than its tree).
 
 stamp(root) = {'src': the source identity, 'sha': git HEAD or '' (informational)} (stamp()'s docstring: the one definition). 'src' (MC 17/11) is
-a CONTENT hash of the BUILD INPUTS: every file under tools/ (minus HARNESS: tools/hosttest/, tools/swostest.py) and packs/, by
+a CONTENT hash of the BUILD INPUTS: every file under tools/ (minus HARNESS: tools/hosttest/ and the files tools/hosttest/harness_files.txt lists) and packs/, by
 relative name + bytes, the same in a git checkout and in a plain copy - so a harness-only commit or an empty commit never
 changes it, and the server's copy (no .git) computes the same value; REMOTE_SRC_TEST still wins when set. No git and no REMOTE_SRC_TEST:
 None (the tree cannot be identified: nothing is judged).
@@ -20,10 +20,21 @@ def _git(root, *a):
     return subprocess.run(['git', '-C', root, *a], capture_output=True, check=True).stdout
 
 
-HARNESS = ('tools/hosttest/', 'tools/swostest.py', 'tools/probe.py', 'tools/swostest_index.py', 'tools/fpgate.py',
-           'tools/xfersweep.py')   # (+ xfersweep 28/11: harness-only, never in an exe/DATA, MC ok 28/11)   # (+ PROBE 19/11)   # (MC 17/11: files that never go into an exe or its DATA: a commit that touches only
-                                                     #  these keeps the stamp, so it never invalidates a release dir / a build. A harness file
-                                                     #  missing here only costs a rebuild - the safe direction; owners extend the list)
+HARNESS_DIR = 'tools/hosttest/'         # (always harness: it holds the list itself, so editing the list keeps the stamp)
+HARNESS_LIST = 'tools/hosttest/harness_files.txt'   # (MC 17/11 files that never go into an exe or its DATA; the list moved
+                                        #  there 28/11, MC ok: a harness file added never stales the release dirs again)
+
+
+def harness(root=None):
+    """the harness paths of a tree (its own tools/hosttest/harness_files.txt; '#' comments, one path a line, a directory
+    ending in '/'): HARNESS_DIR first, always"""
+    p = os.path.join(root or ROOT, HARNESS_LIST)
+    lines = open(p).read().split('\n') if os.path.isfile(p) else []
+    got = [x.strip() for x in lines if x.strip() and not x.strip().startswith('#')]
+    return tuple([HARNESS_DIR] + [x for x in got if x != HARNESS_DIR])
+
+
+HARNESS = harness()                     # (this tree's; _inputs reads the stamped tree's own list)
 TREE_DIRS = ('tools', 'packs')          # (a tree without its own .git: the build's inputs remote_run.sh copies - notes/
                                         #  is copied too but never read by a build)
 # Every root a build READS (MC 17/11: "the stamp covers every file the build actually reads"). Derived from a traced build
@@ -58,7 +69,8 @@ def _inputs(root):
         top = os.path.join(root, d)
         if os.path.isdir(top):
             out += [(os.path.join(d, f), os.path.join(top, f)) for f in os.listdir(top) if os.path.isfile(os.path.join(top, f))]
-    return sorted((r, q) for r, q in out if not r.endswith('.pyc') and not any(r.startswith(x) for x in HARNESS))
+    hx = harness(root)
+    return sorted((r, q) for r, q in out if not r.endswith('.pyc') and not any(r.startswith(x) for x in hx))
 
 
 def _files(root):

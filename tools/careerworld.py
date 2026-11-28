@@ -2931,7 +2931,7 @@ def patch_tails(p, at, nasmcave):
     p.retarget(1, load_dd, 1, labels['w_load_tail'])
     p.retarget(1, t['loadcopy'], 1, labels['w_loadcopy'])    # (.CAR read into the stage, then spread: 3.3.3)
     p.retarget(1, t['lsize'], 1, labels['w_lsize'])          # (1b+: a .CAR longer than the stage not read)
-    LABELS['tails'] = {k: labels[k] for k in ('w_loadcopy', 'w_save_tail', 'w_write', 'w_setbase', 'w_switch', 'SWSEA', 'w_lsize', 'TC_LONG')}   # (hosttest:
+    LABELS['tails'] = {k: labels[k] for k in ('w_loadcopy', 'w_save_tail', 'w_load_tail', 'w_write', 'w_setbase', 'w_switch', 'SWSEA', 'w_lsize', 'TC_LONG')}   # (hosttest:
     LABELS['tsym'] = {k: sym[k] for k in ('STAGE', 'NEWSEL', 'OLDSEL', 'CAREER', 'D1R', 'A1R', 'TC_LOADERR', 'WRITEFILE', 'WSAVE', 'SVMEM',   # test_tc1b)
                                           'SELBASEV', 'ROOMV', 'SELPTR', 'FIXED', 'SEL_ROOM', 'SEL_CAP', 'UQBUF') if k in sym}
     assert p.target(1, t['load_a1']) == t['CAREER'], p.target(1, t['load_a1'])

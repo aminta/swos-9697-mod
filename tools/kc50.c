@@ -5,14 +5,17 @@
    - KCOL.DAT (data/kcol.dat, at most 218 B) -> KC_FAM[64] / KC_NCAT, read once per run at the first save or load
      (KC_RC: 0xFF not read yet, else kcol_family's code or a file layer error < 0 - a refusal or no file leaves the
      identity families 0..10, so a save writes its bytes as they are).
-   - kc_save (engine.before_save, before the EN items are copied): 'KC' = careerTeam's 8 colour codes (KC_ITEM).
+   - kc_save (chained on swe_st_save's engine.before_save slot: kc_bsave; before the EN items are copied): 'KC' =
+     careerTeam's 8 colour codes (KC_ITEM), copied into SWC1's section 'KC' (MC 28/11: no engine item, 0 B in obj1).
    - kc_write (w_save_tail's `jmp WRITEFILE`, careerworld w_write): the write buffer [A1R], [D1R] bytes.
      A big-cache career writes from careerworld's STAGE (a copy): every record's colour bytes -> their family there,
      live memory untouched. The plain path writes the live careerFileBuffer: neutral live -> WriteFile -> restore
      (step 2 from 'KC'). A plain career holds no data code > 10, so only the career club can carry a new code there;
      KC_LOST counts any byte neutralised outside its records (the harness asserts 0; they would stay family codes
      until step 1, §12.5).
-   - kc_load (engine.after_process, after ProcessCareerFile): step 2 - 'KC' (EN_FOUND: in the save) -> careerTeam and
+   - kc_load (kc_ltail: trailer's LOAD_TAIL pointer -> here, careerworld w_load_tail first - ProcessCareerFile at its
+     end -, then kc_load, before the engine's after_process callbacks; the cache count bounded by its memory as
+     tc_clamp's): step 2 - SWC1's section 'KC' (in the save) -> careerTeam and
      its cached copies; a corrupt 'KC' (a code past the catalogue) skips step 2 only, KC_EV = 1 (the harness reads
      it). Step 1 (the data colours of the other clubs, LoadTeamFile per file) waits for MC's §12.5 ruling. */
 #include <stdint.h>
@@ -32,13 +35,18 @@ extern uint8_t KC_STAGE[];          /* careerworld STAGE (a big-cache career's w
 extern uint8_t *KC_A1R;             /* pseudo register A1: the write buffer */
 extern uint32_t KC_D1R;             /* pseudo register D1: its length */
 extern uint8_t *KC_SELBASE;         /* trailer SELBASEV: the cache in memory (NEWSEL / the game's) */
-extern uint8_t KC_FOUND;            /* trailer EN_FOUND + k: 'KC' was in the loaded save */
+uint8_t *swc1_find(uint32_t id, uint32_t *len);   /* swe.c: SWC1's sections (the engine's 'EN' item) */
+uint8_t *swc1_add(uint32_t id, uint32_t len);
+extern void KC_SWSAVE(void);        /* swe_st_save (engine.before_save): kc_bsave chains it */
+extern void KC_LTAIL(void);         /* careerworld w_load_tail (trailer LOAD_TAIL): kc_ltail chains it */
+extern uint8_t KC_NEWSEL[];         /* careerworld NEWSEL: the big cache (SEL_CAP records), else the game's (100) */
 int swe_fopen_r(const char *name);
 int swe_fread(int h, void *buf, unsigned int n);
 int swe_fclose(int h);
 extern void KC_WRITEFILE(void);
 
-uint8_t KC_ITEM[KC_SIZE];           /* engine ITEM_AT['KC'] */
+#define SEC_KC 0x434Bu              /* SWC1 section 'KC' (MC 28/11: 0 B in obj1's world cave, inside SWC1's room) */
+uint8_t KC_ITEM[KC_SIZE];           /* the last 'KC' packed (kc_wpost's source; the section holds a copy) */
 uint8_t KC_FAM[64] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, KC_PINKFAM };    /* identity (.data: no .bss in the band) */
 uint32_t KC_NCAT = KCOL_FIRST;
 uint8_t KC_RC = 0xFF;
@@ -92,10 +100,28 @@ static uint32_t kc_walk(uint8_t *base, uint8_t *cache, uint32_t room, uint32_t m
     return ch;
 }
 
+static uint8_t *kc_sec(void)        /* SWC1's 'KC' section, or 0 (none / another length) */
+{
+    uint32_t n = 0;
+    uint8_t *s = swc1_find(SEC_KC, &n);
+    return n == KC_SIZE ? s : 0;
+}
+
 void kc_save(void)
 {
+    uint8_t *s;
+    uint32_t k;
     kc_fam();
     kc_pack(KC_CAREER + CT_AT, KC_ITEM);
+    if ((s = kc_sec()) || (s = swc1_add(SEC_KC, KC_SIZE)))
+        for (k = 0; k < KC_SIZE; k++)
+            s[k] = KC_ITEM[k];
+}
+
+void kc_bsave(void)                 /* engine.before_save's swe_st_save slot: the header, then 'KC' */
+{
+    KC_SWSAVE();
+    kc_save();
 }
 
 /* -> 1: the plain path neutralised live bytes (kc_wpost after WriteFile) */
@@ -118,18 +144,20 @@ void kc_wpost(void)
 
 void kc_load(void)
 {
+    uint8_t *s = kc_sec();
     kc_fam();
     KC_EV = 0;
-    if (!KC_FOUND)
+    if (!s)
         return;
-    if (kc_unpack(KC_ITEM, kc_codes) >= KC_NCAT) {
+    if (kc_unpack(s, kc_codes) >= KC_NCAT) {
         KC_EV = 1;
         return;
     }
-    kc_walk(KC_CAREER, KC_SELBASE, 0xFFFFFFFFu, 1);
+    kc_walk(KC_CAREER, KC_SELBASE, (KC_SELBASE == KC_NEWSEL ? KC_SELCAP : 100u) * TEAM, 1);   /* (before tc_clamp) */
 }
 
 /* w_save_tail's `jmp WRITEFILE` -> here (WriteFile answers in ZF, kept for SaveCareerFile) */
 __asm__(".globl kc_write\nkc_write:\n\tpushal\n\tcall kc_wpre\n\ttestl %eax, %eax\n\tpopal\n\tjz 1f\n"
         "\tcall KC_WRITEFILE\n\tpushfl\n\tpushal\n\tcall kc_wpost\n\tpopal\n\tpopfl\n\tret\n"
-        "1:\tjmp KC_WRITEFILE\n");
+        "1:\tjmp KC_WRITEFILE\n"
+        ".globl kc_ltail\nkc_ltail:\n\tcall KC_LTAIL\n\tpushfl\n\tpushal\n\tcall kc_load\n\tpopal\n\tpopfl\n\tret\n");

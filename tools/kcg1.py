@@ -88,6 +88,34 @@ def find_item(b, name):
     return None
 
 
+SEC_KC = 0x434B          # 'KC' as a section of the engine item SWC1 (MC 28/11; swe.c swc1_find / swc1_add)
+SWC1_HDR = 20
+
+
+def swc1_kc(kc):
+    """the SWC1 item's bytes (32 B: header, then section 'KC') holding these 'KC' bytes"""
+    s = bytearray(32)
+    s[0] = 1
+    s[SWC1_HDR:SWC1_HDR + 4 + len(kc)] = struct.pack('<HH', SEC_KC, len(kc)) + kc
+    return bytes(s)
+
+
+def find_kc(b):
+    """'KC' in a .CAR: SWC1's section 'KC' -> (offset, size) or None (as kc50.c kc_sec: length 6 only)"""
+    it = find_item(b, 'SWC1')
+    if not it:
+        return None
+    o, e = it[0] + SWC1_HDR, it[0] + it[1]
+    while o + 4 <= e and struct.unpack_from('<H', b, o)[0]:
+        i, n = struct.unpack_from('<HH', b, o)
+        if o + 4 + n > e:
+            break
+        if i == SEC_KC:
+            return (o + 4, n) if n == KC_SIZE else None
+        o += 4 + n
+    return None
+
+
 def restore(b, family, data, kc, ncat, step1=True):
     """data(file, ordinal) -> the 10 kit bytes +26..+35 of the source record, or None. kc = the 'KC' bytes or None.
     -> events (list of str)."""

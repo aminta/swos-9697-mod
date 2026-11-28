@@ -49,7 +49,7 @@ def car(world_codes, ct_codes, n=12, w1=True, kc=True, seed=1):
         b[g.FIXED + 3 * g.TEAM + i] = c
     items = struct.pack('<HH', g.item_id('TR'), 1) + b'\x00'
     if kc:
-        items += struct.pack('<HH', g.item_id('KC'), g.KC_SIZE) + g.kc_of(b)
+        items += struct.pack('<HH', g.item_id('SWC1'), 32) + g.swc1_kc(g.kc_of(b))   # ('KC': SWC1's section)
     b += b'C7' + bytes(40) + struct.pack('<HH', g.EN_MARK, len(items)) + items
     return b
 
@@ -73,7 +73,7 @@ def test_kc_g1():
         bad.append('neutral left a code > 10')
     if colours(live) == colours(w) or n == 0 or other == 0:
         bad.append(f'neutral changed nothing ({n}, {other})')
-    it = g.find_item(w, 'KC')
+    it = g.find_kc(w)
     kc = bytes(w[it[0]:it[0] + it[1]]) if it else None
     r = bytearray(w)
     ev = g.restore(r, FAM, data, kc, NCAT)
@@ -100,7 +100,7 @@ def test_kc_g1():
     old = bytearray(w)
     old42 = car(lambda k: [FAM[c] for c in data_codes(k)], [FAM[c] for c in hand], kc=False)
     old42[g.FIXED + 5 * g.TEAM + 27] = 2
-    if g.find_item(old42, 'KC') is not None:
+    if g.find_kc(old42) is not None:
         bad.append('4.2 fixture has KC')
     g.restore(old42, FAM, data, None, NCAT)
     c5 = old42[g.FIXED + 5 * g.TEAM + 27]
@@ -129,7 +129,7 @@ def test_kc_g1():
     p = car(lambda k: [k % 11] * 8, hand, w1=False)
     pl = bytes(p)
     n, other = g.neutral(p, FAM)
-    it = g.find_item(p, 'KC')
+    it = g.find_kc(p)
     g.restore(p, FAM, data, bytes(p[it[0]:it[0] + it[1]]), NCAT, step1=other > 0)
     if other or bytes(p) != pl:
         bad.append(f'plain save: other {other}, bytes back {bytes(p) == pl}')

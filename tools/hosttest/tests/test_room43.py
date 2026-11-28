@@ -18,13 +18,12 @@ def test_room43_paid():
     import bigtables
     import dbedx
     import frnd
-    import kc50
     import mkseason
     import mkthook
     led = open(LEDGER).read()
     rows = {m.group(1): int(m.group(2)) for m in re.finditer(r'^\| ([A-Z][A-Z0-9_]*) \| (\d+) \| [^|]* \| 4\.3\b', led, re.M)}
-    keep = (dbedx.on, mkthook.on, frnd.on, mkseason.worlds, kc50.on)    # (kc50: KC50=1, 4.3 'KC')
-    dbedx.on, mkthook.on, frnd.on, mkseason.worlds, kc50.on = (lambda: True,) * 3 + (lambda: [5], lambda: True)
+    keep = (dbedx.on, mkthook.on, frnd.on, mkseason.worlds)    # (KC50's 'KC' is a SWC1 section since MC 28/11: no row)
+    dbedx.on, mkthook.on, frnd.on, mkseason.worlds = (lambda: True,) * 3 + (lambda: [5],)
     try:
         items = dict(bigtables.room_items())
         bad = []
@@ -51,7 +50,7 @@ def test_room43_paid():
         red4 = [bigtables.room_check(sv, exact + 4), bigtables.room_check(sv, exact - 1),
                 bigtables.room_check([x for x in sv if x[0] != 'MKT0'], exact)]
     finally:
-        dbedx.on, mkthook.on, frnd.on, mkseason.worlds, kc50.on = keep
+        dbedx.on, mkthook.on, frnd.on, mkseason.worlds = keep
     if red1 != ['MKT0']:
         bad.append(f'red twin (MKT0 out of the list): {red1}')
     if red2 != ['ZZ9']:

@@ -1,12 +1,16 @@
 """4.3 KC50 K2, the exe side's link (Shaved; kitcolours50-k0.md §11.2 / §12.2, MC 23/11): tools/kc50.c (+ its core
 kc50g1.c) at obj4 swreg.KC50_AT..KC50_END (one band, no fixups but its externs).
 
-- save item 'KC' (6 B: careerTeam's 8 colour codes, 6 bits each; paid by SEL_ROOM, bigtables.room_items), packed by
-  kc_save (engine.before_save); its presence at load = trailer EN_FOUND + its index (KC_FOUND).
+- 'KC' (6 B: careerTeam's 8 colour codes, 6 bits each) is a SECTION of the engine's SWC1 item (swe.c swc1_find /
+  swc1_add; 10 B of SWC1's 12 B section room), not an engine item of its own: MC 28/11, KC50 costs 0 B in obj1's world
+  cave (no EN entry, no callback glue) and 0 B of SEL_ROOM. kc_save is chained on swe_st_save's engine.before_save
+  slot (kc_bsave: CALL_AT['swe_st_save'] -> it, it calls swe_st_save first).
 - careerworld w_save_tail's `jmp WRITEFILE` (label w_write) -> kc_write: the write buffer's colour bytes -> their
   family (KCOL.DAT); the plain path (live careerFileBuffer) restores after WriteFile.
-- kc_load (engine.after_process): step 2, 'KC' -> careerTeam and its cached copies. Step 1 (data colours from the
-  team files) after MC's §12.5 ruling.
+- kc_load: trailer's LOAD_TAIL dword (careerworld w_load_tail, which ends in ProcessCareerFile) -> kc_ltail
+  (w_load_tail, then kc_load; a fixup retarget, 0 B in obj1; not an after_process slot: tcache checks tc_clamp's own):
+  step 2, 'KC' -> careerTeam and its cached copies. Step 1 (data
+  colours from the team files) after MC's §12.5 ruling.
 Build switch KC50=1 (unset: nothing linked, the exe byte for byte as before). Needs a career world build (w_save_tail).
 """
 import os
@@ -15,8 +19,8 @@ SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'kc50.c')
 ITEM, ITEM_SIZE = 'KC', 6
 FLOOR = 512                     # (MC 23/11: the band keeps 512 B free at link)
 LABELS = {}
-ROOTS = ['kc_save', 'kc_load', 'kc_write', 'KC_ITEM', 'KC_FAM', 'KC_NCAT', 'KC_RC', 'KC_EV', 'KC_PLAIN', 'KC_NCH',
-         'KC_LOST']
+ROOTS = ['kc_save', 'kc_load', 'kc_bsave', 'kc_ltail', 'kc_write', 'KC_ITEM', 'KC_FAM', 'KC_NCAT', 'KC_RC', 'KC_EV',
+         'KC_PLAIN', 'KC_NCH', 'KC_LOST']
 
 
 def on():
@@ -24,18 +28,14 @@ def on():
 
 
 def prepare():
-    """patch.py, before obj4 is sized and before trailer.patch: the band's pages, the file layer, the item and the
-    callbacks (bound by patch(): trailer.late)"""
+    """patch.py, before obj4 is sized and before trailer.patch: the band's pages and the file layer (no engine item,
+    no callback of its own: patch() chains two existing slots)"""
     if not on():
         return
-    import engine
     import swe
     import swreg
     swe.SWEFILE = True
     swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.KC50_END // 0x1000))
-    engine.save_item(ITEM, ITEM_SIZE)
-    engine.before_save('kc_save')
-    engine.after_process('kc_load')
 
 
 def floor(lim, end):
@@ -64,26 +64,31 @@ def patch(p):
     assert 'w_write' in tails, 'kc50: no careerworld w_save_tail (KC50 needs a career world build)'
     ww = tails['w_write']
     assert p.get(1, ww, 1) == b'\xe9', 'kc50: w_write is not a jmp rel32'
-    names = [n for n, _, _ in trailer.INFO['EN']]
-    assert ITEM in names, 'kc50: the KC item is not in the EN block (prepare before trailer.patch)'
+    import swe
+    late = {n for kind, n, _ in trailer.INFO.get('late', []) if kind == 'call'}
+    assert 'swe_st_save' in late and 'swe_st_save' in engine.CALL_AT, 'kc50: swe_st_save is not a late-bound slot'
+    assert 'tails' in trailer.INFO, 'kc50: no trailer LOAD_TAIL (careerworld tails)'
+    load_dd = trailer.INFO['tails'][1]
     ext = {'KC_CAREER': ts['CAREER'], 'KC_STAGE': ts['STAGE'], 'KC_A1R': ts['A1R'], 'KC_D1R': ts['D1R'],
            'KC_SELBASE': (1, trailer.INFO['selbasev']),
-           'KC_FOUND': (1, trailer.INFO['en_found'] + names.index(ITEM)),
-           'KC_WRITEFILE': p.call_target(1, ww)}
+           'KC_WRITEFILE': p.call_target(1, ww), 'KC_SWSAVE': engine.CALL_AT['swe_st_save'],
+           'KC_LTAIL': (1, tails['w_load_tail']) if 'w_load_tail' in tails else None, 'KC_NEWSEL': ts['NEWSEL'],
+           'swc1_find': swe.LABELS['swc1_find'][:2], 'swc1_add': swe.LABELS['swc1_add'][:2]}
     for n in ('swe_fopen_r', 'swe_fread', 'swe_fclose'):
         ext[n] = swefile.LABELS[n]
-    obj = cobj.compile_c(SRC, ['-Oz', '-fno-zero-initialized-in-bss', '-I' + os.path.dirname(SRC)], sections=True)
+    assert ext['KC_LTAIL'], 'kc50: careerworld w_load_tail not in its LABELS'
+    obj = cobj.compile_c(SRC, ['-Oz', '-fno-zero-initialized-in-bss', '-I' + os.path.dirname(SRC),
+                               f'-DKC_SELCAP={careerworld.SEL_CAP}u'], sections=True)
     syms, end, bss = cobj.link(p, obj, at, (4, 0), externs=ext, limit=lim, text_obj=4, roots=ROOTS)
     assert bss == 0, ('kc50.c: no .bss (its state is .data in the band)', bss)
     floor(lim, end)
     p.branch(1, ww, 0xE9, *syms['kc_write'][:2], n=5)
-    for n in ('kc_save', 'kc_load'):
-        engine.CALL_AT[n] = syms[n][:2]
-    engine.ITEM_AT[ITEM] = syms['KC_ITEM'][:2]
+    engine.CALL_AT['swe_st_save'] = syms['kc_bsave'][:2]
+    p.retarget(1, load_dd, *syms['kc_ltail'][:2])
     LABELS.clear()
     LABELS.update(syms)
     LABELS['ext'] = ext
     print(f'exe: KC50 kit colours K2 (KC50=1): obj4+{at:#x}..{end:#x} ({end - at} B, {lim - end} B left in KC50); '
-          f'w_save_tail obj1+{ww:#x} -> kc_write (then {ext["KC_WRITEFILE"]}); save item {ITEM} ({ITEM_SIZE} B, '
-          f'EN #{names.index(ITEM)}); after_process kc_load (step 2; step 1 after MC §12.5)')
+          f'w_save_tail obj1+{ww:#x} -> kc_write (then {ext["KC_WRITEFILE"]}); \'{ITEM}\' = SWC1 section ({ITEM_SIZE} B, 0 B '
+          f'in obj1); before_save swe_st_save -> kc_bsave; LOAD_TAIL -> kc_ltail (kc_load: step 2)')
     return end

@@ -385,7 +385,7 @@ BAND_CLASS_43 = ('MKTHOOK', 'MKTLOAD', 'MKTAGE', 'STARS', 'COS4', 'GKSK', 'KC50'
 # (test_mktxl_tags). An exe skips a tag it does not know and keeps it at the next save.
 HTAIL_TAGS = {
     'XLIST': 1,                         # 4.3 row 113 item 3: the transfer list beyond the .CAR's 5 (u16 n + 32 words)
-    'XOFFR': 2,                         # (reserved: row 113 item 4, the offers list - 4.3 or 4.4)
+    'XOFFR': 2,                         # (reserved: row 113 item 4, the offers list - 5.0 if room, else 5.0.x; no 4.4)
 }
 HTAIL_MAX = 512
 # The long transfer list's squad minimum (row 113 item 3, MC 28/11 "XL_MIN revisited"): with the market on the list holds

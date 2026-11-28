@@ -136,6 +136,9 @@ def room_items():
     import mkseason                             # world build pays 8 B it does not use: trailer allows over-payment only)
     if frnd.on() and mkseason.worlds():
         items.append(('FG', frnd.FG_SIZE))
+    import kc50                                 # 4.3 KC50 (KC50=1): 'KC', the career club's 8 kit colour codes
+    if kc50.on():                               # (kitcolours50-k0.md §11, MC 23/11: 10 B = header 4 + 6)
+        items.append((kc50.ITEM, kc50.ITEM_SIZE))
     return items
 
 

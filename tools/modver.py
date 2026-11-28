@@ -77,6 +77,8 @@ BUILD_SWITCHES += ('GP_S4FORCE', 'FPORT_NOS4')         # (buildrel clears them; 
 
 TEST_VARS += ('PKFINAL',)                          # 4.3 pink: PKFINAL=0 = pk_final not called (pink_kits / test_pkfinal red twin)
 BUILD_SWITCHES += ('PKFINAL',)
+TEST_VARS += ('KC50_NOFLOOR',)                      # 4.3 KC50 K2: the band's 512-B floor off (until MC's band-size ruling)
+BUILD_SWITCHES += ('KC50', 'KC50_NOFLOOR')         # (KC50: the 50 kit colours, kc50.py; not in RELEASE_ON yet)
 
 RELEASE_ON = ('DBEDIT', 'STARS', 'DBSC', 'STYLE', 'GKSK')   # 4.3 (MC 24/11): switches the release recipe turns ON by default (STYLE: MC 27/11, 43-mktx; GKSK: MC 28/11, the KEEPERS landing unit)
 # (buildrel.sh exports NAME=1 unless the environment sets it; an explicit NAME=0 turns one off - DBSC=1 with STARS=0 is

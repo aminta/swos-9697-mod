@@ -461,6 +461,8 @@ def patch_exe(src, dst, remap, lang='it'):
     if frnd.on():                                      # 4.2 friendlies (frnd.py): FRSS.DAT through the file layer, the
         swe.SWEFILE = True                             # FRND band's pages
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.FRND_END + 0xFFF) // 0x1000)
+    import kc50                                        # 4.3 KC50 kit colours K2 (KC50=1): obj4 KC50 band, the file layer,
+    kc50.prepare()                                     # save item 'KC' (SEL_ROOM: bigtables.room_items), save / load hooks
     import mkthook                                     # 4.3 the CPU market's hooks (MC 13/11): page 20, needs the file layer
     mkthook.prepare()
     if mkthook.on():
@@ -1239,6 +1241,8 @@ def patch_exe(src, dst, remap, lang='it'):
     dbedx.patch(p, swe.LABELS)                   # LoadTeamFile's SETGLOBALS chain (after ripool / s7swap)
     import dbsc                                  # 4.3 DB editor screen (obj4 DBSC band; DBSC=1 only): after dbedx
     dbsc.patch(p, lang)                          # (dbo_load_main) and fmtpage (WN: ESCI, ShowMenu)
+    import kc50                                  # 4.3 KC50 K2 (obj4 KC50 band; KC50=1 only): after careerworld (w_write),
+    kc50.patch(p)                                # trailer (EN_FOUND) and swefile
     if R17_ON[0]:
         import r17                               # 4.2 the row-17 hint ("+13"), after benchx (its counts) and kits
         r17.patch(p)

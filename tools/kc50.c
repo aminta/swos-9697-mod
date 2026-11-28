@@ -1,0 +1,137 @@
+/* kc50.c - KC50 K2, the exe hooks (Shaved; kitcolours50-k0.md §11.2 / §12.2, MC 23/11), linked by kc50.py into obj4's
+   KC50 band (swreg.KC50_AT..KC50_END). The core (pack / unpack, neutral, restore steps, KCOL.DAT) is kc50g1.c,
+   included here: one copy, C == kcg1.py (test_kc50g1).
+
+   - KCOL.DAT (data/kcol.dat, at most 218 B) -> KC_FAM[64] / KC_NCAT, read once per run at the first save or load
+     (KC_RC: 0xFF not read yet, else kcol_family's code or a file layer error < 0 - a refusal or no file leaves the
+     identity families 0..10, so a save writes its bytes as they are).
+   - kc_save (engine.before_save, before the EN items are copied): 'KC' = careerTeam's 8 colour codes (KC_ITEM).
+   - kc_write (w_save_tail's `jmp WRITEFILE`, careerworld w_write): the write buffer [A1R], [D1R] bytes.
+     A big-cache career writes from careerworld's STAGE (a copy): every record's colour bytes -> their family there,
+     live memory untouched. The plain path writes the live careerFileBuffer: neutral live -> WriteFile -> restore
+     (step 2 from 'KC'). A plain career holds no data code > 10, so only the career club can carry a new code there;
+     KC_LOST counts any byte neutralised outside its records (the harness asserts 0; they would stay family codes
+     until step 1, §12.5).
+   - kc_load (engine.after_process, after ProcessCareerFile): step 2 - 'KC' (EN_FOUND: in the save) -> careerTeam and
+     its cached copies; a corrupt 'KC' (a code past the catalogue) skips step 2 only, KC_EV = 1 (the harness reads
+     it). Step 1 (the data colours of the other clubs, LoadTeamFile per file) waits for MC's §12.5 ruling. */
+#include <stdint.h>
+#include "kc50g1.c"
+
+#define TEAM 684u
+#define FIXED 95153u
+#define CT_AT 0xDB80u
+#define NUMSEL_AT 0x173AFu
+#define TMD_AT 2u
+#define TMD_N 80u
+#define WMARK 0x3157u
+#define KC_PINKFAM 6u               /* pink 11's family = maroon (kit colour 6), §11.1 */
+
+extern uint8_t KC_CAREER[];         /* careerFileBuffer (the .CAR image's start) */
+extern uint8_t KC_STAGE[];          /* careerworld STAGE (a big-cache career's write buffer) */
+extern uint8_t *KC_A1R;             /* pseudo register A1: the write buffer */
+extern uint32_t KC_D1R;             /* pseudo register D1: its length */
+extern uint8_t *KC_SELBASE;         /* trailer SELBASEV: the cache in memory (NEWSEL / the game's) */
+extern uint8_t KC_FOUND;            /* trailer EN_FOUND + k: 'KC' was in the loaded save */
+int swe_fopen_r(const char *name);
+int swe_fread(int h, void *buf, unsigned int n);
+int swe_fclose(int h);
+extern void KC_WRITEFILE(void);
+
+uint8_t KC_ITEM[KC_SIZE];           /* engine ITEM_AT['KC'] */
+uint8_t KC_FAM[64] = { 1 };         /* (.data: no .bss in the band) */
+uint32_t KC_NCAT = KCOL_FIRST;
+uint8_t KC_RC = 0xFF;
+uint8_t KC_EV;                      /* last load: 0 ok / no 'KC', 1 corrupt 'KC' (step 2 skipped) */
+uint8_t KC_PLAIN = 1;               /* last save: 1 plain path (live), 0 copy (STAGE) */
+uint16_t KC_NCH = 1;                /* last save: colour bytes neutralised */
+uint16_t KC_LOST = 1;               /* last save: of those, bytes outside the career club's records */
+
+static const char kc_name[] = "data/kcol.dat";
+
+static void kc_fam(void)
+{
+    uint8_t d[KCOL_HDR + 4 * (KCOL_CAP - KCOL_FIRST) + KCOL_CAP + 1];
+    int h, n;
+    if (KC_RC != 0xFF)
+        return;
+    h = swe_fopen_r(kc_name);
+    n = h < 0 ? h : swe_fread(h, d, sizeof d);
+    if (h >= 0)
+        swe_fclose(h);
+    KC_RC = (uint8_t)kcol_family(d, n < 0 || n >= (int)sizeof d ? 0 : (uint32_t)n, KC_FAM, KC_PINKFAM, &KC_NCAT);
+    if (n < 0)
+        KC_RC = (uint8_t)n;
+}
+
+static uint8_t kc_codes[8];
+
+/* every 684-B record holding kit bytes, as kcg1.records: careerTeam, the 80-record area (no W1 block), the cache
+   (room: its bytes). mode 0: each colour byte -> its family (KC_LOST: those outside the career club); 1: the career
+   club's records take kc_codes. -> bytes changed */
+static uint32_t kc_walk(uint8_t *base, uint8_t *cache, uint32_t room, uint32_t mode)
+{
+    uint8_t *ct = base + CT_AT, *r = ct;
+    uint32_t i, k, ch = 0, n = *(uint16_t *)(base + NUMSEL_AT);
+    uint32_t t = *(uint16_t *)(base + TMD_AT) != WMARK ? TMD_N : 0;
+    if (n > room / TEAM)
+        n = room / TEAM;
+    KC_LOST = 0;
+    for (i = 0; i <= t + n; i++) {
+        uint32_t club;
+        if (i)
+            r = i <= t ? base + TMD_AT + (i - 1) * TEAM : cache + (i - 1 - t) * TEAM;
+        club = r[0] == ct[0] && r[1] == ct[1];
+        for (k = 0; k < 8; k++) {
+            uint8_t *p = r + kc_col[k], c = *p, f = mode ? (club ? kc_codes[k] : c) : KC_FAM[c & 63];
+            if (f != c) {
+                *p = f;
+                ch++;
+                KC_LOST += !club;
+            }
+        }
+    }
+    return ch;
+}
+
+void kc_save(void)
+{
+    kc_fam();
+    kc_pack(KC_CAREER + CT_AT, KC_ITEM);
+}
+
+/* -> 1: the plain path neutralised live bytes (kc_wpost after WriteFile) */
+uint32_t kc_wpre(void)
+{
+    uint8_t *b = KC_A1R;
+    kc_fam();
+    KC_PLAIN = b != KC_STAGE;
+    KC_NCH = KC_D1R < FIXED ? 0 : kc_walk(b, b + FIXED, KC_D1R - FIXED, 0);
+    return KC_PLAIN && KC_NCH;
+}
+
+void kc_wpost(void)
+{
+    uint16_t lost = KC_LOST;
+    kc_unpack(KC_ITEM, kc_codes);
+    kc_walk(KC_CAREER, KC_CAREER + FIXED, KC_D1R - FIXED, 1);
+    KC_LOST = lost;
+}
+
+void kc_load(void)
+{
+    kc_fam();
+    KC_EV = 0;
+    if (!KC_FOUND)
+        return;
+    if (kc_unpack(KC_ITEM, kc_codes) >= KC_NCAT) {
+        KC_EV = 1;
+        return;
+    }
+    kc_walk(KC_CAREER, KC_SELBASE, 0xFFFFFFFFu, 1);
+}
+
+/* w_save_tail's `jmp WRITEFILE` -> here (WriteFile answers in ZF, kept for SaveCareerFile) */
+__asm__(".globl kc_write\nkc_write:\n\tpushal\n\tcall kc_wpre\n\ttestl %eax, %eax\n\tpopal\n\tjz 1f\n"
+        "\tcall KC_WRITEFILE\n\tpushfl\n\tpushal\n\tcall kc_wpost\n\tpopal\n\tpopfl\n\tret\n"
+        "1:\tjmp KC_WRITEFILE\n");

@@ -920,6 +920,34 @@ gp_install:                             ; GP_BUILT (gp_lend_c): each ko built in
 .free:
     cmp byte [esi + KO_SLOT], 3         ; 4.3 row 122 (Enzo, MC 27/11 site A): slot 3 reloaded - the contest leaving it
     jne .f0                             ; (the OFC CL's final just played) to conti first (ct_s3out, through
+    cmp word [GAMETYPE], 4              ; 4.3 REGISTRO (Enzo, MC 28/11 F2), a career only: the season record's slot-3
+    jne .s3o                            ; line computed now, for the last time - cseg_39392's block 3 on the contest
+    pushad                              ; leaving slot 3 (REC = this season's record); every later refresh keeps it
+    push es                             ; (gp_rg3: slot 3 = one of our kos). What block 3 + LOOKUP + POS write is put
+    push ds                             ; back: the game's emulated registers D0..A6 (60 B) and LOOKUP's two flags
+    pop es                              ; (RG3_LKF); only the record's +59h stays (test_gp_rg3's memory diff)
+    cld
+    push dword [RG3_LKF]
+    sub esp, 60
+    mov esi, D0R
+    mov edi, esp
+    push 15
+    pop ecx
+    rep movsd
+    call GETSEASON
+    mov eax, [A0R]
+    mov [A5R], eax
+    call RG3_BLK
+    mov esi, esp
+    mov edi, D0R
+    push 15
+    pop ecx
+    rep movsd
+    add esp, 60
+    pop dword [RG3_LKF]
+    pop es
+    popad
+.s3o:
     mov eax, [GP_S3OUTP]                ; GP_S3OUTP: conti.patch fills it; 0 without conti)
     test eax, eax
     jz .f0
@@ -1497,6 +1525,20 @@ gp_job:                                 ; replaces the club job offers' `call Ad
     jmp ADDJOB
 .no:
     pop eax
+    ret
+
+gp_rg3:                                 ; 4.3 REGISTRO (Enzo, MC 28/11 F2): cseg_39392 block 3's `call LOOKUP` (after
+    mov eax, [D8CAA + 12]               ; finals97's rec_g3, RG3_NEXT): slot 3 holds one of our kos (gp_sack's test,
+    test eax, eax                       ; rebuilt by gp_sync after a load), or none - gp_sack, the only writer of a 0
+    jz .frz                             ; there, clears it at the season end when it held one of ours (+22h != 0: the
+    cmp eax, GP_ST + ST_KO + KO_CON     ; line had a contest) -> the line's own contest left slot 3 at
+    je .frz                             ; gp_install's site A, where its result was computed: +59h kept. No slot-3
+    cmp eax, GP_ST + ST_KO + KO_SIZE + KO_CON   ; line has one of our kos as its own contest (InitializeNewSeason
+    je .frz                             ; writes +22h right after the game loads slot 3; ours come mid-season)
+    jmp RG3_NEXT
+.frz:
+    pop eax                             ; our return address
+    pop dword [A6R]                     ; the caller's push [CUR] (A6), then block 3's own `ret` (RG3_SKIP)
     ret
 
 gp_sack:                                ; replaces SeasonFinished's `call cseg_3C07C` (a club career's season-end
@@ -2702,6 +2744,29 @@ def _job_site(p):
     return hit[0]
 
 
+def _rg3_site(p, c39392):
+    """4.3 REGISTRO (Enzo, MC 28/11 F2): cseg_39392's block 3 - the season record's slot-3 line (`mov esi, REC; mov eax,
+    [esi+22h]; or eax, eax; jz SKIP3; mov CUR, SLOT3; mov ax, [..]; mov D0, ax; push CUR; call LOOKUP; pop CUR; mov eax,
+    [D8CAA+12]; ...; mov [esi+59h], al; SKIP3: ret`): its start, the call's site and its current target (finals97's
+    rec_g3, patched first), LOOKUP's two flags (its first `mov word [x], 0`: read by POS after it)."""
+    d1 = p.le.obj_bytes(1)
+    pat = re.compile(rb'\x8b\x35(.{4})\x8b\x46\x22\x0b\xc0\x74(.)\xc7\x05(.{4}).{4}\x66\xa1.{4}\x66\xa3.{4}'
+                     rb'\xff\x35\3\xe8(.{4})\x8f\x05\3\xa1.{4}', re.S)
+    m = [x for x in pat.finditer(d1, c39392, c39392 + 0x800)]
+    assert len(m) == 1, m
+    m = m[0]
+    call = m.start(4) - 1
+    skip = m.start(2) + 1 + m.group(2)[0]
+    assert d1[skip] == 0xC3, hex(skip)                  # (SKIP3 = block 3's ret: gp_rg3's frozen path returns itself)
+    lookup = call + 5 + struct.unpack('<i', m.group(4))[0]
+    assert d1[lookup:lookup + 3] == b'\x66\xc7\x05' and d1[lookup + 9:lookup + 12] == b'\x66\xc7\x05'
+    lkf = struct.unpack_from('<I', d1, lookup + 3)[0]
+    assert struct.unpack_from('<I', d1, lookup + 12)[0] == lkf + 2    # (two words: one dword saved)
+    cur = bytes(p.get(1, call, 5))
+    assert cur[0] == 0xE8, cur
+    return dict(blk=m.start(), call=call, lkf=lkf, next=call + 5 + struct.unpack('<i', cur[1:])[0])
+
+
 def _mrec_site(p):
     """ManagementRecordMenu's `call cseg_39392` (if not youreSacked: the season record refresh - cseg_3D7CB, the
     trophy flags, lines 3 / 4 re-read from the slot buffers - then `mov A6, management_record_menu`): (site, cseg_39392)."""
@@ -3491,6 +3556,9 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
     symbols.update({'DA11B': (2, sk['da11b']), 'GETSEASON': (1, sk['getseason']), 'SEASREC': (2, sk['seasrec'])})
     mrec, c39392 = _mrec_site(p)
     symbols['C39392'] = (1, c39392)
+    rg3 = _rg3_site(p, c39392)                           # 4.3 REGISTRO (F2): block 3 of cseg_39392
+    symbols.update({'RG3_BLK': (1, rg3['blk']), 'RG3_NEXT': (1, rg3['next']), 'RG3_LKF': (2, rg3['lkf']),
+                    'A6R': (2, r['A0'] + 24)})
     job, addjob = _job_site(p)
     symbols['ADDJOB'] = (1, addjob)
     symbols.update({k: syms[k] for k in ('GP_CFB', 'GP_LG', 'GP_RST', 'GP_RIT', 'GP_SEL', 'GP_MGR', 'GP_WORLD', 'GP_SLT',
@@ -3754,6 +3822,9 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
         p.put(1, job + 1, struct.pack('<i', lab['gp_job'] - (job + 5)))   # (no job at an off-file / pool club)
         assert p.get(1, mrec, 5) == p.le.obj_bytes(1)[mrec:mrec + 5], 'ManagementRecordMenu call is hooked'
         p.put(1, mrec + 1, struct.pack('<i', lab['gp_mrec'] - (mrec + 5)))   # (REGISTRO GESTIONE: our lines again)
+        c = rg3['call']                                      # 4.3 REGISTRO (F2): block 3's `call LOOKUP` (finals97's
+        assert bytes(p.get(1, c, 5)) == b'\xe8' + struct.pack('<i', rg3['next'] - (c + 5)), 'block 3 re-hooked'
+        p.put(1, c + 1, struct.pack('<i', lab['gp_rg3'] - (c + 5)))   # rec_g3 first) -> gp_rg3, then RG3_NEXT
         assert p.get(1, sk['site'], 5) == p.le.obj_bytes(1)[sk['site']:sk['site'] + 5], 'the season-end call is hooked'
         p.put(1, sk['site'] + 1, struct.pack('<i', lab['gp_sack'] - (sk['site'] + 5)))   # (the reserve: sacked)
     for cs in scrow_sites:                                    # (4.2 supercups-s1: 6 bytes, no address)

@@ -397,10 +397,12 @@ season-end menu -> the next season's start draws no fixture row) is listed in `N
 conti_ocl122_oldsave): its labels are reported n/a, and it FAILs if a fixture row IS read. The flag is explicit, never
 inferred from "zero rows". Red twins in `test_label_verdict` (host): no flag + 0 rows -> FAIL; flag + rows -> FAIL.
 
-**REGISTRO_HARD** (MC 28/11): the management record's OCL line shows the next slot-3 contest's result (the REGISTRO row,
-pre-existing). Until its fix, conti_ocl_gate's two "OCL WINNERS in the record" checks print `ADVISORY (REGISTRO row,
-pending)` instead of FAILing; every other check is hard and `OCL_GATE_EXPECT` is row 122's verdict. The REGISTRO fix sets
-`REGISTRO_HARD = True`.
+**REGISTRO_HARD** (MC 28/11; True since the 4.3 REGISTRO fix): the management record's OCL line showed the next slot-3
+contest's result (the REGISTRO row, credit Enzo). While the row was open, conti_ocl_gate's two "OCL WINNERS in the record"
+checks were ADVISORY; with the fix (gplay's site-A freeze + gp_rg3) they FAIL again. `OCL_GATE_REC="k:code"` asks the OCL
+line's own result at season k (1 WINNERS, -100 FINALIST): the REGISTRO twins (lost final -> -100; won final + NZ title lost
+-> 1). Host side: `test_gp_rg3` (block 3 -> gp_rg3 -> rec_g3 in 8 exes, Unicorn cases + red twins, site A's memory diff on
+the `rg3_oclnz` snapshots).
 
 **Canaries.** The release's 12 DOSBox checks (plan 6.3) are listed in `tools/probe.py` (`CANARIES`).
 `python3 tools/probe.py canaries` prints each one with its scenarios, its environment, its twin state and its gaps.

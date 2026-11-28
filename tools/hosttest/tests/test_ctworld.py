@@ -7,8 +7,9 @@ Native conti.c (conti._native) on the REAL spec (drawgate.world_spec: the world 
 own entry points (ct_table / ct_begin / ct_country / ct_go), the holders as the first season end sets them:
   1. worlds 0 (files 0..63, TEAM.000 = Albania included) and 4 (101..132): no refusal, no draw, no entrant, no
      holder, no reserve; the control - conti.c of BASE (42-int before the gate) - refuses 0x10301 on the same input;
-  2. world 2026-27: CT_OUT / CT_ED / CT_ST / CT_SEG / CT_IN byte-identical to BASE's, season by season, with a career
-     club playing its games;
+  2. world 2026-27: CT_OUT / CT_ED / CT_ST / CT_SEG / CT_IN byte-identical to BASE's (+ INTENDED: the deliberate
+     changes since BASE, each asserted once in BASE's source; twins in test_world_2627_intended_twins), season by
+     season, with a career club playing its games;
   3. every confederation in turn out of the world (its files cleared in the spec's world bitmap): its cups sleep,
      the holders' cups it feeds too, the others play, nothing is refused;
   4. a cup of the world whose tables bring no club (the holder alone in the groups): not played, not refused.
@@ -27,6 +28,16 @@ sys.path.insert(0, TOOLS)
 BASE = os.environ.get('CTWORLD_BASE', 'd39c4d3')        # (42-int before 42-ctworld: the draws world 2026-27 must keep)
 REC = 0x2AC
 _C = {}
+# Deliberate conti.c changes since BASE (MC 27/11, option A): BASE's conti.c compiles with each one applied, so test 2
+# still proves nothing ELSE moved the world 2026-27 draws. (row, date, old, new): `old` must occur exactly once in BASE's
+# conti.c (else FAIL); a new deliberate change that moves the states adds its entry here, in its own commit.
+INTENDED = [
+    # backlog rows 122/123 (Enzo 25/11, merged e6db45f): a place in a holders' cup / round (IC, Recopa, CAF Super Cup)
+    # no longer sets taken[k] - the OFC / AFC / CONCACAF holder keeps its league place in its own cup after the IC
+    ('122/123', '2026-11-26', 'enter(e[1], e[2] & 0x1F, k, 0, e[3]); taken[k] = 1;',
+     'enter(e[1], e[2] & 0x1F, k, 0, e[3]); if (!holders_cup(e[1], e[2] & 0x1F)) taken[k] = 1;'),
+    ('122/123', '2026-11-26', 'static void access(void) {', 'static int holders_cup(int c, int r);\nstatic void access(void) {'),
+]
 
 
 def _world():
@@ -63,21 +74,35 @@ def _base_spec(spec):
     return spec[:o] + bytes(0 if f == 0xFFFF else f for f in af) + spec[o + 2 * na:-1]
 
 
-def _base_lib():
-    """conti.c of BASE compiled natively (git), or None"""
-    if 'b' not in _C:
-        _C['b'] = None
+def _intend(src, intended):
+    """BASE's conti.c with the INTENDED changes; RuntimeError (FAIL) when an entry's old text is not there exactly once"""
+    for row, date, old, new in intended:
+        if src.count(old) != 1:
+            raise RuntimeError(f'INTENDED row {row} ({date}): its old text occurs {src.count(old)} times in BASE {BASE}\'s conti.c')
+        src = src.replace(old, new)
+    return src
+
+
+def _base_lib(intended=None):
+    """conti.c of BASE compiled natively (git) with the INTENDED changes (intended: another list, the twins), or None"""
+    intended = INTENDED if intended is None else intended
+    key = ('b', tuple(intended))
+    if key not in _C:
+        _C[key] = None
         d = tempfile.mkdtemp()
         root = os.path.dirname(TOOLS)
         ar = subprocess.run(['git', '-C', root, 'archive', BASE, 'tools/conti.c', 'tools/conti.h', 'tools/ctdraw.c',
                              'tools/swce'], capture_output=True)
         if ar.returncode == 0 and subprocess.run(['tar', '-x', '-C', d], input=ar.stdout).returncode == 0:
             import conti
+            cf = os.path.join(d, 'tools', 'conti.c')
+            src = _intend(open(cf).read(), intended)
+            open(cf, 'w').write(src)
             lib = os.path.join(d, 'base.dylib')
             subprocess.run(['clang', '-O1', '-shared', '-fPIC', '-DNATIVE', '-w', *conti.NATIVE_FLAGS, '-o', lib,
-                            os.path.join(d, 'tools', 'conti.c'), os.path.join(d, 'tools', 'ctdraw.c')], check=True)
-            _C['b'] = ctypes.CDLL(lib)
-    return _C['b']
+                            cf, os.path.join(d, 'tools', 'ctdraw.c')], check=True)
+            _C[key] = ctypes.CDLL(lib)
+    return _C[key]
 
 
 def _new_lib():
@@ -226,10 +251,8 @@ def test_control_base_refuses():
     return all(e == 0x10301 for e, _ in res), f'BASE {BASE} on worlds 0 / 4: (CT_SDRAW_ERR, draws) {[(hex(e), n) for e, n in res]}'
 
 
-def test_world_2627_identical_to_base():
-    w, B = _world(), _base_lib()
-    if not w or not B:
-        return True, 'SKIP: world data or the base commit missing'
+def _identical(w, B):
+    """test 2's comparison: (states, differing) of the current conti.c against library B"""
     spec, assocs, cups, files = w
     fs = sorted(files.values())
     n = diff = 0
@@ -251,9 +274,42 @@ def test_world_2627_identical_to_base():
         if a.u32('CT_SDRAW_ERR') or (a.u32('CT_SDRAW_N'), a.u32('CT_SDRAW_HIT')) != (b.u32('CT_SDRAW_N'), b.u32('CT_SDRAW_HIT')):
             diff += 1
         if not all(any(x) for x in a.nent(len(cups))):
-            return False, f'a cup of world 2026-27 asleep: {[cups[c][1] for c, x in enumerate(a.nent(len(cups))) if not any(x)]}'
+            raise RuntimeError(f'a cup of world 2026-27 asleep: {[cups[c][1] for c, x in enumerate(a.nent(len(cups))) if not any(x)]}')
+    return n, diff
+
+
+def test_world_2627_identical_to_base():
+    w, B = _world(), _base_lib()
+    if not w or not B:
+        return True, 'SKIP: world data or the base commit missing'
+    n, diff = _identical(w, B)
+    rows = sorted({r for r, *_ in INTENDED})
     return not diff, (f'{n} states (5 careers x 4 season ends + the career club\'s games): CT_OUT / CT_ED / CT_ST / '
-                      f'CT_SEG / CT_IN {"identical to" if not diff else f"DIFFER ({diff}) from"} BASE {BASE}')
+                      f'CT_SEG / CT_IN {"identical to" if not diff else f"DIFFER ({diff}) from"} BASE {BASE} + INTENDED '
+                      f'rows {", ".join(rows)}')
+
+
+def test_world_2627_intended_twins():
+    """INTENDED's twins (MC 27/11): (a) BASE without the entries differs (the rows' real effect, red at e6db45f); (b) an
+    entry whose old text is not in BASE fails loudly; (c) the rule itself: the forced OFC / AFC / CONCACAF holder who
+    plays the IC is entered in its own cup the next season (test_conti_icocl (a), native, the 6 confederations)"""
+    w, B0 = _world(), _base_lib(())
+    if not w or not B0:
+        return True, 'SKIP: world data or the base commit missing'
+    n, diff = _identical(w, B0)
+    bad = [] if diff else [f'(a) BASE without INTENDED is identical on {n} states - the entries change nothing']
+    try:
+        _intend('x', [('typo', '-', INTENDED[0][2] + ' ', '')])
+        bad.append('(b) a typo\'d old text was accepted')
+    except RuntimeError:
+        pass
+    import importlib
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    ok, msg = importlib.import_module('test_conti_icocl').test_conti_icocl()
+    if not ok or msg.startswith('SKIP'):
+        bad.append(f'(c) the rule: {msg[:200]}')
+    return not bad, '; '.join(bad) or (f'(a) without INTENDED {diff} of {n} states differ; (b) a typo\'d old text FAILs; '
+                                       f'(c) {msg[:160]}')
 
 
 def _wfile_at(spec):

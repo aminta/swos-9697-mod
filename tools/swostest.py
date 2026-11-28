@@ -28851,6 +28851,13 @@ def market_buy(s, mode, market, errs, info):
     return {'offer': offer, 'seller': seller}
 
 
+def car_pair(name, car):
+    """{NAME.CAR: car} + NAME.MKT when car's .MKT sits next to it (4.3: a market career's pair; a .CAR alone loads with
+    CPU MARKET DATA MISSING - world_transfer_* / world_foreign_buy on REL43g18, 28/11)"""
+    mk = car[:-4] + '.MKT'
+    return dict({f'{name}.CAR': car}, **({f'{name}.MKT': mk} if os.path.exists(mk) else {}))
+
+
 def foreign_buy(exe, mode, market='STRANIERO'):
     """A market purchase on a RELEASE exe (market STRANIERO = the foreign one, NAZIONALE; mode '2627': the World 2026-27 career at INTER; '9697': a real 1996-97
     JUVENTUS career): TRASFERIMENTI > ACQUISTA GIOCATORE > VISUAL. MERCATO STRANIERO > ELENCA, the first listed player,
@@ -28874,7 +28881,7 @@ def foreign_buy(exe, mode, market='STRANIERO'):
             return None
 
     car_in = os.environ.get('FOREIGNBUY_CAR')            # (a saved career instead of a new one: mode 'load')
-    with Session('foreign_buy_' + mode, exe, {'W84A.CAR': car_in} if car_in else {}, 'dump:2', 600) as s:
+    with Session('foreign_buy_' + mode, exe, car_pair('W84A', car_in) if car_in else {}, 'dump:2', 600) as s:
         s.wait()
         if car_in:
             s.send(LOAD1 + ' dump:3')
@@ -28925,7 +28932,7 @@ def foreign_buy(exe, mode, market='STRANIERO'):
         car = os.path.join(s.run, 'SWOS', 'FBUY.CAR')
         check(os.path.exists(car), f'{mode}: no save', errs)
     if os.path.exists(car):
-        with Session('foreign_buy_reload_' + mode, exe, {'FBUY.CAR': car}, 'dump:2', 600) as s:
+        with Session('foreign_buy_reload_' + mode, exe, car_pair('FBUY', car), 'dump:2', 600) as s:
             s.wait()
             s.send(LOAD1 + ' dump:3')
             n2 = squad_n(s)

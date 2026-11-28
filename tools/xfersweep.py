@@ -67,7 +67,7 @@ with T.Session('sweep2', exe, {}, 'dump:2', 600) as s:
 print('LISTED_AFTER', struct.unpack('<H', open(saved,'rb').read()[:0] or b'\0\0')[0] if False else '', end=''); print('DEAL', action, 'sold', sold, 'players', n0, '->', n1, 'bank', b0, '->', b1, 'gone', sold not in names1,
       'new', sorted(set(names1) - set(names0)), 'removed', sorted(set(names0) - set(names1)), 'names0', names0, 'order_ok', len(set(o1)) == n1, flush=True)
 if os.path.exists(saved):
-    with T.Session('sweep2_reload', exe, {'W84A.CAR': saved}, 'dump:2', 300) as s:
+    with T.Session('sweep2_reload', exe, T.car_pair('W84A', saved), 'dump:2', 300) as s:   # (+ SWP.MKT: 4.3)
         s.wait(); s.send(T.LOAD1 + ' dump:3')
         n2, o2, names2 = squad(s); b2 = bank(s)
     print('RELOAD players', n2, 'same_names', names2 == names1, 'bank', b2, 'order_ok', len(set(o2)) == n2, flush=True)

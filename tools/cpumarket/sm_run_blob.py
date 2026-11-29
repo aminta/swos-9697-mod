@@ -129,7 +129,8 @@ ROOTS = ['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err
 HOST_ONLY = ('mkt_sw_rec', 'mkt_sw_n', 'mkt_sw_ct', 'mkt_sweep_one')   # (mkth3.c without MKT_SITES: the host cache + switch)
 
 
-MKT_SWEEP_EXT = {'MKT_SELP': 0xF900, 'MKT_NSEL': 0xF904, 'MKT_CURN': 0xF906, 'MKT_CURT': 0xF910,   # (to 0xFBBC)
+MKT_SWEEP_EXT = {'MKT_SELP': 0xF900, 'MKT_NSEL': 0xF904, 'MKT_CURN': 0xF906, 'MKT_CURT': 0xF910,
+                 'MKT_WTMD': 0x40000, 'MKT_CFB': 0xF508,   # (A2: the W1 records past the image - 128 x 684 B -, their count)   # (to 0xFBBC)
                  'MKT_SEL': 0xFBC0, 'MKT_JOB_PREV': 0xF340, 'MKT_5DB56': 0xF360,   # (h1 / H3-job's game symbols)
                  'MKT_GETPLAYER': 0xF380, 'MKT_SOLD_PREV': 0xF390, 'MKT_SALE_PREV': 0xF3A0, 'MKT_RM_PREV': 0xF3B0,
                  'MKT_REGS': 0xF3C0,            # (the BUY / SALE hooks': stand-ins + the pseudo registers, 60 B)

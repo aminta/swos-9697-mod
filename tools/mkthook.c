@@ -125,7 +125,7 @@ __attribute__((section(".data"))) uint32_t mkt_job_team = 0;
 __attribute__((section(".data"))) int (*mkt_from)(MktCtx *x) = 0;
 __attribute__((section(".data"))) void (*mkt_waitp)(uint32_t k) = 0;  /* (mktload.c's mkt_wait, mktload.py) */
 #ifdef MKT_H4
-__attribute__((section(".data"))) uint32_t mkt_tk[8] = { 0 };
+__attribute__((section(".data"))) uint32_t mkt_tk[11] = { 0 };
 /* (MC 16/11, test builds only) DPMI 0500h's largest free block just before and just after mkt_start's 0501h: the
    harness reads them at memsize 8 / 16 (the smallest machines the market runs on) */
 __attribute__((section(".data"))) uint32_t mkt_dfree[2] = { 0 };
@@ -193,6 +193,165 @@ int32_t mkt_pass(const char *name, uint8_t *win, MktCut *c, uint32_t nc, uint32_
     swe_fclose(h);
     *fnv = f;
     return n < 0 ? -1 : (int32_t)pos;
+}
+
+/* R + the dup draw (the Gueye fix, MC + Regia 29/11, scope v2; MC: MKTHOOK). A World 2026-27 career saved on the
+   previous release's data (4.2: no MKT0 item - on 0 - and MKT0.ageing bit 7 clear) has its CPU squads' change list
+   (careerForeignMarketPlayers: dw team, db place, db ext, the 38-B player; NFM2 entries, 352 at most) on the previous
+   data's clubs and slots. Called once per load before the load tail rebuilds the cup clubs (careerworld w_load_tail ->
+   w_chg) and before any LoadTeamFile (cseg_243BD) - mktload.c mkt_prevslot, engine.after_load - on the list in memory:
+   1. R: each entry of a club DATA\PREVSLOT.W5 lists (cpumarket/prevslot.py: 16-B header 'PSLT', fmt 1, world 5, u16
+      n, FNV-1a of the body, the previous data's FNV; n x { u16 old team word, u16 new (FFFF: gone), u8 slot[16] (FF:
+      gone or not unique) } sorted) moves to its club's new team word and its replaced player's new slot; its club or
+      its replaced player gone: place FF, which every applier skips (xleft's gx_0..2, w_chg) - the counters untouched.
+   2. the dup draw (MC 29/11 (b)): a remapped entry whose player (nat + 22-B name) is already in its club's record of
+      this data (DATA\TMW5.fff's: a 4.2 replacement who is now a real squad player, Tajon Buchanan at Villarreal)
+      would list him twice and keep the bought player's slot from the data: its player becomes a DATA\POOL05.DAT player
+      (the pool the game's buy draws from), drawn from the pool index (team word * 31 + place) * 2654435761 mod the
+      pool's size onwards - no game RNG -, the first one not in that record, not in careerTeam, of the leaving
+      player's position class (keeper / defender / midfielder / forward: +26 bits 5-7, 0 / 1-3 / 4-6 / 7) when one is
+      left, else of any class. The same load = the same draw.
+   Then MKT0.ageing bit 7 marks the list as on this data: the next save keeps it, so it runs once. No / a bad
+   PREVSLOT.W5: nothing changed, the bit stays clear (a later load with the file remaps). mkt_ps_log: remapped,
+   dropped, not listed (the club's slots unchanged), over the cap (entries past 352, never read), drawn, rc (0 ok /
+   nothing to do, 1 no DPMI memory, 2 no or bad PREVSLOT.W5, 3 a team file or the pool unreadable: that entry kept as
+   remapped, 4 skipped: not a World 2026-27 career, 5 skipped: a career on this data already) - the harness reads it. */
+__attribute__((section(".data"))) uint16_t mkt_ps_log[6] = { 0 };
+__attribute__((section(".data"))) char mkt_ps_name[12] = "PREVSLOT.W5";
+__attribute__((section(".data"))) char mkt_pool_name[12] = "POOL05.DAT";
+__attribute__((section(".data"))) char mkt_tmw_name[12] = "TMW5.000";
+#define MKT_PS_HEAD 16u
+#define MKT_PS_ENT  20u
+#define MKT_PS_MAX  0xF000u
+#define MKT_POOL_MAX (900u * 58u)
+#define MKT_CL_MAX  352u
+#define MKT_U16(q)  ((uint32_t)(q)[0] | (uint32_t)(q)[1] << 8)
+
+static uint32_t mkt_pcls(const uint8_t *pl)     /* the position class of a 38-B player */
+{
+    uint32_t v = pl[26] >> 5;
+    return v ? v < 4 ? 1u : v < 7 ? 2u : 3u : 0u;
+}
+
+static int mkt_pin(const uint8_t *pl, const uint8_t *rec)  /* pl (nat + 22-B name) among rec's 16 players */
+{
+    uint32_t s, i;
+    for (s = 0; s < 16; s++, rec += MKT_PL) {
+        if (!rec[3] || rec[0] != pl[0])
+            continue;
+        for (i = 3; i < 25 && rec[i] == pl[i]; i++)
+            ;
+        if (i == 25)
+            return 1;
+    }
+    return 0;
+}
+
+static void mkt_draw(uint8_t *e, const uint8_t *rec, const uint8_t *ct, const uint8_t *pool, uint32_t np)
+{
+    uint32_t i, k, c = mkt_pcls(rec + MKT_PL * e[2]), pass;
+    const uint8_t *q;
+    k = (MKT_U16(e) * 31u + e[2]) * 2654435761u % np;
+    for (pass = 0; pass < 2; pass++)
+        for (i = 0; i < np; i++) {
+            q = pool + 58u * ((k + i) % np) + 20;
+            if (q[3] && (pass || mkt_pcls(q) == c) && !mkt_pin(q, rec) && !mkt_pin(q, ct + 76)) {
+                for (c = 0; c < MKT_PL; c++)
+                    e[4 + c] = q[c];
+                mkt_ps_log[4]++;
+                return;
+            }
+        }
+}
+
+void mkt_prevslot_in(uint32_t world, uint32_t n, uint8_t *e, const uint8_t *ct)
+{
+    uint32_t sz = MKT_PS_MAX + MKT_POOL_MAX + 608u + MKT_WIN, bx = sz >> 16, cx = sz & 0xFFFF, si = 0, di = 0, k, lo, hi,
+             m, w, f, i, np = 0;
+    uint8_t *b, *t, *u, *pool, *rec, *x, *win;
+    char name[18];
+    MktCut c;
+    for (i = 0; i < 6; i++)
+        mkt_ps_log[i] = 0;
+    if (world != 5) {                   /* (MC 29/11: World 2026-27 careers only - another world's .CAR has no MKT0 either,
+                                           on 0 / bit 7 clear as a 4.2 one: the world byte decides, rc 4, nothing touched) */
+        mkt_ps_log[5] = 4;
+        return;
+    }
+    if (mkt_item.on != MKT_ON_NONE || mkt_item.ageing & MKT_AG_DV) {
+        mkt_ps_log[5] = 5;              /* (a career on this data: a 4.3 start / restart, or remapped once already) */
+        return;
+    }
+    if (n > MKT_CL_MAX)
+        mkt_ps_log[3] = (uint16_t)(n - MKT_CL_MAX), n = MKT_CL_MAX;
+    if (!n) {
+        mkt_item.ageing |= MKT_AG_DV;
+        return;
+    }
+    if (mkt_dpmi(0x0501, &bx, &cx, &si, &di)) {
+        mkt_ps_log[5] = 1;
+        return;
+    }
+    b = (uint8_t *)(bx << 16 | (cx & 0xFFFF));
+    pool = b + MKT_PS_MAX, rec = pool + MKT_POOL_MAX, win = rec + 608;
+    c.off = 0, c.n = MKT_PS_MAX, c.dst = b;
+    mkt_name(name, (const uint8_t *)mkt_ps_name);
+    sz = (uint32_t)mkt_pass(name, win, &c, 1, MKT_PS_HEAD, 0xFFFFFFFFu, &f);
+    k = MKT_U16(b + 6);
+    t = b + MKT_PS_HEAD;
+    if (sz > MKT_PS_MAX || sz != MKT_PS_HEAD + MKT_PS_ENT * k || b[0] != 'P' || b[1] != 'S' || b[2] != 'L'
+        || b[3] != 'T' || b[4] != 1 || b[5] != 5 || f != (MKT_U16(b + 8) | MKT_U16(b + 10) << 16))
+        mkt_ps_log[5] = 2;
+    else {
+        for (x = e; n--; x += 42) {
+            if (x[2] >= 16)
+                continue;               /* (already skipped by every applier: xleft) */
+            w = MKT_U16(x);
+            for (lo = 0, hi = k; lo < hi;) {
+                m = (lo + hi) >> 1;
+                if (MKT_U16(t + MKT_PS_ENT * m) < w)
+                    lo = m + 1;
+                else
+                    hi = m;
+            }
+            u = t + MKT_PS_ENT * lo;
+            if (lo == k || MKT_U16(u) != w) {
+                mkt_ps_log[2]++;
+                continue;
+            }
+            if (MKT_U16(u + 2) == 0xFFFF || u[4 + x[2]] == 0xFF) {
+                x[2] = 0xFF, mkt_ps_log[1]++;
+                continue;
+            }
+            x[0] = u[2], x[1] = u[3], x[2] = u[4 + x[2]], mkt_ps_log[0]++;
+            if (x[0] < 101 || x[0] > 218)
+                continue;
+            mkt_tmw_name[5] = (char)('0' + x[0] / 100), mkt_tmw_name[6] = (char)('0' + x[0] / 10 % 10);
+            mkt_tmw_name[7] = (char)('0' + x[0] % 10);
+            c.off = 2u + MKT_TEAM * x[1] + 76u, c.n = 608u, c.dst = rec;   /* (the club's 16 players in this data) */
+            mkt_name(name, (const uint8_t *)mkt_tmw_name);
+            if (mkt_pass(name, win, &c, 1, 0, c.off + 608u, &f) < (int32_t)(c.off + 608u)) {
+                mkt_ps_log[5] = 3;
+                continue;
+            }
+            if (!mkt_pin(x + 4, rec))
+                continue;
+            if (!np) {                  /* (the pool, once: only a load with a dup case reads it) */
+                c.off = 0, c.n = MKT_POOL_MAX, c.dst = pool;
+                mkt_name(name, (const uint8_t *)mkt_pool_name);
+                sz = (uint32_t)mkt_pass(name, win, &c, 1, 0, 0xFFFFFFFFu, &f);
+                np = sz <= MKT_POOL_MAX && !(sz % 58u) ? sz / 58u : 0;
+                if (!np) {
+                    mkt_ps_log[5] = 3;
+                    continue;
+                }
+            }
+            mkt_draw(x, rec, ct, pool, np);
+        }
+        mkt_item.ageing |= MKT_AG_DV;
+    }
+    bx = cx = 0;
+    mkt_dpmi(0x0502, &bx, &cx, &si, &di);
 }
 
 int mkt_file_ok(const uint8_t *e, uint8_t *win, MktCut *c, uint32_t nc)    /* whole, size + FNV as e */

@@ -241,6 +241,10 @@ def _have_w5():
     return _have() and os.path.isdir(WORLD) and os.path.isdir(W5DATA)
 
 
+DV = 0x80                                    # (MKT0.ageing bit 7 MKT_AG_DV: the change list on this data, 4.3 Gueye R - set by
+#                                              every World 2026-27 start / restart, so a 4.3 career never remaps)
+
+
 def _hash(h, x):
     abi = h.u32(x)
     out = h.put_str(bytes(8))
@@ -989,7 +993,7 @@ def test_mktbin_save_half():
     assert item() == (0, 0, 0, 0) and not h.u32(S['mkt_ctx']), ('world 4', item())
     h.call(S['mkt_new_in'], 5, ct)
     x = h.u32(S['mkt_ctx'])
-    assert x and item() == (0x5EED1234, 1, 1, 0), (B.MKT_ERR.get(h.u32(S['mkt_err'])), item())
+    assert x and item() == (0x5EED1234, 1, 1, DV), (B.MKT_ERR.get(h.u32(S['mkt_err'])), item())
     mem = _hash(h, x)
     save = lambda name: h.call(S['mkt_save_car'], h.put_str(name))
     car = bytes((i * 131 + 7) & 0xFF for i in range(71234))
@@ -1395,7 +1399,7 @@ def test_mktbin_load_half():
     h.uc.mem_write(S['mkt_rowseen'], b'\x01')
     a0, w0 = h.dpmi_allocs, waits()
     h.call(S['mkt_new_in'], 5, pct)
-    assert (not h.u32(S['mkt_ctx']) and item() == (0, 0, 0, 0) and h.dpmi_allocs == a0 and waits() == w0
+    assert (not h.u32(S['mkt_ctx']) and item() == (0, 0, 0, DV) and h.dpmi_allocs == a0 and waits() == w0
             and h.rd(S['mkt_rowseen'], 1) == b'\0'), ('DISATTIVATO', item())
     h.dos_files['SAVE9.CAR'] = car
     assert h.call(S['mkt_save_car'], h.put_str(b'SAVE9.CAR')) == 1 and 'SAVE9.MKT' not in h.dos_files, 'OFF: no .MKT'
@@ -1406,7 +1410,7 @@ def test_mktbin_load_half():
         assert r == want and not x and nb == 0 and h.dpmi_allocs == a0 and waits() == w0, (args, r)
     set_item(0x5EED1234, 1, 2)                                # the restart at the next season end (season 3)
     assert h.call(S['mkt_restart_in'], 4, pct, 3) == 1 and h.call(S['mkt_restart_in'], 5, pct, 0) == 1
-    assert h.call(S['mkt_restart_in'], 5, pct, 3) == 0 and item() == good + (0,)
+    assert h.call(S['mkt_restart_in'], 5, pct, 3) == 0 and item() == good + (0,)    # (a restart keeps the item's ageing byte)
     x = h.u32(S['mkt_ctx'])
     m3 = _hash(h, x)
     assert h.u32(x + 4 + SEASON_AT) == 3 and h.call(S['mkt_restart_in'], 5, pct, 4) == 1
@@ -1424,7 +1428,7 @@ def test_mktbin_load_half():
     h.dpmi_fail = True
     b0 = boxes()
     h.call(S['mkt_new_in'], 5, pct)
-    assert not h.u32(S['mkt_ctx']) and item() == good[:2] + (2, 0) and boxes() == b0, ('low memory new', item())
+    assert not h.u32(S['mkt_ctx']) and item() == good[:2] + (2, DV) and boxes() == b0, ('low memory new', item())
     r, x, nb = load(b'SAVE3.CAR')
     assert r == E['MKT_E_ALLOC'] and not x and nb == 0 and item() == good[:2] + (2, 0), ('low memory load', r, nb, item())
     r = h.call(S['mkt_restart_in'], 5, pct, 4)

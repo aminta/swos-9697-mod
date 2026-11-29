@@ -77,7 +77,14 @@
          with the market on (mkth3 mkt_ttn_s at the two `sub`, mkt_negot 1; market OFF / GAMEPLAY ORIGINALE = the
          original); no save change. README + notes section. Host twin test_mktmoves_negot; DOSBox mkt_negot
      [ ] 1996-97 ages from benefactor_r's table (OpenSWOS Career+ fork; measure only, internal/ages9697): credit in
-         README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it -->
+         README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it
+     [x] Gueye fix (Tally BARI.CAR 29/11; MC + Regia scope v2, MC final 29/11): w_chg applies the CPU squads' change list
+         to every rebuilt W1 (cup TMD) record (= cseg_243BD, no duplicate guard: MC 29/11); A2 = the W1 records in the
+         market's sweeps (MC 29/11 P1 + J1: fresh at every load +6 ticks at CYCLES 26800, the job end's old club, all at a restart; never in the full non-fresh sweep: +250); R = a 4.2 .CAR's
+         list remapped once at load through DATA\PREVSLOT.W5 (new file, 40,096 B, in the patcher; World 2026-27 only,
+         marker MKT0.ageing bit 7), plus (b) the dup draw from POOL05 (seeded by team word + place). Texts: "Players you
+         bought no longer reappear..." + "Careers from 4.2" (EN + IT, MC's text 29/11). Harness world_tmd_changelist,
+         world_tmd_buy43 (+ red twins); host test_mktprevslot, test_mktw1 -->
 ## English
 
 **SWOS 96/97 Mod 4.3 (draft)**
@@ -152,6 +159,11 @@ with BY SKILLS a goalkeeper who has skills of his own plays by them instead of b
 
 #### Preseason friendly and play-off names after loading a career
 a career saved with another version, or in another language of the game, could show a wrong name on the fixture list for a preseason friendly or a one-match play-off after you loaded it (a few letters of another name, such as "AMPEONES" or "GIORN. 1"). After loading, the game now writes these names again in the language you are playing.
+
+#### Players you bought no longer reappear at their old cup club (World 2026-27; reported on the bug form)
+players you bought no longer reappear at their old cup club after loading a career: a player bought from a club that plays a continental cup (for example Villarreal) came back to that club's list after loading, and you could buy him a second time, while the player who had taken his place was lost. Now the club keeps the player who replaced him, after every load, also in careers saved with an earlier version.
+
+Careers from 4.2: at the first load in 4.3, the changes your transfers made to CPU clubs' squads are carried over to the 4.3 squads, so no club lists the same player twice. If the player a replacement stood in for has left that club in 4.3, the club keeps its 4.3 player. The CPU transfer market stays off in these careers, as before.
 
 #### Friendly goals no longer count as league goals (reported by Jacopo, Gianmarco and Pietro)
 the goals of the preseason friendlies were added to the league's top scorers, so the opponents' players could show up in your league's scorer list. Friendlies now count in no scorer list, as in the original game.
@@ -324,6 +336,11 @@ scegliendo CON ABILITA un portiere che ha abilità sue gioca in base a quelle in
 
 #### Nomi di amichevoli e spareggi dopo il caricamento di una carriera
 una carriera salvata con un'altra versione, o in un'altra lingua del gioco, poteva mostrare sul calendario un nome sbagliato per un'amichevole estiva o uno spareggio in partita unica dopo il caricamento (qualche lettera di un altro nome, come "AMPEONES" o "GIORN. 1"). Dopo il caricamento il gioco riscrive ora questi nomi nella lingua in cui giochi.
+
+#### I giocatori che hai comprato non ricompaiono più nel loro vecchio club di coppa (Mondo 2026-27; segnalato dal modulo di segnalazione)
+i giocatori che hai comprato non ricompaiono più nel loro vecchio club di coppa dopo aver caricato una carriera: un giocatore comprato da un club che gioca una coppa continentale (per esempio il Villarreal) tornava nella rosa di quel club dopo il caricamento, e potevi comprarlo una seconda volta, mentre il giocatore che aveva preso il suo posto andava perso. Ora il club tiene il giocatore che lo ha sostituito, a ogni caricamento, anche nelle carriere salvate con una versione precedente.
+
+Carriere della 4.2: al primo caricamento nella 4.3, le modifiche che i tuoi trasferimenti hanno fatto alle rose dei club CPU vengono riportate sulle rose della 4.3, così nessun club ha due volte lo stesso giocatore. Se il giocatore che un rimpiazzo sostituiva ha lasciato quel club nella 4.3, il club tiene il suo giocatore della 4.3. In queste carriere il mercato CPU resta spento, come prima.
 
 #### I gol delle amichevoli non contano più come gol di campionato (segnalato da Jacopo, Gianmarco e Pietro)
 i gol delle amichevoli estive finivano nella classifica marcatori del campionato, così i giocatori delle avversarie potevano comparire tra i marcatori del tuo campionato. Ora le amichevoli non contano in nessuna classifica marcatori, come nel gioco originale.

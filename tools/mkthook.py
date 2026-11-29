@@ -213,7 +213,10 @@ def prepare():
         engine.after_process('mkt_loaded')
         engine.after_process('mkt_xl_load')     # (item 3 7d: the transfer list from the .CAR's 5 at every load + NAME.MKT's
                                                 #  HOSTX tag XLIST, read by mkt_loaded just before - after_load runs first)
-        engine.after_load('mkt_age_load')       # (COLONNA GIOCATORI: MKT0's ageing bit 1 <-> the row; a new career
+        engine.after_load('mkt_prevslot')       # (R, the Gueye fix 29/11: a 4.2 .CAR's change list onto this data - before
+        #                                          the load tail's w_chg and any LoadTeamFile; mktload.c. It then calls
+        #                                          mkt_age_load: ONE callback, the trailer's world cave has 8 B left)
+        #                                          (mkt_age_load: COLONNA GIOCATORI: MKT0's ageing bit 1 <-> the row; a new career
         engine.after_new('mkt_age_new')         #  keeps the session's value - after mkt_new, which zeroes the item)
         engine.before_save('mkt_xl_save')       # (its first 5 back into the .CAR, the rest into HOSTX, at every save;
                                                 #  before the .CAR's write and mkt_saved's NAME.MKT)
@@ -251,7 +254,7 @@ def patch(p):
                                       'mkt_h2', 'mkt_job', 'mkt_job_team', 'mkt_item', 'mkt_profile', 'mkt_seed_force',
                                       'mkt_save_rc', 'mkt_save_tail', 'mkt_save_car', 'mkt_rowseen', 'mkt_ageing',
                                       'mkt_dpmi', 'mkt_pass', 'mkt_car', 'mkt_car_name', 'mkt_from', 'mkt_wbuf',
-                                      'mkt_waitp', 'mkt_name']
+                                      'mkt_waitp', 'mkt_name', 'mkt_prevslot_in', 'mkt_ps_log']
                                      + (['mkt_tk', 'mkt_dfree'] if TEST else []))
     assert not bss, 'mkthook.c: no .bss (its state is in .data or in the DPMI block)'
     assert TEST or not {'mkt_tk', 'mkt_dfree'} & set(syms), 'mkthook: the tick / DPMI probes in a release build (MKT_TEST only, MC 14/11)'
@@ -277,7 +280,7 @@ def patch(p):
 
 H3_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkth3.c')
 H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mkt_names', 'mkt_h3_team', 'mkt_h3_file',
-            'mkt_h3_load', 'mkt_h3_sweep', 'mkt_h1', 'mkt_h3job', 'mkt_job_begin', 'mkt_job_end',
+            'mkt_h3_load', 'mkt_h3_sweep', 'mkt_h3_sweep_w1', 'mkt_h1', 'mkt_h3job', 'mkt_job_begin', 'mkt_job_end',
             'mkt_sold', 'mkt_sale_s', 'mkt_rm_s', 'mkt_pick_s', 'mkt_buy', 'mkt_buy_end', 'mkt_sale', 'mkt_sale_pick',
             'mkt_deal_s', 'mkt_deal_b', 'mkt_xtb_s', 'mkt_xlr_s', 'mkt_xwr_s', 'mkt_age', 'mkt_age_nf',
             'mkt_age_f1', 'mkt_age_px', 'mkt_age_on', 'mkt_opt_row', 'mkt_opt_tog', 'mkt_opt_s', 'mkt_age_load',
@@ -310,6 +313,8 @@ def h3_patch(p, ext, flags, at):
     js = job_sites(p)                           # (h1 + H3-job, MC 16/11: the job change's two sites)
     ext.update(MKT_SEL=(2, js['sel']), MKT_JOB_PREV=p.call_target(1, js['job']), MKT_5DB56=p.call_target(1, js['tail']),
                **{k: LABELS[k][:2] for k in ('mkt_job', 'mkt_job_team', 'mkt_item')})
+    if TEST:                                    # (MKT_H4: the job end's ticks in mkt_tk[8..10], MC 29/11 J1)
+        ext['mkt_tk'] = LABELS['mkt_tk'][:2]
     tr = trade_sites(p)                         # (the BUY / SALE hooks: the human's own transfers into SmWorld)
     assert tr['rm_call'], 'mkth3 trade: cseg_52EA6\'s first instruction is not xleft\'s call (a market build has xleft)'
     ext.update(MKT_REGS=(2, tr['D0']), MKT_GETPLAYER=(1, tr['getplayer']), MKT_SOLD_PREV=p.call_target(1, tr['sold']),
@@ -540,9 +545,12 @@ def sweep_sites(p):
     curt = struct.unpack('<I', m.group(1))[0]
     src = open(H3_SRC.replace('mkth3.c', 'mkthook.h')).read()
     mx = int(re.search(r'#define MKT_SW_MAX\s+(\d+)u', src).group(1))
-    assert mx == careerworld.SEL_CAP + 1, ('mkth3 sweep: MKT_SW_MAX != SEL_CAP + 1', mx, careerworld.SEL_CAP)
+    w1 = int(re.search(r'#define MKT_W1_MAX\s+(\d+)u', src).group(1))
+    assert mx == careerworld.SEL_CAP + 1 + w1 and w1 == 128, ('mkth3 sweep: MKT_SW_MAX != SEL_CAP + 1 + 128 W1', mx, careerworld.SEL_CAP)
+    assert 'wtmd' in careerworld.LABELS, 'mkth3 sweep: no W1 records (careerworld.patch_tails: a market build has a big world)'
     return {'MKT_SELP': (2, hs['selptr']), 'MKT_NSEL': trailer.INFO['NUMSEL'], 'MKT_CURN': (2, hs['ctn']),
-            'MKT_CURT': (2, curt)}
+            'MKT_CURT': (2, curt), 'MKT_WTMD': careerworld.LABELS['wtmd'],      # (A2, the Gueye fix 29/11: the W1 records
+            'MKT_CFB': (2, careerworld.LABELS['sites']['cfb'])}                 #  and careerFileBuffer's word = their count)
 
 
 def trade_sites(p):
@@ -977,7 +985,7 @@ WAIT = {'it': ('ATTENDERE: SALVATAGGIO', 'ATTENDERE: CARICAMENTO', 'ATTENDERE: P
 WAIT_W = 304
 LOAD_ROOTS = ['mkt_from_mkt', 'mkt_load_car', 'mkt_restart_in', 'mkt_loaded', 'mkt_restart', 'mkt_load_name',
               'mkt_load_rc', 'mkt_load_fnv', 'mkt_msg', 'mkt_mk', 'mkt_car_hash', 'mkt_car_mem', 'mkt_car_buf',
-              'mkt_load_pre', 'mkt_load_post', 'mkt_wait', 'mkt_wtxt', 'mkt_new_in', 'mkt_new']
+              'mkt_load_pre', 'mkt_load_post', 'mkt_wait', 'mkt_wtxt', 'mkt_new_in', 'mkt_new', 'mkt_prevslot']
 
 
 def load_site(p):
@@ -1045,7 +1053,8 @@ def load_patch(p, ext, flags):
     ext.update({k: LABELS[k][:2] for k in ('mkt_ctx', 'mkt_err', 'mkt_line', 'mkt_item', 'mkt_car', 'mkt_from',
                                            'mkt_dpmi', 'mkt_pass', 'mkt_start', 'mkt_stop', 'mkt_hpid', 'mkt_car_name',
                                            'mkt_name', 'mkt_profile', 'mkt_seed_force', 'mkt_rowseen', 'mkt_ageing',
-                                           'mkt_h3_sweep')})
+                                           'mkt_h3_sweep', 'mkt_h3_sweep_w1', 'mkt_age_load',
+                                           'mkt_prevslot_in', 'mkt_ps_log')})
     if TEST:
         ext['mkt_tk'] = LABELS['mkt_tk'][:2]
     ext.update(MKT_LOADFILE=p.call_target(1, site), MKT_ERRTEXT=ins['ERRTEXT'], MKT_A6R=ins['A6R'],
@@ -1053,6 +1062,9 @@ def load_patch(p, ext, flags):
                MKT_FONTW=(ins['CONTMENU'][0], ins['CONTMENU'][1] + instcheck.FONT_FLAG))
     import xtra
     ext.update(MKT_XTEAM=(1, xtra.LABELS['xteam']))     # (MC 22/11: mkt_loaded drops xtra_wage's cached block)
+    import careerworld
+    ext.update(MKT_NFM2=(2, careerworld.LABELS['nfm2']), MKT_CFMP=(2, careerworld.LABELS['cfmp']))   # (R: mkt_prevslot -
+    #                                                                   careerworld w_chg's change list; h3's moves sites find the same)
     import quietend
     drawtext, smallt, delta, linadr, _ = quietend.draw_sites(p)
     ext.update(MKT_DRAWTEXT=(1, drawtext), MKT_SMALLT=smallt, MKT_DELTA=delta, MKT_LINADR=linadr)
@@ -1073,6 +1085,7 @@ def load_patch(p, ext, flags):
     p.put(*syms['mkt_msg'][:2], msg.encode('latin1') + b'\0')
     p.branch(1, site, 0xE8, *syms['mkt_load_name'][:2])      # LoadCareerFile's `call LoadFile`: the name first
     engine.CALL_AT['mkt_loaded'] = syms['mkt_loaded'][:2]
+    engine.CALL_AT['mkt_prevslot'] = syms['mkt_prevslot'][:2]
     engine.CALL_AT['mkt_new'] = syms['mkt_new'][:2]          # (engine.after_new; the new career's start lives here)
     LABELS.update(syms)
     print(f'exe: CPU market load half (mktload.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTLOAD_END - end} B '

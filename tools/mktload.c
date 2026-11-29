@@ -23,6 +23,7 @@
    1 not a market career / not a *.CAR; 2 on 2, still off; 3 on 0, off). mkt_load_fnv: the .CAR's FNV-1a. */
 #include "mkthook.h"
 
+
 #define MKT_W32(o) (w[o] | w[(o) + 1] << 8 | w[(o) + 2] << 16 | (uint32_t)w[(o) + 3] << 24)   /* (w: PIDMAP's head) */
 
 __attribute__((section(".data"))) int mkt_load_rc = 1;
@@ -247,13 +248,15 @@ void mkt_new_in(uint32_t world, const uint8_t *ct)
     int r;
     for (i = 0; i < sizeof mkt_item; i++)
         ((uint8_t *)&mkt_item)[i] = 0;
+    if (world == 5)                     /* (R: a new career's change list is on this data - never remapped) */
+        mkt_item.ageing = MKT_AG_DV;
     mkt_stop();
     mkt_rowseen = 0;                    /* (the next NEW CAREER flow opens on the default again) */
     if (world != 5 || mkt_profile > 1)  /* (M-c: DISATTIVATO = the item zeroed, on 0: no market, no .MKT) */
         return;
     mkt_item.seed = mkt_seed_force ? mkt_seed_force : *(volatile uint32_t *)0x46C;  /* (DOS/4GW maps the 1st MB) */
     mkt_item.profile = (uint8_t)mkt_profile;
-    mkt_item.ageing = (uint8_t)(mkt_ageing & 1);   /* (the AGEING row; fixed for the career from here) */
+    mkt_item.ageing = (uint8_t)(MKT_AG_DV | (mkt_ageing & 1));   /* (the AGEING row; fixed for the career from here) */
     mkt_item.on = MKT_ON;
     mkt_wait(2);
     MKT_TICK(1);                        /* (MC 14/11: the NEW CAREER start's time, in the load's slots 1..7) */
@@ -304,6 +307,9 @@ int mkt_load_car(const char *car, uint32_t world, const uint8_t *ct)
         if ((r = mkt_h3_sweep(0)) >= 0) /*  decides; the NAME.MKT reader never sets it) */
             r = 0, mkt_item.dirty = 0;
     }
+    if (!r && (r = mkt_h3_sweep_w1(1)) >= 0)  /* (A2, the Gueye fix 29/11: the W1 records were rebuilt from their team */
+        r = 0;                                /*  files by w_load_tail - SmWorld's squads onto them; a dirty load too,
+                                                  the full sweep has no W1 since J1) */
     if (r) {
         mkt_stop();
         mkt_item.on = MKT_ON_WAIT;
@@ -326,7 +332,8 @@ int mkt_restart_in(uint32_t world, const uint8_t *ct, uint32_t season)
     mkt_item.dirty = 1;                 /* (sm_init writes SmWorld: dirty until the sweep after it) */
     if (!(r = mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, season))
         && (r = mkt_hpid(ct)) >= 0      /* (a clean hpid from careerTeam: nothing of the refused / missing .MKT) */
-        && (r = mkt_h3_sweep(0)) >= 0)  /* (not fresh: the caches hold the game's own squads of the waiting seasons) */
+        && (r = mkt_h3_sweep(0)) >= 0   /* (not fresh: the caches hold the game's own squads of the waiting seasons) */
+        && (r = mkt_h3_sweep_w1(0)) >= 0)   /* (+ the W1 records, all: MC 29/11 J1 - the full sweep has no W1) */
         r = 0, mkt_item.on = MKT_ON;
     else if (r < 0 && mkt_ctx)
         mkt_stop(), mkt_err = r;
@@ -343,6 +350,17 @@ void MKT_LOADFILE(void);                /* LoadCareerFile's `call LoadFile`'s pr
 void mkt_new(void)
 {
     mkt_new_in(MKT_WORLD, MKT_CT);
+}
+
+extern volatile uint16_t MKT_NFM2;      /* (careerworld: numForeignMarketPlayers2, careerForeignMarketPlayers) */
+extern uint8_t MKT_CFMP[];
+
+void mkt_age_load(void);                /* (mkth3.c) */
+
+void mkt_prevslot(void)                 /* (engine.after_load: R, before the load tail; then mkth3's mkt_age_load - one */
+{                                       /*  callback: the trailer's world cave has no room for a second) */
+    mkt_prevslot_in(MKT_WORLD, MKT_NFM2, MKT_CFMP, MKT_CT);
+    mkt_age_load();
 }
 
 extern uint8_t MKT_XTEAM[];             /* (xtra.py's xteam: the team word of the block xtra_wage has cached) */

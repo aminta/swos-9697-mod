@@ -29203,6 +29203,374 @@ def world_national_buy():
     return foreign_buy(exe, '2627', 'NAZIONALE')
 
 
+def tmd_browse(s, club, path=('EUROPA', 'SPAGNA', 'LALIGA')):
+    """TRASFERIMENTI > ACQUISTA GIOCATORE > ACQ. ALTRO GIOCAT. STRANIERO > path (the steps on screen) > club -> the
+    club's 16 rows (buyOtherPlayersMenu: BuyOtherPlayersInit -> GetTeamPointer, the TMD path for a cup club) or None."""
+    walk(s, 'TRASFERIMENTI', 3)
+    walk(s, 2, 3)                                  # ACQUISTA GIOCATORE
+    walk(s, 5, 3)                                  # ACQ. ALTRO GIOCAT. STRANIERO
+    for t in list(path) + [club]:
+        if s.screen().find(t, exact=True) is not None:
+            walk(s, t, 3)
+        elif t == club:
+            s.log.append(f'[tmd] {club} not on {s.screen().texts()[:30]}')
+            return None
+    return s.screen()
+
+
+_TMD_TP = {}
+
+
+def tmd_teamptr():
+    """obj2 offset of the club browse's teamPtr (BuyOtherPlayersInit: mov ax,[teamOffering]; mov [D0],ax;
+    call GetTeamPointer; mov eax,[A0]; mov [teamPtr],eax), the same site xbrowse.find uses, from the original exe."""
+    if UI_ORIG not in _TMD_TP:
+        sys.path.insert(0, os.path.join(ROOT, 'tools'))
+        import lepatch
+        import sacups
+        p = lepatch.LEPatch(os.path.join(ROOT, 'orig', UI_ORIG))
+        d1 = p.le.obj_bytes(1)
+        r = sacups.regs(d1)
+        pk = lambda a: re.escape(struct.pack('<I', a))
+        m = [x for x in re.finditer(rb'\x66\xa1(....)\x66\xa3' + pk(r['D7'] - 28) + rb'\xe8....\xa1' + pk(r['A0'])
+                                    + rb'\xa3(....)', d1, re.S) if p.target(1, x.start() + 2)[0] == 2]
+        m = [x for x in m if any(f[0] == 2 and (f[3], f[4]) == (1, x.start()) for f in p.le.fixups())]
+        assert len(m) == 1, ('BuyOtherPlayersInit', len(m))
+        _TMD_TP[UI_ORIG] = p.target(1, m[0].end() - 4)[1]
+    return _TMD_TP[UI_ORIG]
+
+
+def tmd_rows(s):
+    """The 16 player names of the record the club browse shows: the menu's own pointer (xbrowse teamptr, set by
+    BuyOtherPlayersInit from GetTeamPointer; the rows are drawn from it, they are not menu entries)."""
+    tp = tmd_teamptr()
+    a = struct.unpack('<I', bytes(s.result.obj2(tp, 4)))[0]
+    r = bytes(s.result.read(a, 684))
+    return [r[76 + 38 * k + 3:76 + 38 * k + 26].split(b'\0')[0].decode('latin-1') for k in range(16)]
+
+
+def tmd_pick(s, nth):
+    """Put the club browse's cursor on its nth player row on screen (0 = the top one; the rows are the menu's entries in
+    the rows' area, sorted by y - the screen orders them by role, not by the record's slots). True if moved there."""
+    sc = s.screen()
+    rows = sorted((g[1], i) for i, g in enumerate(sc.geom) if g and 16 <= g[1] < 160 and g[2] > 100)
+    if nth >= len(rows):
+        s.log.append(f'[tmd pick] {len(rows)} row entries only: {rows}')
+        return False
+    i = rows[nth][1]
+    for k in (sc.path(i) or []):
+        s.send(k + ' dump:0.5')
+    return s.screen().selected == i
+
+
+def tmd_records(mem, word, name):
+    """[(linear address, place names 0..15)] of every 684-byte record in memory with team word `word` and club `name`
+    (+5): the W1 record and any team-file buffer copy."""
+    out = []
+    for m in re.finditer(re.escape(struct.pack('<H', word)) + b'...' + re.escape(name.encode()) + b'\x00', mem, re.S):
+        a = m.start()
+        out.append((a, [mem[a + 76 + 38 * k + 3:a + 76 + 38 * k + 26].split(b'\0')[0].decode('latin-1') for k in range(16)]))
+    return out
+
+
+def tmd_back(s):
+    for _ in range(10):
+        if 'PROSS. PARTITA' in s.screen().texts():
+            return True
+        sc = s.screen()
+        press(s, sc, 'ABBANDONA', 3) or press(s, sc, 'CONTINUA', 3) or press(s, sc, 'ESCI', 3) or s.send('fire dump:2')
+    return 'PROSS. PARTITA' in s.screen().texts()
+
+
+
+def tmdcl_list(s, exe, car):
+    """(the change list in memory after the load, prevslot.remap over the .CAR's own list + exe's DATA/PREVSLOT.W5 or
+    None without it): [(team word, place, player name)] each (the oracle's + listed: the club in PREVSLOT); careerForeignMarketPlayers / numForeignMarketPlayers2 found
+    as careerworld.patch_tails finds them (AddCareerPoolPlayer), in the original exe"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
+    import lepatch
+    import prevslot
+    import sacups
+    p = lepatch.LEPatch(os.path.join(ROOT, 'orig', UI_ORIG))
+    d1 = bytes(p.le.obj_bytes(1))
+    A0 = sacups.regs(d1)['A0']
+    cl = [x for x in re.finditer(rb'\x66\x83\x05(....)\x01\x66\x83\x05(....)\x01\xc6\x05....\xff\xc3', d1, re.S)]
+    k = d1.rfind(b'\xc7\x05' + struct.pack('<I', A0 + 24), cl[0].start() - 0xc0, cl[0].start())
+    nfm2, cfmp = p.target(1, cl[0].start() + 3)[1], p.target(1, k + 6)[1]
+    n = min(struct.unpack('<H', bytes(s.result.obj2(nfm2, 2)))[0], 352)
+    m = bytes(s.result.obj2(cfmp, 42 * n))
+    ent = lambda b, i: (struct.unpack_from('<H', b, 42 * i)[0], b[42 * i + 2], b[42 * i + 7:42 * i + 30].split(b'\0')[0].decode('latin-1'))
+    got = [ent(m, i) for i in range(n)]
+    ps = os.path.join(exe, 'DATA', 'PREVSLOT.W5')
+    if not os.path.exists(ps):
+        return got, None
+    c = open(car, 'rb').read()
+    at = c.find(m[42 * (n - 1) + 4:42 * n]) - 42 * (n - 1) - 4      # (the .CAR's list: its last entry's player bytes)
+    old = [ent(c[at:at + 42 * n], i) for i in range(n)]
+    t = prevslot.read(open(ps, 'rb').read())
+    out = []
+    for e in old:                                   # (prevslot.remap's rule, entry by entry, dropped = place FF; + listed:
+        r, d = prevslot.remap([e] if e[1] < 16 else [], t)      #  the club in PREVSLOT - only those get the dup draw)
+        out.append((r[0] if r else (e[0], 0xFF, e[2]) if d else e) + (e[0] in t,))
+    return got, out
+
+@probe.red_twin(env={'TMDCL_BUILD': probe.rel('REL43g30')}, why="43-int 96bcaa1: a cup-TMD club's W1 record rebuilt from its "
+                "team file at every load, the CPU squads' change list never applied, a 4.2 save's list never remapped "
+                "(Tally BARI.CAR, Pape Gueye)", expect=r"place 2 = 'GEORGES MIKAUTADZE'")
+@scenario
+def world_tmd_changelist():
+    """4.3 (Tally 29/11, BARI.CAR: Pape Gueye bought from VILLARREAL came back in its buy list after a load, VISUALIZZA MONDO
+    showed his replacement). The World 2026-27 cup clubs (WORLD05.TMD) live in the W1 block of the save: careerworld
+    w_load_tail rebuilt each from its team file and GetTeamPointer finds them in the TMD buffer, skipping cseg_243BD - the
+    change list (careerForeignMarketPlayers) never reached them. Now w_chg applies it to every rebuilt record. On a release
+    dir (TMDCL_BUILD, else foreign_exe). (A) the player's real save (TMDCL_CAR, default internal/user-reports/
+    tally-bari-20261129/BARI.CAR, written by 4.2 = before the fix): loaded, VILLARREAL's place 7 in the W1 record and its
+    browse list = TAJON BUCHANAN (the change list's entry 39), not PAPE GUEYE - the old save heals at its load.
+    (B) the same career buys TMDCL_BUY (default MIKAUTADZE, VILLARREAL's place 9 after the save's entries: the browse
+    row named so) with the bank poked to 500 M (FFP off), saved as TMDB, reloaded: VILLARREAL's list holds his replacement
+    (as listed in-session after the buy), not him; BARI's squad screen lists him once; his W1 place = the replacement."""
+    exe = os.environ.get('TMDCL_BUILD') or foreign_exe()
+    if not exe:
+        return True, 'SKIP: no release SWOS dir (TMDCL_BUILD, or SWOSTEST_BUILD / W8485_BUILD with DATA/POOL05.DAT)'
+    car = os.environ.get('TMDCL_CAR') or os.path.join(MAIN, 'internal', 'user-reports', 'tally-bari-20261129', 'BARI.CAR')
+    if not os.path.exists(car):
+        return True, f'SKIP: {car} missing'
+    want = os.environ.get('TMDCL_BUY', 'AYOZE PEREZ')
+    VW, CLUB, OLD, NEW = 0x0267, 'VILLARREAL', 'PAPE GUEYE', 'TAJON BUCHANAN'
+    errs, info = [], []
+
+    def w1_place(s, k):                            # (VILLARREAL's records in memory; the W1 one: record 0 of the block
+        recs = tmd_records(bytes(s.result.mem), VW, CLUB)   # 8 x 684 below it holds the save's first W1 team word)
+        info.append('records ' + ', '.join(f'{a:#x} place {k} {n[k]!r}' for a, n in recs))
+        return recs
+
+    ff = ffp_sites(exe)[0] if b'FFPS' in open(os.path.join(exe, 'ITALIAN.EXE'), 'rb').read() else None
+    nb_at = ffp_sites(exe)[1]['NEWBAL'][1]
+    bought, repl = None, None
+    with Session('tmdcl_bari', exe, car_pair('BARI', car), 'dump:2', 900) as s:
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        if not tmd_back(s):
+            return False, f'(A) BARI.CAR: no career menu after the load {s.screen().texts()[:8]}'
+        recs = w1_place(s, 7)
+        sc = tmd_browse(s, CLUB)
+        if sc is None:
+            return False, '(A) VILLARREAL not reached in the foreign club browse; ' + '; '.join(info)
+        rows = tmd_rows(s)
+        s.shot('tmdcl_bari_villarreal')
+        info.append(f'(A) VILLARREAL list after loading BARI.CAR: {rows}')
+        # R (scope v2): the 4.2 save's change list remapped onto 4.3's slots at load (mktload.c mkt_prevslot through
+        # DATA/PREVSLOT.W5) = prevslot.remap over the .CAR's own list; then w_chg (= cseg_243BD, no guard) on the W1 record
+        got, orc = tmdcl_list(s, exe, car)
+        if orc is not None:                    # (team word + place = prevslot.remap; a name differs only by the dup draw)
+            bad = [(i, g, w) for i, (g, w) in enumerate(zip(got, orc)) if g[:2] != w[:2]]
+            drawn = [(i, g, w) for i, (g, w) in enumerate(zip(got, orc)) if g[:2] == w[:2] and g[2] != w[2]]
+            check(not bad and len(got) == len(orc), f'(A) change list after the load != prevslot.remap: {bad[:4]}', errs)
+            info.append(f'(A) change list = prevslot.remap ({len(orc)} entries, {sum(1 for w in orc if w[1] == 0xFF)} '
+                        f'dropped), drawn {[(i, w[2], g[2]) for i, g, w in drawn]}')
+            pp = os.path.join(exe, 'DATA', 'POOL05.DAT')
+            pool = open(pp, 'rb').read() if os.path.exists(pp) else b''      # (none: the red twin without (b))
+            pnames = {pool[58 * i + 23:58 * i + 46].split(b'\0')[0].decode('latin-1') for i in range(len(pool) // 58)}
+            def club16(tw):                    # (the club's 16 names in this release's team file: an entry whose
+                b = open(os.path.join(exe, 'DATA', 'TMW5.%03d' % (tw & 0xFF)), 'rb').read()   # player is one = a dup)
+                r = b[2 + 684 * (tw >> 8):2 + 684 * (tw >> 8) + 684]
+                return {r[76 + 38 * j + 3:76 + 38 * j + 26].split(b'\0')[0].decode('latin-1') for j in range(16)}
+            dups = [(i, w[2]) for i, w in enumerate(orc) if w[3] and w[1] < 16 and w[2] in club16(w[0])]   # (remapped
+            #   entries only: an unlisted club's list is the 4.2 game's own, its FROM SQUAD entries untouched by R)
+            for i, g, w in drawn:
+                check(g[2] in pnames and g[2] not in club16(g[0]), f'(A) entry {i}: {g[2]!r} drawn for {w[2]!r} - not a '
+                      f'pool player, or already in the club', errs)
+            check([(i, w[2]) for i, g, w in drawn] == dups and (39, NEW) in dups,
+                  f'(A) the draws {[(i, w[2]) for i, g, w in drawn]} != the dups {dups} (entry 39 {NEW} among them)', errs)
+        for k, nm in ((2, 'MATTEO BRUNORI'), (9, 'SANTI COMESANA'), (13, 'LUIZ JUNIOR')):
+            check(rows[k] == nm, f'(A) VILLARREAL\'s place {k} = {rows[k]!r}, not {nm}', errs)
+        check(rows.count(NEW) == 1, f'(A) {NEW} listed {rows.count(NEW)} times (real at 4.3 place 10: entry 39 drawn from the pool)', errs)
+        check('JARI VANDEPUTTE' not in rows, '(A) JARI VANDEPUTTE listed (his 4.2 place 13 = NATHAN SALIBA, gone in 4.3)', errs)
+        dup = sorted({r for r in rows if r and rows.count(r) > 1})
+        check(not dup, f'(A) VILLARREAL lists {dup} twice', errs)
+        check(OLD not in rows, f'(A) {OLD} still in VILLARREAL\'s buy list (the dup draw, MC 29/11 (b))', errs)
+        info.append(f'(A) place 7 = {rows[7]!r} (entry 39 {NEW} drawn from the pool: {NEW} is real at 4.3 place 10)')
+        rows_a = rows
+        # (B) a new purchase from the cup club: the player on the browse's 10th row (TMDCL_ROW), named by the offer
+        nth = int(os.environ.get('TMDCL_ROW', '9'))
+        pick, k = None, None
+        if ff:
+            s.poke(s.result.lin(ff) + 1, b'\x00')              # (FF_BLOCK 0)
+        bank = struct.unpack('<i', bytes(s.result.obj2(nb_at, 4)))[0]
+        s.poke(s.result.base2 + nb_at, struct.pack('<i', 500000000))
+        if not tmd_pick(s, nth):
+            errs.append(f'(B) cursor never on row {nth}')
+        s.send('fire dump:4')
+        o = s.screen()
+        s.log.append(f'[tmd offer] {o}')
+        if not any('VILLARREAL' in t for t in o.texts()):
+            errs.append(f'(B) no offer to VILLARREAL ({o.texts()[:12]})')
+        else:                                  # (the offer screen draws the name, no text: the bought player = the one
+            for kk in (o.path(9) or []):       #  slot of VILLARREAL's record that changes in-session after the buy)
+                s.send(kk + ' dump:0.5')
+            ans = xtra_bid(s)
+            ok = any("E' LIETO" in x or 'HAPPY TO SELL' in x for x in ans)
+            check(ok, f'(B) row {nth}: the offer was not accepted ({ans[:6]})', errs)
+            tmd_back(s)
+            s.poke(s.result.base2 + nb_at, struct.pack('<i', bank))
+            if ok:
+                sc = tmd_browse(s, CLUB)
+                rows2 = tmd_rows(s) if sc else []
+                ch = [j for j in range(16) if rows2 and rows2[j] != rows[j]]
+                if len(ch) == 1:
+                    k = ch[0]
+                    bought, pick, repl = rows[k], rows[k], [rows2[k]]
+                    info.append(f'(B) bought {pick} (place {k}); VILLARREAL in-session place {k} = {rows2[k]!r}')
+                check(len(ch) == 1 and bought not in rows2, f'(B) in-session list after the buy {rows2} (changed {ch})', errs)
+                tmd_back(s)
+                walk(s, 'ESCI', 3)
+                walk(s, 'SALVA CARRIERA', 2)
+                s.send(name_entry('TMDB') + ' dump:3')
+        tmdb = os.path.join(s.run, 'SWOS', 'TMDB.CAR')
+    with Session('tmdcl_bari2', exe, car_pair('BARI', car), 'dump:2', 900) as s2:   # (load again, no save: the same
+        s2.wait()                                                                  #  remap + draw, MC 29/11)
+        s2.send(LOAD1 + ' dump:3')
+        rows_b = tmd_rows(s2) if tmd_back(s2) and tmd_browse(s2, CLUB) is not None else None
+        check(rows_b == rows_a, f'(A) a second load without saving: {rows_b} != {rows_a}', errs)
+        info.append(f'(A) second load: the same 16 rows' if rows_b == rows_a else '(A) second load differs')
+    if bought and repl:
+        check(os.path.exists(tmdb), '(B) no TMDB.CAR saved', errs)
+    if bought and repl and os.path.exists(tmdb):
+        with Session('tmdcl_reload', exe, car_pair('TMDB', tmdb), 'dump:2', 900) as s:
+            s.wait()
+            s.send(LOAD1 + ' dump:3')
+            if not tmd_back(s):
+                return False, f'(B) TMDB: no career menu after the reload {s.screen().texts()[:8]}; ' + '; '.join(errs + info)
+            recs = w1_place(s, k)
+            sc = tmd_browse(s, CLUB)
+            rows3 = tmd_rows(s) if sc else []
+            s.shot('tmdcl_reload_villarreal')
+            info.append(f'(B) VILLARREAL after the reload {rows3}')
+            check(bought not in rows3, f'(B) {bought} back in VILLARREAL\'s buy list after the reload (buyable twice)', errs)
+            check(rows3 and rows3[k] == repl[0], f'(B) place {k} after the reload {rows3[k] if rows3 else None!r}, not the replacement {repl[0]}', errs)
+            tmd_back(s)
+            walk(s, 'SQUADRA', 3)
+            sq = s.screen().texts()
+            n = sum(1 for t in sq if bought in t)
+            check(n == 1, f'(B) BARI\'s squad lists {bought} {n} times', errs)
+            info.append(f'(B) BARI squad holds {bought} x{n}')
+    return not errs, '; '.join(errs + info)
+
+
+
+@probe.red_twin(env={'TMDCL_BUILD': probe.rel('REL43g30')}, why="43-int 96bcaa1: a cup-TMD club's W1 record rebuilt from its "
+                "team file at every load, the market's sweep never reaches it (A2 missing)", expect=r"the W1 record after the reload")
+@scenario
+def world_tmd_buy43():
+    """4.3 A2 (MC 29/11, the Gueye fix on a career STARTED on 4.3): a new World 2026-27 career (INTER) buys from a cup club
+    (VILLARREAL, in WORLD05.TMD: its W1 record), the player on the browse's TMDCL_ROW row (default 9) with the bank poked to
+    500 M (FFP off); the in-session list after the buy: him gone, one slot changed (his replacement); saved as TMDN,
+    reloaded: VILLARREAL lacks him and holds the same replacement at his place, INTER's squad lists him once. The BIOS
+    ticks of the career's start (FIRE on INTER -> the career menu) and of the reload (FIRE on TMDN) go in the report
+    (run with CYCLES=26800 for emulated time; A2's sweep of up to 128 W1 records: host count ~1.1 ticks)."""
+    exe = os.environ.get('TMDCL_BUILD') or foreign_exe()
+    if not exe:
+        return True, 'SKIP: no release SWOS dir (TMDCL_BUILD, or SWOSTEST_BUILD / W8485_BUILD with DATA/POOL05.DAT)'
+    VW, CLUB = 0x0267, 'VILLARREAL'
+    errs, info = [], []
+    nth = int(os.environ.get('TMDCL_ROW', '9'))
+    ff = ffp_sites(exe)[0] if b'FFPS' in open(os.path.join(exe, 'ITALIAN.EXE'), 'rb').read() else None
+    nb_at = ffp_sites(exe)[1]['NEWBAL'][1]
+    bought, repl, k = None, None, None
+    with Session('tmdn_new', exe, {}, 'dump:2', 900) as s:
+        s.wait()
+        for t in ['CARRIERA', 'SCEGLI SQUADRA', 'CARR. STORICHE', 'MONDO 2026-27', 'EUROPA', 'ITALIA', 'SERIE A', 'INTER']:
+            if press(s, s.screen(), t, 3) is None:
+                return False, f'new career: {t} not reached'
+        t0 = mkt_ticks(s)
+        s.send('fire dump:0')
+        t1 = mkt_ticks(s)
+        s.send('dump:3')
+        info.append(f'start {(t1 - t0) & 0xFFFFFFFF} ticks')
+        if not tmd_back(s):
+            return False, f'no career menu after the start {s.screen().texts()[:8]}'
+        recs = tmd_records(bytes(s.result.mem), VW, CLUB)
+        info.append(f'VILLARREAL records {[hex(a) for a, _ in recs]}')
+        if tmd_browse(s, CLUB) is None:
+            return False, 'VILLARREAL not reached in the foreign club browse; ' + '; '.join(info)
+        rows = tmd_rows(s)
+        info.append(f'VILLARREAL before {rows}')
+        dup = sorted({r for r in rows if r and rows.count(r) > 1})
+        check(not dup, f'VILLARREAL lists {dup} twice at the start', errs)
+        if ff:
+            s.poke(s.result.lin(ff) + 1, b'\x00')              # (FF_BLOCK 0)
+        bank = struct.unpack('<i', bytes(s.result.obj2(nb_at, 4)))[0]
+        s.poke(s.result.base2 + nb_at, struct.pack('<i', 500000000))
+        if not tmd_pick(s, nth):
+            return False, f'cursor never on row {nth}; ' + '; '.join(info)
+        s.send('fire dump:4')
+        o = s.screen()
+        s.log.append(f'[tmd offer] {o}')
+        if not any('VILLARREAL' in t for t in o.texts()):
+            return False, f'no offer to VILLARREAL ({o.texts()[:12]}); ' + '; '.join(info)
+        for kk in (o.path(9) or []):
+            s.send(kk + ' dump:0.5')
+        ans = xtra_bid(s)
+        ok = any("E' LIETO" in x or 'HAPPY TO SELL' in x for x in ans)
+        if not ok:
+            return False, f'row {nth}: the offer was not accepted ({ans[:6]}); ' + '; '.join(info)
+        tmd_back(s)
+        s.poke(s.result.base2 + nb_at, struct.pack('<i', bank))
+        rows2 = tmd_rows(s) if tmd_browse(s, CLUB) is not None else []
+        ch = [j for j in range(16) if rows2 and rows2[j] != rows[j]]
+        if len(ch) != 1:
+            return False, f'in-session list after the buy {rows2} (changed {ch}); ' + '; '.join(info)
+        k = ch[0]
+        bought, repl = rows[k], rows2[k]
+        info.append(f'bought {bought} (place {k}); in-session place {k} = {repl!r}')
+        check(bought not in rows2, f'{bought} still in VILLARREAL in-session {rows2}', errs)
+        tmd_back(s)
+        walk(s, 'ESCI', 3)
+        walk(s, 'SALVA CARRIERA', 2)
+        s.send(name_entry('TMDN') + ' dump:3')
+        tmdn = os.path.join(s.run, 'SWOS', 'TMDN.CAR')
+    if not check(os.path.exists(tmdn), 'no TMDN.CAR saved', errs):
+        return False, '; '.join(errs + info)
+    with Session('tmdn_reload', exe, car_pair('TMDN', tmdn), 'dump:2', 900) as s:
+        s.wait()
+        s.send(LOAD1.rsplit(' fire', 1)[0] + ' dump:2')       # (LOAD1 up to the save's FIRE: that one timed)
+        t0 = mkt_ticks(s)
+        s.send('fire:2 dump:0')
+        t1 = mkt_ticks(s)
+        s.send('dump:3')
+        info.append(f'reload {(t1 - t0) & 0xFFFFFFFF} ticks')
+        if not tmd_back(s):
+            return False, f'TMDN: no career menu after the reload {s.screen().texts()[:8]}; ' + '; '.join(errs + info)
+        # (A2: with the market on, the buy browse gets VILLARREAL from SmWorld - the H3 GetTeamPointer - so its list is
+        #  right even on 43-int; the W1 record itself, read by the paths that bypass it, is what A2 rewrites. It is the
+        #  one copy in memory among other clubs' records - a neighbour of another team file -, unlike a team-file buffer)
+        mem = bytes(s.result.mem)
+        def w1like(a):
+            for d in (-684, 684):
+                q = a + d
+                if 0 <= q and q + 22 < len(mem) and mem[q] != mem[a] and mem[q] >= 101 and mem[q + 5:q + 22].split(b'\0')[0].isupper():
+                    return True
+            return False
+        w1 = [(a, n) for a, n in tmd_records(mem, VW, CLUB) if w1like(a)]
+        info.append(f'W1 record after the reload {[(hex(a), n[k]) for a, n in w1]}')
+        info.append('all VILLARREAL records ' + ', '.join(f'{a:#x} {n[k]!r}' for a, n in tmd_records(mem, VW, CLUB)))
+        check(w1 and all(n[k] == repl for _, n in w1), f'the W1 record after the reload: place {k} = '
+              f'{[n[k] for _, n in w1]}, not {repl!r} (A2: the market sweep never reached W1)', errs)
+        rows3 = tmd_rows(s) if tmd_browse(s, CLUB) is not None else []
+        s.shot('tmdn_reload_villarreal')
+        info.append(f'VILLARREAL after the reload {rows3}')
+        check(bought not in rows3, f'{bought} back in VILLARREAL\'s buy list after the reload (buyable twice)', errs)
+        check(rows3 and rows3[k] == repl, f'place {k} after the reload {rows3[k] if rows3 else None!r}, not {repl!r}', errs)
+        dup = sorted({r for r in rows3 if r and rows3.count(r) > 1})
+        check(not dup, f'VILLARREAL lists {dup} twice after the reload', errs)
+        tmd_back(s)
+        walk(s, 'SQUADRA', 3)
+        n = sum(1 for t in s.screen().texts() if bought in t)
+        check(n == 1, f'INTER\'s squad lists {bought} {n} times', errs)
+        info.append(f'INTER squad holds {bought} x{n}')
+    return not errs, '; '.join(errs + info)
+
 @scenario
 def world_national_buy_9697():
     """world_national_buy in a real 1996-97 career (the control)."""
@@ -46649,6 +47017,10 @@ def mkt_job_gate():
             if not str(car).endswith('.CAR'):
                 return False, '; '.join(errs + [f'next season: {car}'])
             got['job'] = state(s)
+            if 'mkt_tk' in sy:                 # (MKT_H4 build: the job end's ticks, mkt_tk[8..10] - MC 29/11 J1)
+                tk = struct.unpack('<11I', bytes(s.result.read(s.result.lin(sy['mkt_tk']), 44)))
+                info.append(f'job end ticks (CYCLES {os.environ.get("CYCLES")}): full sweep {(tk[9] - tk[8]) & 0xFFFFFFFF}, '
+                            f'the old club\'s W1 rewrite (J1) {(tk[10] - tk[9]) & 0xFFFFFFFF}')
             s.shot('job')
     finally:
         if old is None:

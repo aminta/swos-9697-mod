@@ -1,5 +1,5 @@
 """4.3 the CPU market's DATA files in a release build (backlog-43, MC 13/11 + 15/11: the new-DATA-file rule; rc blocker):
-MARKET.BIN, PIDMAP.W5, NAMES.W5 and SMW5.DAT written into the build's DATA, from the same code the harness uses
+MARKET.BIN, PIDMAP.W5, NAMES.W5, SMW5.DAT (+ PREVSLOT.W5, R: the Gueye fix) written into the build's DATA, from the same code the harness uses
 (swostest.mkt_files): the engine blob (sm_run_blob.market_bin: mkmarketbin over the engine checkout), the pid map
 (pidmap: data/pidreg/W5.tsv when committed - the release checklist's v1 cut at the 4.3 data freeze - else the v1 order
 over the world, an interim the build log names), the generated players' names (mknames) and the market world
@@ -21,12 +21,15 @@ WORLD = 5
 MARKET_FILES = ('MARKET.BIN', 'PIDMAP.W5', 'NAMES.W5', 'SMW5.DAT')   # (the order they are written: SMW5 last, it
 #                                                                       records PIDMAP.W5's and NAMES.W5's size + FNV)
 REGISTRY = os.path.join(ROOT, 'data', 'pidreg', f'W{WORLD}.tsv')
+PREV_DATA = os.path.join(ROOT, 'c', 'REL42', 'SWOS', 'DATA')   # (R: the previous release's DATA - 4.2 = ca5e77f, data
+#                                                                world5tm-h3s7rl3-supc-cap; $PREV_DATA overrides, '' = none)
 INTERIM_LINEAGE = 0x0043C0DE              # (no registry yet: a fixed lineage, so the interim PIDMAP is deterministic -
 #                                          pidmap.update's default for a new registry is random)
 
 
-def write(data_dir, world_dir, registry=REGISTRY):
-    """the four files into data_dir; -> [(name, size, note)]"""
+def write(data_dir, world_dir, registry=REGISTRY, prev_data=None):
+    """the four files (+ PREVSLOT.W5 from prev_data / $PREV_DATA / PREV_DATA; '' = none) into data_dir; -> [(name,
+    size, note)]"""
     import mknames
     import mksmw5
     import pidmap
@@ -54,6 +57,15 @@ def write(data_dir, world_dir, registry=REGISTRY):
     put(f'NAMES.W{WORLD}', nmb, 'generated players\' names (mknames)')
     smw5, _ = mksmw5.build(world_dir, data_dir)
     put('SMW5.DAT', smw5, f'format {mksmw5.FMT}')
+    if prev_data is None:
+        prev_data = os.environ.get('PREV_DATA', PREV_DATA)
+    if prev_data:                       # (R, the Gueye fix 29/11: the previous release's slots -> this data's; mktload.c
+        import prevslot                 #  mkt_prevslot remaps a 4.2 .CAR's change list at load)
+        assert os.path.isdir(prev_data), f'mktdata: PREV_DATA {prev_data} (the previous release\'s DATA) is missing'
+        ps, rep = prevslot.build(prev_data, data_dir)
+        put(f'PREVSLOT.W{WORLD}', ps, f'from {os.path.relpath(prev_data, ROOT)}: {rep["written"]} clubs, {rep["moved"]} '
+                                      f'moved, {rep["gone_clubs"]} gone, {rep["gone_slots"]}/{rep["slots"]} slots gone, {rep["not_unique"]} '
+                                      f'not unique in their club')
     return out
 
 

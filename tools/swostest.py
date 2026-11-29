@@ -50408,8 +50408,9 @@ def cpu_sell_bench():
     xs = cpurefill_cl_sites()
     o2size = le.objs[1].vsize if hasattr(le.objs[1], 'vsize') else 0x80000
     expect = os.environ.get('CSB_EXPECT', 'b1') == 'b1'
-    path = ['CARRIERA', 'SCEGLI SQUADRA', 'CARR. STORICHE', 'MONDO 2026-27', 'EUROPA', 'ITALIA', 'SERIE A', 'INTER']
-    errs, info = [], []
+    mkt_off = os.environ.get('CSB_MKT', 'on') == 'off'   # 4.3 (Mercato 29/11): market ON (the default) the deal lives in SmWorld and the
+    path = ['CARRIERA', 'SCEGLI SQUADRA', 'CARR. STORICHE', 'MONDO 2026-27', 'EUROPA', 'ITALIA', 'SERIE A', 'INTER']   # game adds NO list entry
+    errs, info, placed = [], [], []
     w16 = lambda r, a: struct.unpack('<H', r.obj2(a, 2))[0]
     nm = lambda p: p[3:26].split(b'\0')[0].decode('latin1')
 
@@ -50430,6 +50431,8 @@ def cpu_sell_bench():
 
     with Session('cpu_sell_bench', exe, {}, 'dump:2', 900) as s:
         s.wait()
+        if mkt_off:                                     # (4.3: the CPU market off = the game appends the change list)
+            mkt_rows_poke(s, profile=2)                 # (mkthook.OFF)
         if not pick_career(s, path):
             return False, 'new career: ' + str(s.screen().texts()[:8])
         s.send('fire dump:3')
@@ -50485,12 +50488,33 @@ def cpu_sell_bench():
             moved = [k for k in starters if rec1[76 + 38 * k:76 + 38 * (k + 1)] != rec0[76 + 38 * k:76 + 38 * (k + 1)]
                      and not (got and k == got[0])]
             check(not moved, f'{nm(ours)}: starters\' places changed {moved}', errs)
-            check(n1 == n0 + 1 and struct.unpack('<H', last[:2])[0] == struct.unpack('<H', rec0[:2])[0] and got and
-                  last[2] == got[0], f'{nm(ours)}: change list {n0} -> {n1}, last entry {last[:4].hex()}', errs)
+            placed.append((nm(ours), ours, got[:]))
+            if mkt_off:
+                check(n1 == n0 + 1 and struct.unpack('<H', last[:2])[0] == struct.unpack('<H', rec0[:2])[0] and got and
+                      last[2] == got[0], f'{nm(ours)}: change list {n0} -> {n1}, last entry {last[:4].hex()}', errs)
+            else:
+                check(n1 == n0, f'{nm(ours)}: change list {n0} -> {n1} (market on: no entry, the deal is in SmWorld)', errs)
             if expect:
                 check(got == [want], f'{nm(ours)}: placed at {got}, b1 wants {want}', errs)
                 check(got and got[0] not in starters, f'{nm(ours)}: a starter dropped (place {got})', errs)
             s.shot(f'after_{pl}')
+        if os.environ.get('CSB_RELOAD', '1') == '1' and placed and not errs:
+            # 4.3 (MC 29/11): the reload twin: SALVA CARRIERA + CARICA, MILAN's squad opened again: every MILAN record holds our
+            # players at the places b1 named (market off: the change list's w_chg puts them on the W1 copies; on: SmWorld)
+            if not practice_car_save(s, 'B1R', errs, load=True):
+                return False, '; '.join(errs + info)
+            walk(s, 'TRASFERIMENTI', 3)
+            walk(s, 2, 3)
+            walk(s, 4, 3)
+            walk(s, 'SERIE A', 3)
+            walk(s, 'MILAN', 3)
+            leave(s)
+            o2c, atc = milan(s.result)
+            check(bool(atc), 'reload: MILAN\'s record not found in obj2', errs)
+            for name_, ours_, got_ in placed:
+                at_ = [[k for k in range(16) if o2c[q + 76 + 38 * k + 3:q + 76 + 38 * k + 26] == ours_[3:26]] for q in atc]
+                info.append(f'reload {name_}: records {[hex(q) for q in atc]} places {at_} (want {got_})')
+                check(atc and all(x == got_ for x in at_), f'reload {name_}: places {at_} in MILAN records, want {got_}', errs)
     return not errs, '; '.join(errs + info)
 
 def cpurefill_club(exe, club):

@@ -2489,7 +2489,8 @@ def label_verdict(name, st):
     if (name, EXPECT_NO_FIXTURE_ROWS_NOW) in EXPECT_NO_FIXTURE_ROWS and not st['rows']:
         if not st['menus'] or st.get('empty', 0) != st['menus']:
             return (f"label_check: {name} on {EXPECT_NO_FIXTURE_ROWS_NOW} expects an EMPTY gameListArray at every menu: "
-                    f"{st.get('empty', 0)} empty of {st['menus']} menu(s) read"), ''
+                    f"{st.get('empty', 0)} empty of {st['menus']} menu(s) read"
+                    + (f"; drawn rows not checked: {st['skip']}" if st.get('skip') else '')), ''
         return None, f" [labels: EXPECT_NO_FIXTURE_ROWS {EXPECT_NO_FIXTURE_ROWS_NOW}: gameListArray empty on all {st['menus']} menus]"
     if name in NO_FIXTURE_ROWS:
         if st['rows']:
@@ -2497,7 +2498,8 @@ def label_verdict(name, st):
                     f"{st['menus']} menu(s)"), ''
         return None, ' [labels: n/a - NO_FIXTURE_ROWS scenario (between seasons), 0 rows read]'
     if st['menus'] and not st['rows']:
-        return f"label_check: {st['menus']} career menu(s), no fixture-list row read", ''
+        return (f"label_check: {st['menus']} career menu(s), no fixture-list row read"
+                + (f" (drawn rows not checked: {st['skip']})" if st.get('skip') else '')), ''
     if st['menus']:
         return None, f" [labels: {st['rows']} rows on {st['menus']} menus]"
     return None, ''
@@ -3024,18 +3026,22 @@ def label_check(s, step):
         try:
             slot = r.read(cp, 1)[0]
             if slot > 4 or not ptrs[slot] or not bufs[slot]:
+                LABEL_STATS.setdefault('skip', {}).__setitem__(f'slot {slot}', LABEL_STATS['skip'].get(f'slot {slot}', 0) + 1)   # (MC 29/11: why a drawn row is not checked)
                 continue
             typ = struct.unpack('<H', bytes(r.read(bufs[slot], 2)))[0]
             c = bytes(r.read(ptrs[slot], 0x80))
             if not c[5]:                                # (no names block: the game's generic LEAGUE / CUP text)
                 LABEL_STATS['fallback'].add(f'generic slot {slot}')
+                LABEL_STATS.setdefault('skip', {}).__setitem__(f'generic slot {slot} id {c[0]:02X}', LABEL_STATS['skip'].get(f'generic slot {slot} id {c[0]:02X}', 0) + 1)
                 continue
             no = 5 + c[5] + (div * 8 if typ == 0 else 0)  # (a league: its division's name - dseg_D6CDC; else one)
             if no + 8 > len(c):
+                LABEL_STATS.setdefault('skip', {}).__setitem__('names past 0x80', LABEL_STATS['skip'].get('names past 0x80', 0) + 1)
                 continue
             rel = struct.unpack_from('<I', c, no + 4)[0]
             txt = bytes(r.read(b2 + STR_BASE_AT + rel, 40)).split(b'\0')[0].decode('latin-1').upper() if rel < 0x100000 else '?'
-        except Exception:
+        except Exception as x_:
+            LABEL_STATS.setdefault('skip', {}).__setitem__(f'read error {type(x_).__name__}', LABEL_STATS['skip'].get(f'read error {type(x_).__name__}', 0) + 1)
             continue
         cid = c[0]
         LABEL_STATS['rows'] += 1
@@ -50103,7 +50109,7 @@ def main(argv):
                 del LABEL_ERRS[:]
                 del CAL_ERRS[:]
                 CAL_STATS.update(checks=0, c4=0, c2l=0, c2b=0, c2b_last=None)
-                LABEL_STATS.update(rows=0, keyed=0, fallback=set(), menus=0, empty=0)
+                LABEL_STATS.update(rows=0, keyed=0, fallback=set(), menus=0, empty=0, skip={})
                 globals()['EXPECT_NO_FIXTURE_ROWS_NOW'] = None
                 del CTSD_ERRS[:]
                 del X3_ERRS[:]

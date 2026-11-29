@@ -11,6 +11,9 @@
          windows and the ages kept. The removed texts are kept for the driver release in
          internal/handoff/mercato-aprime-removed-texts.md. Harness mkt_rows_absent (+ _red), mkt_oldsave_win 4.3off.
          The items below on the rows / ageing / big clubs / loans are superseded by this.
+     [x] LOANS -> 5.0 (Davide 29/11, "si' confermo ... anche se avrei preferito 4.3"; backlog row 134): loans
+         (straight, conditional obligation, bonuses; option B club-trained exact) come with the CPU driver in 5.0;
+         README EN + IT decision line in the 4.3 market paragraph (Mercato 29/11, MC asked). No player note: nothing changes.
      [x] CPU MARKET / MERCATO CPU row: REALISTIC, CALM, OFF; OFF (DISATTIVATO / DESACTIVE / AUS) is the default
          (Davide 14/11, M-c 2666922)
      [x] careers started before 4.3 load without the market, no message (Davide 14/11)

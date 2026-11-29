@@ -57655,13 +57655,13 @@ def kc50_spp():
                 break                                   #  the main menu -> its LOAD entry, the save list -> KCT4)
             sc = s.screen()
             seen.append(str(sc)[:80])
-            if sc.find('CARICA VECCHIA COMPETIZIONE', exact=True) is not None:
-                h = (None, 8, 20, 40)[min(len(seen) - 1, 3)]   # (kcspp4: a 1-tick fire on the main menu's
-                spp_go(s, 'CARICA VECCHIA COMPETIZIONE', 3, hold=h)    #  LOAD entry never taken - held longer each try)
-                seen[-1] += f' [fire hold {h}]'
-            elif sc.find('KCT4') is not None:
-                k = sc.find('KCT4')
-                spp_tap(s, k, 3, lambda s_: s_.screen().find('KCT4') is None, lambda s_: s_.screen().find('KCT4') is not None)
+            h = (None, 6, 12, 18)[min(len(seen) - 1, 3)]   # (kcspp4-6: a 1-tick fire can fall between the menu's
+            if sc.find('KCT4', exact=True) is not None:    #  key reads - each try held longer, as spp_load_car;
+                spp_go(s, 'KCT4', 4, hold=h)               #  the save list first: its title is the LOAD entry's text)
+                seen[-1] += f' [KCT4 fire hold {h}]'
+            elif sc.find('CARICA VECCHIA COMPETIZIONE', exact=True) is not None:
+                spp_go(s, 'CARICA VECCHIA COMPETIZIONE', 4, hold=h)
+                seen[-1] += f' [LOAD fire hold {h}]'
             else:
                 s.send('dump:1')
         else:

@@ -569,17 +569,22 @@ def io_apply(p, io, lab):
     """the 4 .EDT sites. FindFiles: a named extension (FindFiles compared all three letters already) is listed
     whatever its first letter (the game's extensions all pass the old test; '.EDT' now too); the '*.*' listing (LOAD OLD
     COMPETITION) keeps the D P S T H C test, so no .EXE / .EDT comes in there. In place: `jmp short L` for the named
-    path, the '*.*' jz moved past it to `mov al, [esi+1]` + 6 x (cmp al, x / jz L) + jmp short not_found."""
-    t, nf = io['LT'], io['NF']
+    path, the '*.*' jz moved past it to `mov al, [esi+1]` + 5 x (cmp al, x / jz L) + nops, then the game's own last 8
+    bytes UNTOUCHED: `cmp byte [esi+1], 'C' / jz L / jmp short not_found` at +30. (Row 74, 29/11: SWOS++ hooks that
+    'C' test in memory - push / ret over its 6 bytes at +30, back to L or to +36's jmp; 9c73745 had moved the test and
+    its jmp there: under SWOS++ the jmp's displacement became 0x68, LOAD OLD COMPETITION's listing jumped into the
+    weeds and the save list never opened.)"""
+    t = io['LT']
     L = t + 38
+    c = p.le.obj_bytes(1)
+    tail = bytes([0x80, 0x7E, 0x01, ord('C'), 0x74, 0x02, 0xEB])
+    assert bytes(p.get(1, t + 30, 7)) == tail and c[t + 30:t + 37] == tail, 'dbsc: FindFiles C test not at +30'
     code = bytearray([0xEB, L - (t + 2), 0x8A, 0x46, 0x01])
-    for ch in b'DPSTHC':
+    for ch in b'DPSTH':
         k = t + len(code)
         code += bytes([0x3C, ch, 0x74, L - (k + 4)])
-    k = t + len(code)
-    code += bytes([0xEB, (nf - (k + 2)) & 0xFF])
-    code += b'\x90' * (38 - len(code))
-    assert len(code) == 38 and -128 <= nf - (k + 2) < 128
+    code += b'\x90' * (30 - len(code))
+    assert len(code) == 30
     p.put(1, t, bytes(code))
     p.put(1, io['JZ'] + 1, bytes([t + 2 - (io['JZ'] + 2)]))
     for h in io['HIL']:                                 # cmp D1, '.HIL' (10 B) -> call dbs_ext; the jnz stays

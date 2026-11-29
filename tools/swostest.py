@@ -48304,7 +48304,7 @@ def mo_build():
 def modopt_relaunch():
     """4.3 MODOPT.DAT (backlog-43 row 115, Alessio 24/11 / Pergola 29/11; modopt.py): the custom options remembered across
     launches. (first) no file: MO_RC 1, the program's defaults. (set x, x = 0 PERSONALIZZATO / 1 ORIGINALE) every option row
-    at a non-default value (DIFFICOLTA, DRIBBLING PERSONALIZZATO + its 9 sub-values, CALCI PIAZZATI, CPU cards / injuries,
+    at a non-default value (the DRIBBLING PERSONALIZZATO rows never at step 0: NO SLIDES IN BOX ON) (DIFFICOLTA, DRIBBLING PERSONALIZZATO + its 9 sub-values, CALCI PIAZZATI, CPU cards / injuries,
     keeper injuries, RUOLI, PORTIERI, COLPO DI TESTA, STILE AVVERSARI), then OPTIONS (x = 1: GAMEPLAY -> ORIGINALE by LEFT, the
     CPU rows parked): MODOPT.DAT in the game folder == modopt.pack(the session copies); (relaunch x) a new run with that file:
     MO_RC 0, session copies AND live values == the ones the first run had (ORIGINALE's parking kept); OPTIONS opened and left
@@ -48318,7 +48318,8 @@ def modopt_relaunch():
     errs, notes = [], []
     b, ms = mo_build()
     n = len(dfm.DP_ROWS)
-    dp1 = [max(0, len(r[4]) - 2) for r in dfm.DP_ROWS]
+    dp1 = [max(1, len(r[4]) - 2) for r in dfm.DP_ROWS]     # (Regia 29/11: never step 0, so the 2-step rows - NO
+                                                           #  SLIDES IN BOX - are ON after a plain relaunch too)
     dp2 = [1 % len(r[4]) for r in dfm.DP_ROWS]
     with Session(f'modopt_first_{UI}', b, {}, 'dump:3', 200) as s:
         s.wait()

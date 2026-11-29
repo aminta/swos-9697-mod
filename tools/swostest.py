@@ -12659,7 +12659,11 @@ def bench_play(s, gmax, top, bot, wants, errs, info, mark, sub=None, icons=None,
         after = s.result.read(s.result.base2 + goal[2], 38)
         diff = [(i, goal[3][i], after[i]) for i in range(38) if goal[3][i] != after[i]]
         info.append(f'{goal[0]} (squad {goal[1]}) record after the match: changed {diff}')
-        check(any(33 <= i <= 36 and b == a + 1 for i, a, b in diff), f'{goal[0]}: the poked goal not written back ({diff})', errs)
+        if os.environ.get('BENCH_FRGOAL') == 'none':   # (spp_career_load: its first match is a preseason friendly;
+            check(not any(33 <= i <= 36 for i, _, _ in diff),   # 4.3 1ab6379: friendly goals in no scorer list -
+                  f'{goal[0]}: a friendly\'s goal written back ({diff})', errs)   # the record's goals unchanged)
+        else:
+            check(any(33 <= i <= 36 and b == a + 1 for i, a, b in diff), f'{goal[0]}: the poked goal not written back ({diff})', errs)
                                         # (byte 37: his form, the game's own after-match change)
     return True
 
@@ -12722,8 +12726,8 @@ def bench_world():
     def mark(text):
         open(os.path.join(RUNS, tag, 'progress.txt'), 'a').write(text + '\n')
     loadcar = os.environ.get('BENCH_LOADCAR')       # (4.3 row 120, MC: a career saved by ANOTHER exe (REL42) loaded on this one)
-    if loadcar:
-        files['W84A.CAR'] = loadcar
+    if loadcar:                             # (+ its .MKT when the save has one: a 4.3 market career's pair - a .CAR
+        files.update(car_pair('W84A', loadcar))   # alone loads with CPU MARKET DATA MISSING, spp_career_load 29/11)
     with Session(tag, b, files, 'dump:2', 900, match=True, timer=bool(files)) as s:   # (SWOS++: keys from
                                                                                                  # the timer, as controls_swospp)
         if s.wait().outcome != 'dump':
@@ -12990,7 +12994,7 @@ def spp_career_load():
         return True, 'SKIP: SPPL_BUILD not set (an English release dir)'
     club = os.environ.get('SPPL_CLUB', 'ALMERIA')
     keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_MIDTEXT', 'W8485_WNUM', 'W8485_NOSACK', 'W8485_ONE',
-            'W8485_SMALL', 'W8485_TMO', 'BENCH_CLUB', 'BENCH_BUILD', 'BENCH_SPP', 'BENCH_LOADCAR')
+            'W8485_SMALL', 'W8485_TMO', 'BENCH_CLUB', 'BENCH_BUILD', 'BENCH_SPP', 'BENCH_LOADCAR', 'BENCH_FRGOAL')
     keep = {k: os.environ.get(k) for k in keys}
     import signal
     import threading
@@ -13012,7 +13016,8 @@ def spp_career_load():
         for k in keys:
             if k.startswith('W8485_'):
                 os.environ.pop(k, None) if keep[k] is None else os.environ.__setitem__(k, keep[k])
-        os.environ.update(BENCH_CLUB=club, BENCH_BUILD=b, BENCH_SPP='1', BENCH_LOADCAR=car)
+        os.environ.update(BENCH_CLUB=club, BENCH_BUILD=b, BENCH_SPP='1', BENCH_LOADCAR=car,   # (the next match: a
+                          BENCH_FRGOAL=os.environ.get('SPPL_FRGOAL', 'none'))   # preseason friendly; 4.2: SPPL_FRGOAL=count)
         ok, msg = bench_world()
         return ok, f'save {os.path.relpath(car, RUNS)}; load+match: ' + msg
     except WallClock:

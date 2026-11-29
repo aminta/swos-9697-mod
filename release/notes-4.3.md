@@ -14,8 +14,9 @@
      [x] LOANS -> 5.0 (Davide 29/11, "si' confermo ... anche se avrei preferito 4.3"; backlog row 134): loans
          (straight, conditional obligation, bonuses; option B club-trained exact) come with the CPU driver in 5.0;
          README EN + IT decision line in the 4.3 market paragraph (Mercato 29/11, MC asked). No player note: nothing changes.
-     [x] CPU MARKET / MERCATO CPU row: REALISTIC, CALM, OFF; OFF (DISATTIVATO / DESACTIVE / AUS) is the default
-         (Davide 14/11, M-c 2666922)
+     [-] SUPERSEDED by A' (27/11): the row is hidden and a new World 2026-27 career starts REALISTIC (ON) + AGEING NO.
+         Was: CPU MARKET / MERCATO CPU row: REALISTIC, CALM, OFF; OFF (DISATTIVATO / DESACTIVE / AUS) the default
+         (Davide 14/11, M-c 2666922); the code keeps the row for the driver release (mkthook.ROWS False)
      [x] careers started before 4.3 load without the market, no message (Davide 14/11)
      [x] "DATI MERCATO CPU ASSENTI: RIPARTE A FINE STAGIONE" box only for careers with the market whose .MKT is
          missing or not theirs (Davide 14/11)
@@ -34,7 +35,8 @@
      [~] the league driver plays each country's league at its own dates (C6 per-country legs, MC 15/11: exact
          transfer windows per country): leg 0 / leg 1 / tables per country set (engine + oracle runs lc6-; hooks
          to come)
-     [ ] AGEING / INVECCHIAMENTO / VIEILLISSEMENT / ALTERN row at the career start, YES / NO, default NO, fixed for the
+     [-] SUPERSEDED by A' (27/11): the row is hidden, every new World 2026-27 career has AGEING NO; the row comes with
+         the driver release. Was: AGEING / INVECCHIAMENTO / VIEILLISSEMENT / ALTERN row at the career start, YES / NO, default NO, fixed for the
          career, every club alike, yours too (Davide 12/11; text written 15/11, the row and your own squad's ageing +
          "retired from your squad" list are a 4.3 item at Regia, mercato-integration.md); engine: SmWorld.ageing
          0 unset = refused, 1 NO, 2 YES (MC 15/11); giants gate with NO: to measure

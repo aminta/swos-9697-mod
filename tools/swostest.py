@@ -35605,9 +35605,17 @@ def spp_load_car(s, exe):
         if s.screen().find('CARICA VECCHIA COMPETIZIONE', exact=True) is not None:
             break
         s.send('dump:0.5')
-    for t in ('CARICA VECCHIA COMPETIZIONE', 'W84A'):
-        if spp_go(s, t, 4) is None:
-            return f'{t} not reached ({s.screen()})'
+    for i in range(5):                      # (29/11: the first fire can fall between the menu's key reads - the
+        if s.screen().find('W84A', exact=True) is not None:   # menu stays up with CARICA selected, sppl3): again,
+            break                           # each try a longer hold (spp_go hold=)
+        if spp_go(s, 'CARICA VECCHIA COMPETIZIONE', 4, hold=None if i == 0 else 6 * i) is None:
+            return f'CARICA VECCHIA COMPETIZIONE not reached ({s.screen()})'
+        s.shot(f'sppl_fire{i}')
+    else:
+        return f'W84A: the save list did not open ({s.screen()})'
+    s.log.append(f'[sppl] save list open after {i} fire(s)')
+    if spp_go(s, 'W84A', 4) is None:
+        return f'W84A not reached ({s.screen()})'
     return None
 
 

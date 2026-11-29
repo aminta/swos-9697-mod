@@ -2476,8 +2476,21 @@ NO_FIXTURE_ROWS = {'conti_ocl122_oldsave',
                    'mkt_h3_9697'}   # (MC ok 28/11: its verdict is the byte compare of two .CARs; it never opens a fixture list)
 
 
+# (MC 29/11 ruling 4) One scenario + one save whose career menus show NO fixture row by the save itself (OS412_BRA_MID:
+# its weeks have an empty gameListArray on both builds, kc50_twin bra / kc50_time). Set by the scenario for that save
+# only (EXPECT_NO_FIXTURE_ROWS_NOW = the save's name): every menu read must be an EMPTY gameListArray (LABEL_STATS
+# 'empty' == 'menus'), else FAIL; any row read -> the normal label check (the flag never hides a row).
+EXPECT_NO_FIXTURE_ROWS = {('kc50_twin', 'OS412_BRA_MID.CAR'), ('kc50_time', 'OS412_BRA_MID.CAR')}
+EXPECT_NO_FIXTURE_ROWS_NOW = None
+
+
 def label_verdict(name, st):
     """-> (error or None, note for the result) for scenario `name` with LABEL_STATS `st`"""
+    if (name, EXPECT_NO_FIXTURE_ROWS_NOW) in EXPECT_NO_FIXTURE_ROWS and not st['rows']:
+        if not st['menus'] or st.get('empty', 0) != st['menus']:
+            return (f"label_check: {name} on {EXPECT_NO_FIXTURE_ROWS_NOW} expects an EMPTY gameListArray at every menu: "
+                    f"{st.get('empty', 0)} empty of {st['menus']} menu(s) read"), ''
+        return None, f" [labels: EXPECT_NO_FIXTURE_ROWS {EXPECT_NO_FIXTURE_ROWS_NOW}: gameListArray empty on all {st['menus']} menus]"
     if name in NO_FIXTURE_ROWS:
         if st['rows']:
             return (f"label_check: {name} is flagged NO_FIXTURE_ROWS but {st['rows']} fixture-list row(s) were read on "
@@ -3002,6 +3015,8 @@ def label_check(s, step):
         data = _label_data()
     except Exception:                                   # (no career calendar on this screen)
         return
+    if not gla[0]:                                      # (an EMPTY gameListArray read: EXPECT_NO_FIXTURE_ROWS's count)
+        LABEL_STATS['empty'] = LABEL_STATS.get('empty', 0) + 1
     for k in range(14):
         cp = gla[2 * k]                                 # (a calendar entry: [0] = its slot; gla[2k + 1] = the game)
         if not cp:
@@ -50088,7 +50103,8 @@ def main(argv):
                 del LABEL_ERRS[:]
                 del CAL_ERRS[:]
                 CAL_STATS.update(checks=0, c4=0, c2l=0, c2b=0, c2b_last=None)
-                LABEL_STATS.update(rows=0, keyed=0, fallback=set(), menus=0)
+                LABEL_STATS.update(rows=0, keyed=0, fallback=set(), menus=0, empty=0)
+                globals()['EXPECT_NO_FIXTURE_ROWS_NOW'] = None
                 del CTSD_ERRS[:]
                 del X3_ERRS[:]
                 del STAMP_WARNS[:]
@@ -57440,6 +57456,8 @@ def kc50_twin():
     on, off = ui_dir(os.environ.get('KCT_BUILD')), ui_dir(os.environ.get('KCT_OFF_BUILD'))
     require(on and off and os.path.isdir(on) and os.path.isdir(off), 'KCT_BUILD / KCT_OFF_BUILD: two build dirs')
     car = os.environ.get('KCT_CAR') or os.path.join(WORK, 'saves', 'W2627JUV.CAR')
+    global EXPECT_NO_FIXTURE_ROWS_NOW
+    EXPECT_NO_FIXTURE_ROWS_NOW = os.path.basename(car).upper()   # (label_verdict: OS412_BRA_MID only, MC 29/11)
     require(os.path.isfile(car), f'no save {car}')
     require(any(f.upper() == 'KCOL.DAT' for f in os.listdir(os.path.join(on, 'DATA'))), f'{on}: no DATA/KCOL.DAT')
     sy, so = _kc_syms(on), _kc_syms(off)
@@ -57484,6 +57502,91 @@ def kc50_twin():
 
 
 @scenario
+@probe.red_twin(env={'KCT_MISS_TWIN': '1'}, why="fixture: the KC50 run's tag made stale after the load (teamsLoaded 1, lastLoadedExtNumber "
+                "= the file the browse asks for: LoadTeamFile skips the read, step 1's last file stays in the buffer)",
+                expect=r'the file read at the miss differs')
+def kc50_miss():
+    """KC50 §12.5 (c) with a FORCED lazy miss (MC 29/11 ruling 5). A big-cache career reads no team file for weeks
+    (kc50_twin: none in 12..60 steps), so the miss is made: right after the load (step 1 done, the tag invalidated:
+    teamsLoaded 0 / LASTEXT FFh), TRASFERIMENTI > ACQUISTA GIOCATORE > ACQ. ALTRO GIOCAT. STRANIERO > KCT_MISS_PATH
+    (default EUROPA > INGHILTERRA > PREMIER LEAGUE > first club: a club outside the career's cache - its file is not
+    cached, LoadTeamFile reads it; the career's cache is static in a season, the game never evicts a cached club, so
+    opening an uncached one is the game's own miss). Both builds (KCT_BUILD / KCT_OFF_BUILD, as kc50_twin): exactly one
+    LoadTeamFile in the browse, and at its ret teamFileBuffer (the file + its squads), teamsLoaded, lastLoadedExtNumber,
+    WTPHYS identical, the tag = the file asked for; the KC50 run's tag right after the load FFh. Red twin: on the KC50
+    run, right after the load, teamsLoaded 1 + lastLoadedExtNumber = the file the browse asks for (KCT_MISS_EXT, 65h:
+    a stale tag kept) -> LoadTeamFile's cache test hits, no read, step 1's last file stays in the buffer. (A debugger
+    breakpoint at LoadTeamFile's entry never fired in kcmiss5 - hence the tag set before the browse.)"""
+    on, off = ui_dir(os.environ.get('KCT_BUILD')), ui_dir(os.environ.get('KCT_OFF_BUILD'))
+    require(on and off, 'KCT_BUILD / KCT_OFF_BUILD')
+    car = os.environ.get('KCT_CAR') or os.path.join(WORK, 'saves', 'W2627JUV.CAR')
+    path = os.environ.get('KCT_MISS_PATH', 'EUROPA,INGHILTERRA,PREMIER LEAGUE').split(',')
+    sy = _kc_syms(on)
+    kc = sy['kc50']
+    lt, d0 = kc['KC_LOADTEAM'][1], kc['KC_D0R'][1]
+    red = os.environ.get('KCT_MISS_TWIN') == '1'
+    out = {}
+
+    def browse(tag, stale):
+        def go(s_, cap):
+            r = s_.result
+            cap['tag0'] = (r.read(r.lin(tuple(kc['KC_TLOADED'])), 2), r.read(r.lin(tuple(kc['KC_LASTEXT'])), 1))
+            if stale:                                   # (red: the tag left on the file the browse asks for - KCT_MISS_EXT,
+                cap['staled'] = bytes((int(os.environ.get('KCT_MISS_EXT', '65'), 16),))   # default 65h = TMW5.101,
+                s_.poke(r.lin(tuple(kc['KC_LASTEXT'])), cap['staled'])   # PREMIER LEAGUE's file in World 2026-27,
+                s_.poke(r.lin(tuple(kc['KC_TLOADED'])), b'\x01\x00')   # the green run's tag at the miss)
+            steps = ['TRASFERIMENTI', 2, 5] + path
+            for t_ in steps:
+                if isinstance(t_, int):
+                    walk(s_, t_, 3)
+                elif press(s_, s_.screen(), t_, 3) is None:
+                    cap['nav'] = f'{t_} not reached: {s_.screen().texts()[:12]}'
+                    raise _KcDone()
+            sc = s_.screen()                            # (the league's clubs: the first one)
+            clubs = [e[1] for e in sc.entries if e[1] and not e[2] and e[1] not in path and e[1] != 'ESCI'
+                     and not e[1].startswith('ACQ.')]  # (the list's title: ACQ. ALTRO GIOCAT. STRANIERO - <country>)
+            cap['club'] = clubs[0] if clubs else None
+            if not clubs or press(s_, sc, clubs[0], 3) is None:
+                cap['nav'] = f'no club on {sc.texts()[:12]}'
+                raise _KcDone()
+            cap['squad'] = [x for x in s_.screen().texts()][:40]
+            s_.send('dump:1')
+            raise _KcDone()
+        return go
+
+    for tag, b, kc_on in (('on', on, True), ('off', off, False)):
+        cap, why = kc50_probe_run(f'kc50_miss_{tag}', b, car, kc_on, sy, misses=None,
+                                  hook_extra=browse(tag, red and kc_on), steps=10 ** 6)
+        if cap is None and why:
+            return False, why
+        out[tag] = cap
+    errs = []
+    for tag in ('on', 'off'):
+        c = out[tag]
+        if 'nav' in c:
+            return False, f'{tag}: browse: {c["nav"]}'
+        n = sum(1 for k_ in c if k_.startswith('miss'))
+        check(n == 1, f'{tag}: {n} LoadTeamFile calls in the browse (want 1)', errs)
+    a, b_ = out['on'], out['off']
+    check(a['tag0'] == (b'\0\0', b'\xff'), f'KC50 run: the tag after the load {a["tag0"]} (want teamsLoaded 0 / LASTEXT FFh)', errs)
+    if red and 'miss1' in a:                            # (the fixture's own check: the stale tag named the file asked for)
+        check(a['miss1'][2] == a['staled'], f'red fixture: KCT_MISS_EXT {a["staled"].hex()} is not the file asked for '
+              f'({a["miss1"][2].hex()})', errs)
+    if 'miss1' in a and 'miss1' in b_:
+        for i_, what in enumerate(('teamFileBuffer', 'teamsLoaded', 'lastLoadedExtNumber', 'WTPHYS')):
+            if a['miss1'][i_] != b_['miss1'][i_]:
+                errs.append(f'the file read at the miss differs: {what} ' +
+                            (_kc_diff(a['miss1'][i_], b_['miss1'][i_]) if i_ == 0 else f'{a["miss1"][i_].hex()} / {b_["miss1"][i_].hex()}'))
+        check(a.get('club') in (a.get('squad') or []) and len(a['squad']) > 4,       # (one player a page: the
+              f'the squad screen read {a.get("squad")} (not the club\'s player page)', errs)   #  club + its first player)
+        check(a.get('squad') == b_.get('squad'), f'the squad screens differ: {a.get("squad")} / {b_.get("squad")}', errs)
+    cnt = struct.unpack('>H', a['miss1'][0][:2])[0] if 'miss1' in a else -1
+    note = (f'{a.get("club")} ({" > ".join(path)}): one lazy LoadTeamFile on both builds, the file ({cnt} clubs) + '
+            f'tag + WTPHYS + the squad screen ({len(a.get("squad") or [])} texts) identical; KC50 tag after the load 0 / FFh' + (f'; red: tag set to {a.get("staled")} at the entry, at the ret {a["miss1"][2].hex() if "miss1" in a else "-"}' if red else ''))
+    return not errs, '; '.join(errs) or note
+
+
+@scenario
 @probe.red_twin(env={'KCT_TIME_TWIN': '1'}, why='fixture: the limit set to -1 ms (any time is over it)', expect=r'over the limit')
 def kc50_time():
     """KC50 §12.5 (d) (MC 28/11 ruling 9): the load time step 1 adds, DOSBox at normal speed (TURBO=0, CYCLES=26800)
@@ -57493,6 +57596,8 @@ def kc50_time():
     exe = ui_dir(os.environ.get('KCT_TIME_BUILD'))
     require(exe and os.path.isdir(exe), 'KCT_TIME_BUILD: a KC50_TIME=1 build dir')
     car = os.environ.get('KCT_TIME_CAR') or os.path.join(WORK, 'saves', 'OS412_BRA_MID.CAR')
+    global EXPECT_NO_FIXTURE_ROWS_NOW
+    EXPECT_NO_FIXTURE_ROWS_NOW = os.path.basename(car).upper()   # (label_verdict: OS412_BRA_MID only, MC 29/11)
     require(os.path.isfile(car), f'no save {car}')
     sy = _kc_syms(exe)
     require('KC_TICKS' in sy.get('kc50', {}), f'{exe}: no KC_TICKS (not a KC50_TIME=1 build)')

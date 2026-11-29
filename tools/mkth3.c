@@ -1784,9 +1784,10 @@ int mkt_acpp_skip(uint32_t sale)
 __attribute__((section(".data"))) uint8_t mkt_unration = 1;   /* (Davide 26/11: the player's 6 + 6 lifted; 0 = the original) */
 
 /* ---- 4.3 player transfer windows (Davide 26/11; MC 26/11: WINH in SMW5 format 5, code in MKTHOOK, 0 obj3 bytes) --
-   With the CPU market on (not GAMEPLAY ORIGINALE) and mkt_win_on (FINESTRE MERCATO, Shaved's OPZIONI row + MODOPT
-   byte; default 1), the human's club follows its home's transfer windows and the weekly offers come only from clubs
-   whose window is open:
+   With the CPU market on (not GAMEPLAY ORIGINALE) and mkt_win_on (FINESTRE MERCATO: fixed 1 in 4.3, no OPZIONI row
+   and no MODOPT byte - MC option 3, 28/11; the row is parked in backlog-50 for Davide; 0 = any week, as 4.2, only by
+   a poke in the harness' twins), the human's club follows its home's transfer windows and the weekly offers come only
+   from clubs whose window is open:
    - a purchase (cseg_584D7, PlayerOffersOnSelect12's deal: the squad test `cmp D0, 30; jbe` -> mkt_neg_s): outside
      the human's window it takes the game's refusal path, message 2 (TOO_LARGE_SQUAD, that path's only user) with its
      two lines swapped for mkt_win_s while it is so - mkt_neg_c puts the game's back at every other deal. ACQUISTA
@@ -1807,7 +1808,7 @@ extern volatile uint16_t MKT_CALCUR;    /* (the current entry's offset in it; gp
 extern char *MKT_CLUBMSG[];             /* (clubMessagesTable: message n's two lines at 2 (n - 1); 2 = TOO_LARGE_SQUAD,
                                            cseg_584D7's refusal only) */
 extern uint8_t MKT_BUYRET[];            /* (BuyPlayerMenu's `call cseg_53EF9` + 5: the menu's own count) */
-__attribute__((section(".data"))) uint8_t mkt_win_on = 1;     /* (Shaved's row; 0: any week, as 4.2) */
+__attribute__((section(".data"))) uint8_t mkt_win_on = 1;     /* (fixed 1 in 4.3, no row: MC option 3; 0: any week, as 4.2) */
 __attribute__((section(".data"))) char mkt_win_s[2][52] = { "SPIACENTI %a MA LA FINESTRA DI MERCATO",
                                                             "E' CHIUSA: NESSUN ACQUISTO FINO ALLA RIAPERTURA" };
                                                             /* (mkthook: the exe's language) */

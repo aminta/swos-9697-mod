@@ -57,6 +57,29 @@ fr_cached_asm:                          ; cdecl u32 (u32 word): 1 = the club is 
 """
 
 
+def uscw():
+    """4.3 row 23 (MC 29/11): {FR_USCW, FR_W2627} for frnd.c fr_turns - the UEFA Super Cup's week (supercups2627.json
+    'uefa', early) and World 2026-27's world byte (its packs'); {} without those packs (no block). fr_turns applies the
+    week once, before the entries: asserted here that every World 2026-27 league's E = MD1 & ~1 <= week + 8 (a later
+    MD1 could bring the week back into the window after an entry moved E)"""
+    import json
+    import mkseason
+    import split
+    import supercup
+    ws = {pk.world for pk in mkseason.packs() if str(pk.meta.get('id', '')).startswith('world-2026-27-')}
+    d = json.load(open(supercup.DATA)).get('uefa') or {}
+    if not ws or not d.get('early'):
+        return {}
+    assert len(ws) == 1 and 0 <= min(ws) < 255, ws
+    w = split.week_of(d['date'])
+    assert 0 <= w < 96, w
+    import fport
+    late = [(pk.meta.get('id'), f) for pk in mkseason.packs() if str(pk.meta.get('id', '')).startswith('world-2026-27-')
+            for lg in [fport._league(pk.meta)] if lg for f in [fport.league_span(lg)[0]] if (f & ~1) > w + 8]
+    assert not late, ('frnd: a World 2026-27 MD1 past the UEFA Super Cup week + 8 (fr_turns applies it once)', late)
+    return {'FR_USCW': w, 'FR_W2627': min(ws)}
+
+
 def call_site(p):
     """InitializeNewSeason's `call cseg_3D204` (ffp.find: cseg_5DEB9's call + 5) and cseg_3D204"""
     import ffp
@@ -95,6 +118,7 @@ def patch(p, ssyms, gsyms):
     off = fpad.gp_offsets(gsyms['GP_CFLAGS'])
     flags = ['-Oz', f'-DFR_BUFSZ={BUFSZ}'] + [f'-D{k}={off[k]}' for k in ('O_KO', 'O_SEASON', 'O_KIND', 'O_TW', 'O_D1',
                                                                           'O_PTS', 'C_MAGIC', 'C_NOC', 'C_KFR', 'C_LVBETTER')]
+    flags += [f'-D{k}={v}' for k, v in uscw().items()]
     regs = sacups.regs(p.le.obj_bytes(1))
     fs = finance.SITES
     so, soff = careerworld.SITES['slt']

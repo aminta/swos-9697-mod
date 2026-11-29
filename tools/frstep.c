@@ -174,17 +174,17 @@ static int fr_first(const u8 *wk) {     /* the first turn kept (turns < 0 droppe
 }
 
 u32 fr_step(void) {                     /* sc_step_c's head: 1 = a friendly built into ko[0] */
-    if (FR_ST[0] != FR_SEASON || !(FR_ST[1] & FR_OPEN) || !GP_MGR) return FR_NSTEP ? FR_NSTEP() : 0;
+    if (FR_ST[0] != FR_SEASON || !(FR_ST[1] & FR_OPEN) || !GP_MGR) goto chain;
     const int live = *(const u16 *)GP_GST == C_MAGIC && *(const u16 *)KO0 == C_MAGIC && KO0[O_SEASON] == GP_SEAS;
     if (live && KO0[O_KIND] == C_KFR && KO0[O_TW] == C_NOC) return 0;   /* (a friendly being played: slot 4 held) */
-    if (!fr_slice(FR_CWB)) { fr_close(0x87); return FR_NSTEP ? FR_NSTEP() : 0; }   /* (MC 17/11: FR_OPEN in a world with no
+    if (!fr_slice(FR_CWB)) { fr_close(0x87); goto chain; }   /* (MC 17/11: FR_OPEN in a world with no
                                            FRSS slice - a poked / foreign FR_ST: closed, never installed) */
     u8 wk[4];
     u32 kept = fr_turns(FR_CAL, wk);
     int k = fr_first(wk) + FR_NPLAYED(FR_ST);
-    if (!kept || k >= 4) { fr_close(0x40); return FR_NSTEP ? FR_NSTEP() : 0; }
+    if (!kept || k >= 4) { fr_close(0x40); goto chain; }
     int w = wk[k];
-    if (k == fr_first(wk) ? FR_CALCUR != 0 : (int)GP_WK >= w) { fr_close(0x84); return FR_NSTEP ? FR_NSTEP() : 0; }
+    if (k == fr_first(wk) ? FR_CALCUR != 0 : (int)GP_WK >= w) { fr_close(0x84); goto chain; }
     u16 opp = *(u16 *)(FR_ST + 2 + 2 * k);
     int home = FR_ST[10] >> k & 1;
     u32 wk0 = GP_WK;
@@ -203,6 +203,8 @@ u32 fr_step(void) {                     /* sc_step_c's head: 1 = a friendly buil
     *(u16 *)(KO0 + O_FEE) = (u16)(f >> 4);
     FR_TRACE_SET(0x20 | k);
     return 1;
+chain:                                  /* (option C, MC 29/11: the chain in one place - -28 B, the same paths) */
+    return FR_NSTEP ? FR_NSTEP() : 0;
 }
 
 static u32 fr_row1(const u8 *row) {             /* gp_scrow_c's head (GP_PROW): a slot-4 fixture-list row at a played friendly's week
@@ -242,7 +244,7 @@ FR_DATA u8 FR_SV[FR_SZ];
 FR_DATA u8 FR_FG[4];
 
 void fg_reset(void) {
-    for (int i = 0; i < 4; i++) FR_FG[i] = 0;
+    *(u32 *)FR_FG = 0;                  /* (option C, MC 29/11: one store - -24 B, the same 4 zeros) */
 }
 
 void fg_put(u32 n, u32 gf, u32 ga) {   /* (n from FR_ST: clamped; goals < 255 - a match's score) */

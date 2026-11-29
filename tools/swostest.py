@@ -31233,10 +31233,10 @@ def sc_s1(team, plays, absent=(), tag='s1'):
 @scenario
 def world_sc_uefa_s1():
     """4.2 supercups-s1 (Davide 15/11, backlog-42 row 33): a PARIS-SG career, season 1 - the SUPERCOPPA UEFA FINALE v
-    ASTON VILLA (the real 2026 edition, week 58), THEN the TROPHEE DES CHAMPIONS FINALE v LENS (week 59), each once (row 23 real-dates data: 59 / 60, rd_sc_weeks);
+    ASTON VILLA (the real 2026 edition, week 58), THEN the TROPHEE DES CHAMPIONS FINALE v LENS (week 59), each once (row 23 real dates, option C: 58 / 59 too, rd_sc_weeks);
     every slot-4 row of the fixture list with its own name (the played UEFA row keeps SUPERC. UEFA after slot 4 holds
     the Trophee: gp_scrow); the season ends"""
-    u, n = rd_sc_weeks('fra')                   # (row 23 option B: real-dates data 59 / 60, the template 58 / 59)
+    u, n = rd_sc_weeks('fra')                   # (row 23 option C: 58 / 59, real dates or the template)
     return sc_s1('EUROPA,FRANCIA,LIGUE 1,PARIS-SG', [('uefa', u, 'ASTON VILLA'), ('fra', n, 'LENS')])
 
 
@@ -31314,18 +31314,15 @@ def rd_pairs(ents):
 
 
 def rd_sc_weeks(cc):
-    """row 23 (MC 29/11 option B, fr_turns unchanged): (UEFA Super Cup week, the national supercup's week) as a holder
-    of country cc plays them in season 1 - the friendlies' turns are E-8..E-2 (E = MD1 & ~1); FR_OPEN holds a supercup
-    on a friendly turn until friendly 4, so the UEFA SC (58) on friendly 4's turn is played the week after it, and the
-    national supercup the week after the UEFA SC when it would fall on it. Template data (MD1 56): (58, 59)"""
+    """row 23 (MC 29/11 option C, frnd.c FR_USCW): (UEFA Super Cup week, the national supercup's week) as a holder of
+    country cc plays them in season 1. In World 2026-27 the UEFA SC's week blocks the friendlies' window as an entry:
+    E = MD1 & ~1, and when the week is in [E-8, E-1], E = week & ~1 - the four friendlies end before it, the UEFA SC is
+    played at its own week (58); the national supercup the week after it when it would fall on it. Template data (MD1
+    56): (58, 59)"""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import split
     d = json.load(open(os.path.join(ROOT, 'tools', 'supercups2627.json')))
-    f = rd_want(world_data(), cc)[0]
-    turns = [(f & ~1) - 8 + 2 * k for k in range(4)]
     u = split.week_of(d['uefa']['date'])
-    if u in turns:
-        u = turns[-1] + 1
     n = split.week_of(d[cc]['date']) if cc in d else None
     if n is not None and n <= u:
         n = u + 1

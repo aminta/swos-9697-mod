@@ -324,3 +324,9 @@ with Fable and, where it helps, hand the work to Fable.
     a SWC1 section (SWC1 is FULL too: ask MC), a chained CALL_AT, or a retargeted fixup. Otherwise MC rules first. The
     build assert (>= 0) stays. (~405 B of registration glue since 15/11 took the cave from 520 to 8 B; audit
     internal/handoff/shaved-worldcave-20261128.md; the reclaim, an obj4 dispatcher, is a 5.0 item in backlog-50.)
+
+33. **obj3 low chain CLOSED in 4.3; test builds have a 64 B floor** (MC 29/11, row 23 item 5 case A; Motore 018651158):
+    the room left before LT3_AT is >= 256 B in a release exe and >= 64 B only in a build with a test switch
+    (modver.is_test(): TEST_VARS / *_FORCE), checked by patch.lt3_floor() + host test_obj3_floor. The IT release sits AT
+    256 B (EN 496, FR 288, DE 320), so new release bytes in the obj3 low chain need MC's ruling first. A test-only
+    stub (bplace.force, 131 B) may use the gap between 256 and 64, never a release path.

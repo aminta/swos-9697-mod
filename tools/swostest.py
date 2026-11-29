@@ -51177,6 +51177,158 @@ def trial_role():
     return not errs, '; '.join(errs + info)
 
 
+
+@scenario
+def trial_shirt_free():
+    """4.3 bug (David Foster, 4.2, World 2026-27 career at LICATA): every trial player got shirt number 16. TRIAL_BUILD (a
+    TRIAL_FORCE build: a trial player every week while the squad is under 30). A new World 2026-27 career at
+    TRIAL_SHIRT_TEAM (Serie D): weeks played until TRIAL_SHIRT_N (3) trial players joined; every player of the squad has
+    a number of 1..99 and no number twice (the joiners: free numbers, none clashing with the squad)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import xtra
+    exe = os.environ.get('TRIAL_BUILD') or builds()['it']
+    if not trial_forced(exe):
+        return True, f'SKIP: {exe} is not a TRIAL_FORCE build'
+    _, cnp, ct, cmp, sel = xtra.sites(lepatch.LEPatch(os.path.join(exe, 'ITALIAN.EXE')))
+    team = os.environ.get('TRIAL_SHIRT_TEAM', 'SERIE D GIRONE A,CELLE VARAZZE').split(',')
+    want = int(os.environ.get('TRIAL_SHIRT_N', '3'))
+    path = ['CARRIERA', 'SCEGLI SQUADRA', 'CARR. STORICHE', 'MONDO 2026-27', 'EUROPA', 'ITALIA', 'SERIE D'] + team
+    errs, info = [], []
+
+    def squad(r):                                       # [(slot, name, shirt, price)] of the career club
+        n = struct.unpack('<H', bytes(r.obj2(cnp, 2)))[0]
+        out = []
+        for k in list(r.obj2(cmp, n)):
+            b = bytes(r.obj2(ct + 76 + k * 38, 38))
+            out.append((k, b[3:25].split(b'\0')[0].decode('latin1'), b[2], b[0x20]))
+        return out
+
+    def dup(q):
+        c = collections.Counter(x[2] for x in q)
+        return {n: [x[1] for x in q if x[2] == n] for n, k in c.items() if k > 1}
+
+    ob, old = os.environ.get('TRIAL_SHIRT_OLD'), None    # (MC 29/11 shirt-16 paths: a career STARTED on an older
+    if ob:                                              #  release, saved at once, then played on TRIAL_BUILD)
+        with Session('trial_shirt_oldmake', ob, {}, 'dump:2', 900, stale_ok=True) as s:
+            s.wait()
+            if pick_career(s, path):
+                s.send('fire dump:3')
+                for _ in range(10):                     # (as trial_none's leave / to_main)
+                    if 'PROSS. PARTITA' in s.screen().texts():
+                        break
+                    press(s, s.screen(), 'CONTINUA', 3) or press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+                for _ in range(8):
+                    if s.screen().find('SALVA CARRIERA', exact=True) is not None:
+                        break
+                    press(s, s.screen(), 'ESCI', 3) or press(s, s.screen(), 'ABBANDONA', 3)
+                walk(s, 'SALVA CARRIERA', 2)
+                s.send(name_entry('OLDS') + ' dump:3')
+                old = os.path.join(s.run, 'SWOS', 'OLDS.CAR')
+        if not old or not os.path.exists(old):
+            return False, f'old save not made on {ob}'
+        info.append(f'career started on {ob}')
+    job = os.environ.get('TRIAL_SHIRT_JOB')             # (a job change: sacked, a job offer taken, the new club played)
+    with Session('trial_shirt_free', exe, {'OLDS.CAR': old} if old else {}, 'dump:2', 900,
+                 nosack=False if job else None) as s:
+        s.wait()
+        if old:
+            s.send(LOAD1 + ' dump:3')
+        else:
+            if not pick_career(s, path):
+                return False, 'new career: ' + str(s.screen().texts()[:8])
+            s.send('fire dump:3')
+        for _ in range(10):
+            if 'PROSS. PARTITA' in s.screen().texts():
+                break
+            press(s, s.screen(), 'CONTINUA', 3) or press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+        q0 = squad(s.result)
+        info.append(f'{team[-1]}: {len(q0)} players, numbers {sorted(x[2] for x in q0)}')
+        check(not dup(q0), f'new career: numbers twice {dup(q0)}', errs)
+        for k in range(int(os.environ.get('TRIAL_SHIRT_BUY', '0'))):   # (MC 29/11 shirt-16 paths: bought players,
+            x = market_buy(s, '2627', os.environ.get('TRIAL_SHIRT_MKT', 'NAZIONALE'), errs, info)   # bn_buy)
+            if 'fail' in x:
+                errs.append(f'buy {k + 1}: {x["fail"]}')
+                break
+            q = squad(s.result)
+            info.append(f'buy {k + 1}: {x.get("offer")}: numbers {sorted(y[2] for y in q)}')
+            check(not dup(q), f'buy {k + 1}: numbers twice: {dup(q)}', errs)
+            for _ in range(4):
+                if 'PROSS. PARTITA' in s.screen().texts():
+                    break
+                press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+        q0 = squad(s.result)
+        ok, msg = advance(s, lambda scr: len(squad(s.result)) >= len(q0) + want and 'PROSS. PARTITA' in scr.texts(), 400)
+        if not ok:
+            errs.append(f'advance: {msg}')
+        seen = {x[0] for x in q0}
+        q = squad(s.result)
+        new = [x for x in q if x[0] not in seen]
+        info.append('joined: ' + ', '.join(f'{x[1]} #{x[2]}' for x in new))
+        check(len(new) >= want, f'{len(new)} joined, want {want}', errs)
+        check(all(1 <= x[2] <= 99 for x in q), f'numbers out of 1..99: {[(x[1], x[2]) for x in q if not 1 <= x[2] <= 99]}',
+              errs)
+        check(not dup(q), f'numbers twice: {dup(q)}', errs)
+        more = int(os.environ.get('TRIAL_SHIRT_MORE', '0'))   # then play on (steps), stop at the first number twice
+        if more and not errs:
+            ok, msg = advance(s, lambda scr: bool(dup(squad(s.result))), more)
+            q = squad(s.result)
+            info.append(f'after {more} more steps ({msg[:60]}): {len(q)} players, ' +
+                        ', '.join(f'{x[1]} #{x[2]}' for x in q if x[0] not in seen))
+            check(not dup(q), f'later: numbers twice: {dup(q)}', errs)
+        s.shot('trial_shirt_squad')
+        car2 = None
+        if job and not errs:                            # (as chairman_sack: a poor result forced, the next check sacks)
+            o, b = chairman_offs(os.path.join(exe, 'ITALIAN.EXE')), s.result.base2
+            s.poke(b + o['expect'], struct.pack('<h', -100))
+            s.poke(b + o['stage'], struct.pack('<h', 5))
+            s.poke(b + o['timer'], b'\0\0')
+            ok, msg = advance(s, lambda scr: 'SEI LICENZIATO' in str(scr), 60)
+            check(ok, f'job: no sacking note: {msg}', errs)
+            if ok:
+                press(s, s.screen(), 'CONTINUA', wait=3) or s.send('fire dump:3')
+                car2 = next_season_save(s, 'TSH2')
+                if not car2.endswith('.CAR'):
+                    errs.append(f'job offer: {car2}')
+                    car2 = None
+                else:
+                    info.append(f'job change: new club {s.screen().texts()[:2]}')
+        elif os.environ.get('TRIAL_SHIRT_SEASON') and not errs:   # (MC 29/11 shirt-16 paths: the season end, then a load)
+            for _ in range(8):
+                if s.screen().find('FINISCI STAGIONE', exact=True) is not None:
+                    break
+                press(s, s.screen(), 'CONTINUA', 3) or press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+            press(s, s.screen(), 'FINISCI STAGIONE', wait=3)
+            for _ in range(12):
+                scr = s.screen()
+                if scr.find('CONTINUA CARRIERA', exact=True) is not None or scr.find('OFFERTE LAVORO', exact=True) is not None:
+                    break
+                press(s, scr, 'CONTINUA') or s.send('fire dump:2')
+            q = squad(s.result)
+            info.append(f'season end: {len(q)} players, numbers {sorted(x[2] for x in q)}')
+            check(not dup(q), f'season end: numbers twice: {dup(q)}', errs)
+            car2 = next_season_save(s, 'TSH2')
+            if not car2.endswith('.CAR'):
+                errs.append(f'next season: {car2}')
+                car2 = None
+    if car2:                                            # the new season's save loaded (a restart)
+        with Session('trial_shirt_free_load', exe, {'W84A.CAR': car2}, 'dump:2', 600) as s:
+            s.wait()
+            s.send('down down down down down fire dump:2')
+            s.send('fire dump:3')
+            for _ in range(6):
+                if 'PROSS. PARTITA' in s.screen().texts():
+                    break
+                press(s, s.screen(), 'CONTINUA', 3) or s.send('fire dump:2')
+            q = squad(s.result)
+            info.append(f'new season loaded: {len(q)} players, numbers {sorted(x[2] for x in q)}')
+            check(not dup(q), f'new season loaded: numbers twice: {dup(q)}', errs)
+            ok, msg = advance(s, lambda scr: bool(dup(squad(s.result))), int(os.environ.get('TRIAL_SHIRT_MORE2', '120')))
+            q = squad(s.result)
+            info.append(f'new season, {msg[:50]}: {len(q)} players, numbers {sorted(x[2] for x in q)}')
+            check(not dup(q), f'new season: numbers twice: {dup(q)}', errs)
+    return not errs, '; '.join(errs + info)
+
 @scenario
 def trial_none():
     """4.3 TRIAL NONE (trial.py tr_roll, Regia 24/11 GO, Davide "si, aggiungi a 4.3") on TRIAL_BUILD (a TRIAL_FORCE build of

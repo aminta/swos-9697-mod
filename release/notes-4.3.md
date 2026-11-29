@@ -187,6 +187,9 @@ When a cup of your club's own country took the continental cup's place in the se
 #### ROLES: a full back on his own wing (asked by Marco)
 With ROLES YES a right back fielded as right winger, or a left back as left winger, loses exactly half of the skills he would lose out of position (on the other wing, in the middle or up front he loses as before); you can already see it in the player's price on the squad screen. Prices move in whole steps: the screen shows the nearest step, the match uses the exact value. It works the same on the right and on the left and for both teams, with edited tactics too (when the wing has its mirror slot on the other side).
 
+#### A CPU club that buys your player drops a reserve, not a starter (asked by Marco)
+When a CPU club buys one of your players, the player it loses to make room is now its least valuable reserve (the bench of its line-up), never a starter. Before, the player taken out could be one of the club's first eleven, and your player took his shirt. A club's reserve goalkeeper stays unless your player is a goalkeeper or the club has three. With the CPU market on, the buyer's squad keeps the change after saving and loading, in the club's league squad and in its cup squad.
+
 #### Contrasts
 the 4.2 notes said that CPU defenders tackling more often would come in 4.3. That promise is withdrawn: the defenders keep pressing as in 4.2.
 
@@ -358,6 +361,9 @@ Quando il tuo club giocava una finale continentale e subito dopo partiva una cop
 Quando nella stagione una coppa del paese del tuo club prendeva il posto della coppa continentale (AUCKLAND CITY: la finale della OFC Champions League, poi la National League Championship neozelandese), la riga del registro della coppa continentale mostrava il risultato della coppa venuta dopo: una finale vinta poteva risultare persa, una finale persa VINCITORI. Ora la riga tiene il risultato della coppa continentale (VINCITORI, FINALISTA o il turno in cui il tuo club è uscito), a fine stagione e ogni volta che apri REGISTRO GESTIONE, anche dopo un caricamento. La National League Championship ha una riga sua solo quando il tuo club la vince; altrimenti il registro non la mostra. Carriere in corso: dalla prossima coppa continentale che nella stagione lascia il posto a un'altra.
 #### RUOLI: il terzino sulla sua fascia (chiesto da Marco)
 Con RUOLI SI un terzino destro schierato da ala destra, o un terzino sinistro da ala sinistra, perde esattamente metà delle abilità che perderebbe fuori ruolo (sull'altra fascia, in mezzo al campo o da punta perde come prima); lo vedi già nel prezzo del giocatore nella schermata della squadra. Il prezzo va a scatti interi: la schermata mostra lo scatto più vicino, la partita usa il valore esatto. Vale allo stesso modo a destra e a sinistra e per tutte e due le squadre, anche con i moduli modificati (se l'ala ha il suo posto speculare sull'altro lato).
+
+#### Un club CPU che compra un tuo giocatore toglie una riserva, non un titolare (chiesto da Marco)
+Quando un club CPU compra un tuo giocatore, il giocatore che esce per fargli posto è ora la riserva di minor valore (la panchina della sua formazione), mai un titolare. Prima poteva uscire uno dei primi undici del club, e il tuo giocatore ne prendeva la maglia. Il portiere di riserva del club resta, a meno che il tuo giocatore sia un portiere o il club ne abbia tre. Con il mercato CPU acceso, la rosa dell'acquirente conserva la modifica dopo il salvataggio e il caricamento, sia nella rosa di campionato sia in quella di coppa.
 
 #### Contrasti
 le note della 4.2 dicevano che i difensori CPU sarebbero entrati in contrasto più spesso con la 4.3. La promessa è ritirata: i difensori continuano a pressare come nella 4.2.

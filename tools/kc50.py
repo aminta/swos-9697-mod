@@ -28,11 +28,20 @@ def on():
     return os.environ.get('KC50') == '1'
 
 
+def need_dbedit():
+    """KC50 requires DBEDIT (MC 29/11): step 1 writes db_ovl's DBO_KCPROBE (swe.LABELS, dbedx.py: DBEDIT=1), so KC50=1
+    alone would die later with a bare KeyError. Checked in prepare() (before any build work) and patch().
+    test_kc50_dbedit + its red twin."""
+    import dbedx
+    assert dbedx.on(), 'KC50 requires DBEDIT: build KC50=1 with DBEDIT=1 (step 1 uses db_ovl DBO_KCPROBE, MC 29/11)'
+
+
 def prepare():
     """patch.py, before obj4 is sized and before trailer.patch: the band's pages and the file layer (no engine item,
     no callback of its own: patch() chains two existing slots)"""
     if not on():
         return
+    need_dbedit()
     import swe
     import swreg
     swe.SWEFILE = True
@@ -91,6 +100,7 @@ def patch(p, data_dir):
     written before the exe: patch.py / bfull.py); returns its end, or None (KC50 off)"""
     if not on():
         return None
+    need_dbedit()
     import careerworld
     import cobj
     import engine

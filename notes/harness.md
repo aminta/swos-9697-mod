@@ -745,6 +745,17 @@ gameplay.py, `gameplay.roles()`). Every position-traits piece
   `S7_PACK=~/swos-mod/internal/s7pack-real/ita SWOSTEST_RUNS=<own dir> python3 tools/swostest.py run world_s7sizeforce2`
   A load-path change (s7_itload): before its sha goes on also career_20seasons C20_SEASONS=2 on the shaped build and the old-save trio.
 
+## REGISTRO sacking guard (43-registro, 2026-11-29)
+
+`registro_sack` (REGS_KO=1 lost + sacked, default / 2 won + kept): one season of a World 2026-27 career at LIGORNA
+(world5tm-res1, CONTI_CONFS = conti.BUILT so the S1 freeze stays off on that test snapshot) forced 13th, its Serie D
+play-out played in slot 3, so gp_sack clears [D8CAA+12] at SeasonFinished. The season's record line 3 is forced
+(W8485_POKEIF: line 0's contest, result 7). Checks: no crash + save at the season-end menu (W8485_SAVE_END), [D8CAA+12]
+= 0, youreSacked as forced, ko 2: the record shown (W8485_RECSHOT) and its results unchanged by the refresh. A career
+GUARD (MC 29/11): in-game the sacked path does not visibly reach gp_rg3 with a 0 slot (a red without gp_rg3's ==0 test
+PASSed in 3 variants); the freeze itself is proven on the host twin test_gp_rg3. Red twin t1 = a fixture:
+W8485_POKE_PRESAVE (obj2 'off:hex', poked after the season end's reads, before the save) puts 2Ah in +59h.
+
 ## Taiwan's promotion play-off (42-tpe, 2026-11-19)
 
 `world_tpe_po_stay` / `_swap` / `_reserve` / `_skip` (tpe_po): one season of a World 2026-27 career in Taiwan on a

@@ -1409,8 +1409,12 @@ def test_mktbin_load_half():
         r, x, nb = load(*args)
         assert r == want and not x and nb == 0 and h.dpmi_allocs == a0 and waits() == w0, (args, r)
     set_item(0x5EED1234, 1, 2)                                # the restart at the next season end (season 3)
+    w0 = waits()
     assert h.call(S['mkt_restart_in'], 4, pct, 3) == 1 and h.call(S['mkt_restart_in'], 5, pct, 0) == 1
+    assert waits() == w0, ('nothing to restart: no line', w0, waits())
     assert h.call(S['mkt_restart_in'], 5, pct, 3) == 0 and item() == good + (0,)    # (a restart keeps the item's ageing byte)
+    assert waits() == (w0[0], w0[1], w0[2] + 1, w0[3] + 1), ('MC 29/11: the restart - one "preparing" line over sm_init '
+                                                             'and the sweeps, then the strip back', w0, waits())
     x = h.u32(S['mkt_ctx'])
     m3 = _hash(h, x)
     assert h.u32(x + 4 + SEASON_AT) == 3 and h.call(S['mkt_restart_in'], 5, pct, 4) == 1

@@ -299,17 +299,17 @@ int mkt_load_car(const char *car, uint32_t world, const uint8_t *ct)
     r = mkt_car_mem ? 0 : mkt_car_fnv(car, &mkt_load_fnv);  /* (no LoadFile hash - host tests: read back) */
     MKT_TICK(1);
     if (!r) {
-        mkt_wait(1);                    /* (NAME.MKT about to be read) */
+        mkt_wait(1);                    /* (NAME.MKT about to be read; MC 29/11: the line stays over the sweeps too) */
         r = mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, 0);
+        if (!r && mkt_item.dirty & 1) { /* (MC 16/11: a save that caught an unswept SmWorld change - only the .CAR's */
+            if ((r = mkt_h3_sweep(0)) >= 0)     /*  bit decides; the NAME.MKT reader never sets it) */
+                r = 0, mkt_item.dirty = 0;
+        }
+        if (!r && (r = mkt_h3_sweep_w1(1)) >= 0)  /* (A2, the Gueye fix 29/11: the W1 records were rebuilt from their */
+            r = 0;                      /*  team files by w_load_tail - SmWorld's squads onto them; a dirty load too,
+                                            the full sweep has no W1 since J1) */
         mkt_wait(3);
     }
-    if (!r && mkt_item.dirty & 1) {     /* (MC 16/11: a save that caught an unswept SmWorld change - only the .CAR's bit */
-        if ((r = mkt_h3_sweep(0)) >= 0) /*  decides; the NAME.MKT reader never sets it) */
-            r = 0, mkt_item.dirty = 0;
-    }
-    if (!r && (r = mkt_h3_sweep_w1(1)) >= 0)  /* (A2, the Gueye fix 29/11: the W1 records were rebuilt from their team */
-        r = 0;                                /*  files by w_load_tail - SmWorld's squads onto them; a dirty load too,
-                                                  the full sweep has no W1 since J1) */
     if (r) {
         mkt_stop();
         mkt_item.on = MKT_ON_WAIT;
@@ -329,6 +329,8 @@ int mkt_restart_in(uint32_t world, const uint8_t *ct, uint32_t season)
     int r;
     if (world != 5 || mkt_item.on != MKT_ON_WAIT || !season)
         return 1;
+    mkt_wait(2);                        /* (MC 29/11: the "preparing" line over sm_init and every sweep - the W1 one
+                                            non-fresh, ~250 ticks: the screen never looks frozen) */
     mkt_item.dirty = 1;                 /* (sm_init writes SmWorld: dirty until the sweep after it) */
     if (!(r = mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, season))
         && (r = mkt_hpid(ct)) >= 0      /* (a clean hpid from careerTeam: nothing of the refused / missing .MKT) */
@@ -338,6 +340,7 @@ int mkt_restart_in(uint32_t world, const uint8_t *ct, uint32_t season)
     else if (r < 0 && mkt_ctx)
         mkt_stop(), mkt_err = r;
     mkt_item.dirty = 0;                 /* (swept, or the market still waiting: nothing unswept either way) */
+    mkt_wait(3);
     return r;
 }
 

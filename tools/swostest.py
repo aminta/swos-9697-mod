@@ -24617,12 +24617,16 @@ def dplay_case(force='5', team='EUROPA,ITALIA,SERIE B,MODENA', cupw='', fill=Fal
     out, cpo = force in ('16', '17'), int(force) > 100
     want = (3, 28) if cpo else (2, 2) if out else (1, 6)
     check(magic == 0x5044 and (kind, n) == want, f'state magic {magic:#x} kind {kind} n {n}', errs)
-    if cpo:                                                  # 5th v 10th, 6th v 9th, 7th v 8th per group, 4ths, 3rds,
+    if cpo and cupw:                                         # 4.2 S3 real rule (gplay cuprule, FIGC C.U. 209/A II.1-II.2):
+        want = [5, 10, 6, 9, 7, 8] + [4, 9, 5, 8, 6, 7] * 2 + [4, 3, 3] + [2] * 3 + [3] + [1] * 3   # the winner (group A's
+        check(list(places) == want and list(groups[:18]) == [g for g in (1, 2, 3) for _ in range(6)] and groups[24] == 1,
+              f'places {list(places)} groups {list(groups)} (want {want}: group A\'s 4th in the cup seat, group A '
+              f'scrolled, its 11th in the round)', errs)   # 20th) precluded, no finalist known: the 4th of its group
+        check(10 in places[:6], f'the 11th (the career club) not in group A\'s round: {list(places[:6])}', errs)
+    elif cpo:                                                # 5th v 10th, 6th v 9th, 7th v 8th per group, 4ths, 3rds,
         check(list(places[:18]) == [4, 9, 5, 8, 6, 7] * 3 and list(places[18:24]) == [3] * 3 + [2] * 3 and places[24] == 10
               and list(places[25:]) == [1] * 3 and list(groups[:18]) == [g for g in (1, 2, 3) for _ in range(6)],
               f'places {list(places)} groups {list(groups)}', errs)   # the best 11th, 2nds
-        if cupw:                                             # (the cup winner relegated / in a play-out: the 11th of
-            check(groups[24] == 1, f'cup place from group {groups[24]}, not the career club\'s (1)', errs)   # its group)
     else:
         check(list(places[:n]) == ([16, 15] if out else [4, 7, 5, 6, 2, 3]), f'places {list(places[:n])}', errs)
     check(res in teams[:n], f'winner {res:#x} not among {[hex(t) for t in teams[:n]]}', errs)
@@ -25971,7 +25975,9 @@ def world_dplay_c():
 @scenario
 def world_dplay_cupw_low():
     """4.1 (FIGC C.U. 209/A, NOIF art. 49 II.1 d-e; MC's B-team gap (e), 42-italysim-full): the Coppa Italia Serie C
-    winner 20th of its group has no play-off place - the 11th of its group takes it. As world_dplay_c with
+    winner 20th of its group has no play-off place - the 11th of its group takes it. 4.2 S3 (the real rule, gplay's
+    cup_rule; Difficolta 29/11): the precluded winner's seat goes to the other finalist, none known here: to the 4th of
+    the winner's group, which leaves its round - group A scrolls and its 11th (RENATE) comes into the round. As world_dplay_c with
     DPLAY_FORCE=111 (RENATE 11th of Serie C group A) and DPLAY_CUPW=20 (group A's 20th the cup winner): RENATE plays
     the PLAY-OFF SERIE C in the cup winner's place (index 24: place 11, group A). Before 4.1 the 20th kept the place
     (RENATE played nothing: no log), and a 20th or a play-out club winning the play-off went up and down at once"""

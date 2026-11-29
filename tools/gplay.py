@@ -3370,6 +3370,7 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
     assert p.get(1, cap, 1) == b'\xe8' and p.get(1, end_site, 1) == b'\xe8'
     for a in (*ps['lend'], ps['ssim'], ps['draw']):
         assert p.get(1, a, 1) == b'\xe8', hex(a)
+    assert not int(os.environ.get('GP_S4FORCE') or 0) or __import__('modver').is_test(), 'gplay: GP_S4FORCE is a test switch (test builds only, never a release exe; MC 29/11)'
     force = int(os.environ.get('GPLAY_FORCE') or 0)         # (test builds: the career club's place in its division)
     if os.environ.get('GPLAY_GOUT'):                        # (test builds: the career club out of the game's groups)
         print('exe: GPLAY_GOUT (test build: the career club last of its group in the other group stages)')

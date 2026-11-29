@@ -12728,7 +12728,11 @@ def bench_world():
                                                                                                  # the timer, as controls_swospp)
         if s.wait().outcome != 'dump':
             return False, f'START: no first pause ({s.result})'
-        if loadcar:
+        if loadcar and os.environ.get('BENCH_SPP'):   # (row 74, MC 28/11) under SWOS++ its main menu is not the
+            why = spp_load_car(s, b)        # base game's (LOAD1's blind keys hung 3 h on GPR2en, runs-shaved-sppload):
+            if why:                         # CARICA VECCHIA COMPETIZIONE > W84A by spp_go, one key at a time
+                return False, f'SWOS++ career load: {why}'
+        elif loadcar:
             s.send(LOAD1 + ' dump:3')
         else:
             scr = s.screen()
@@ -12964,6 +12968,61 @@ def bench_friendly_oldsave():
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+
+
+class WallClock(Exception):
+    pass
+
+
+@scenario
+@spp_restore
+def spp_career_load():
+    """RC-GATE row 74 (MC 28/11, after the LE realign): a career save loaded under SWOS++ and one match played. SPPL_BUILD
+    (an English release dir, SWOSTEST_UI=en; the World 2026-27 data its own): a World 2026-27 ALMERIA (SPPL_CLUB, SPAGNA
+    SEGUNDA DIVISION) career started and saved mid-season by world8485 on the plain exe, then bench_world on the same
+    build with SWOS++ installed (BENCH_SPP) loading that save (BENCH_LOADCAR: CARICA VECCHIA COMPETIZIONE > W84A by
+    spp_load_car) and playing its next match to the end: no trap, the kick-off reached. A wall-clock bound (SPPL_WALL s,
+    default 2400) ends a hung run (28/11: LOAD1's blind keys under SWOS++ hung 3 h)."""
+    if UI != 'en':
+        return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+    b = os.environ.get('SPPL_BUILD')
+    if not b or not os.path.isdir(b):
+        return True, 'SKIP: SPPL_BUILD not set (an English release dir)'
+    club = os.environ.get('SPPL_CLUB', 'ALMERIA')
+    keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_MIDTEXT', 'W8485_WNUM', 'W8485_NOSACK', 'W8485_ONE',
+            'W8485_SMALL', 'W8485_TMO', 'BENCH_CLUB', 'BENCH_BUILD', 'BENCH_SPP', 'BENCH_LOADCAR')
+    keep = {k: os.environ.get(k) for k in keys}
+    import signal
+    import threading
+    main = threading.current_thread() is threading.main_thread()
+
+    def alarm(*_):
+        raise WallClock()
+    if main:
+        old_h = signal.signal(signal.SIGALRM, alarm)
+        signal.alarm(int(os.environ.get('SPPL_WALL', 2400)))
+    try:
+        os.environ.update(W8485_BUILD=b, W8485_WORLD='MONDO 2026-27', W8485_TEAM='EUROPA,SPAGNA,SEGUNDA DIVISION,' + club,
+                          W8485_MIDTEXT=club + ':1', W8485_WNUM='5', W8485_NOSACK='1', W8485_ONE='1', W8485_SMALL='1',
+                          W8485_TMO='900')
+        ok, msg = world8485()
+        car = os.path.join(RUNS, w84_tag() + '_1', 'SWOS', 'W84A.CAR')
+        if not ok or not os.path.exists(car):
+            return False, f'save: {msg}'
+        for k in keys:
+            if k.startswith('W8485_'):
+                os.environ.pop(k, None) if keep[k] is None else os.environ.__setitem__(k, keep[k])
+        os.environ.update(BENCH_CLUB=club, BENCH_BUILD=b, BENCH_SPP='1', BENCH_LOADCAR=car)
+        ok, msg = bench_world()
+        return ok, f'save {os.path.relpath(car, RUNS)}; load+match: ' + msg
+    except WallClock:
+        return False, f'wall clock: over SPPL_WALL ({os.environ.get("SPPL_WALL", 2400)} s)'
+    finally:
+        if main:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, old_h)
+        for k, v in keep.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
 
 
 @scenario
@@ -35533,6 +35592,23 @@ def uesum_diy(r, exe):
     import lepatch
     import lib97
     return (2, lib97._sites(lepatch.LEPatch(os.path.join(ROOT, 'orig', UI_ORIG_OF[UI])))[3])
+
+
+def spp_load_car(s, exe):
+    """SWOS++ running (timer keys, SWOSTEST_SPP_NOLATCH): CARICA VECCHIA COMPETIZIONE > W84A by spp_go (the main menu
+    found on screen, not LOAD1's blind keys: SWOS++ changes the menu). Waits for the menu itself, bounded. None or an
+    error."""
+    on, why = swospp_on(s.result, os.path.join(exe, 'ITALIAN.EXE'))
+    if not on:
+        return f'SWOS++ not running: {why}'
+    for _ in range(40):
+        if s.screen().find('CARICA VECCHIA COMPETIZIONE', exact=True) is not None:
+            break
+        s.send('dump:0.5')
+    for t in ('CARICA VECCHIA COMPETIZIONE', 'W84A'):
+        if spp_go(s, t, 4) is None:
+            return f'{t} not reached ({s.screen()})'
+    return None
 
 
 def spp_conti_load(s, exe):

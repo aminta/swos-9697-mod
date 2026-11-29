@@ -5365,6 +5365,10 @@ def world8485():
                 # (debug) a save at the season-end menu, before CONTINUA (W8485_SAVE_END_SEASON: from that season)
                 hexlog()                               # (the season end's state first: W8485_HEX)
                 rec_shot(s)                            # (W8485_RECSHOT: the season record before the save)
+                for a in filter(None, os.environ.get('W8485_POKE_PRESAVE', '').split(',')):   # (fixture twins:
+                    po, pv = a.split(':')              # obj2 'off:hex' poked after the season end's reads, before
+                    s.poke(s.result.base2 + int(po, 16), bytes.fromhex(pv))   # the save - registro_sack's t1)
+                    s.log.append(f'POKE_PRESAVE {po} {pv}')
                 nm = os.environ['W8485_SAVE_END']
                 for _ in range(3):                     # (a chairman's note first: the contract not renewed)
                     if s.screen().find('SALVA CARRIERA') is not None or s.screen().find('CONTINUA', exact=True) is None:
@@ -26849,7 +26853,7 @@ def world_state_career():
 
 @scenario
 def world_gplay_reserve(force='20', team='EUROPA,ITALIA,SERIE C GIRONE A,RENATE', src=None, div=2, direct=20,
-                       koforce=None, reserve_next=None):
+                       koforce=None, reserve_next=None, extra=None, w84=None):
     """The career club relegated into the reserve is sacked (gplay gp_sack, SeasonFinished's contract check): the
     world 2026-27 with Italy's reserve (private data internal/world2526/world5tm-reserve: Serie C groups, 20th down
     directly, play-outs 16th-19th into the reserve) built with GPLAY_FORCE (the career club's place in its group at
@@ -26868,13 +26872,17 @@ def world_gplay_reserve(force='20', team='EUROPA,ITALIA,SERIE C GIRONE A,RENATE'
     env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'GPLAY_FORCE': force}
     if koforce:                                  # (4.0.5: the play-out's result forced too - GPLAY_KOFORCE 1 lost / 2 won)
         env['GPLAY_KOFORCE'] = koforce
+    env.update(extra or {})                      # (registro_sack: CONTI_CONFS, the S1 freeze off)
     exe = os.environ.get('GPLAY_BUILD') or build(f'world_gplay_reserve_{os.path.basename(src)}_{force}'
-                                                 + (f'_ko{koforce}' if koforce else ''), env=env)
+                                                 + (f'_ko{koforce}' if koforce else '')
+                                                 + ''.join(f'_{k.lower()}{v}' for k, v in sorted((extra or {}).items())), env=env)
     log_at, st_at, log_n, st_n = gp_ptrs(exe)
     keep = {k: os.environ.get(k) for k in ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K',
-                                            'W8485_NOSACK', 'W8485_HEX', 'W8485_ONE')}
+                                            'W8485_NOSACK', 'W8485_HEX', 'W8485_ONE') + tuple(w84 or {})}
     os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM=team, W8485_WNUM='5', W8485_K='108+',
                       W8485_NOSACK='1', W8485_HEX=f'{log_at:x}:{log_n},{st_at:x}:{st_n}', W8485_ONE='1')
+    if w84:                                      # (registro_sack: the record at the season-end menu, then a save)
+        os.environ.update({k: v(exe, log_at, log_n, st_at, st_n) if callable(v) else v for k, v in w84.items()})
     try:
         ok, msg = world8485()
     finally:
@@ -26883,6 +26891,8 @@ def world_gplay_reserve(force='20', team='EUROPA,ITALIA,SERIE C GIRONE A,RENATE'
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+    if w84:                                      # (registro_sack checks its own run)
+        return ok, msg
     lines = open(os.path.join(RUNS, w84_tag() + '_1', 'session.log'), errors='replace').read().splitlines()
     sacked = any(ln.startswith('[job]') and 'RINNOVARVI IL CONTRATTO' in ln for ln in lines)   # (the chairman's note)
     over = not ok and 'no CONTINUA CARRIERA on CARRIERA' in msg     # (sacked, no offer left: the career is over)
@@ -26929,6 +26939,85 @@ def world_gplay_reserve_out():
     -> down to Serie D, kept (the reserve is below Serie D: rc11's 'lost, sacked False' was the old expectation, not
     a bug; the sacked path is world_gplay_seried_out's)"""
     return world_gplay_reserve('17', koforce='1', reserve_next=False)
+
+
+@scenario
+@probe.red_twin(env={'REGS_RED': '1', 'REGS_KO': '2'}, why="fixture: the record's line-3 result (+59h) poked to 2Ah after "
+                "the season end's reads, before the save", expect=r'record results changed')
+def registro_sack():
+    """4.3 REGISTRO (Enzo; MC 28/11, ee85852's owed twin): gp_sack runs while one of OUR kos is in slot 3 - the Serie D
+    play-out (world_gplay_seried_out: world5tm-res1, LIGORNA forced 13th, its play-out 13th v 14th played in slot 3) -
+    and clears [D8CAA+12] to 0 at SeasonFinished; then, at the season-end menu, VISUAL. COMPETIZ. > REGISTRO GESTIONE
+    (cseg_39392 refreshes the record: block 3 -> gp_rg3 sees 0 -> keeps +59h) and SALVA CARRIERA. REGS_KO=1 (default):
+    the play-out LOST -> into the reserve, sacked (gp_sack_c, youreSacked = 1); REGS_KO=2: WON, kept (the refresh runs
+    with youreSacked 0: the case where a 0 really reaches block 3). Checked: [D8CAA+12] = 0 at the season-end menu,
+    the record shown, the season's record results the same before and after the refresh (frozen), the save written (no
+    crash), youreSacked as forced. Forced (W8485_POKEIF): the record's line 3 given a contest (line 0's) and the
+    result 7, so block 3 has a line to refresh and +59h a value to keep. A CAREER GUARD (MC 29/11): in-game the sacked
+    path does not visibly reach gp_rg3 with a 0 slot (a GPLAY_RG3_NOZ red - gp_rg3 without its `test / jz` - PASSed in
+    3 variants: line 3 empty, line 3 forced, line 3 + result forced); the freeze is proven on the host twin
+    (hosttest test_gp_rg3); this scenario checks the career outcome. Red twin t1 REGS_RED=1 (a fixture, ko 2): +59h
+    poked to 2Ah after the season end's reads, before the save (W8485_POKE_PRESAVE) -> 'record results changed'."""
+    ko = os.environ.get('REGS_KO', '1')
+    red = os.environ.get('REGS_RED') == '1'
+    src = os.path.join(MAIN, 'internal', 'world2526', 'world5tm-res1')
+    if not os.path.isdir(src):
+        return True, f'SKIP: private data {src} missing'
+    nm = 'REGSACK'
+    rec0 = 0x17768                                     # (obj2: the season records, 106 B each; conti_registro_reload)
+    def hexes(exe, log_at, log_n, st_at, st_n):
+        sk = _gp_sym(exe, 'SACKED')
+        return (f'{log_at:x}:{log_n},{st_at:x}:{st_n},18e00:4,16c9a:2,{rec0:x}:{0x6A * 4}'
+                + (f',{sk[1]:x}:2' if sk and sk[0] == 2 else ''))
+    ok, msg = world_gplay_reserve('13', 'EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA', src, 5, 17, koforce=ko,
+                                  extra={'CONTI_CONFS': 'conmebol,concacaf,afc,caf,ofc,fifa'},   # (= conti.BUILT: the
+                                  # test snapshot res1 is no release data - conti's S1 freeze off, same confederations)
+                                  w84={'W8485_HEX': hexes, 'W8485_SAVE_END': nm, 'W8485_RECSHOT': '1',
+                                       # (forced: the season's record line 3 given a contest - line 0's - once line 0
+                                       # is written, as a club in a slot-3 cup at the season start has it; with +22h 0
+                                       # block 3 never reaches LOOKUP and the red twin cannot fail - 29/11 runs)
+                                       # and its result +59h a non-zero one (7): a refresh that is not frozen
+                                       # rewrites it (LOOKUP of a 0 slot gives 0 - the 29/11 run with only line 3
+                                       # forced: red twin green, 0 -> 0)
+                                       'W8485_POKEIF': f'{rec0 + 22:x}:5d660c00:{rec0 + 34:x}:5d660c00,'
+                                                       f'{rec0 + 22:x}:5d660c00:{rec0 + 89:x}:07',
+                                       **({'W8485_POKE_PRESAVE': f'{rec0 + 89:x}:2a'} if red else {})})
+    run = os.path.join(RUNS, w84_tag() + '_1')
+    lines = open(os.path.join(run, 'session.log'), errors='replace').read().splitlines()
+    hx = {}
+    for ln in lines:
+        q = ln.split()
+        if len(q) == 3 and q[0] == 'HEX':
+            hx.setdefault(q[1], []).append(bytes.fromhex(q[2]))
+    errs, info = [], []
+    check(ok, f'run: {msg[:300]}', errs)
+    car = os.path.join(run, 'SWOS', nm + '.CAR')
+    check(os.path.exists(car), 'no save at the season-end menu (crash or hang after the record)', errs)
+    if ko != '1':                                      # (sacked: ManagementRecordMenu is not offered - no refresh)
+        check(any(ln.startswith('[record]') and 'not reached' not in ln for ln in lines), 'record not reached', errs)
+    check(any(ln.startswith('POKEIF') for ln in lines), 'record line 3 not forced (POKEIF)', errs)
+    d8 = hx.get('18e00', [])
+    if d8:
+        v = struct.unpack('<I', d8[-1])[0]
+        info.append(f'[D8CAA+12] {v:#x}')
+        check(v == 0, f'[D8CAA+12] = {v:#x} at the season-end menu, not 0 (gp_sack did not clear our ko)', errs)
+    else:
+        errs.append('no [D8CAA+12] read')
+    sk = next((k for k in hx if k not in ('18e00', '16c9a', f'{rec0:x}') and len(hx[k][-1]) == 2), None)
+    if sk:
+        sv = struct.unpack('<H', hx[sk][-1])[0]
+        info.append(f'youreSacked {sv}')
+        check(bool(sv) == (ko == '1'), f'youreSacked {sv} with REGS_KO={ko}', errs)
+    idx = struct.unpack('<H', hx['16c9a'][-1])[0] if hx.get('16c9a') else 0
+    before = hx.get(f'{rec0:x}', [b''])[-1][0x6A * idx:0x6A * (idx + 1)]
+    if os.path.exists(car):
+        d = open(car, 'rb').read()
+        after = d[0xE092 + 106 * idx:0xE092 + 106 * (idx + 1)]
+        info.append(f'season {idx + 1} lines {list(struct.unpack_from("<4I", after, 22))} results '
+                    f'{list(before[86:90])} -> {list(after[86:90])}')
+        check(before[86:90] == after[86:90], f'record results changed by the refresh: {list(before[86:90])} -> '
+              f'{list(after[86:90])}', errs)
+    return not errs, '; '.join(errs + info) if errs else f'play-out {"lost, sacked" if ko == "1" else "won, kept"}; ' + '; '.join(info)
 
 
 def tpe_po(team, force, kof=None, flag=None):

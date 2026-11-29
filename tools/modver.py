@@ -72,6 +72,8 @@ TEST_VARS += ('FRVIEW_NOHOOK', 'FRVIEW_COPYONLY', 'FRVIEW_GTP0', 'FRVIEW_NOWORK'
 BUILD_SWITCHES += ('FRVIEW_NOHOOK', 'FRVIEW_COPYONLY', 'FRVIEW_GTP0', 'FRVIEW_NOWORK')   # twins (world_friendlies_view*)
 TEST_VARS += ('TKUNP_OFF',)                         # 4.3 takers A1 in place: tk_unp stores menuSize only (takers_inplace's twin)
 BUILD_SWITCHES += ('TKUNP_OFF',)
+TEST_VARS += ('UNLOCK', 'UNLOCK_NOWRITE')           # 4.3 receiver unlock: UNLOCK=0 not linked (its red twin); UNLOCK_NOWRITE=1 no game write (unlock_trace's REF)
+BUILD_SWITCHES += ('UNLOCK', 'UNLOCK_NOWRITE')
 
 RELEASE_ON = ('DBEDIT', 'STARS', 'DBSC', 'STYLE', 'GKSK')   # 4.3 (MC 24/11): switches the release recipe turns ON by default (STYLE: MC 27/11, 43-mktx; GKSK: MC 28/11, the KEEPERS landing unit)
 # (buildrel.sh exports NAME=1 unless the environment sets it; an explicit NAME=0 turns one off - DBSC=1 with STARS=0 is

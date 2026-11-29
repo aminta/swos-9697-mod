@@ -196,6 +196,9 @@ A diving header (the header with the stick held to the side, or with no directio
 #### Headers down with a double tap (OPTIONS -> GAMEPLAY CUSTOM)
 A new row on the second GAMEPLAY CUSTOM page, HEADERS: NORMAL (as before, the default) or DOUBLE TAP. With DOUBLE TAP, press FIRE twice quickly as the high ball arrives (the first press a moment before the ball is close) to head it down: the jumping header goes down when you meet the ball in the opponents' penalty area, as a good header placer's does. The two presses must come within about a quarter of a second; one press = as before. It works with ROLES on or off, and in training games too. It is for the teams you control (not the computer's; with two players, each player's own two presses count for his own team) and for the ordinary jumping header only: the diving header (stick to the side, or no direction) and the lob (stick back) stay as they are. SWOS++ and GAMEPLAY ORIGINAL keep the original game.
 
+#### The receiver no longer stands still (Marco's report)
+In the original game a short pass along the ground that stopped before your team-mate could leave him standing still, watching the ball. Now, when the ball is clearly going to stop short of him, he goes to fetch it (the game's own run to a loose ball: the nearest man chases it). It acts with GAMEPLAY CUSTOM and for the teams you control (the computer's players already meet the ball); GAMEPLAY ORIGINAL and SWOS++ keep the original game.
+
 #### "+N" next to the last reserve
 When a club has more players than fit on the squad screen, a yellow "+N" (for example "+9") shows next to the last reserve: N more players are in the squad (it is not a graphics glitch). Press FIRE on that row to scroll through them. (This has been in the game since 4.2; it was missing from the notes.)
 
@@ -367,6 +370,9 @@ Il colpo di testa in tuffo (quello con la leva tenuta di lato, o senza direzione
 
 #### Colpi di testa verso il basso con il doppio tocco (OPZIONI -> GAMEPLAY PERSONALIZZATO)
 Una nuova riga nella seconda pagina di GAMEPLAY PERSONALIZZATO, COLPI DI TESTA: NORMALI (come prima, la scelta iniziale) o DOPPIO TOCCO. Con DOPPIO TOCCO premi FUOCO due volte in fretta mentre arriva il pallone alto (la prima pressione un attimo prima che il pallone sia vicino) per schiacciarlo: il colpo di testa in salto va verso il basso quando colpisci il pallone nell'area avversaria, come fa un buon colpitore di testa. Le due pressioni devono arrivare entro circa un quarto di secondo; una sola pressione = come prima. Funziona con RUOLI SI o NO, e anche negli allenamenti. Vale per le squadre che guidi tu (non per il computer; in due, contano le due pressioni di ciascun giocatore per la sua squadra) e solo per il normale colpo di testa in salto: il colpo di testa in tuffo (leva di lato, o senza direzione) e il pallonetto (leva indietro) restano come sono. SWOS++ e GAMEPLAY ORIGINALE restano il gioco originale.
+
+#### Il compagno non resta più fermo (segnalazione di Marco)
+Nel gioco originale un passaggio corto rasoterra che si fermava prima del tuo compagno poteva lasciarlo fermo a guardare il pallone. Ora, quando il pallone si fermerà chiaramente prima di lui, va a prenderlo (la normale corsa del gioco verso un pallone libero: ci va il giocatore più vicino). Vale con GAMEPLAY PERSONALIZZATO e per le squadre che guidi tu (i giocatori del computer vanno già incontro al pallone); GAMEPLAY ORIGINALE e SWOS++ restano il gioco originale.
 
 #### Il "+N" accanto all'ultima riserva
 Quando una squadra ha più giocatori di quanti ne entrino nello schermo della rosa, un "+N" giallo (per esempio "+9") compare accanto all'ultima riserva: ci sono altri N giocatori in rosa (non è un difetto grafico). Premi FUOCO su quella riga per scorrerli. (C'è nel gioco dalla 4.2; mancava nelle note.)

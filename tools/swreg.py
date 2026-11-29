@@ -301,6 +301,9 @@ GPX_AT = 0x33E00                        # 4.3 GAMEPLAY extension (Motore 43-gpx:
 GPX_END = 0x34300                       # 0x500, the END of the 4.3 chain; >= 256 B left at link. SPARE43 = GPX_END..SWST_AT (0xD00; Difficolta's PRESS2 0x800 takes its start at its merge)
 BENCHX_AT = 0x34B00                     # 4.3 bench code out of obj3 (Panchina: bx_* of 43-frbench-fix + 43-subinfo; MC 27/11 obj3 collision: IT obj3 at the 256 floor
 BENCHX_END = 0x35000                    # after 52c7848): 0x500, the top of SPARE43 (PRESS2 keeps 0x34300..0x34B00); RELEASE class; >= 256 B left at link
+PASSES_AT = 0x34300                     # 4.3 receiver unlock (Difficolta, Marco 18/11; unlock.py, the slim step-2 rule): MC 29/11: PRESS2's 4.3
+PASSES_END = 0x34B00                    # reservation; PRESS2 needs a new band in 4.3.x/5.0. RELEASE class, >= 256 B left at link (<= 1792 B)
+assert (PASSES_AT, PASSES_END) == (GPX_END, BENCHX_AT), 'swreg: PASSES = the SPARE43 gap between GPX and BENCHX'
 SWST_AT = 0x35000                       # 5.0 E0 STATE port (swestate.c + its adapter, E1's registry reader swnt.c; MC 19/11; A1 22/11:
 SWST_END = 0x36400                      # keeps 0x1400, after the 4.3 bands; MC 23/11 STYLE: its end no longer page-aligned - linkers use the ceiling form)
 NTPORT_AT = 0x36400                     # 5.0 N4 the dual job's port side (ntport.c + the NT adapter, Motore; MC 22/11), floor 256
@@ -379,7 +382,7 @@ assert TEST_REGION == SP_METER_AT < SP_METER_END == DIFF_TC_AT < DIFF_TC_END <= 
 # every NAME_AT / NAME_END pair is an obj4 band of one class: 'release' (linked in a release exe, or a release reserve),
 # '4.3' (a reservation, unlinked in 4.2) or 'test' (test-only builds). Release bands end before any 4.3 band starts, 4.3
 # bands before the test region: a release obj4 never carries a reservation's all-zero page (obj4check (a)).
-BAND_CLASS_43 = ('MKTHOOK', 'MKTLOAD', 'MKTAGE', 'STARS', 'COS4', 'GKSK', 'KC50', 'DBED', 'STYLE', 'DBSC', 'HDTT', 'GPX', 'BENCHX')   # (COS4: linked in every 4.3 build - 43-cos2 - but after the 4.2 tail; GKSK: GKSK=1)
+BAND_CLASS_43 = ('MKTHOOK', 'MKTLOAD', 'MKTAGE', 'STARS', 'COS4', 'GKSK', 'KC50', 'DBED', 'STYLE', 'DBSC', 'HDTT', 'GPX', 'BENCHX', 'PASSES')   # (COS4: linked in every 4.3 build - 43-cos2 - but after the 4.2 tail; GKSK: GKSK=1)
 # NAME.MKT's host tail (engine ABI 12, MC 28/11: HOSTX after LOAN, a TLV chain {u8 tag, u16 len, bytes} of at most
 # SM_MKT_HTAIL 512 B that the engine only walks): the tags are the mod's, one registry, every tag once
 # (test_mktxl_tags). An exe skips a tag it does not know and keeps it at the next save.

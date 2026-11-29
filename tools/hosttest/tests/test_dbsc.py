@@ -593,3 +593,81 @@ def test_relon():
         bad.append('(4) buildrel.sh: no RELEASE_ON export / relon.py run')
     return not bad, '; '.join(bad) or ('RELEASE_ON = DBEDIT STARS DBSC STYLE GKSK (not BUILD_SWITCHES); obj4check: the 5 link lines '
                                        '-> release bands, none without (red twin); relon sections 8 exes; buildrel wired')
+
+
+def _spp_hooks(c):
+    """SWOS++ 1.9.2.2's 4 hooks on the file dialogs (push imm32 / ret over 6 B; measured on the English exe, row 74,
+    29/11), found by pattern in the ORIGINAL obj1, not by offset: FindFiles' last letter test `cmp byte [esi+1], 'C' /
+    jz` (behind D P S T H), the two dialogs' `cmp D1, '.HIL'` (after `cmp D1, '.TAC' / jz`), the `cmp D1, '.TAC' /
+    jz +10` before SelFilesDrawItemDescription's `mov A0, aHigh`. -> {name: (offset, original instruction length)}."""
+    import re
+    lt = [m.start() for m in re.finditer(rb'\x80\x7e\x01D\x74.\x80\x7e\x01P\x74.\x80\x7e\x01S\x74.\x80\x7e\x01T\x74.'
+                                         rb'\x80\x7e\x01H\x74.\x80\x7e\x01C\x74.\xeb.', c, re.S)]
+    hil = [m.start() for m in re.finditer(rb'\x81\x3d....CAT\.\x74.\x81\x3d....LIH\.\x75', c, re.S)]
+    tac = [m.start() for m in re.finditer(rb'\x81\x3d....CAT\.\x74\x0a\xc7\x05', c, re.S)]
+    assert len(lt) == 1 and len(hil) == 2 and len(tac) == 1, ('SWOS++ hook patterns', lt, hil, tac)
+    return {'C test': (lt[0] + 30, 4), 'HIL 1': (hil[0] + 12, 10), 'HIL 2': (hil[1] + 12, 10), 'TAC/aHigh': (tac[0], 10)}
+
+
+def _io_apply_9c73745(p, io, lab):
+    """the red twin: 9c73745's FindFiles rewrite (6 x cmp al / jz, then `jmp short not_found` at +29); HIL / DSC as now."""
+    t, nf = io['LT'], io['NF']
+    L = t + 38
+    code = bytearray([0xEB, L - (t + 2), 0x8A, 0x46, 0x01])
+    for ch in b'DPSTHC':
+        k = t + len(code)
+        code += bytes([0x3C, ch, 0x74, L - (k + 4)])
+    k = t + len(code)
+    code += bytes([0xEB, (nf - (k + 2)) & 0xFF])
+    code += b'\x90' * (38 - len(code))
+    p.put(1, t, bytes(code))
+    p.put(1, io['JZ'] + 1, bytes([t + 2 - (io['JZ'] + 2)]))
+    for h in io['HIL']:
+        p.remove(1, h + 2)
+        p.branch(1, h, 0xE8, 4, lab['dbs_ext'], n=10)
+    d = io['DSC']
+    p.remove(1, d + 2)
+    p.remove(1, d + 6)
+    p.branch(1, d, 0xE8, 4, lab['dbs_dsc'], n=10)
+
+
+def _spp_check(exe, apply):
+    """io_apply on a fresh LEPatch of `exe`; every SWOS++ hook's 6 B either stay the original bytes, or hold our whole
+    replacement: one `call rel32` (5 B) + nops, so +6 is an instruction boundary and nothing after +6 up to the original
+    instruction's end is a half-instruction (nops only). -> list of problems."""
+    import lepatch
+    import dbsc
+    p = lepatch.LEPatch(exe)
+    c = bytes(p.le.obj_bytes(1))
+    _, sym = dbsc.sites(p)
+    io = dbsc.io_sites(p, sym)
+    apply(p, io, {'dbs_ext': 0x100, 'dbs_dsc': 0x200})
+    bad = []
+    for nm, (o, n) in _spp_hooks(c).items():
+        now = bytes(p.get(1, o, max(n, 6)))
+        if now[:6] == c[o:o + 6]:
+            continue
+        if not (now[0] == 0xE8 and now[5:] == b'\x90' * (len(now) - 5)):
+            bad.append(f'{nm} @{o:#x}: {c[o:o + max(n, 6)].hex()} -> {now.hex()}')
+    return bad
+
+
+def test_dbsc_spp_hooks():
+    """MC 29/11 (row 74 GO, condition 1): io_apply vs SWOS++'s 4 dialog hooks, located by pattern in each original exe
+    (it/en/fr/de): at each hook the 6 B stay original (FindFiles' 'C' test at LT+30, the .TAC test before aHigh) or are
+    wholly our `call` + nops (the two '.HIL' sites). Red twin: 9c73745's io_apply (jmp short not_found at LT+29/+30)
+    FAILs on the 'C' test."""
+    import dbsc
+    orig = os.path.join(os.path.dirname(TOOLS), 'orig')
+    bad, n = [], 0
+    for lang in ('ENGLISH', 'ITALIAN', 'FRENCH', 'GERMAN'):
+        exe = os.path.join(orig, lang + '.EXE')
+        b = _spp_check(exe, dbsc.io_apply)
+        if b:
+            bad.append(f'{lang}: ' + '; '.join(b))
+        red = _spp_check(exe, _io_apply_9c73745)
+        if not any(x.startswith('C test') for x in red):
+            bad.append(f'{lang}: red twin (9c73745) passes ({red})')
+        n += 1
+    return not bad, '; '.join(bad) or (f'{n} exes: SWOS++ hooks found by pattern (C test, HIL x2, TAC/aHigh); io_apply leaves '
+                                       f'C test + TAC original, HIL = call + nops within 6 B; red twin 9c73745 FAILs (C test)')

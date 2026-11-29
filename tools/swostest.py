@@ -8576,6 +8576,7 @@ def dbsc_ok4():
 
 
 @scenario
+@spp_restore
 def dbsc_io():
     """4.3 DB editor EXPORT / IMPORT / MERGE (dbsc.py .exp / .io + the 4 .EDT dialog sites, dbsc.c dbs_export /
     dbs_import; DBSC_BUILD = a DBSC=1 STARS=1 release dir). DBEDIT.EDT = dbedit_fixture's good overlay, SECOND.EDT (slot 2
@@ -8584,10 +8585,33 @@ def dbsc_io():
     NAME box, DBEDIT.EDT unchanged; (3b) the same for CUSTOMS (the game's CUSTOMS.EDT); (4) RESET: empty; (5) IMPORT: the load dialog lists MYDB / SECOND / JUNK (the DB label: on
     the shot); MYDB + the prompt's IMPORT: DBEDIT.EDT == good; (6) MERGE SECOND: DBEDIT.EDT == dbedit.pack of good's
     entries with slot 2 = SECOND's (the file wins) + slot 9; (7) IMPORT JUNK: the INVALID FILE box, DBEDIT.EDT unchanged.
-    Red twin in-check: (6)'s want vs a REPLACE (SECOND alone) differs."""
+    Red twin in-check: (6)'s want vs a REPLACE (SECOND alone) differs.
+    DBSC_SPP=1 (row 74, MC 29/11; SWOSTEST_UI=en): the same build under SWOS++ 1.9.2.2 (installed on a copy, keys fed
+    from the timer as bench_world BENCH_SPP). Ruled for 4.3: SWOS++'s own .HIL / .TAC hooks skip dbs_ext / dbs_dsc, so
+    its dialogs list no .EDT. Keys from the timer feed as swospp_menu. What the player gets: (1) the menu; (2) EXPORT as MYDB writes MYDB.EDT == DBEDIT.EDT;
+    (5s) IMPORT / (6s) MERGE: no dialog (g_extension poked to XXXX stays), the NOT AVAILABLE WITH SWOS++ box, CONTINUE
+    -> the choice menu, DOWN taken there, DBEDIT.EDT unchanged (red twin: 3a5791a opened the dialog, which listed
+    nothing and hung at the next key - a timeout). DBSC_NOEDT=1 (plain game, MC 29/11): after (2) every .EDT removed,
+    (5s) / (6s) open the game's dialog with 0 files (g_extension '.EDT' = bytes TDE., ABORT selected), fire -> the
+    choice menu, DOWN taken."""
     b = ui_dir(os.environ.get('DBSC_BUILD'))
     if not b or not os.path.isdir(b):
         return True, 'SKIP: DBSC_BUILD not set'
+    spp = bool(os.environ.get('DBSC_SPP'))
+    noedt = not spp and bool(os.environ.get('DBSC_NOEDT'))   # (MC 29/11: the plain game's 0-file dialog)
+    extra = {}
+    if spp:
+        if UI != 'en':
+            return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+        import swospp
+        out = xdir('dbsc_io_spp')
+        shutil.rmtree(out, ignore_errors=True)
+        shutil.copytree(b, out)
+        swospp.install(os.path.join(b, 'ITALIAN.EXE'), os.path.join(out, 'ITALIAN.EXE'))
+        b = out                                        # (keys: the timer feed as swospp_menu - bench_world's
+                                                       # held keys (SPP_HOLD) move two rows in this menu)
+        pp = os.path.join(MAIN, 'internal', 'swospp-test')
+        extra = {'LOADER.BIN': os.path.join(pp, 'loader.bin'), 'SWOSPP.BIN': os.path.join(pp, 'swospp.bin')}
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import dbsc as DS
     D, rec, good, other = dbedit_fixture(b)
@@ -8634,9 +8658,13 @@ def dbsc_io():
         s.send('fire:2 dump:2')
         return ok
 
-    with Session('dbsc_io', b, fs, 'dump:3', 900) as s:
+    with Session('dbsc_io', b, dict(fs, **extra), 'dump:3', 900, timer=spp) as s:
         s.wait()
         game = s.result.game
+        if spp:
+            on, why = swospp_on(s.result, os.path.join(b, 'ITALIAN.EXE'))
+            if not check(on, f'SWOS++ not running: {why}', errs):
+                return False, '; '.join(errs)
         path = os.path.join(game, 'DBEDIT.EDT')
         rd = lambda n: open(os.path.join(game, n), 'rb').read() if os.path.isfile(os.path.join(game, n)) else None  # noqa
         scr = menu(s)
@@ -8649,6 +8677,44 @@ def dbsc_io():
             s.send(ne('mydb') + ' dump:3')
             check(rd('MYDB.EDT') == good, f'(2) MYDB.EDT {(rd("MYDB.EDT") or b"")[:24].hex()}', errs)
             scr = menu(s)
+        if spp or noedt:                                   # (5s) / (6s): IMPORT / MERGE back on the choice menu
+            import lepatch
+            p = lepatch.LEPatch(os.path.join(ROOT, 'orig', {'it': 'ITALIAN', 'en': 'ENGLISH', 'fr': 'FRENCH', 'de': 'GERMAN'}[UI] + '.EXE'))   # (the sites: unpatched there, same offsets)
+            io = DS.io_sites(p, DS.sites(p)[1])
+            gx = s.result.lin(p.target(1, io['GETFILE'][1] + 6))   # (g_extension: GetFilenameAndExtension's
+            if noedt:                                              # mov g_extension, eax - set by the dialog only)
+                for n in os.listdir(game):                         # (no .EDT at all: the dialog's 0-file path)
+                    if n.upper().endswith('.EDT'):
+                        os.remove(os.path.join(game, n))
+            for k, tag in ((1, 'imp'), (2, 'mrg')):
+                if not scr:
+                    break
+                before = rd('DBEDIT.EDT')
+                s.poke(gx, b'XXXX')
+                press(s, scr, t[k], 2)
+                ld = s.screen()
+                s.shot(f'{tag}_after')
+                lt = ld.texts()
+                ran = s.result.read(gx, 4)
+                if spp:                                    # the box, no dialog; CONTINUE
+                    check(t[10] in lt and ran == b'XXXX', f'({tag}) SWOS++: box {t[10] in lt}, dialog ran {ran} ({lt})', errs)
+                    notes.append(f'({tag}) SWOS++ box {t[10]!r}, no dialog')
+                else:                                      # the dialog with 0 files (ABORT selected): fire
+                    check(ran == b'TDE.' and not any(n in lt for n in ('MYDB', 'SECOND', 'JUNK')),
+                          f'({tag}) 0 files: dialog ran {ran}, {lt}', errs)
+                    notes.append(f'({tag}) 0-file dialog {lt[:4]}')
+                s.send('fire dump:2')
+                scr = menu(s)
+                if not check(scr is not None, f'({tag}) not back to the choice menu', errs):
+                    break
+                sel = scr.selected                         # a key is taken there (the hang took the next key)
+                s.send('down dump:1')
+                sc2 = s.screen()
+                check(t[0] in sc2.texts() and sc2.selected != sel, f'({tag}) DOWN not taken: {sel} -> {sc2.selected}', errs)
+                s.shot(f'{tag}_key')
+                scr = sc2
+                check(rd('DBEDIT.EDT') == before, f'({tag}) DBEDIT.EDT changed', errs)
+            return not errs, '; '.join(errs + notes)
         if scr:
             press(s, scr, t[0], 2)                         # (3) EXPORT as DBEDIT -> RESERVED NAME
             s.send(ne('dbedit') + ' dump:3')

@@ -125,7 +125,7 @@ __attribute__((section(".data"))) uint32_t mkt_job_team = 0;
 __attribute__((section(".data"))) int (*mkt_from)(MktCtx *x) = 0;
 __attribute__((section(".data"))) void (*mkt_waitp)(uint32_t k) = 0;  /* (mktload.c's mkt_wait, mktload.py) */
 #ifdef MKT_H4
-__attribute__((section(".data"))) uint32_t mkt_tk[11] = { 0 };
+__attribute__((section(".data"))) uint32_t mkt_tk[14] = { 0 };
 /* (MC 16/11, test builds only) DPMI 0500h's largest free block just before and just after mkt_start's 0501h: the
    harness reads them at memsize 8 / 16 (the smallest machines the market runs on) */
 __attribute__((section(".data"))) uint32_t mkt_dfree[2] = { 0 };

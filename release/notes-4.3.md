@@ -17,7 +17,15 @@
      [-] SUPERSEDED by A' (27/11): the row is hidden and a new World 2026-27 career starts REALISTIC (ON) + AGEING NO.
          Was: CPU MARKET / MERCATO CPU row: REALISTIC, CALM, OFF; OFF (DISATTIVATO / DESACTIVE / AUS) the default
          (Davide 14/11, M-c 2666922); the code keeps the row for the driver release (mkthook.ROWS False)
-     [x] careers started before 4.3 load without the market, no message (Davide 14/11)
+     [-] SUPERSEDED by (c) (Davide 29/11 "C si"): was "careers started before 4.3 load without the market, no message"
+         (Davide 14/11, M-c)
+     [x] (c) a World 2026-27 career started before 4.3 (no MKT0) loads with the market waiting (on 2, silent, no box):
+         it starts at the end of the current season (the fallback's restart, PLEASE WAIT line), REALISTIC, AGEING NO;
+         A3 (MC 29/11, strict): its players bought before 4.3 are claimed from their old clubs when exactly one shipped
+         record in the world has the same nationality + name + position, else left as they are (Mercato 29/11)
+         Q-1 (MC 29/11): its players sold before 4.3 (in no careerTeam slot) become free agents at the restart (the
+         placement at the one cached club showing them: 492 B > the 476 B above the three floors - MC 29/11: SM_FA in
+         4.3, the full placement with the 5.0 driver)
      [x] "DATI MERCATO CPU ASSENTI: RIPARTE A FINE STAGIONE" box only for careers with the market whose .MKT is
          missing or not theirs (Davide 14/11)
      [x] SWOS++: no row, the market on REALISTIC
@@ -103,8 +111,10 @@ edits the players of the real teams, 1996-97 or World 2026-27 (the main menu's w
 Every new World 2026-27 career now starts with the transfer market of this version: your club has no limit of 6
 purchases and 6 sales, buys only in the real transfer windows, and players' ages show on screen (all below). It is on
 by itself; there is nothing to choose when you start a career. The computer's clubs still trade among themselves as
-in 4.2. Careers started before 4.3 keep playing as before, without it, with no message. Under SWOS++ it works the
-same way.
+in 4.2. A World 2026-27 career started before 4.3 gets it too, from the end of the season you are playing: until
+then it plays as before, with no message, and at that season end a PLEASE WAIT line shows for some seconds while the
+market is prepared. Players you had sold before 4.3 may show up as free agents when the market starts. Under
+SWOS++ it works the same way.
 
 #### Your own transfers: no limit of 6 purchases + 6 sales, no limit of 2 deals between matches
 In a World 2026-27 career your club no longer has a limit of 6 purchases and 6 sales a season: the chairman's message
@@ -278,8 +288,10 @@ modifica i giocatori delle squadre vere, 1996-97 o Mondo 2026-27 (l'impostazione
 Ogni nuova carriera del Mondo 2026-27 ora parte con il mercato di questa versione: la tua squadra non ha il limite di 6
 acquisti e 6 cessioni, compra solo nelle finestre di mercato reali, e l'età dei giocatori si vede sullo schermo (tutto
 qui sotto). È attivo da solo; quando inizi una carriera non c'è niente da scegliere. Le squadre del computer
-continuano a scambiarsi giocatori come nella 4.2. Le carriere iniziate prima della 4.3 continuano come prima, senza,
-e senza messaggi. Con SWOS++ funziona allo stesso modo.
+continuano a scambiarsi giocatori come nella 4.2. Anche una carriera del Mondo 2026-27 iniziata prima della 4.3 ha
+il mercato, dalla fine della stagione che stai giocando: fino ad allora va come prima, senza messaggi, e a quella fine
+stagione per qualche secondo compare una riga ATTENDERE mentre il mercato si prepara. I giocatori che avevi venduto prima della 4.3 possono comparire tra gli svincolati
+quando parte il mercato. Con SWOS++ funziona allo stesso modo.
 
 #### I tuoi trasferimenti: nessun limite di 6 acquisti + 6 cessioni, nessun limite di 2 trattative tra le partite
 In una carriera del Mondo 2026-27 la tua squadra non ha più il limite di 6 acquisti e 6 cessioni a stagione: il

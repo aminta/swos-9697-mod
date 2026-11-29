@@ -27,7 +27,7 @@ static uint32_t mkt_loc_take(uint32_t *loc, uint32_t n)   /* n locs as read from
     return m;
 }
 
-static int mkt_head(MktCtx *x, MktCut *c, uint32_t nc)  /* SMW5's [0, pre) again: the cuts, its FNV as at the start */
+int mkt_head(MktCtx *x, MktCut *c, uint32_t nc)  /* SMW5's [0, pre) again: the cuts, its FNV as at the start (A3 too) */
 {
     uint32_t f;
     return mkt_pass("DATA\\SMW5.DAT", x->win, c, nc, MKT_SMW5_HEADER, x->pre, &f) >= (int32_t)x->pre
@@ -167,7 +167,7 @@ static void mkt_age_stamp(const MktCtx *x, uint8_t *r, uint32_t c, uint32_t j); 
 #define MKT_HXOFF(x, pid)   (*mkt_pfl(x, pid) &= (uint8_t)~MKT_F_HX)
 #endif
 
-__attribute__((noinline)) static int mkt_same(const uint8_t *p, const uint8_t *q)   /* two records' identity: nationality +0, name +3..+24 */
+__attribute__((noinline)) int mkt_same(const uint8_t *p, const uint8_t *q)   /* two records' identity: nationality +0, name +3..+24 */
 {
     uint32_t k;
     if (p[0] != q[0])
@@ -177,7 +177,7 @@ __attribute__((noinline)) static int mkt_same(const uint8_t *p, const uint8_t *q
     return k == 25 || p[k] == q[k];
 }
 
-static int mkt_hmatch(const uint8_t *ct, uint32_t release)
+__attribute__((noinline)) int mkt_hmatch(const uint8_t *ct, uint32_t release)
 {
     MktCtx *x = mkt_ctx;
     uint32_t *pid, n, s, j, k, where, got, used = 0, m = 0;
@@ -218,7 +218,7 @@ static int mkt_hmatch(const uint8_t *ct, uint32_t release)
                 else
                     x->hsell++, MKT_HXOFF(x, pid[j]);
             }
-    x->hmatch += release ? m : 0;
+    x->hmatch += release ? m : 0;     /* (+ the fallback's restart, mktload.c: Q-1's SM_FA) */
     for (z = (uint8_t *)pid, k = 0; k < (4u + MKT_PL) * SM_SQUAD_CAP; k++)
         z[k] = 0;
     return r < 0 ? r : (int)m;
@@ -1309,6 +1309,7 @@ int mkt_buy_end(const uint8_t *sr)
    records, generated ones by their NAMES.W5 candidates; exactly one match, else SM_PID_NONE: nothing noted gone,
    hgmiss - never a guess, CONVENTIONS 14a). mkt_sale (the SALE site, after the copy) notes him gone; its self-check:
    the recorded record now shows our player, in that one slot of its team record (else hgslot). */
+
 static uint32_t mkt_cache(uint8_t **r, uint32_t w1);
 
 #ifdef MKT_RED_PICK                    /* (8b03902's mkt_gone: the overwritten player guessed after the copy) */

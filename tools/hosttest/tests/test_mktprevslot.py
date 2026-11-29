@@ -189,3 +189,51 @@ def test_prevslot_empty():
     h.item()
     got, log = h.run([])
     assert log == [0] * 6 and h.ageing() == 0x80 and h.h.dpmi_allocs == 0
+
+
+def test_prevslot_order():
+    """(c)'s order pin (MC 29/11): mkt_load_car's (c) reads mkt_ps_log[5], so R (mkt_prevslot, engine.after_load) must
+    run before it (mkt_loaded, engine.after_process) at every load. Structural: mkthook.prepare registers them so, and
+    the trailer's load_trailer runs the after_load callbacks (;EN_AFTER) before its `jmp PROCESS`, which trailer.patch
+    turns into `call PROCESS` + the after_process callbacks. Host, in that order: a 4.3 career with MKT0 on 0 (bit 7
+    set: rc 5) stays on 0 (rc 3); an old .CAR (on 0, bit 7 clear, no change list: rc 0) waits (rc 2, on 2, the forced
+    seed). Red twin, (c) first: the ps_log a previous old .CAR left (rc 0) flips the 4.3 career to on 2"""
+    import inspect
+    import mkthook
+    import trailer
+    src = inspect.getsource(mkthook.prepare)
+    assert "engine.after_load('mkt_prevslot')" in src and "engine.after_process('mkt_loaded')" in src, \
+        'mkthook.prepare: R not an after_load / mkt_loaded not an after_process callback'
+    lt = trailer.ASM[trailer.ASM.index('load_trailer:'):trailer.ASM.index('lib_merge:')]
+    assert lt.index(';EN_AFTER') < lt.index('    call set_mark\n    popad\n    jmp PROCESS'), 'load_trailer: EN_AFTER after PROCESS'
+    tsrc = inspect.getsource(trailer.patch)
+    assert "f'    call set_mark\\n    popad\\n    call {tail}\\n'" in tsrc, 'trailer.patch: after_process no longer after PROCESS'
+    img = B.loader_image((), B.ROOTS + ROOTS)
+    s = img[1]
+    seed = 0x5EED0C0C
+
+    def load(h, on, ageing):
+        h.uc.mem_write(s['mkt_item'], struct.pack('<IBBBB', 0, 0, on, ageing, 0))
+        r = h.call(s['mkt_load_car'], h.put_str(b'OLD.CAR'), 5, CT)
+        return r, struct.unpack('<IBBBB', h.rd(s['mkt_item'], 8))
+
+    def prev(h):
+        h.uc.mem_write(CT, _rec(0x0170, 'BARI', ()))
+        h.call(s['mkt_prevslot_in'], 5, 0, LIST, CT)
+        return struct.unpack('<6H', h.rd(s['mkt_ps_log'], 12))[5]
+
+    h = B.Host(B.market_bin(), img)
+    h.uc.mem_write(s['mkt_seed_force'], struct.pack('<I', seed))
+    h.uc.mem_write(s['mkt_item'], struct.pack('<IBBBB', 0, 0, 0, 0x80, 0))
+    rc43 = prev(h)
+    g43 = load(h, 0, 0x80)
+    h.uc.mem_write(s['mkt_item'], struct.pack('<IBBBB', 0, 0, 0, 0, 0))
+    rcold = prev(h)
+    gold = load(h, 0, h.rd(s['mkt_item'] + 6, 1)[0])
+    assert rc43 == 5 and g43[0] == 3 and g43[1][2] == 0, ('a 4.3 on-0 career, R then (c)', rc43, g43)
+    assert rcold == 0 and gold[0] == 2 and gold[1][:3] == (seed, 0, 2), ('an old .CAR, R then (c)', rcold, gold)
+    red = load(h, 0, 0x80)                      # (red twin: (c) before R - mkt_ps_log still the old .CAR's)
+    assert red[1][2] == 2, ('red twin ((c) first) does not flip the 4.3 career', red)
+    return True, (f'prepare: R after_load, mkt_loaded after_process; load_trailer: EN_AFTER before PROCESS; R then (c): '
+                  f'4.3 on-0 rc {rc43} -> load rc {g43[0]} on {g43[1][2]}, old .CAR rc {rcold} -> load rc {gold[0]} on '
+                  f'{gold[1][2]} seed {gold[1][0]:#x}; red twin ((c) first): the 4.3 career flipped to on {red[1][2]}')

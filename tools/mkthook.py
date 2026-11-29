@@ -19,6 +19,9 @@ import re
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkthook.c')
 LOAD_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mktload.c')   # the load half (MKTLOAD band)
 TEST = os.environ.get('MKT_TEST') == '1'
+TEST_SPILL = 0x100 if TEST else 0      # (P-1 29/11: an MKT_TEST build's MKTLOAD ends 0x100 into MKTAGE - its probes, mkt_wsnap
+#                                        404 B + the ticks - and its bands keep only their ends, no floors; never released:
+#                                        a release build's layout is swreg's exactly)
 LABELS = {}
 FILE_LAYER = ('swe_fopen_r', 'swe_fread', 'swe_fclose', 'swe_fwrite', 'swe_save_atomic_cb')
 
@@ -264,10 +267,11 @@ def patch(p):
     LABELS.clear()
     LABELS.update(syms)
     import swe
-    assert end + 256 <= swreg.MKTHOOK_END, ('mkthook: under the 256 B floor of MKTHOOK_END (MC 14/11)', hex(end))
+    assert end + (0 if TEST else 256) <= swreg.MKTHOOK_END, ('mkthook: under the 256 B floor of MKTHOOK_END (MC 14/11; '
+        'MKT_TEST builds: the band end only - their tick / DPMI probes, never released, P-1 29/11)', hex(end))
     # the NEW CAREER rows (MENU_ASM: MERCATO CPU + INVECCHIAMENTO, 15/11) in MKTAGE, the band reserved for the ageing
     # item: its first bytes share MKTLOAD's last page, so no page is added while it ends there (page_end)
-    mend = menu_patch(p, swreg.MKTAGE_AT, syms, swe.LANG[0]) if ROWS else swreg.MKTAGE_AT   # (A': no rows, 4.3)
+    mend = menu_patch(p, swreg.MKTAGE_AT + TEST_SPILL, syms, swe.LANG[0]) if ROWS else swreg.MKTAGE_AT + TEST_SPILL   # (A': no rows, 4.3)
     assert mend <= min(swreg.MKTAGE_END, page_end()), ('mkthook: the NEW CAREER rows past MKTAGE / its page', hex(mend))
     print(f'exe: CPU market hooks (mkthook.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTHOOK_END - end} B left '
           f'to MKTHOOK_END {swreg.MKTHOOK_END:#x}); the NEW CAREER rows obj4+{swreg.MKTAGE_AT:#x}..{mend:#x} '
@@ -287,7 +291,8 @@ H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mk
             'mkt_age_new', 'mkt_name_tog', 'mkt_acpp_b', 'mkt_acpp_s', 'mkt_pl_s', 'mkt_sl_s', 'mkt_unration',
             'mkt_win_on', 'mkt_win_s', 'mkt_win_shut', 'mkt_offp', 'mkt_win_open', 'mkt_neg_s', 'mkt_ttn_s', 'mkt_negot', 'mkt_xl_cap_s', 'mkt_xl_rst_s', 'mkt_xl_row_s', 'mkt_xl_sel_s',
             'mkt_xl_old_s', 'mkt_xl_tmi_s', 'mkt_xl_offw_s', 'mkt_xl_rm_s', 'mkt_xl_mdir', 'mkt_xl_load', 'mkt_xl_save',
-            'mkt_xl', 'mkt_xl_n', 'mkt_xl_hs', 'mkt_xh_n', 'mkt_xl_off', 'mkt_xl_on']
+            'mkt_xl', 'mkt_xl_n', 'mkt_xl_hs', 'mkt_xh_n', 'mkt_xl_off', 'mkt_xl_on',
+            'mkt_head', 'mkt_same', 'mkt_hmatch']   # (A3, (c), Q-1 29/11: mktload.c calls them)
 
 
 def h3_patch(p, ext, flags, at):
@@ -359,7 +364,7 @@ def h3_patch(p, ext, flags, at):
                                limit=swreg.MKTAGE_END, text_obj=4, roots=H3_ROOTS + (['mkt_sweep_one'] if TEST else []))
     assert not bss, 'mkth3.c: no .bss'
     assert TEST or 'mkt_sweep_one' not in syms, 'mkth3: the per-club test switch in a release (MKT_TEST only, MC 16/11)'
-    assert end <= swreg.MKTAGE_END - 0x100, ('mkth3: under the 256 B floor of MKTAGE_END (MC 15/11)', hex(end))
+    assert end <= swreg.MKTAGE_END - (0 if TEST else 0x100), ('mkth3: under the 256 B floor of MKTAGE_END (MC 15/11)', hex(end))
     LABELS.update(syms)
     p.branch(1, site, 0xE8, *syms['mkt_h3_load'][:2])       # GetTeamPointer's `call cseg_243BD`, then mkt_h3_file
     p.branch(1, js['job'], 0xE8, *syms['mkt_h1'][:2])       # cseg_942F2's `call cseg_5A6A1`: h1 first (xl_job after)
@@ -1054,7 +1059,8 @@ def load_patch(p, ext, flags):
                                            'mkt_dpmi', 'mkt_pass', 'mkt_start', 'mkt_stop', 'mkt_hpid', 'mkt_car_name',
                                            'mkt_name', 'mkt_profile', 'mkt_seed_force', 'mkt_rowseen', 'mkt_ageing',
                                            'mkt_h3_sweep', 'mkt_h3_sweep_w1', 'mkt_age_load',
-                                           'mkt_prevslot_in', 'mkt_ps_log')})
+                                           'mkt_prevslot_in', 'mkt_ps_log', 'mkt_head', 'mkt_same', 'mkt_hmatch',
+                                           'mkt_locs', 'mkt_file_ok')})   # (+ A3's: (c) 29/11)
     if TEST:
         ext['mkt_tk'] = LABELS['mkt_tk'][:2]
     ext.update(MKT_LOADFILE=p.call_target(1, site), MKT_ERRTEXT=ins['ERRTEXT'], MKT_A6R=ins['A6R'],
@@ -1069,11 +1075,11 @@ def load_patch(p, ext, flags):
     drawtext, smallt, delta, linadr, _ = quietend.draw_sites(p)
     ext.update(MKT_DRAWTEXT=(1, drawtext), MKT_SMALLT=smallt, MKT_DELTA=delta, MKT_LINADR=linadr)
     syms, end, bss = cobj.link(p, cobj.compile_c(LOAD_SRC, flags + ['-DMKT_BOX'], sections=True), at, (4, 0), externs=ext,
-                               limit=swreg.MKTLOAD_END, text_obj=4, roots=LOAD_ROOTS + (['mkt_wsnap', 'mkt_wvirt', 'mkt_test_mv', 'mkt_test_rc'] if TEST else []))
+                               limit=swreg.MKTLOAD_END + TEST_SPILL, text_obj=4, roots=LOAD_ROOTS + (['mkt_wsnap', 'mkt_wvirt', 'mkt_test_mv', 'mkt_test_rc'] if TEST else []))
     assert not bss, 'mktload.c: no .bss'
     assert TEST or not {'mkt_wsnap', 'mkt_test_mv', 'mkt_test_rc'} & set(syms), \
         'mktload: the harness snapshot / forced move in a release (MKT_TEST only, MC 16/11)'
-    assert end + 256 <= swreg.MKTLOAD_END, ('mktload: under the 256 B floor of MKTLOAD_END', hex(end))
+    assert end + (0 if TEST else 256) <= swreg.MKTLOAD_END + TEST_SPILL, ('mktload: under the 256 B floor of MKTLOAD_END', hex(end))
     fr = LABELS['mkt_from'][:2]
     p.put(*fr, struct.pack('<I', syms['mkt_from_mkt'][1]))     # (season 0's reader: a pointer with its fixup)
     p.add_ptr(*fr, *syms['mkt_from_mkt'][:2])
@@ -1088,8 +1094,8 @@ def load_patch(p, ext, flags):
     engine.CALL_AT['mkt_prevslot'] = syms['mkt_prevslot'][:2]
     engine.CALL_AT['mkt_new'] = syms['mkt_new'][:2]          # (engine.after_new; the new career's start lives here)
     LABELS.update(syms)
-    print(f'exe: CPU market load half (mktload.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTLOAD_END - end} B '
-          f'left to MKTLOAD_END {swreg.MKTLOAD_END:#x}); LoadCareerFile call LoadFile obj1+{site:#x}; box "{msg}"')
+    print(f'exe: CPU market load half (mktload.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTLOAD_END + TEST_SPILL - end} B '
+          f'left to MKTLOAD_END {swreg.MKTLOAD_END + TEST_SPILL:#x}); LoadCareerFile call LoadFile obj1+{site:#x}; box "{msg}"')
     return end
 
 

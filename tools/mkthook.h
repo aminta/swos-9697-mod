@@ -184,6 +184,9 @@ int mkt_dpmi(uint32_t ax, uint32_t *bx, uint32_t *cx, uint32_t *si, uint32_t *di
 int32_t mkt_pass(const char *name, uint8_t *win, MktCut *c, uint32_t nc, uint32_t hlo, uint32_t hhi, uint32_t *fnv);
 int mkt_start(uint32_t key, uint32_t seed, uint8_t profile, uint32_t season);
 int mkt_hpid(const uint8_t *ct);         /* (after a fresh start: careerTeam's slots -> pids) */
+int mkt_same(const uint8_t *p, const uint8_t *q);   /* (mkth3.c: two records' identity, nat + name; A3 too) */
+int mkt_head(MktCtx *x, MktCut *c, uint32_t nc);   /* (mkth3.c: SMW5's head again, its FNV checked; A3 too) */
+int mkt_hmatch(const uint8_t *ct, uint32_t release);   /* (mkth3.c: hpid; release 1 = h1's, and the restart's Q-1) */
 int mkt_locs(uint32_t c, uint32_t *where, uint32_t *pid);         /* (mkt_records' halves, h3) */
 int mkt_fetch(uint32_t n, const uint32_t *pid, uint8_t *const *dst, uint32_t *got);
 int mkt_h3_team(uint8_t *t, const uint8_t *sr);  /* (h3: a CPU club's 684-B record from SmWorld; mkth3.c part 3) */
@@ -191,9 +194,10 @@ void mkt_stop(void);
 /* MKT_TEST builds only (MKT_H4, never in a release): BIOS ticks at the phase boundaries of a market start / load
    (Regia 14/11: the load's split) - 0 the load's start, 1 the .CAR's FNV, 2 MARKET.BIN, 3 SMW5.DAT, 4 PIDMAP.W5,
    5 the arena, 6 sm_init / NAME.MKT, 7 the load's end; the job end (MC 29/11 J1): 8 its start, 9 after the full sweep,
-   10 after the old club's W1 rewrite */
+   10 after the old club's W1 rewrite; the fallback's restart (MC 29/11 (c)): 11 its start, 12 after sm_init + hpid +
+   A3, 13 after the sweeps */
 #ifdef MKT_H4
-extern uint32_t mkt_tk[11];
+extern uint32_t mkt_tk[14];
 #define MKT_TICK(i) (mkt_tk[i] = *(volatile uint32_t *)0x46C)
 #else
 #define MKT_TICK(i) ((void)0)

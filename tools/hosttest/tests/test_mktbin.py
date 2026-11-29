@@ -1150,6 +1150,144 @@ def _hpid(h, S, name=b'HP.CAR'):
     return d['hpid'], d['lg']
 
 
+def _a3_case(red=None):
+    """A3 on the host image (red: a define for the red twin's image): a World 2026-27 career at club c restarted at
+    season 3 (MKT0 on 2, as an old .CAR after (c)) with careerTeam carrying, besides its own players: slot 30 = U, a
+    player of another club whose identity (nat + name + position) is unique in the shipped files (bought before 4.3);
+    slot 31 = A, an identity two shown records share; slot 2 = H, an identity a shown and a hidden (XTRA) record
+    share; slot 1 = N, no record ('NOBODY TRIALIST'). The club's own players of slots 1 and 2 are so in no slot (sold
+    before 4.3): Q-1 (MC 29/11, the SM_FA fallback) -> free agents, out of the human club, hsell 2. Returns (errors, info)"""
+    import pidmap
+    files = _w5_all()
+    smw, pm = files['SMW5.DAT'], files['PIDMAP.W5']
+    (c, _), _ = _club(smw)[0]
+    ct, _ = _careerteam(files, c)
+    npid = struct.unpack_from('<I', pm, 16)[0]
+    with tempfile.TemporaryDirectory() as t:
+        for k, v in _W5['src'].items():
+            open(os.path.join(t, k), 'wb').write(v)
+        ref = pidmap.record_reader(t, 5)
+        recs = {}
+        for f in sorted(_W5['src']):            # (every shipped record, as A3 reads them: team / XTRA / pool files)
+            u = f.upper()
+            if u.startswith('TMW5.') or u.startswith('RS5'):
+                n = int(u[5:8]) if u.startswith('TMW5.') else int(u[3:6])
+                code = n - 101 | (128 if u.startswith('RS5') else 0)
+                b = _W5['src'][f]
+                for o in range(struct.unpack_from('>H', b)[0]):
+                    for sl in range(16):
+                        r = b[2 + 684 * o + 76 + 38 * sl:2 + 684 * o + 114 + 38 * sl]
+                        if r[3]:
+                            recs[code << 16 | o << 5 | sl] = r
+            elif u.startswith('XTW5.') or u.startswith('XP5'):
+                n = int(u[5:8]) if u.startswith('XTW5.') else int(u[3:6])
+                code = n - 101 | (128 if u.startswith('XP5') else 0)
+                b = _W5['src'][f]
+                k, e = struct.unpack_from('>HB', b)
+                for o in range(k):
+                    for sl in range(e):
+                        r = b[3 + 38 * (o * e + sl):3 + 38 * (o * e + sl + 1)]
+                        if r[3]:
+                            recs[code << 16 | o << 5 | 16 + sl] = r
+    inv = {}
+    for p_ in range(npid):
+        v = pidmap.pidmap_loc(pm, p_)
+        if v != 0xFFFFFF:
+            inv[v] = p_
+    key = lambda r: (r[0], bytes(r[3:25]).split(b'\0')[0], r[26] & 0xE0)
+    by = {}
+    for loc, r in recs.items():
+        by.setdefault(key(r), []).append(loc)
+    own = {key(bytes(ct[76 + 38 * s:114 + 38 * s])) for s in range(30) if ct[76 + 38 * s + 3]}
+    here = (ct[0] - 101) << 16 | ct[1] << 5
+    pick = lambda f: next(k for k, v in sorted(by.items()) if k not in own and f(v))
+    ku = pick(lambda v: len(v) == 1 and v[0] & 31 < 16 and v[0] & ~31 != here and v[0] in inv)
+    ka = pick(lambda v: len(v) == 2 and all(x & 31 < 16 for x in v))
+    kh = pick(lambda v: len(v) == 2 and sorted(x & 31 >= 16 for x in v) == [False, True])
+    ct2 = bytearray(ct)
+    for s_, k_ in ((30, ku), (31, ka), (2, kh)):
+        ct2[76 + 38 * s_:114 + 38 * s_] = recs[by[k_][0]]
+    nob = bytearray(ct[76 + 38:114 + 38])
+    nob[3:26] = b'NOBODY TRIALIST'.ljust(23, b'\0')
+    ct2[76 + 38:114 + 38] = nob
+    pu = inv[by[ku][0]]
+    sold = [inv[here | s_] for s_ in (1, 2)]    # (the club's own shipped players of slots 1 and 2: in no slot now)
+    h = B.Host(B.market_bin(), B.loader_image((red,))) if red else _host()
+    for k, v in files.items():
+        if k != 'src':
+            h.dos_files['DATA\\' + k.upper()] = bytes(v)
+    S = h.lsyms
+    h.uc.mem_write(S['mkt_seed_force'], struct.pack('<I', 0x5EED1234))
+    h.uc.mem_write(S['mkt_item'], struct.pack('<IBBH', 0x5EED1234, 0, 2, DV))
+    pct = h.put_str(bytes(ct2))
+    errs = []
+    r = h.call(S['mkt_restart_in'], 5, pct, 3)
+    if r or not h.u32(S['mkt_ctx']):
+        return [f'the restart: rc {r}, ctx {h.u32(S["mkt_ctx"])}'], ''
+    lg = struct.unpack('<4H', h.rd(S['mkt_a3_log'], 8)) if 'mkt_a3_log' in S else None
+    hp, _ = _hpid(h, S)
+    cmo = 32 + 20 * (2 + 4 * 118)
+    cu = next(i for i in range(struct.unpack_from('<I', smw, 16)[0]) if smw[cmo + 4 * i] == by[ku][0] >> 16
+              and (smw[cmo + 4 * i + 2] | smw[cmo + 4 * i + 3] << 8) == (by[ku][0] >> 5 & 0xFF))
+    mine, at_u = _records(h, c)[2], _records(h, cu)[2]
+    if hp[30] != pu or pu not in mine or pu in at_u:
+        errs.append(f'U (pid {pu}, {key(recs[by[ku][0]])[1]}) not claimed: hpid[30] {hp[30]:#x}, in the human club '
+                    f'{pu in mine}, still at club {cu} {pu in at_u} (shown twice)')
+    for s_, k_, tag in ((31, ka, 'A'), (2, kh, 'H')):
+        ps = [inv.get(x) for x in by[k_]]
+        if hp[s_] != 0xFFFFFF or any(x in mine for x in ps):
+            errs.append(f'{tag} ({key(recs[by[k_][0]])[1]}, {len(ps)} records) claimed: hpid[{s_}] {hp[s_]:#x} (want NONE)')
+    if hp[1] != 0xFFFFFF:
+        errs.append(f'N claimed: hpid[1] {hp[1]:#x}')
+    if lg is not None and lg != (1, 1, 2, 0):
+        errs.append(f'mkt_a3_log {lg} (want claimed 1, none 1, ambiguous 2, rc 0)')
+    import mkthook
+    x = h.u32(S['mkt_ctx'])
+    hsell = struct.unpack('<i', h.rd(x + mkthook.ctx_off('hsell')['hsell'], 4))[0]
+    W = x + 4
+    pcl = {struct.unpack_from('<I', q)[0]: struct.unpack_from('<h', q, 10)[0]
+           for q in (h.rd(h.u32(W) + 16 * i, 16) for i in range(h.u32(W + 4)))}
+    if any(p_ in mine or pcl.get(p_) != -1 for p_ in sold) or hsell != 2:
+        errs.append(f'Q-1: the sold players {sold} at clubs {[pcl.get(p_) for p_ in sold]} (want -1, a free agent), '
+                    f'in the human club {[p_ in mine for p_ in sold]}, hsell {hsell} (want 2)')
+    h.call(S['mkt_stop'])
+    if h.dpmi_block is not None or h.dpmi_allocs != h.dpmi_frees:
+        errs.append(f'DPMI {h.dpmi_allocs} allocs, {h.dpmi_frees} frees')
+    return errs, (f'U {key(recs[by[ku][0]])[1].decode()} (pid {pu}) claimed from club {cu}; A '
+                  f'{key(recs[by[ka][0]])[1].decode()} x2 and H {key(recs[by[kh][0]])[1].decode()} (shown + hidden) NONE; '
+                  f'N none; log {lg}; Q-1: the sold {sold} free agents, hsell {hsell}')
+
+
+def test_mktbin_a3():
+    """A3 (MC 29/11, strict; back with (c), Davide 29/11): the restart of an old World 2026-27 career claims a
+    careerTeam player no own shipped record matched only when exactly one shipped record in the whole world (team,
+    XTRA, pool files) has his nationality + name + position: U claimed (hpid, SmWorld at the human club, gone from his
+    club: never shown twice); two shown homonyms (A) and a shown + a hidden one (H) stay NONE; no record (N) NONE;
+    mkt_a3_log (1, 1, 2, 0); the DPMI scratch freed. A 4.3 career (every named slot matched) reads nothing: the
+    restart = a fresh start (test_mktbin_load_half). Red twin -DMKT_RED_NOA3 FAILs (U at both clubs)"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    errs, info = _a3_case()
+    assert not errs, errs
+    rbad, _ = _a3_case('-DMKT_RED_NOA3')
+    assert rbad, 'red twin -DMKT_RED_NOA3 passes'
+    qbad, _ = _a3_case('-DMKT_RED_NOQ1')
+    assert qbad and all(e.startswith('Q-1') for e in qbad), ('red twin -DMKT_RED_NOQ1', qbad)
+    oc = []                                     # (c) and its red twin -DMKT_RED_NOC: an old .CAR (MKT0 zeroed, R rc 0)
+    for red in (None, '-DMKT_RED_NOC'):
+        h = B.Host(B.market_bin(), B.loader_image((red,))) if red else _host()
+        S = h.lsyms
+        h.uc.mem_write(S['mkt_seed_force'], struct.pack('<I', 0x5EED1234))
+        h.uc.mem_write(S['mkt_item'], bytes(8))
+        h.uc.mem_write(S['mkt_ps_log'] + 10, struct.pack('<H', 0))
+        oc.append((h.call(S['mkt_load_car'], h.put_str(b'OLD.CAR'), 5, h.put_str(bytes(1292))),
+                   struct.unpack('<IBBH', h.rd(S['mkt_item'], 8))))
+    assert oc[0] == (2, (0x5EED1234, 0, 2, 0)), ('(c): an old .CAR waits', oc[0])
+    assert oc[1][0] == 3 and oc[1][1][2] == 0, ('red twin -DMKT_RED_NOC passes', oc[1])
+    return True, (info + '; red twin (-DMKT_RED_NOA3) FAILs: ' + ' | '.join(rbad) + '; red -DMKT_RED_NOQ1: ' + ' | '.join(qbad)
+                  + f'; (c) an old .CAR: rc 2, on 2; red -DMKT_RED_NOC: rc {oc[1][0]}, on {oc[1][1][2]} (the market never starts)')
+
+
 def test_mktbin_hpid():
     """hpid (h1-h4 step 1, MC 15/11): a new career's careerTeam slots -> the human club's pids by the shipped records
     (nationality + name, mkt_records' PIDMAP locs) = PIDMAP's pid of each slot's loc, team record and XTRA alike;
@@ -1230,11 +1368,13 @@ def test_mktbin_hpid():
     r = h.call(S['mkt_restart_in'], 5, h.put_str(bytes(ct)), 3)
     assert r & 0xFFFFFFFF == E['MKT_E_SRC'] & 0xFFFFFFFF and not h.u32(S['mkt_ctx']) and item()[2] == 2, (r, item())
     out.append(f'{tf} missing: MKT_E_SRC, off (new career and restart)')
-    set_item(0, 0, 0)                                   # (a 4.2 .CAR: MKT0 on 0)
-    assert h.call(S['mkt_load_car'], h.put_str(b'OLD.CAR'), 5, h.put_str(bytes(ct))) == 3 and not h.u32(S['mkt_ctx'])
+    set_item(0, 0, 0)                                   # (a 4.2 .CAR: MKT0 on 0, R ran on it - (c), Davide 29/11:
+    h.uc.mem_write(S['mkt_ps_log'] + 10, struct.pack('<H', 0))   #  it waits, on 2, the market at its next season end)
+    assert h.call(S['mkt_load_car'], h.put_str(b'OLD.CAR'), 5, h.put_str(bytes(ct))) == 2 and not h.u32(S['mkt_ctx'])
+    assert item()[1:3] == (0, 2), ('(c): a 4.2 .CAR waits, REALISTIC', item())
     h.call(S['mkt_stop'])
     assert h.dpmi_block is None and h.dpmi_allocs == h.dpmi_frees
-    return True, f'club {c} ({n} records, XTRA incl.): ' + '; '.join(out) + '; a 4.2 .CAR: no market'
+    return True, f'club {c} ({n} records, XTRA incl.): ' + '; '.join(out) + '; a 4.2 .CAR: on 2 ((c)), nothing read'
 
 
 def test_mktbin_load_half():
@@ -1391,9 +1531,18 @@ def test_mktbin_load_half():
     assert _records(h, c)[0] == E['MKT_E_SRC'], ('mkt_records on a changed PIDMAP.W5', _records(h, c)[0])
     h.dos_files['DATA\\PIDMAP.W5'] = pm
     ok_load('PIDMAP.W5 back')
-    a0, w0 = h.dpmi_allocs, waits()                          # on 0 (M-c): a career started DISATTIVATO, or a .CAR
-    r, x, nb = load(b'SAVE1.CAR', it=(0, 0, 0))              #  from before 4.3 (no MKT0): off, silently, nothing read
+    psl = lambda v: h.uc.mem_write(S['mkt_ps_log'] + 10, struct.pack('<H', v))   # (R's rc: mkt_prevslot runs first)
+    a0, w0 = h.dpmi_allocs, waits()                          # on 0 + R rc 5 (M-c): a 4.3 career started DISATTIVATO:
+    psl(5)                                                   #  off, silently, nothing read
+    r, x, nb = load(b'SAVE1.CAR', it=(0, 0, 0))
     assert r == 3 and not x and nb == 0 and item() == (0, 0, 0, 0) and h.dpmi_allocs == a0 and waits() == w0, (r, item())
+    for rc_ in (0, 1, 2, 3):                                 # on 0 + R rc 0-3 ((c), Davide 29/11): a .CAR from before
+        psl(rc_)                                             #  4.3 (no MKT0) waits: on 2, REALISTIC, seeded, no box,
+        a0, w0 = h.dpmi_allocs, waits()                      #  nothing read - the market at its next season end
+        r, x, nb = load(b'SAVE1.CAR', it=(0, 0, 0))
+        assert (r == 2 and not x and nb == 0 and item() == (0x5EED1234, 0, 2, 0) and h.dpmi_allocs == a0
+                and waits() == w0), ('(c)', rc_, r, item())
+    psl(5)
     # M-c: a new career DISATTIVATO (mkt_profile 2): the item zeroed (on 0), no market, no line; mkt_rowseen cleared
     h.uc.mem_write(S['mkt_profile'], struct.pack('<H', 2))
     h.uc.mem_write(S['mkt_rowseen'], b'\x01')
@@ -1443,7 +1592,7 @@ def test_mktbin_load_half():
     assert h.dpmi_block is None and h.dpmi_allocs == h.dpmi_frees
     return True, (f'pair {len(car)} + {len(mk)} B loads back = saved (hashes {mem[0]:08x} {mem[1]:08x}), saves again '
                   f'byte-identical; {len(out)} refusals (box, off, on 2, no block): ' + ', '.join(out)
-                  + '; a cut save\'s MK! recovered, MK$ dropped; on 0 (OFF / pre-4.3): silent off, a DISATTIVATO start: no market, no .MKT; on 2 / world 4 / .SEA: nothing read; restart at 3 = fresh, '
+                  + '; a cut save\'s MK! recovered, MK$ dropped; on 0 + DV (a 4.3 OFF career): silent off; on 0 from before 4.3: on 2 ((c)), no box; a DISATTIVATO start: no market, no .MKT; on 2 / world 4 / .SEA: nothing read; restart at 3 = fresh, '
                   f'its pair loads back; no DPMI memory (memsize 8): new / load on 2 with no box, the season end retries; '
                   f'DPMI {h.dpmi_allocs} allocs = frees')
 

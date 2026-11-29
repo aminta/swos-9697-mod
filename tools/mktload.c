@@ -292,6 +292,17 @@ int mkt_load_car(const char *car, uint32_t world, const uint8_t *ct)
     if (world != 5 || !dot || i != dot + 4 || (car[dot + 1] | 0x20) != 'c' || (car[dot + 2] | 0x20) != 'a'
         || (car[dot + 3] | 0x20) != 'r')
         return mkt_car_mem = 0, mkt_load_rc = 1;    /* (another world: no market; a season .SEA: none either) */
+#ifndef MKT_RED_NOC
+    if (mkt_item.on == MKT_ON_NONE && mkt_ps_log[5] < 4) {  /* (c), Davide 29/11 "C si" (M-c superseded for these): a
+                                           World 2026-27 .CAR from before 4.3 - no MKT0 (R just ran on it: rc 0-3; a 4.3
+                                           career has DV, rc 5, and a DISATTIVATO one keeps on 0) - waits, as the
+                                           fallback: the market starts fresh at its next season end (mkt_restart_in +
+                                           A3), REALISTIC, AGEING NO; silent, no box; the next save writes on 2 */
+        mkt_item.seed = mkt_seed_force ? mkt_seed_force : *(volatile uint32_t *)0x46C;
+        mkt_item.profile = 0;
+        mkt_item.on = MKT_ON_WAIT;
+    }
+#endif
     if (mkt_item.on != MKT_ON)          /* (on 2: the fallback taken, still waiting; on 0: OFF or a career from before */
         return mkt_car_mem = 0, mkt_load_rc = mkt_item.on == MKT_ON_WAIT ? 2 : 3;   /*  4.3 - silent, M-c) */
     mkt_mk[dot + 1] = 'M', mkt_mk[dot + 2] = 'K', mkt_mk[dot + 3] = 'T';
@@ -321,6 +332,106 @@ int mkt_load_car(const char *car, uint32_t world, const uint8_t *ct)
     return mkt_load_rc = r;
 }
 
+/* A3's record scan (mkt_a3's inner loop; in MKTLOAD since P-1, MC 29/11: MKTAGE's floor): a shipped file's no clubs x xe records from r
+   (step B a club, 38 B a record); each careerTeam slot in want counts the records with its identity (nationality +
+   name + position +26 bits 5-7) in cnt[s] (stops at 2: ambiguous) and keeps the first one's PIDMAP loc: f (the file
+   code << 16, + 16 for an XTRA block) + ordinal << 5 + the record's place */
+static void mkt_a3_scan(const uint8_t *ct, uint32_t want, const uint8_t *r, uint32_t step, uint32_t no, uint32_t xe,
+                        uint32_t f, uint8_t *cnt, uint32_t *hit)
+{
+    const uint8_t *q, *p;
+    uint32_t o, k, s;
+    for (o = 0; o < no; o++, r += step)
+        for (k = 0, q = r; k < xe; k++, q += MKT_PL)
+            for (s = 0, p = ct + 76u; q[3] && s < SM_MKT_HPID; s++, p += MKT_PL)
+                if (want >> s & 1 && cnt[s] < 2 && !((p[26] ^ q[26]) & 0xE0) && mkt_same(p, q) && !cnt[s]++)
+                    hit[s] = f + (o << 5) + k;
+}
+
+/* A3 (MC 29/11, strict; back with (c)): at a fresh restart, a careerTeam slot mkt_hpid left SM_PID_NONE (a player the
+   human bought before 4.3 - his own club's shipped players were matched) claims the ONE SmWorld player whose shipped
+   record has his identity: nationality + name (mkt_same) + position (+26 bits 5-7). One pass over every shipped file
+   of SMW5's table (team, XTRA, pool, pool XTRA: a hidden homonym counts), each read whole and checked (size + FNV);
+   PIDMAP.W5's locs give the pid. Exactly one record, its player in the world and not the human's -> sm_note_move to
+   the human club (his CPU club loses him: the sweep after refills it), hpid[s] = him. 0 or >= 2 records: NONE, as
+   before. Any file unread: nothing claimed (never a guess on half the world). mkt_a3_log: claimed, none, ambiguous,
+   the rc. No unmatched slot: no file read, no-op. Scratch: one DPMI block, freed. */
+__attribute__((section(".data"))) uint16_t mkt_a3_log[4];
+
+#define MKT_A3_BUF  0x30000u            /* (a file's room: the biggest shipped one 163 KB) */
+#define MKT_A3_TAB  (MKT_FILE_ENTRY * MKT_SLOTS)
+
+__attribute__((unused)) static int mkt_a3(const uint8_t *ct)
+{
+    MktCtx *x = mkt_ctx;
+    uint32_t want = 0, hit[SM_MKT_HPID], *pid, bx, cx, si = 0, di = 0, s, j, n, xe, o, f, fs, at, step, no, sz;
+    uint8_t cnt[SM_MKT_HPID], *b, *t, *e;
+    MktCut c;
+    int rc = 0;
+    for (s = 0; s < SM_MKT_HPID; s++) {
+        cnt[s] = 0;
+        if (x->h.hpid[s] == SM_PID_NONE && ct[76u + MKT_PL * s + 3])
+            want |= 1u << s;
+    }
+    mkt_a3_log[0] = mkt_a3_log[1] = mkt_a3_log[2] = mkt_a3_log[3] = 0;
+    if (!want || !x->w.human)
+        return 0;
+    sz = x->pre - MKT_SMW5_HEADER + MKT_A3_BUF;
+    bx = sz >> 16, cx = sz & 0xFFFF;
+    if (mkt_dpmi(0x0501, &bx, &cx, &si, &di))
+        return mkt_a3_log[3] = (uint16_t)-MKT_E_ALLOC, MKT_E_ALLOC;
+    t = (uint8_t *)(bx << 16 | (cx & 0xFFFF));  /* SMW5's file table + club map (their FNV as at the start), then */
+    b = t + x->pre - MKT_SMW5_HEADER;           /*  each shipped file whole */
+    c = (MktCut){ MKT_SMW5_HEADER, x->pre - MKT_SMW5_HEADER, t };
+    rc = mkt_head(x, &c, 1);
+    for (fs = 1; !rc && fs <= 4 * MKT_NCODE; fs++) {
+        e = t + MKT_FILE_ENTRY * fs;
+        if (!e[0])
+            continue;                   /* (a file the build has not: no players there) */
+        n = *(const uint32_t *)(e + 12);   /* (the entry's size; i486: an unaligned load is fine) */
+        c = (MktCut){ 0, n, b };
+        if (n > MKT_A3_BUF || mkt_file_ok(e, x->win, &c, 1)) {
+            rc = MKT_E_SRC;
+            break;
+        }
+        j = (fs - 1) / MKT_NCODE;       /* (0 team, 1 XTRA, 2 pool, 3 pool XTRA: mkth3.c mkt_slot) - the file's own */
+        xe = j & 1 ? b[2] : 16u;        /*  header, read after the file (a team record: 76 + 16 x 38 B; an XTRA block: */
+        at = 2u + (j & 1), step = j & 1 ? xe * MKT_PL : MKT_TEAM;  /*  xe x 38 B a club; at: the clubs' start) */
+        no = (uint32_t)b[0] << 8 | b[1];
+        if (no > 0x100 || at + no * step > n) {
+            rc = MKT_E_SRC;
+            break;
+        }
+        mkt_a3_scan(ct, want, b + at + (j & 1 ? 0u : 76u), step, no, xe, ((fs - 1) % MKT_NCODE | (j & 2) << 6) << 16 | (j & 1) << 4, cnt, hit);
+    }
+    pid = (uint32_t *)b;
+    for (s = 0; !rc && s < SM_MKT_HPID; s++) {
+        if (!(want >> s & 1))
+            continue;
+        f = 0;                          /* (the one record's club in SmWorld - SMW5's club map - and its player at that
+                                            PIDMAP loc: mkt_locs) */
+        for (o = 0; cnt[s] == 1 && o < x->w.nc && !f; o++) {
+            e = t + MKT_A3_TAB + 4 * o;
+            if (((uint32_t)e[0] << 16 | (e[2] | e[3] << 8) << 5) == (hit[s] & ~31u) && o != x->w.human - 1u
+                && (n = (uint32_t)mkt_locs(o, &at, pid)) <= SM_SQUAD_CAP)
+                for (j = 0; j < n && !f; j++)
+                    if (x->loc[j] == hit[s] && !x->abi->note_move(&x->w, pid[j], (int32_t)x->w.human - 1, 0, (int32_t)o, 0))
+                        x->h.hpid[s] = pid[j], f = 1;
+        }
+        mkt_a3_log[f ? 0 : cnt[s] > 1 ? 2 : 1]++;
+    }
+    bx = cx = 0;
+    mkt_dpmi(0x0502, &bx, &cx, &si, &di);
+    mkt_a3_log[3] = (uint16_t)-rc;
+    return rc < 0 ? rc : mkt_a3_log[0];
+}
+
+#ifdef MKT_RED_NOQ1
+#define MKT_Q1REL 0u                    /* (red twin: the hpid only, the sold players kept at the human club) */
+#else
+#define MKT_Q1REL 1u
+#endif
+
 /* the fallback's restart (MC 13/11 S3), at the career's next season end (season = the career season starting): a
    market waiting (on 2) starts fresh, sm_init(seed, profile, season); 0 = on, else MKT_E_* (still waiting) or 1
    (nothing to restart) */
@@ -329,17 +440,27 @@ int mkt_restart_in(uint32_t world, const uint8_t *ct, uint32_t season)
     int r;
     if (world != 5 || mkt_item.on != MKT_ON_WAIT || !season)
         return 1;
+    MKT_TICK(11);
     mkt_wait(2);                        /* (MC 29/11: the "preparing" line over sm_init and every sweep - the W1 one
                                             non-fresh, ~250 ticks: the screen never looks frozen) */
     mkt_item.dirty = 1;                 /* (sm_init writes SmWorld: dirty until the sweep after it) */
     if (!(r = mkt_start(mkt_key(ct), mkt_item.seed, mkt_item.profile, season))
-        && (r = mkt_hpid(ct)) >= 0      /* (a clean hpid from careerTeam: nothing of the refused / missing .MKT) */
+        && (r = mkt_hmatch(ct, MKT_Q1REL)) >= 0 /* (a clean hpid from careerTeam: nothing of the refused / missing .MKT; Q-1, MC
+                                            29/11: a real player of the human club's shipped squad in no slot - sold
+                                            before 4.3, a free transfer - goes to SM_FA, h1's release: the placement at
+                                            the one cached club showing him did not fit MKTLOAD's floor) */
+#ifndef MKT_RED_NOA3
+        && (mkt_a3(ct), 1)              /* (A3: the pre-4.3 purchases claimed, strictly, before the sweeps show them;
+                                            its failure claims nothing and stops nothing: mkt_a3_log[3]) */
+#endif
+        && (MKT_TICK(12), 1)
         && (r = mkt_h3_sweep(0)) >= 0   /* (not fresh: the caches hold the game's own squads of the waiting seasons) */
         && (r = mkt_h3_sweep_w1(0)) >= 0)   /* (+ the W1 records, all: MC 29/11 J1 - the full sweep has no W1) */
         r = 0, mkt_item.on = MKT_ON;
     else if (r < 0 && mkt_ctx)
         mkt_stop(), mkt_err = r;
     mkt_item.dirty = 0;                 /* (swept, or the market still waiting: nothing unswept either way) */
+    MKT_TICK(13);
     mkt_wait(3);
     return r;
 }

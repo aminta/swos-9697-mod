@@ -5094,6 +5094,12 @@ def fixture_cap(car):
     return int(r.get('max_steps', 100)), f"invalid fixture past season {r['max_season']} ({r.get('why', 'pre-4.0 dev save')}): {os.path.basename(car)}"
 
 
+def fixture_cap_hit(n, cap):
+    """fixture_cap's step check: the n-th step of a run on a max_season fixture (cap = fixture_cap(car)) stops it - with
+    cap[1] as the FAIL - from step cap[0] on (max_steps 100: steps 1..99 run, the 100th stops); no cap: never."""
+    return bool(cap) and n >= cap[0]
+
+
 @scenario
 def world8485():
     """Europe 1984-85 world (world 4): new career at Liverpool, two seasons (save, reload, save), checkw1 on both"""
@@ -5250,7 +5256,7 @@ def world8485():
             def stop(scr):                             # the player's European cup: no same-country tie in rounds 1-2
                 if cap:
                     capn[0] += 1
-                    if capn[0] > cap[0]:
+                    if fixture_cap_hit(capn[0], cap):
                         capn[1] = True
                         return True
                 if os.environ.get('W8485_FILLWATCH') and not getattr(stop, 'fill_bad', False):   # (debug: the first

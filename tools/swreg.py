@@ -286,11 +286,12 @@ GKSK_AT = 0x2F200                       # 4.3 keeper skills, the engine side (gk
 GKSK_END = 0x2F800                      # 0x600 of the 4.3 RELEASE SPARE (~760 B code + 304 B entries/rows + floor 256); GKSK=1 builds only (MC 23/11 OK; spare left 0x2F800..0x2FC00)
 assert COS4_END == GKSK_AT < GKSK_END <= 0x2FC00, 'swreg: GKSK right after COS4'
 KC50_AT = 0x2F800                       # 4.3 50 kit colours (Shaved, MC 23/11 kitcolours50-k0.md ruling (c)): kc_collect / kc_alloc /
-KC50_END = 0x2FF00                      # kc_conf / MAP / pk_pal / the pitch remap / editors / the G1 save guard; 0x700 (est. 1.2 KB + floor 512)
-DBED_AT = 0x2FF00                       # 4.3 in-game database editor screen (Shaved, dbedit-screen-43.md; MC 23/11: STARS would keep
-DBED_END = 0x30C00                      # ~430 B < its 512 floor with 43-gksk); 0xD00 (~1.7 KB + floor 512 + headroom)
-STYLE_AT = 0x30C00                      # 4.3 CPU playing styles (Difficolta, MC 23/11): 0x800 after DBED; the 5.0 block
-STYLE_END = 0x31C00                     # moves +0x800 more (+0x1800 vs A1G), the test bands +0x800 (packed down to CDKN, unchanged AT BSS_AT)
+KC50_END = 0x30400                      # kc_conf / MAP / pk_pal / the pitch remap / editors / the G1 save guard; 0xC00 (MC 28/11 re-split of
+                                        # KC50 + DBED + STYLE inside 0x2F800..0x31C00, nothing outside moves; was 0x700, K2 + step 1 ~1.6 KB measured)
+DBED_AT = 0x30400                       # 4.3 in-game database editor screen (Shaved, dbedit-screen-43.md; MC 23/11: STARS would keep
+DBED_END = 0x31300                      # ~430 B < its 512 floor with 43-gksk); 0xF00 (MC 28/11: 2766 B used on REL43g28 + format 4 ~400 + floor; was 0xD00)
+STYLE_AT = 0x31300                      # 4.3 CPU playing styles (Difficolta, MC 23/11): after DBED; 0x900 (MC 28/11: ~1009 B used IT +
+STYLE_END = 0x31C00                     # floor; was 0x1000 at 0x30C00); the 5.0 block moved +0x800 with it 23/11 (+0x1800 vs A1G)
 DBSC_AT = 0x31C00                       # 4.3 DB editor SCREEN (Shaved, MC 24/11: obj3 chain min 368 B on 43-int 0c5a94c, so not obj3;
 DBSC_END = 0x33A00                      # (MC 27/11 43-mktx: 0x1E00, +0x600 apply-by-pid + MERGE cross-pver; STYLE 0x1000) DBED keeps loader + sidecar + overlay): 0x1800 (MC 24/11 2nd ruling: +0xC00 for 4b + import/export + pid + cap, ~1.27 KB left; SWST 0x400-aligned)
 # (KC50 / DBED / STYLE / DBSC: unlinked reservations until their code; each linker raises OBJ4_PAGES in ceiling form from its own end,
@@ -309,9 +310,9 @@ E2_AT = 0x37400                         # 5.0 E2 engine (swunl + swnts + swko + 
 E2_END = 0x3D400
 assert (GKSK_END, KC50_END - KC50_AT, KC50_END, DBED_END - DBED_AT, DBED_END, STYLE_END - STYLE_AT, STYLE_END,
         DBSC_END - DBSC_AT, DBSC_END, HDTT_END - HDTT_AT, HDTT_END, GPX_END - GPX_AT, SWST_AT) == \
-       (KC50_AT, 0x700, DBED_AT, 0xD00, STYLE_AT, 0x1000, DBSC_AT, 0x1E00, HDTT_AT, 0x400, GPX_AT, 0x500, 0x35000) and GPX_END <= SWST_AT \
+       (KC50_AT, 0xC00, DBED_AT, 0xF00, STYLE_AT, 0x900, DBSC_AT, 0x1E00, HDTT_AT, 0x400, GPX_AT, 0x500, 0x35000) and GPX_END <= SWST_AT \
        and (BENCHX_AT, BENCHX_END) == (GPX_END + 0x800, SWST_AT), \
-    'swreg (MC 23/11, 24/11, 27/11 43-mktx): GKSK | KC50 0x700 | DBED 0xD00 | STYLE 0x1000 | DBSC 0x1E00 | HDTT 0x400 | GPX 0x500 back to back, SPARE43 (PRESS2 0x800) + BENCHX 0x500 to the 5.0 block at 0x35000'
+    'swreg (MC 23/11, 24/11, 27/11 43-mktx, 28/11 re-split): GKSK | KC50 0xC00 | DBED 0xF00 | STYLE 0x900 | DBSC 0x1E00 | HDTT 0x400 | GPX 0x500 back to back, SPARE43 (PRESS2 0x800) + BENCHX 0x500 to the 5.0 block at 0x35000'
 # New release bands (official lines): DRP8D (42-drp8d clamp, 451 B), TAKERS (Difficolta's set-piece takers), GAMEPLAY
 # (reserve: the GAMEPLAY page, gameplay-menu-design.md).
 # 4.2 release tail after FRCH (MC 17/11, option X: the release bands BEFORE the 4.3 reservations, so a release obj4 never

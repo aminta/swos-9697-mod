@@ -51179,6 +51179,7 @@ def trial_role():
 
 
 @scenario
+@spp_restore
 def trial_shirt_free():
     """4.3 bug (David Foster, 4.2, World 2026-27 career at LICATA): every trial player got shirt number 16. TRIAL_BUILD (a
     TRIAL_FORCE build: a trial player every week while the squad is under 30). A new World 2026-27 career at
@@ -51229,9 +51230,28 @@ def trial_shirt_free():
             return False, f'old save not made on {ob}'
         info.append(f'career started on {ob}')
     job = os.environ.get('TRIAL_SHIRT_JOB')             # (a job change: sacked, a job offer taken, the new club played)
-    with Session('trial_shirt_free', exe, {'OLDS.CAR': old} if old else {}, 'dump:2', 900,
-                 nosack=False if job else None) as s:
+    spp = os.environ.get('TRIAL_SHIRT_SPP')             # (SWOS++ 1.9.2.2 on the English exe: SWOSTEST_UI=en, TRIAL_BUILD's
+    files = {'OLDS.CAR': old} if old else {}            #  ITALIAN.EXE = the English mod exe, trial-forced)
+    if spp:
+        global SPP_STEP
+        import swospp
+        if UI != 'en':
+            return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+        pp = os.path.join(MAIN, 'internal', 'swospp-test')
+        out = xdir('trial_shirt_spp')
+        shutil.rmtree(out, ignore_errors=True)
+        shutil.copytree(exe, out)
+        swospp.install(os.path.join(exe, 'ITALIAN.EXE'), os.path.join(out, 'ITALIAN.EXE'))
+        exe = out
+        files.update({'LOADER.BIN': os.path.join(pp, 'loader.bin'), 'SWOSPP.BIN': os.path.join(pp, 'swospp.bin')})
+        SPP_STEP = True
+    with Session('trial_shirt_free', exe, files, 'dump:2', 900, nosack=False if job else None, timer=bool(spp),
+                 stale_ok=bool(spp)) as s:
         s.wait()
+        if spp:
+            on, why = swospp_on(s.result, os.path.join(exe, 'ITALIAN.EXE'))
+            check(on, f'SWOS++ not running: {why}', errs)
+            info.append(f'SWOS++ {"on" if on else "OFF: " + str(why)}')
         if old:
             s.send(LOAD1 + ' dump:3')
         else:
@@ -51243,6 +51263,19 @@ def trial_shirt_free():
                 break
             press(s, s.screen(), 'CONTINUA', 3) or press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
         q0 = squad(s.result)
+        if os.environ.get('TRIAL_SHIRT_MEM'):          # (shirt-16 / SWOS++: the bn_new / bn_buy sites and the code
+            import benchnum                             #  around them as they are in MEMORY, vs the exe file)
+            _b, _s, _a0, _gt, _sl, sq = benchnum.sites(lepatch.LEPatch(os.path.join(ROOT, 'orig', UI_ORIG)))
+            fd = bytes(lepatch.LEPatch(os.path.join(exe, 'ITALIAN.EXE')).le.obj_bytes(1))
+            for nm, at in [('new0', sq['new'][0]), ('new1', sq['new'][1]), ('buy', sq['buy'])]:
+                mem = bytes(s.result.read(s.result.base1 + at, 10))
+                tgt = at + 5 + struct.unpack('<i', mem[1:5])[0] if mem[0] == 0xE8 else None
+                ftg = at + 5 + struct.unpack('<i', fd[at + 1:at + 5])[0] if fd[at] == 0xE8 else None
+                body = hashlib.md5(bytes(s.result.read(s.result.base1 + tgt, 96))).hexdigest()[:8] if tgt else '-'
+                win = hashlib.md5(bytes(s.result.read(s.result.base1 + at - 0x180, 0x200))).hexdigest()[:8]
+                info.append(f'mem {nm} obj1+{at:#x}: {mem.hex()} call {tgt and hex(tgt)} (file {ftg and hex(ftg)}) '
+                            f'body {body} window {win}')
+                check(tgt is not None and tgt == ftg, f'mem {nm}: the hook is not in memory ({mem.hex()})', errs)
         info.append(f'{team[-1]}: {len(q0)} players, numbers {sorted(x[2] for x in q0)}')
         check(not dup(q0), f'new career: numbers twice {dup(q0)}', errs)
         for k in range(int(os.environ.get('TRIAL_SHIRT_BUY', '0'))):   # (MC 29/11 shirt-16 paths: bought players,
@@ -51283,7 +51316,7 @@ def trial_shirt_free():
             s.poke(b + o['expect'], struct.pack('<h', -100))
             s.poke(b + o['stage'], struct.pack('<h', 5))
             s.poke(b + o['timer'], b'\0\0')
-            ok, msg = advance(s, lambda scr: 'SEI LICENZIATO' in str(scr), 60)
+            ok, msg = advance(s, lambda scr: 'SEI LICENZIATO' in str(scr), 250)   # (friendlies first: no check there)
             check(ok, f'job: no sacking note: {msg}', errs)
             if ok:
                 press(s, s.screen(), 'CONTINUA', wait=3) or s.send('fire dump:3')

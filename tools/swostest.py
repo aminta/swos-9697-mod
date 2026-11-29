@@ -48218,6 +48218,298 @@ def gameplay_swap():
     return not errs, '; '.join(errs + notes)
 
 
+def mo_sites(exe_dir, rows):
+    """4.3 MODOPT (modopt.py) in a built exe, as (obj, offset): MO_RC / MO_LH (after 'MODOPT.DAT'), DP_K (page 15:
+    its defaults + DP_N), SP_W (the 'SETP' tag + 4), CC_W (cpucards: CC_W, CC_I, CC_SH), the gkinj block (GI_W +16, GI_SH +18)"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import difficulty as dfm
+    import lepatch
+    import swreg
+    p = lepatch.LEPatch(os.path.join(exe_dir, 'ITALIAN.EXE'))
+    d4 = bytes(p.get(4, 0, 0x1000 * p.le.obj(4).npages))
+    k = d4.find(b'MODOPT.DAT\0')
+    assert k > 0 and d4.find(b'MODOPT.DAT\0', k + 1) < 0, 'MODOPT.DAT not in obj4 (once): a build without modopt?'
+    n = len(dfm.DP_ROWS)
+    j = d4.find(struct.pack(f'<{n}H', *dfm.DP_DEFAULT) + bytes(len(r[4]) for r in dfm.DP_ROWS), swreg.DIFF_AT, swreg.DIFF_AT + 0x1000)
+    sp = d4.find(b'SETP', swreg.SETPIECE_AT, swreg.SETPIECE_END)
+    assert j > 0 and sp > 0, (j, sp)
+    return dict(rc=(4, k + 11), lh=(4, k + 12), dpk=(4, j), spw=(4, sp + 4), cc=cc_sites(exe_dir)[0], gk=gk_sites(exe_dir)[0],
+                rows=rows)
+
+
+def mo_probe(s, ms):
+    """(the session copies as modopt.body() keys, the live values); ms['rows']: the build has KEEPERS / STILE (GKSK=1 /
+    STYLE=1: their row words at GAMEPLAY +23h / +29h, else not read)"""
+    import difficulty as dfm
+    import gameplay as gm
+    import swreg
+    r = s.result
+    n = len(dfm.DP_ROWS)
+    rd = lambda a, k: bytes(r.read(a, k))
+    w = lambda a: struct.unpack('<H', r.read(a, 2))[0]
+    blk = diff_block(r)
+    g = r.lin((4, swreg.GAMEPLAY_AT))
+    cc, gk = r.lin(ms['cc']), r.lin(ms['gk'])
+    dk = struct.unpack(f'<{n}H', rd(r.lin(ms['dpk']), 2 * n))
+    sess = dict(DF=rd(blk + 7, 1), CC=rd(cc + 4, 4), GI=rd(gk + 16 + 2, 2), GM=rd(g + gm.GM_SH_OFF, 5), DP=bytes(dk))
+    live = dict(DF_W=w(blk + 4), DF_DR=w(blk + 28), SP_W=w(r.lin(ms['spw'])), CC=rd(cc, 4), GI_W=w(gk + 16),
+                GM=rd(g + gm.GM_W_OFF, 5), GM_R=w(g + 0x17), GM_H=w(g + 0x26))
+    if ms['rows']:
+        live.update(GM_K=w(g + 0x23), GM_S=w(g + 0x29))
+    return sess, live, r.read(r.lin(ms['rc']), 1)[0]
+
+
+def mo_set(s, ms, dfv, ccv, giv, rows, dp):
+    """the user's non-default choices, live + session copies as the rows' own handlers leave them (DIFFICULTY / DRIBBLING /
+    CALCI PIAZZATI, CPU cards / injuries, keeper injuries, RUOLI / KEEPERS / HEADERS / STILE row words + GM_U bits, DP_K)"""
+    import gameplay as gm
+    import swreg
+    r = s.result
+    blk = diff_block(r)
+    d, dr, sp = dfv
+    b = d | dr << 4 | sp << 6
+    s.poke(blk + 4, struct.pack('<H', d))
+    s.poke(blk + 28, struct.pack('<H', dr))
+    s.poke(blk + 7, bytes([b]))
+    s.poke(blk + 31, bytes([b]))
+    s.poke(r.lin(ms['spw']), struct.pack('<H', sp))
+    s.poke(r.lin(ms['cc']), struct.pack('<HHHH', *ccv, *ccv))
+    s.poke(r.lin(ms['gk']) + 16, struct.pack('<HH', giv, giv))
+    ru, kp, hd, st = rows                                # (RUOLI 0 SI / 1 NO; KEEPERS 1 BY SKILLS; HEADERS 1 DOUBLE TAP; STILE)
+    if not ms['rows']:                                   # (a build without the KEEPERS / STILE rows: their bits stay 0)
+        kp = st = 0
+    g = r.lin((4, swreg.GAMEPLAY_AT))
+    u = bytes(((1 - ru) << 7 | st << 4, hd << 7, kp << 7))
+    s.poke(g + gm.GM_W_OFF, b'\0\0' + u)
+    s.poke(g + gm.GM_SH_OFF, b'\0\0' + u)
+    for o, v in ((0x17, ru), (0x26, hd)) + (((0x23, kp), (0x29, st)) if ms['rows'] else ()):
+        s.poke(g + o, struct.pack('<H', v))
+    s.poke(r.lin(ms['dpk']), b''.join(struct.pack('<H', x) for x in dp))
+
+
+def mo_file(s):
+    f = os.path.join(s.run, 'SWOS', 'MODOPT.DAT')
+    return open(f, 'rb').read() if os.path.exists(f) else None
+
+
+def mo_build():
+    """the MODOPT scenarios' build: the release shape's rows (STYLE=1 GKSK=1: KEEPERS + STILE AVVERSARI on GAMEPLAY);
+    MODOPT_PLAIN=1: the plain test build (no KEEPERS / STILE rows). Returns (dir, mo_sites)."""
+    plain = os.environ.get('MODOPT_PLAIN') == '1'
+    b = build(f'modopt_{UI}' + ('_plain' if plain else ''), {} if plain else {'STYLE': '1', 'GKSK': '1'}, lang=UI)
+    return b, mo_sites(b, not plain)
+
+
+@scenario
+def modopt_relaunch():
+    """4.3 MODOPT.DAT (backlog-43 row 115, Alessio 24/11 / Pergola 29/11; modopt.py): the custom options remembered across
+    launches. (first) no file: MO_RC 1, the program's defaults. (set x, x = 0 PERSONALIZZATO / 1 ORIGINALE) every option row
+    at a non-default value (DIFFICOLTA, DRIBBLING PERSONALIZZATO + its 9 sub-values, CALCI PIAZZATI, CPU cards / injuries,
+    keeper injuries, RUOLI, PORTIERI, COLPO DI TESTA, STILE AVVERSARI), then OPTIONS (x = 1: GAMEPLAY -> ORIGINALE by LEFT, the
+    CPU rows parked): MODOPT.DAT in the game folder == modopt.pack(the session copies); (relaunch x) a new run with that file:
+    MO_RC 0, session copies AND live values == the ones the first run had (ORIGINALE's parking kept); OPTIONS opened and left
+    with no change: the file not rewritten. (career) with set 0's file a new career JUVENTUS takes MODOPT's options, saved
+    MOP1; (Pergola) relaunched with the same file, MOP1 loaded: the DRIBBLING PERSONALIZZATO sub-values are MODOPT's (the
+    career does not carry them); (career wins) relaunched with another MODOPT (other difficulty, sub-values): MOP1 loaded =
+    the career's options for DF / CC / GI / GM, the sub-values the new file's, and the file untouched by the load."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import difficulty as dfm
+    import modopt
+    errs, notes = [], []
+    b, ms = mo_build()
+    n = len(dfm.DP_ROWS)
+    dp1 = [max(0, len(r[4]) - 2) for r in dfm.DP_ROWS]
+    dp2 = [1 % len(r[4]) for r in dfm.DP_ROWS]
+    with Session(f'modopt_first_{UI}', b, {}, 'dump:3', 200) as s:
+        s.wait()
+        sess0, live0, rc = mo_probe(s, ms)
+        check(rc == 1 and list(sess0['DP']) == list(dfm.DP_DEFAULT), f'first: MO_RC {rc} (want 1, no file), DP {list(sess0["DP"])}', errs)
+    files, snaps = {}, {}
+    for x in (0, 1):
+        with Session(f'modopt_set{x}_{UI}', b, {}, 'dump:3', 300) as s:
+            s.wait()
+            mo_set(s, ms, (3, 2, 1), (1, 0), 1, (1, 1, 1, 2), dp1)
+            walk(s, 'OPZIONI', 2)
+            if x:
+                gm_select(s, dfm.NB + 1)
+                s.send('left dump:1')
+            s.send('dump:1')
+            sess, live, rc = mo_probe(s, ms)
+            f = mo_file(s)
+            check(f is not None and f == modopt.pack(sess), f'set {x}: MODOPT.DAT {f.hex() if f else None} != pack({sess})', errs)
+            check(sess['GM'][:2] == struct.pack('<H', x) and list(sess['DP']) == dp1, f'set {x}: session {sess}', errs)
+            press(s, s.screen(), 'ESCI', 2)
+            if f:
+                files[x] = shutil.copy(os.path.join(s.run, 'SWOS', 'MODOPT.DAT'), os.path.join(RUNS, f'modopt_set{x}_{UI}.DAT'))
+                snaps[x] = (sess, live)
+    for x in sorted(files):
+        with Session(f'modopt_relaunch{x}_{UI}', b, {'MODOPT.DAT': files[x]}, 'dump:3', 300) as s:
+            s.wait()
+            sess, live, rc = mo_probe(s, ms)
+            check(rc == 0 and (sess, live) == snaps[x], f'relaunch {x}: MO_RC {rc}, session {sess} live {live} != {snaps[x]}', errs)
+            walk(s, 'OPZIONI', 2)
+            s.send('dump:1')
+            press(s, s.screen(), 'ESCI', 2)
+            check(mo_file(s) == open(files[x], 'rb').read(), f'relaunch {x}: OPTIONS with no change rewrote MODOPT.DAT', errs)
+            notes.append(f'relaunch {x}: rc {rc}, ORIGINALE {x}, live {live}')
+    if 0 not in files:
+        return False, '; '.join(errs + ['no set-0 file: career part skipped'])
+    car = None
+    with Session(f'modopt_career_{UI}', b, {'MODOPT.DAT': files[0]}, 'dump:3', 900) as s:
+        s.wait()
+        new_career(s, 'ITALIA', 'SERIE A', 'JUVENTUS')
+        sess, live, rc = mo_probe(s, ms)
+        check((sess, live) == snaps[0], f'career: a new career {sess} {live} != MODOPT\'s {snaps[0]}', errs)
+        s.send(quit_and_save('MOP1') + ' dump:3')
+        path = os.path.join(s.run, 'SWOS', 'MOP1.CAR')
+        if os.path.exists(path):
+            car = shutil.copy(path, os.path.join(RUNS, f'modopt_MOP1_{UI}.CAR'))
+        else:
+            errs.append('career: MOP1.CAR not written')
+    if car:
+        with Session(f'modopt_pergola_{UI}', b, {'MODOPT.DAT': files[0], 'MOP1.CAR': car}, 'dump:3', 300) as s:
+            s.wait()
+            s.send(LOAD1 + ' dump:3')
+            sess, live, rc = mo_probe(s, ms)
+            check(list(sess['DP']) == dp1 and sess == snaps[0][0], f'Pergola: after the load DP {list(sess["DP"])} (want {dp1}), session {sess}', errs)
+        st2 = dict(snaps[0][0], DF=bytes([1 | 1 << 4]), DP=bytes(dp2))
+        f2 = os.path.join(RUNS, f'modopt_other_{UI}.DAT')
+        open(f2, 'wb').write(modopt.pack(st2))
+        with Session(f'modopt_carwins_{UI}', b, {'MODOPT.DAT': f2, 'MOP1.CAR': car}, 'dump:3', 300) as s:
+            s.wait()
+            sa, la, rc = mo_probe(s, ms)
+            check(rc == 0 and sa['DF'] == st2['DF'] and list(sa['DP']) == dp2 and la['DF_W'] == 1, f'carwins: before the load rc {rc} {sa} {la}', errs)
+            s.send(LOAD1 + ' dump:3')
+            sess, live, rc = mo_probe(s, ms)
+            want = dict(snaps[0][0], DP=bytes(dp2))
+            check(sess == want and live['DF_W'] == 3 and live['DF_DR'] == 2 and live['SP_W'] == 1,
+                  f'carwins: after the load {sess} {live} (want the career DF/CC/GI/GM, the file\'s DP {dp2})', errs)
+            check(mo_file(s) == open(f2, 'rb').read(), 'carwins: the load rewrote MODOPT.DAT', errs)
+    notes.append(f'file {len(modopt.pack(snaps[0][0])) if 0 in snaps else 0} B; new career, Pergola, career wins')
+    return not errs, '; '.join(errs + notes)
+
+
+@scenario
+def modopt_corrupt():
+    """4.3 MODOPT.DAT bad files (modopt.check): each of magic, length, truncated, bad FNV, newer version, a record past the
+    body, empty: the main menu reached (no crash), MO_RC == modopt.check()'s code, session copies + live values == the run
+    with no file (the program's defaults). Then (rewrite) from the bad-FNV run: DIFFICOLTA changed, OPTIONS: MODOPT.DAT
+    rewritten good (check 0, the new state)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import difficulty as dfm
+    import modopt
+    errs, notes = [], []
+    b, ms = mo_build()
+    n = len(dfm.DP_ROWS)
+    with Session(f'modopt_c0_{UI}', b, {}, 'dump:3', 200) as s:
+        s.wait()
+        base = mo_probe(s, ms)[:2]
+    st = dict(base[0], DF=b'\x23', DP=bytes(max(0, len(r[4]) - 2) for r in dfm.DP_ROWS))
+    good = modopt.pack(st)
+    rh = lambda f: f[:-4] + struct.pack('<I', modopt.fnv(f[:-4]))
+    cases = {'magic': b'MOPX' + good[4:], 'length': good[:6] + b'\xff\x00' + good[8:], 'truncated': good[:-3],
+             'fnv': good[:-1] + bytes([good[-1] ^ 0x55]), 'version': rh(good[:4] + b'\x02\x00' + good[6:]),
+             'record': modopt.pack(st, raw_body=b'\x01\x01\x23\x05\x30'), 'empty': b''}
+    for nm, f in cases.items():
+        p = os.path.join(RUNS, f'modopt_bad_{nm}_{UI}.DAT')
+        open(p, 'wb').write(f)
+        with Session(f'modopt_c_{nm}_{UI}', b, {'MODOPT.DAT': p}, 'dump:3', 200) as s:
+            if s.wait().outcome != 'dump':
+                errs.append(f'{nm}: no main menu ({s.result})')
+                continue
+            sess, live, rc = mo_probe(s, ms)
+            check(rc == modopt.check(f) and (sess, live) == base, f'{nm}: MO_RC {rc} (want {modopt.check(f)}), defaults '
+                  f'{(sess, live) == base}', errs)
+            if nm == 'fnv':
+                blk = diff_block(s.result)
+                s.poke(blk + 4, struct.pack('<H', 2))
+                bb = (sess['DF'][0] & 0xF0) | 2
+                s.poke(blk + 7, bytes([bb]))
+                s.poke(blk + 31, bytes([bb]))
+                walk(s, 'OPZIONI', 2)
+                s.send('dump:1')
+                g = mo_file(s)
+                s2 = mo_probe(s, ms)[0]
+                check(g is not None and modopt.check(g) == 0 and g == modopt.pack(s2) and s2['DF'][0] == bb,
+                      f'rewrite: MODOPT.DAT {g.hex() if g else None} (check {modopt.check(g) if g else None}) state {s2}', errs)
+                press(s, s.screen(), 'ESCI', 2)
+            notes.append(f'{nm} rc {rc}')
+    # (MC 29/11 cond. 2) a write that fails: a directory MODOPT.MK$ blocks swe_save_atomic's temporary. A change, then
+    # OPTIONS: the menu still answers (ESCI reaches the main menu), MODOPT.DAT unchanged, MO_LH = the new file's FNV (kept
+    # as the last one: no retry per frame; the host twin counts one try in 100 frames)
+    p = os.path.join(RUNS, f'modopt_ro_{UI}.DAT')
+    open(p, 'wb').write(good)
+    s = Session(f'modopt_ro_{UI}', b, {'MODOPT.DAT': p}, 'dump:3', 200)
+    os.mkdir(os.path.join(s.run, 'SWOS', 'MODOPT.MK$'))
+    with s:
+        if s.wait().outcome != 'dump':
+            errs.append(f'readonly: no main menu ({s.result})')
+        else:
+            sess = mo_probe(s, ms)[0]
+            blk = diff_block(s.result)
+            bb = (sess['DF'][0] & 0xF0) | ((sess['DF'][0] + 1) & 0x0F)
+            s.poke(blk + 7, bytes([bb]))
+            s.poke(blk + 31, bytes([bb]))
+            walk(s, 'OPZIONI', 2)
+            s.send('dump:1')
+            s2 = mo_probe(s, ms)[0]
+            lh = s.result.read(s.result.lin(ms['lh']), 4)
+            want = struct.pack('<I', modopt.fnv(modopt.pack(s2)[:-4]))
+            press(s, s.screen(), 'ESCI', 2)
+            s.send('dump:3')
+            back = s.result.outcome == 'dump'
+            check(mo_file(s) == good and lh == want and back and s2['DF'][0] == bb,
+                  f'readonly: file kept {mo_file(s) == good}, MO_LH {lh.hex()} (want {want.hex()}), menu back {back}', errs)
+            notes.append('readonly: write failed once, kept as last, menu answers')
+    return not errs, '; '.join(errs + notes)
+
+
+@scenario
+def modopt_swospp():
+    """4.3 MODOPT.DAT under SWOS++ 1.9.2.2 (English build + tools/swospp.py, loader files, timer keys; Regia 29/11): a good
+    MODOPT.DAT read at boot (MO_RC 0, the session copies == the file's - the hidden rows keep their raw values), then a
+    change + OPTIONS: MODOPT.DAT rewritten == modopt.pack(the session copies). SWOSTEST_UI=en."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import difficulty as dfm
+    import modopt
+    import swospp
+    if UI != 'en':
+        return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+    errs = []
+    b, ms = mo_build()
+    pp = os.path.join(MAIN, 'internal', 'swospp-test')
+    out = xdir('modopt_swospp')
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.copytree(b, out)
+    swospp.install(os.path.join(b, 'ITALIAN.EXE'), os.path.join(out, 'ITALIAN.EXE'))
+    with Session(f'modopt_spp0_{UI}', b, {}, 'dump:3', 200) as s:
+        s.wait()
+        base = mo_probe(s, ms)[0]
+    st = dict(base, DF=bytes([3 | 2 << 4 | 1 << 6]), CC=struct.pack('<HH', 1, 0), GI=struct.pack('<H', 1),
+              DP=bytes(max(0, len(r[4]) - 2) for r in dfm.DP_ROWS))
+    f = os.path.join(RUNS, f'modopt_spp_{UI}.DAT')
+    open(f, 'wb').write(modopt.pack(st))
+    with Session('modopt_swospp', out, {'LOADER.BIN': os.path.join(pp, 'loader.bin'), 'SWOSPP.BIN': os.path.join(pp, 'swospp.bin'),
+                                        'MODOPT.DAT': f}, 'dump:3', 300, timer=True) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        on, why = swospp_on(s.result, os.path.join(out, 'ITALIAN.EXE'))
+        check(on, f'SWOS++ not running: {why}', errs)
+        sess, live, rc = mo_probe(s, ms)
+        check(rc == 0 and sess == st, f'boot: MO_RC {rc}, session {sess} != {st}', errs)
+        blk = diff_block(s.result)
+        s.poke(blk + 4, struct.pack('<H', 1))
+        s.poke(blk + 7, bytes([st['DF'][0] & 0xF0 | 1]))
+        walk(s, 'OPZIONI', 3)
+        s.send('dump:1')
+        g = mo_file(s)
+        s2 = mo_probe(s, ms)[0]
+        check(g is not None and g == modopt.pack(s2) and s2['DF'][0] == st['DF'][0] & 0xF0 | 1,
+              f'write under SWOS++: {g.hex() if g else None} vs {modopt.pack(s2).hex()}', errs)
+        s.shot('modopt_swospp_options')
+    return not errs, '; '.join(errs) or 'MODOPT.DAT read at boot and rewritten from OPTIONS under SWOS++'
+
+
 @scenario
 def gameplay_practice_header():
     """4.2 GAMEPLAY ORIGINALE in PRACTICE (Panchina; design gameplay-menu-design.md section 4): the practice page's title reads

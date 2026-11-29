@@ -1239,6 +1239,8 @@ def patch_exe(src, dst, remap, lang='it'):
     dbedx.patch(p, swe.LABELS)                   # LoadTeamFile's SETGLOBALS chain (after ripool / s7swap)
     import dbsc                                  # 4.3 DB editor screen (obj4 DBSC band; DBSC=1 only): after dbedx
     dbsc.patch(p, lang)                          # (dbo_load_main) and fmtpage (WN: ESCI, ShowMenu)
+    import modopt                                # 4.3 MODOPT.DAT (row 115): in SETPIECE after set pieces (after swe:
+    modopt.patch(p, lang)                        # the file layer; after controls: joyfix's boot call, OPTIONS onDraw)
     if R17_ON[0]:
         import r17                               # 4.2 the row-17 hint ("+13"), after benchx (its counts) and kits
         r17.patch(p)

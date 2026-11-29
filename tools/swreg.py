@@ -64,6 +64,7 @@ SETPIECE_AT = 0xB500                   # 4.2 set pieces 1+2 (setpieces.py, MC 14
 SETPIECE_END = 0xC000                  # page), linked in every build; >= SETPIECE_MIN B left (build check). MC 14/11:
                                         # +0x400 in place for set pieces §3-§5 (0x16C00 -> 0x17000), same SPB base
 SETPIECE_MIN = 256                      # (MC 15/11: the release floor, as every band)
+                                        # (users: setpieces.py's code, then 4.3 MODOPT.DAT after it - modopt.py, its own unit, MC 29/11)
 S7GEO_AT = 0x16900                      # 4.2 Serie D geography (MC 14/11 room ruling, 42-geo-d): the geography chain's own TU (s7geo.c:
 S7GEO_END = 0x17B00                     # code + neighbour table + log + the per-club coordinates), after FPORT; linked only with
                                         # GP_S7; >= 256 B left

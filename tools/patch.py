@@ -1133,7 +1133,9 @@ def patch_exe(src, dst, remap, lang='it'):
     import b1drop                                # 4.2 (Marco): a CPU club buying our player drops its least valuable bench
     if lt3_tail is not None:                     # player; on the longtable page's tail (after sella when a TEST build
         b1_at = sl_end if sl_need > LT3_AT and modver.is_test() else lt3_tail   # put it there)
-        b1_end = b1drop.patch(p, b1_at)
+        if eu_end and eu_room and eu_room[2] == 3:   # 4.3: euro (placed before) fills the page from lt3_tail: b1 after it
+            b1_at = max(b1_at, eu_end)
+        b1_end = b1drop.patch(p, b1_at, LT3_AT + 0x1000)
         assert b1_end <= LT3_AT + 0x1000, hex(b1_end)
     else:
         st_end = b1drop.patch(p, (st_end + 15) & ~15)

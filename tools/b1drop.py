@@ -26,69 +26,57 @@ LABELS = {}
 ASM = r"""
 b1_pick:                                ; cseg_561C0's `mov esi, [A5]`: the scan's start
     pushad
-    mov esi, [A4_]                      ; the buyer's record (players at +4Ch, 26h each)
-    mov edi, [A2_]                      ; our player (the same layout)
-    mov bl, [edi + 66h]
-    shr bl, 5                           ; his position (0 = goalkeeper)
-    xor ecx, ecx
-    xor edx, edx
+    mov ebx, A5_                        ; the saved-register table (4.3: one base, [ebx-4] = A4 ...: 125 B, was 156)
+    mov esi, [ebx - 4]                  ; the buyer's record (players at +4Ch, 26h each)
+    mov edi, [ebx - 12]                 ; our player (the same layout)
+    cmp byte [edi + 66h], 20h           ; (position 0 = goalkeeper: the byte's top 3 bits are 0)
+    sbb ecx, ecx
+    and cl, 3                           ; cl = 3 if ours is a keeper, else 0
+    lea eax, [esi + 66h]
+    push 16
+    pop edx
 .gk:
-    imul eax, edx, 26h
-    test byte [esi + eax + 66h], 0E0h
-    jnz .gk_next
-    inc ecx                             ; the buyer's goalkeepers
-.gk_next:
-    inc edx
-    cmp edx, 16
-    jb .gk
-    test bl, bl
-    jz .gk_ok                           ; (ours is a goalkeeper: any bench keeper may go)
-    cmp ecx, 2
-    ja .gk_ok
-    mov cl, 0                           ; cl = 0: the reserve keeper stays
-    jmp .scan
-.gk_ok:
-    mov cl, 1
-.scan:
-    mov ebp, -1                         ; the place chosen so far (bh its value)
-    mov edx, 11
+    cmp byte [eax], 20h
+    adc ecx, 0                          ; + the buyer's goalkeepers
+    add eax, 26h
+    dec edx
+    jnz .gk
+    mov dl, 11                          ; cl >= 3: ours is a keeper or the buyer has 3+: any bench keeper may go;
+    or ebp, -1                          ; else the reserve keeper stays. ebp = the best key so far (-1: none)
 .slot:
     movzx eax, byte [esi + 3Ch + edx]   ; the lineup: slot -> place
-    cmp eax, 16
+    cmp al, 16
     jae .next
     imul edi, eax, 26h
     add edi, esi
-    test byte [edi + 66h], 0E0h
-    jnz .field
-    test cl, cl
-    jz .next
+    cmp byte [edi + 66h], 20h
+    jae .field                          ; (a field player)
+    cmp cl, 3
+    jb .next                            ; (the reserve keeper)
 .field:
-    mov ch, [edi + 6Ch]                 ; the value
-    test ebp, ebp
-    js .take
-    cmp ch, bh
-    ja .next
-    jb .take
+    mov ah, [edi + 6Ch]                 ; the key = ~value << 8 | place: the maximum = the lowest value, a tie: the
+    not ah                              ; higher place (the game's own tie rule)
     cmp eax, ebp
-    jb .next
-.take:
+    jle .next
     mov ebp, eax
-    mov bh, ch
 .next:
     inc edx
-    cmp edx, 16
+    cmp dl, 16
     jb .slot
     test ebp, ebp
     js .game
-    mov [D1_], bp
-    imul eax, ebp, 26h
+    mov eax, ebp
+    movzx eax, al                       ; the place
+    mov [ebx - 48], ax                  ; D1
+    imul eax, eax, 26h
     add eax, esi
-    mov [A3_], eax
+    mov [ebx - 8], eax                  ; A3
     popad
     jmp AFTER
 .game:
+    mov esi, [ebx]                      ; no candidate: the game's scan (its first instruction, run here)
+    mov [esp + 4], esi                  ; (pushad's esi slot)
     popad
-    mov esi, [A5_]
     jmp RESUME
 """
 
@@ -110,7 +98,7 @@ def sites(p):
     return {'scan': scan, 'after': after[0], 'A5': a5, 'A4': a4}
 
 
-def patch(p, at):
+def patch(p, at, room_end=0xE000 + 0x1000):
     """b1_pick at obj3:at; returns its end."""
     s = sites(p)
     o, a5 = s['A5']                     # (D0..D7, A0..A6: consecutive dwords - sacups.regs)
@@ -118,6 +106,8 @@ def patch(p, at):
            'AFTER': (1, s['after']), 'RESUME': (1, s['scan'] + 6)}
     at = (at + 15) & ~15
     code, fix, rel = nasmcave.assemble_obj(ASM, at, sym, 3)
+    assert len(code) <= 128, ('b1: the code must fit the DE longtable page tail after alignment (MC 29/11)', len(code))
+    assert at + len(code) <= room_end, (f'b1: {len(code)} B do not fit: obj3 page tail {room_end - at} B left', hex(at))
     lab = nasmcave.labels(ASM, at, sym)
     assert not any(p.get(3, at, len(code))), hex(at)
     p.put(3, at, code)

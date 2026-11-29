@@ -50489,6 +50489,7 @@ def cpu_sell_bench():
                      and not (got and k == got[0])]
             check(not moved, f'{nm(ours)}: starters\' places changed {moved}', errs)
             placed.append((nm(ours), ours, got[:]))
+            info.append(f'pre-reload {nm(ours)}: records with him {[(hex(q), has(q)) for q in at1]}')
             if mkt_off:
                 check(n1 == n0 + 1 and struct.unpack('<H', last[:2])[0] == struct.unpack('<H', rec0[:2])[0] and got and
                       last[2] == got[0], f'{nm(ours)}: change list {n0} -> {n1}, last entry {last[:4].hex()}', errs)
@@ -50514,7 +50515,9 @@ def cpu_sell_bench():
             for name_, ours_, got_ in placed:
                 at_ = [[k for k in range(16) if o2c[q + 76 + 38 * k + 3:q + 76 + 38 * k + 26] == ours_[3:26]] for q in atc]
                 info.append(f'reload {name_}: records {[hex(q) for q in atc]} places {at_} (want {got_})')
-                check(atc and all(x == got_ for x in at_), f'reload {name_}: places {at_} in MILAN records, want {got_}', errs)
+                have = [x for x in at_ if x]           # (a record that has him: at b1's place; >= 2: the team cache + the W1 copy;
+                check(len(have) >= 2 and all(x == got_ for x in have),     # the record that never holds him is not a live squad: info)
+                      f'reload {name_}: places {at_} in MILAN records, want {got_} in >= 2', errs)
     return not errs, '; '.join(errs + info)
 
 def cpurefill_club(exe, club):

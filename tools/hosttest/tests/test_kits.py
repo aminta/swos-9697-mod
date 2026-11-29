@@ -412,7 +412,8 @@ def test_kits_keepkit():
     # 6. bad files: empty, no crash
     good = dos[0].files['KEEPKIT.DAT']
     bad = {'magic': b'KEEQ' + good[4:], 'version': good[:4] + b'\2' + good[5:], 'count': good[:6] + b'\x81\0' + good[8:],
-           'short': good[:-1], 'colour': good[:-1] + b'\x0b', 'tiny': b'KE', 'empty': b''}
+           'short': good[:-1], 'colour': good[:-1] + b'\x0c',   # (4.3 pink-r: 11 = pink is a colour; 12 is none)
+           'tiny': b'KE', 'empty': b''}
     for k, d in bad.items():
         reload({'KEEPKIT.DAT': d})
         if fill('NACIONAL', 31) != (0, 0, 0, 0) or table():

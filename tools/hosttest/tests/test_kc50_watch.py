@@ -8,7 +8,8 @@ write outside the allow-list:
     teamsLoaded, lastLoadedExtNumber, numberOfTeams, sizeOfTeamFile (the game's LoadTeamFile; their addresses read
     from its code, cross-checked with the build's symbols);
   - careerworld WTPHYS; ripool's ORIG / POOL buffers of each pooled file and RI_S7SRC; s7swap S7_LD (16 B);
-  - kc_probe (swe DBO_KCPROBE); kc50's own band (KC50_AT..KC50_END: its .data); the engine's C stack (SWE_CSTACK);
+  - kc_probe (swe DBO_KCPROBE); kc50's own band (KC50_AT..KC50_END: its .data); the engine's C stack (SWE_CSTACK) - only the
+    range the load used, the lowest esp seen .. the top (MC 29/11), quoted in the result;
   - the restored kit bytes (kcg1.COLOUR) of careerTeam, the TMD block and the cache records;
 and EQUAL before / after (written only to be put back): the pseudo registers D0..A6, SELPTR (LoadFile's push / pop),
 ripool's RI_STATE (#10, the pooled identities: step 1 must not touch them).
@@ -37,6 +38,7 @@ KCOL = os.path.join(HOME, 'swos-mod', 'internal', 'kitcolours50', 'KCOL-v2.DAT')
 POOLED = 103                        # (world 5 ESP: RS5103.DAT, a pooled file)
 PLAIN = 105                         # (world 5 FRA: neither pooled nor an S7 file)
 CODE = 20                           # (a KCOL-v2 code >= KC_RESTORE_MIN)
+GW_N = 256                         # (cstack.h CSTACK_GUARDW)
 TEAM = 684
 
 
@@ -113,7 +115,8 @@ def _run(pooled, red):
     import kcol
     import ripool
     import swreg
-    from unicorn import UC_HOOK_MEM_WRITE
+    from unicorn import UC_HOOK_CODE, UC_HOOK_MEM_WRITE
+    from unicorn.x86_const import UC_X86_REG_ESP
     from unicorn.x86_const import UC_X86_REG_EIP
     m, build, b, objs, L, md = _machine()
     st = _ltf_state(m, md, L)
@@ -121,7 +124,12 @@ def _run(pooled, red):
                                                                st['teamFileBuffer'][0] + careerworld.TFB_SIZE)]
     allow += [(L('careerworld', 'WTPHYS'), L('careerworld', 'WTPHYS') + 1), (L('ripool', 'RI_S7SRC'), L('ripool', 'RI_S7SRC') + 4),
               (L('s7swap', 'S7_LD'), L('s7swap', 'S7_LD') + 16), (L('swe', 'DBO_KCPROBE'), L('swe', 'DBO_KCPROBE') + 1),
-              (b[4] + swreg.KC50_AT, b[4] + swreg.KC50_END), (L('swe', 'SWE_CSTACK'), L('swe', 'SWE_CSTACK') + 16384)]
+              (b[4] + swreg.KC50_AT, b[4] + swreg.KC50_END)]
+    cs_lo = L('swe', 'SWE_CSTACK')                      # (MC 29/11 ruling 1: the C stack's entry is the range the load
+    cs_hi = cs_lo + 16384                               #  actually used - the lowest esp seen .. the stack's top; a write
+    cs = {'min': cs_hi, 'below': [], 'guard': 0}        #  under that esp (stale stack space) is a stray write; the
+    GUARD, GW = 0x4B435453, 256                         #  block's +0..1023 guard is cstack_call's own fill of
+    cs_call = L('swe', 'cstack_call') if 'cstack_call' in m.syms['swe'] else L('lrank', 'cstack_call')   # CSTACK_GUARD
     k = 0
     while f'RI_ORIG{k}' in m.syms['ripool']:
         allow.append((L('ripool', f'RI_ORIG{k}'), L('ripool', f'RI_POOL{k}') + L('ripool', f'RI_PSZ{k}')))
@@ -183,11 +191,29 @@ def _run(pooled, red):
     writes = []
 
     def hk(uc, access, addr, size, value, data):
+        if cs_lo <= addr < cs_hi:                       # (the C stack: at or above esp only; push writes esp - 4)
+            e = uc.reg_read(UC_X86_REG_ESP)
+            if addr < cs_lo + 4 * GW and value == GUARD and cs_call <= uc.reg_read(UC_X86_REG_EIP) < cs_call + 0x80:
+                cs['guard'] += 1                        # (cstack.h: the guard armed on each outer call)
+                return
+            if addr < min(e, cs['min']) - 4:
+                cs['below'].append((uc.reg_read(UC_X86_REG_EIP), addr, size))
+            return
         if any(lo <= addr < hi for lo, hi in objs) and not any(lo <= addr < hi for lo, hi in allow):
             writes.append((uc.reg_read(UC_X86_REG_EIP), addr, size))
+
+    def ck(uc, addr, size, data):                       # (every instruction: the lowest esp inside the C stack)
+        e = uc.reg_read(UC_X86_REG_ESP)
+        if cs_lo <= e < cs['min']:
+            cs['min'] = e
     m.uc.hook_add(UC_HOOK_MEM_WRITE, hk)
+    m.uc.hook_add(UC_HOOK_CODE, ck)
     m.call(L('kc50', 'kc_load'))
+    writes += [w for w in cs['below'] if w[1] < cs['min']]   # (under the final lowest esp: never used stack)
+    used = (cs['min'], cs_hi) if cs['min'] < cs_hi else None
     for a, n in reads:                                  # (INT 21h reads: their destination is on the list too)
+        if used and n and used[0] <= a and a + n <= used[1]:
+            continue
         if n and any(lo <= a + n - 1 and a < hi for lo, hi in objs) and not any(lo <= a and a + n <= hi for lo, hi in allow):
             writes.append((0, a, n))
     diff = [n for n, (a, s) in equal.items() if m.read(a, s) != before[n]]
@@ -195,7 +221,9 @@ def _run(pooled, red):
     facts = {'files': files, 'nfile': m.u16(L('kc50', 'KC_NFILE')), 'tloaded': m.u16(st['teamsLoaded'][0]),
              'lastext': m.u8(st['lastLoadedExtNumber'][0]), 'probe': m.u8(L('swe', 'DBO_KCPROBE')),
              'restored': probe and m.u8(probe + kcg1.COLOUR[0]), 'fam': fam, 'reads': len(reads),
-             'orig': pooled and m.read(L('ripool', 'RI_ORIG1'), 2) != b'\0\0'}
+             'orig': pooled and m.read(L('ripool', 'RI_ORIG1'), 2) != b'\0\0',
+             'cstack': used and (used[0] - cs_lo, used[1] - cs_lo), 'guard': cs['guard'],
+             'guard_ok': m.read(cs_lo, 4 * GW) == struct.pack('<I', GUARD) * GW}
     return [('INT 21h read' if not e else m.where(e) if m.base1 <= e < m.base2 else hex(e), a, s) for e, a, s in writes], diff, facts, target
 
 
@@ -222,7 +250,14 @@ def test_kc50_watch():
             bad.append(f'{name} red twin: want exactly the stub write at {t:#x}, got {[(w, hex(a)) for w, a, _ in rs[:4]]}')
         if not f['reads']:
             bad.append(f'{name}: no INT 21h read seen (the read check would be empty)')
-        say.append(f'{name}: {f["files"]} read ({f["reads"]} INT 21h reads checked), 0 writes off the list, D0..A6 / SELPTR / RI_STATE equal' + (f', code {CODE} restored' if pooled else ''))
+        if not f['guard_ok']:
+            bad.append(f'{name}: the C stack guard (SWE_CSTACK+0..1023) broken after the load')
+        if not f['cstack']:
+            bad.append(f'{name}: esp never inside SWE_CSTACK (the C stack entry measured nothing)')
+        say.append(f'{name}: {f["files"]} read ({f["reads"]} INT 21h reads checked), 0 writes off the list, C stack used '
+                   f'SWE_CSTACK+{f["cstack"][0]:#x}..+{f["cstack"][1]:#x} ({f["cstack"][1] - f["cstack"][0]} B; guard +0..0x3ff '
+                   f'armed {f["guard"] // GW_N}x, intact), '
+                   f'D0..A6 / SELPTR / RI_STATE equal' + (f', code {CODE} restored' if pooled else ''))
     if bad:
         return False, '; '.join(bad)
     return True, '; '.join(say) + '; red twins: the stub byte is the only FAIL (both)'

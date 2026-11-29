@@ -9,8 +9,8 @@ The windows come from the pack data and the original exe, never by hand. This is
 no DOSBox:
 - L = the division's last league unit:
   - for a split league with 'weeks', the last date (split.week_of);
-  - otherwise the league struct copied from country `dates_from` in the original exe (mkseason._league_body: header
-    bytes 3 / 4 = first / last week). cseg_2730A spreads the days linearly from first to last; last < first means
+  - otherwise the league struct's header bytes 3 / 4 = first / last week (mkseason._league_body): the pack's own
+    'dates' (row 23, league_span / league_dates), else copied from country `dates_from` in the original exe. cseg_2730A spreads the days linearly from first to last; last < first means
     +96, a year later. Every division of a league ends at L.
 - season end, [L, NONE]:
   - dplay 'ita' (dp_lend: Serie B's play-off / play-out in slot 4, and the parallel groups', conservatively);
@@ -21,7 +21,8 @@ no DOSBox:
   its legs x its gap, each group round robin is its rounds x its legs). A then_build chain continues from E.
 - national supercups and the UEFA Super Cup (supercups2627.json; gplay.c sc_step_c):
   - 'early': B = the league's first unit (built at the season's first advance), E = its date (the final's, when 4);
-  - otherwise: B = the league unit before its date, E = its date.
+  - otherwise: B = the league unit before its date, E = its date;
+  - either way B <= date - 1 (row 23: a supercup before a real-dates matchday 1).
   - Conditional: they apply only to an entrant (cond 'entrant'), and the runtime poll reads that live.
 - Coppa Italia Serie D (cupd.json; gplay.c cd_step: built at the advance where GP_WK + 1 >= week1): per round,
   B = the last league unit before week1, E = week2 (or week1 for one leg). The window is on the Serie D divisions,
@@ -57,6 +58,55 @@ def league_header_weeks(country, exe=None):
     lg = p.le.obj_bytes(lobj)[glg:glg + 13]
     assert lg[2] == country, lg.hex()
     return lg[3], lg[4]
+
+
+def cup_header_weeks(country=8, exe=None):
+    """(first, last) week bytes of the original cup struct of `country` (mkseason's 'national' cups copy both: h[3],
+    h[4]); fpmlgate.cup_units reads them here"""
+    league_header_weeks(country, exe)                   # (loads the exe once: _HDR)
+    p, comp = _HDR[exe or os.path.join(MAIN, 'orig', 'ITALIAN.EXE')]
+    gobj, gtab = p.target(2, comp + 4 * country)
+    gd = p.le.obj_bytes(gobj)
+    k = 8
+    while struct.unpack_from('<i', gd, gtab + k - 4)[0] != -2:
+        k += 4
+    cobj, gcup = p.target(gobj, gtab + k)
+    gc = p.le.obj_bytes(cobj)[gcup:gcup + 5]
+    return gc[3], gc[4]
+
+
+ACC = ('exact', 'within')                 # row 23: a 'dates' field's accuracy ('within': "within N" units, + 'n')
+
+
+def league_dates(lg):
+    """4.3 row 23 (real 2026-27 match dates, MC 28/11): the league competition's own (first, last) header week bytes
+    from its pack 'dates' field {"first": "dd/mm", "last": "dd/mm+1", "src": [urls], "acc": "exact"} (split.week_of;
+    last % 96: cseg_2730A adds the year when last < first), or None without the field (the dates_from template). ONE
+    place: mkseason._league_body writes these bytes, every reader gets them through league_span."""
+    d = lg.get('dates')
+    if not d:
+        return None
+    import split
+    f, l = split.week_of(d['first']), split.week_of(d['last'])
+    assert isinstance(d.get('src'), list) and d['src'] and all(str(u).startswith('http') for u in d['src']), \
+        f'dates: src = the official URLs ({lg.get("key")})'
+    assert d.get('acc') in ACC and (d['acc'] == 'exact' or int(d.get('n', 0)) > 0), f'dates: acc {d.get("acc")!r}'
+    assert 56 <= f < 96, f'dates: first {d["first"]} = unit {f}, not in the career season\'s first frame 56..95 ' \
+        '(MC 28/11: a MD1 before 1 Aug is clamped to 56 in the data, acc "within")'
+    assert f < l < f + 96 and l >= 96, f'dates: last {d["last"]} = unit {l}: after the first ({f}), the next calendar year'
+    return f, l % 96
+
+
+def league_span(lg, exe=None):
+    """(first, last) header week bytes of a league competition (pack dict): its 'dates' (league_dates), else the
+    original league struct of country dates_from (league_header_weeks)"""
+    return league_dates(lg) or league_header_weeks(lg.get('dates_from', 14), exe)
+
+
+def last_unit(lg, exe=None):
+    """L: the league's last unit (header last, + 96 when below the first: cseg_2730A)"""
+    f, l = league_span(lg, exe)
+    return l + 96 if l < f else l
 
 
 def day_weeks(first, last, days):
@@ -99,7 +149,7 @@ def league_weeks(lg, divs, div, exe=None):
     if sp:
         return [split.week_of(x) for x in sp['weeks']]
     dv = divs[div]
-    first, last = league_header_weeks(lg.get('dates_from', 14), exe)
+    first, last = league_span(lg, exe)
     games = (dv.get('split') or {}).get('games') or lg.get('games', 2)
     return day_weeks(first, last, days_of(dv['teams'] + dv['teams'] % 2, games))
 
@@ -125,6 +175,53 @@ def _divs_of(po):
         elif isinstance(e, dict) and 'div' in e:
             out.add(e['div'])
     return out
+
+
+def order_check(pk, exe=None, sc=None):
+    """4.3 row 23 build assert (MC 28-29/11): with real 'dates' (F = matchday 1, L = the last, N = F + 96 the next
+    season's matchday 1, room = the longest season-end phase + 1):
+    - every 'national' cup final (its struct's last week) and the Coppa D final lie inside the season: F < final <
+      N - room (a cup final before the last matchday is the real order: Coppa Italia 14/05 vs Serie A 25/05 in 2025);
+    - every season-end phase (play-off / play-out / spareggi / dplay / titles) starts at L or later;
+    - the friendlies (frnd.c fr_turns: E = F & ~1, turns E-8..E-2) end before F and before the country's summer
+      supercup.
+    [] = sound (or no 'dates': the template, unchanged); else the problems."""
+    lg = _league(pk)
+    if not lg or not league_dates(lg):
+        return []
+    F, L = league_span(lg, exe)[0], last_unit(lg, exe)
+    pos = [po for po in (lg.get('ko_playoffs') or []) if isinstance(po, dict) and po.get('kind') in SEASON_END]
+    room = max([po_days(po) for po in pos] or [0]) + 1
+    N = F + 96
+    bad = []
+
+    def inside(what, w):
+        if not F < w < N - room:
+            bad.append(f'{what} at unit {w}: not inside the season ({F} < w < {N - room} = next MD1 {N} - room {room})')
+    for c in pk.get('competitions', []):
+        if c.get('type') == 'cup' and c.get('layout') == 'national':
+            f, l = cup_header_weeks(c.get('dates_from', 8), exe)  # (mkseason: the cup struct's h[3] / h[4])
+            inside(f"cup {c.get('key')} final", l + 96 if l < f else l)
+    cd = next((c for c in pk.get('competitions', []) if str(c.get('file', '')).startswith('cupd')), None)
+    if cd and pk.get('dir'):
+        import cupd
+        for r in json.load(open(os.path.join(pk['dir'], cd['file'])))['rounds']:
+            if r.get('round') == 'Final':
+                w1, w2 = cupd._weeks(r.get('date', ''))
+                inside('Coppa D final', max(w1 or 0, w2 or 0))
+    for d, ws in windows(pk, exe, sc).items():
+        if isinstance(ws, list):
+            bad += [f'div {d} {u}: starts at {b} < L {L}' for b, e, u, _ in ws if e == NONE and b < L]
+    import split
+    spec = sc if sc is not None else json.load(open(SC_DATA))
+    cc = str(pk.get('id', '')).split('-')[-1]
+    e = F & ~1                          # (MC 29/11 option B: fr_turns unchanged - the UEFA Super Cup is held by FR_OPEN
+    turns = [e - 8 + 2 * k for k in range(4)]   #  until friendly 4 and played at 59, before MD1)
+    own = spec.get(cc) or {}
+    lim = min([F] + ([split.week_of(own['date'])] if own.get('before_md1') else []))
+    if turns[-1] >= lim:
+        bad.append(f'friendlies {turns}: not before matchday 1 / the summer supercup ({lim})')
+    return bad
 
 
 def windows(pk, exe=None, sc=None):
@@ -184,10 +281,12 @@ def windows(pk, exe=None, sc=None):
         d0 = sc.get(name)
         if not d0 or (name == 'uefa' and pk.get('continent') not in ('europe', 0, None)):
             continue
-        w1 = split.week_of(d0['date'])
-        e = split.week_of(d0['final_date']) if d0.get('final_date') else w1
-        lw = wk[0]
+        import supercup
+        w1, e = supercup.weeks(d0, wk[0] if name != 'uefa' and league_dates(lg) else None)   # (row 23: moved off a
+        lw = wk[0]                                                                         #  real league day)
         b = lw[0] if d0.get('early') else max([u for u in lw if u < w1] or [lw[0]])
+        b = min(b, w1 - 1)                  # (row 23: a supercup before a real-dates matchday 1 - B the unit before
+                                            #  its date at the latest, never past E; the template's B unchanged)
         out[0].append((b, e, 'supercup:' + name, 'entrant'))
     # Coppa Italia Serie D
     cd = lg.get('cup_d')

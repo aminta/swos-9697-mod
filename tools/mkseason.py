@@ -1829,6 +1829,10 @@ def packs():
                        if os.path.basename(x.rstrip(os.sep)) != NATIONAL]
         bad = [b for pk in packs.cache for b in complist.check_titles(pk.meta, [r.get('name', '') for r in pk.clubs.values()])]
         _need(not bad, 'names the game cannot show: ' + '; '.join(bad[:10]))
+        import fport                    # (4.3 row 23 build assert, MC 28/11: with real 'dates', the last matchday before
+        bad = [f"{pk.meta.get('id')}: {b}" for pk in packs.cache  # every cup final, every season-end phase at L or later)
+               for b in fport.order_check(dict(pk.meta, dir=pk.path))]
+        _need(not bad, 'real dates out of order: ' + '; '.join(bad[:10]))
     return packs.cache
 
 
@@ -2655,7 +2659,8 @@ def _hook_sites(p):
 
 
 def _league_body(p, lang, area, comp, c, lfile, divs):
-    """A league struct: the calendar of the league of country dates_from, divs [{teams, promoted, relegated, names}]."""
+    """A league struct: the calendar of the league of country dates_from (or the pack's own 'dates', row 23: fport.
+    league_dates), divs [{teams, promoted, relegated, names}]."""
     import sacups
     src_c = c['dates_from']
     gobj, gtab = p.target(2, comp + 4 * src_c)
@@ -2666,7 +2671,9 @@ def _league_body(p, lang, area, comp, c, lfile, divs):
     for dv in divs:
         dn = dv['names'].get(lang) or dv['names']['*']
         rel += [area.add(x.encode('latin1') + b'\0') - sacups.STR_BASE for x in dn]
-    hdr = bytes((int(c['id'], 16), 0, lfile, lg[3], lg[4], 9 + 6 * len(divs), 0, 0, 0, len(divs), c['games'],
+    import fport
+    first, last = fport.league_dates(c) or (lg[3], lg[4])      # (4.3 row 23: the pack's real first / last week)
+    hdr = bytes((int(c['id'], 16), 0, lfile, first, last, 9 + 6 * len(divs), 0, 0, 0, len(divs), c['games'],
                  c['win_points'], 0x35))
     return hdr + b''.join(bytes((dv['teams'], dv['promoted'], 0, dv['relegated'], 0, 0)) for dv in divs) \
         + b'\0' + struct.pack(f'<{len(rel)}I', *rel)

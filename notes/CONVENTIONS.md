@@ -324,3 +324,13 @@ with Fable and, where it helps, hand the work to Fable.
     a SWC1 section (SWC1 is FULL too: ask MC), a chained CALL_AT, or a retargeted fixup. Otherwise MC rules first. The
     build assert (>= 0) stays. (~405 B of registration glue since 15/11 took the cave from 520 to 8 B; audit
     internal/handoff/shaved-worldcave-20261128.md; the reclaim, an obj4 dispatcher, is a 5.0 item in backlog-50.)
+33. **Real league dates: one field, one reader, the same-unit pair budget** (MC 28-29/11, 4.3 row 23): a league's real
+    first / last matchday is the pack's `dates` field (`first`, `last` dd/mm(+1), `src` official URLs, `acc` exact /
+    within + `n`), read ONLY by fport.league_dates; every reader goes through league_span / last_unit (no 56 / 128
+    literal: test_realdates_no_literals). No field = the dates_from template, byte for byte. Build assert
+    (fport.order_check, mkseason.packs): cup finals inside the season, season-end phases from L, friendlies before MD1
+    and the summer supercup. Same-unit pairs (a league day + another contest of the club), counted over ALL divisions
+    per country: new <= template, or at most +1 with an early-round pair only, listed in the commit and the README; no
+    new pair may put a final or a 2nd leg on a league day unless the template already does in that country; every
+    pair played in the harness (world_realdates_pairs_*). A mid-season supercup on a league day moves to the nearest
+    free unit within +-2 (+1, -1, +2, -2: supercup.weeks).

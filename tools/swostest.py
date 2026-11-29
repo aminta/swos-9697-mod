@@ -57618,8 +57618,10 @@ def kc50_spp():
     loads, outside step 1 - no kc_probe needed. The twin: step 1 + step 2 on the SWOS++ upgrade build. KCT_SPP_BUILD
     (an English KC50 + DBEDIT HOSTTEST_SYMS release-recipe dir, ITALIAN.EXE = the English exe, DATA/KCOL.DAT) +
     SWOS++ 1.9.2.2 (swospp.install, as swospp_menu); KC_FILES all set; saves/KC50_T4A.CAR (a 1996-97 career at
-    MANCHESTER UTD whose 'KC' holds codes 20..27, the T4 save of 28/11) loaded: no crash, the career menu, careerTeam
-    wears 20..27, KC_EV 0, step 1 read team files."""
+    MANCHESTER UTD whose SWC1 'KC' section holds codes 20..27: kc_t4 stage a on c/GKC6k, 29/11 - the 28/11 T4 save
+    was the pre-72b4fcf 'KC' item, no SWC1 section, and kept the clamped kits) loaded: no crash, the career menu, careerTeam
+    wears 20..27, KC_EV 0, step 1 read team files. Needs 43-int's row-74 SWOS++ load fix (3a5791a / 7e18696): on a
+    tree without it the save list never opens under SWOS++ (swospp_menu (3) fails the same way)."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import kcg1
     import swospp

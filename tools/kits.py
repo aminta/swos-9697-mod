@@ -295,13 +295,13 @@ kk_fill:                                ; a career's new match: the club's keepe
     call kk_mine
     test edi, edi
     jz .x
-    mov eax, [edi + 20]
-    shr eax, 8
-    mov [ebp + 18], ax
-    shr eax, 16
-    mov [ebp + 20], al
+    lea esi, [edi + 21]                 ; (the record's kit 21..23 -> the slot's 18..20: esi / edi free after kk_mine)
+    lea edi, [ebp + 18]
+    movsw
+    movsb
     mov byte [ebp + 21], 1
-.x: ret
+    mov byte [KM_ALWAYS], 1             ; 4.3 (Francesco 29/11, MC GO): a stored kit opens SELECT KITS on SEMPRE, not
+.x: ret                                 ; SOLO PARTITA (an edit there kept one match only: 'lui cambia l'impostazione')
 
 kk_human:                               ; esi -> TeamGame: CF = 1 = NOT the career club's side. 4.3 (MC / Davide 23/11, backlog-43), v2 (MEASURED 23/11: at the
     cmp word [GAMETYPE], 4              ; ChainFont call the two TeamGeneralInfo are still EMPTY - game pointer 0, playerNumber 0 - but the TeamGames and their

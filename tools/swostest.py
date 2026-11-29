@@ -47645,8 +47645,9 @@ def unlock_trace():
     ORIGINALE twin: human v computer (hc) with GM_W 1 - SP_OK 0, the unlock off: equal. hc with GM_W 0: reported (the idle
     human side's timer restarts may pass short; unlock_live proves the cancel itself). UNLOCK_PAIRS picks (default all)."""
     lang = os.environ.get('SWOSTEST_UI', 'it')
-    ref = build('unlock_nowrite', {'DIFF_TRACE': '1', 'DIFF_TEST': '3', 'UNLOCK_NOWRITE': '1'}, lang=lang)
-    new = build('unlock_new', {'DIFF_TRACE': '1', 'DIFF_TEST': '3'}, lang=lang)
+    pin = {'DIFF_TRACE': '1', 'DIFF_TEST': '3', 'DIFF_PINSWAP': '1'}   # (PINSWAP: the friendly's team order by DF_SEED -
+    ref = build('unlock_nowrite', dict(pin, UNLOCK_NOWRITE='1'), lang=lang)   # without it NEW vs NEW took two orders,
+    new = build('unlock_new', pin, lang=lang)                              # server 29/11: frames 13083 / 13053)
     if os.environ.get('UNLOCK_SELF'):                   # (the harness's own determinism: NEW twice)
         ref = new
     seed = bytes.fromhex(os.environ.get('DIFF_SEED', '0102030405a6'))

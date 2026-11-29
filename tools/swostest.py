@@ -22639,17 +22639,16 @@ def full_graphics():
 PURPLE_RGB, MAROON_MENU = (24, 8, 34), (27, 0, 9)
 
 
-def italy_friendly(s, home, away):
-    """Main menu -> AMICHEVOLE, ITALIA SERIE A: home (human) and away (computer) -> pre-match screen of home."""
-    for t in ('AMICHEVOLE', 'OK', 'SCEGLI SQUADRE', 'SQUADRE CLUB', 'EUROPA'):
-        walk(s, t, 2)
-    for _ in range(30):                         # ITALIA (49): one key at a time down the middle column
-        sel = s.screen().selected
-        if sel == 49:
-            break
-        s.send(('down' if sel < 49 else 'up') + ' dump:0.5')
-    s.send('fire dump:3')
+def italy_friendly(s, home, away, after_league=None):
+    """Main menu -> AMICHEVOLE, ITALIA SERIE A: home (human) and away (computer) -> pre-match screen of home.
+    after_league: called once SERIE A's list is open (pink_swospp: the SWOS++ menu feed off for the team picks)."""
+    w9697(s)                                    # (4.3: a factory SETUP.DAT opens World 2026-27; SERIE A is 1996-97's)
+    for t in ('AMICHEVOLE', 'OK', 'SCEGLI SQUADRE', 'SQUADRE CLUB', 'EUROPA', 'ITALIA'):
+        walk(s, t, 2)                           # (ITALIA by its label, as friendly_prematch's GERMANIA: the index
+                                                # 49 of the IT 1996-97 picker moves in 4.3 / other languages)
     walk(s, 'SERIE A', 2)
+    if after_league:
+        after_league()
     walk(s, home, 2)
     s.send('fire dump:2')                       # home: COMPUTER -> GIOCA-ALLENA
     walk(s, away, 2)
@@ -22671,8 +22670,9 @@ def purple_kits():
     maroon for Inter, purple in the match Fiorentina-Inter and Fiorentina-Roma (Roma's maroon kit clashes: green away);
     3.3.1: Inter in Barcelona's kits (blue and maroon stripes): the automatic choice avoids purple vs maroon; SELECT KITS
     opens on the automatic choice (Fiorentina-Roma: Roma second kit) and OK plays it; 3.3.3: the team name box in the
-    colour of who controls the team (purple player, red computer); 3.3.4 (Marco): purple has palette entry 4 of its
-    own in the editor and entry 12 stays maroon, so a maroon part of Fiorentina's second kit leaves the first purple"""
+    colour of who controls the team (purple player, red computer); 3.3.4 (Marco): purple has a palette entry of its
+    own in the editor (4.3: entry 9, before 4) and entry 12 stays maroon, so a maroon part of Fiorentina's second kit
+    leaves the first purple"""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import lepatch
     b = builds()['it']
@@ -22704,9 +22704,9 @@ def purple_kits():
             if kits:
                 scr = walk(s, 68, 3)
                 pal = s.result.read(s.result.base2 + working + 36, 3)      # 3.3.4: purple has entry 120 of its
-                own = s.result.read(s.result.base2 + working + 12, 3)      # own, entry 12 stays the menus' maroon
+                own = s.result.read(s.result.base2 + working + 27, 3)      # own (4.3: entry 9), entry 12 stays
                 check(scr.entries[1][1] == 'FIORENTINA' and tuple(own) == PURPLE_RGB and tuple(pal) == MAROON_MENU,
-                      f'editor {scr.entries[1][1]} entry 4 {tuple(own)} entry 12 {tuple(pal)}', errs)
+                      f'editor {scr.entries[1][1]} entry 9 {tuple(own)} entry 12 {tuple(pal)}', errs)   # the maroon
                 s.shot('purple_kits_editor')        # Fiorentina: purple first kit, maroon second shorts
                 check(scr.colors[1] == 11, f'team name box {scr.colors[1]} for the human player (want 11, purple)', errs)
                 scr = walk(s, 1, 3)             # the other team
@@ -22714,9 +22714,9 @@ def purple_kits():
                 pal = s.result.read(s.result.base2 + working + 36, 3)
                 check(tuple(pal) == MAROON_MENU, f'editor {s.screen().entries[1][1]} {tuple(pal)}', errs)
                 walk(s, 20, 3)                  # ESCI
-                s.screen()                      # entry 4 back to the menus' skin brown outside the editor
-                after = tuple(s.result.read(s.result.base2 + working + 12, 3))
-                check(after == (27, 9, 0), f'entry 4 after SELECT KITS {after} (want 27, 9, 0)', errs)
+                s.screen()                      # entry 9 back to the menus' grey outside the editor
+                after = tuple(s.result.read(s.result.base2 + working + 27, 3))
+                check(after == (18, 18, 18), f'entry 9 after SELECT KITS {after} (want 18, 18, 18)', errs)
             elif away == 'ROMA':                # 3.3.1 (Marco): SELECT KITS opens on the automatic choice (Roma's
                 scr = walk(s, 68, 3)            # maroon vs purple: Roma in its second kit), and OK keeps it
                 t = scr.texts()
@@ -22740,6 +22740,406 @@ def purple_kits():
                 if away == 'INTER' and kits:
                     check(worn == 1, f'Fiorentina-Inter: purple not worn ({marks})', errs)
     return not errs, '; '.join(errs + info) if errs else 'purple in the editor (maroon for Inter) and vs Inter; ' + '; '.join(info)
+
+
+@scenario
+def purple_faces():
+    """4.3 (Shaved, backlog-43): Edit Teams (MODIFICA SQUADRE > SQUADRE ORIGINALI > the first team) lists the players
+    with their face icons, shaded with menu palette entry 4. 3.3.4..4.2 drew purple in the kit editors with entry 4,
+    so every face showed purple dots; 4.3 moves the editors' purple (and pink) to entry 9. Checks: on Edit Teams the
+    palette's entry 4 is the menus' skin shade (27, 9, 0) while the faces are drawn with it; and (MC 22/11) the
+    original art draws entry 9 on NO pixel of the screens where purple.py writes entry 9 (pk_setpal: the menus;
+    teams without purple / pink, so no kit is drawn with it): SELECT KITS (INTER - ROMA: both teams, with the team
+    name box; the manual kit page = the other kit chosen by hand; the keeper page), Edit Teams (+ the player
+    popup). (The line-ups screen before the match is not one: its palette is a full copy of stad.256, then only
+    entry 12 - purple_stadium; FIORENTINA's purple kit is drawn with entry 9 on SELECT KITS, purple_kits.)
+    Red twin: PURPLE_FACES_BUILD = a 4.2 build (entry 4 purple) FAILs"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import re as _re
+    b = os.environ.get('PURPLE_FACES_BUILD') or builds()['it']
+    p = lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE'))
+    fp = _re.search(rb'\xbf....\xbe....\xb9\x0f\x00\x00\x00', p.le.obj_bytes(1), _re.S)
+    working = p.target(1, fp.start() + 6)[1]
+    errs, n9s = [], []
+
+    def nine(s, tag):
+        v = s.box.dump(0xA0000, 64000)
+        s.shot('pf_' + tag)
+        n9 = v[:64000].count(9)
+        n9s.append(f'{tag} {n9}')
+        check(n9 == 0, f'{n9} pixels drawn with entry 9 on {tag}', errs)
+        return v
+
+    with Session('purple_faces', b, {}, 'dump:2', 300) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'no first pause ({s.result})'
+        got = pf_edit_teams(s, working, errs, nine)
+        if got is None:
+            return False, '; '.join(errs)
+        t, n4, e4 = got
+        scr = s.screen()
+        ok_i = scr.find('OK', exact=True)
+        press(s, scr, [i for i, e in enumerate(scr.entries) if i > ok_i and e[1]][1], 2)
+        nine(s, 'player_popup')
+    with Session('purple_faces_sk', b, {}, 'dump:3', 300, match=True) as s:
+        s.wait()
+        italy_friendly(s, 'INTER', 'ROMA')
+        walk(s, 68, 3)
+        nine(s, 'select_kits_inter')
+        walk(s, 2, 3)                           # the other kit, by hand
+        nine(s, 'select_kits_manual')
+        walk(s, 24, 2)
+        nine(s, 'keeper_page')
+        walk(s, 24, 2)
+        walk(s, 1, 3)
+        nine(s, 'select_kits_roma')
+    return not errs, '; '.join(errs + n9s) if errs else f'{t[0]}: faces {n4} px of entry 4 = {e4}; entry 9 px: ' + ', '.join(n9s)
+
+def pf_edit_teams(s, working, errs, nine):
+    """MODIFICA SQUADRE > (SQUADRE ORIGINALI) > the first team: entry 9 drawn nowhere, the faces drawn with entry 4 =
+    the menus' skin shade (27, 9, 0); -> (texts, face px, entry 4) or None (errs: not the edit screen)"""
+    press(s, s.screen(), 'MODIFICA SQUADRE', 3)
+    if s.screen().find('CONTINUA', exact=True) is not None:
+        press(s, s.screen(), 'CONTINUA', 3)
+    orig = {'en': 'ORIGINAL CUSTOM TEAMS', 'fr': 'EQUIPES PERS. ORIG'}.get(UI, 'SQUADRE ORIGINALI')
+    scr = s.screen()                            # (4.3 release recipe, DBEDIT: MODIFICA SQUADRE opens a menu - title,
+    if scr.find('DATABASE', exact=True) is not None:   # MODIFICA SQUADRE (the custom teams), DATABASE, ... - whose
+        press(s, scr, tn_nth(scr, 1, raw=True), 3)     # second text entry leads to SQUADRE ORIGINALI as in 4.2)
+        scr = s.screen()
+    k = scr.find(orig, exact=False)
+    press(s, scr, k if k is not None else tn_nth(scr, 0, raw=True), 3)
+    s.send('fire dump:2')
+    t = s.screen().texts()
+    if 'OK' not in t:
+        errs.append(f'not the edit screen: {[x for x in t if x][:8]}')
+        return None
+    v = nine(s, 'edit_teams')
+    e4 = tuple(s.result.read(s.result.base2 + working + 12, 3))
+    n4 = sum(1 for i, x in enumerate(v[:64000]) if x == 4 and i % 320 < 20)    # the face column (x 9..15)
+    check(n4 > 0, 'no face pixel drawn with entry 4 (the faces moved?)', errs)
+    check(e4 == (27, 9, 0), f'entry 4 = {e4} on Edit Teams (want the faces\' shade 27, 9, 0)', errs)
+    return t, n4, e4
+
+
+@scenario
+def purple_faces_swospp():
+    """4.3 (backlog-43 row 59) purple_faces' Edit Teams check with SWOS++ running (SWOSTEST_UI=en; the English build
+    of this tree, or SWOSPP_BUILD = a release-recipe dir, as pink_swospp): the face icons' entry 4 = the menus' skin
+    shade, entry 9 drawn nowhere on Edit Teams. Red twin: PURPLE_FACES_BUILD = a 4.2 recipe dir FAILs (entry 4 purple)"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import swospp
+    if UI != 'en':
+        return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+    b = os.environ.get('PURPLE_FACES_BUILD') or os.environ.get('SWOSPP_BUILD') or build('pink_spp', lang='en')
+    pp = os.path.join(MAIN, 'internal', 'swospp-test')
+    out = xdir('purple_faces_swospp')
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.copytree(b, out)
+    swospp.install(os.path.join(b, 'ITALIAN.EXE'), os.path.join(out, 'ITALIAN.EXE'))
+    working = pk_working(out)
+    errs, n9s = [], []
+
+    def nine(s, tag):
+        v = s.box.dump(0xA0000, 64000)
+        s.shot('pf_' + tag)
+        n9 = v[:64000].count(9)
+        n9s.append(f'{tag} {n9}')
+        check(n9 == 0, f'{n9} pixels drawn with entry 9 on {tag}', errs)
+        return v
+
+    with Session('purple_faces_swospp', out, {'LOADER.BIN': os.path.join(pp, 'loader.bin'),
+                                              'SWOSPP.BIN': os.path.join(pp, 'swospp.bin')},
+                 'dump:3', 300, timer=True) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        on, why = swospp_on(s.result, os.path.join(out, 'ITALIAN.EXE'))
+        check(on, f'SWOS++ not running: {why}', errs)
+        got = pf_edit_teams(s, working, errs, nine)
+    if got is None:
+        return False, '; '.join(errs)
+    t, n4, e4 = got
+    return not errs, '; '.join(errs + n9s) if errs else f'SWOS++ on; {t[0]}: faces {n4} px of entry 4 = {e4}; entry 9 ' \
+                                                        f'px: ' + ', '.join(n9s)
+
+
+PINK_RGB = (60, 36, 48)
+
+
+def pink_team_file(b, edits, tag):
+    """TEAM.020 of build b with kits rewritten: edits = {club name: 10 kit bytes (type, shirt, stripes, shorts, socks
+    x 2)}; returns the saved path (for Session cars {'DATA/TEAM.020': path})"""
+    d = bytearray(open(os.path.join(b, 'DATA', 'TEAM.020'), 'rb').read())
+    seen = set()
+    for t in range(struct.unpack('>H', d[:2])[0]):
+        o = 2 + t * 684
+        n = bytes(d[o + 5:o + 22]).split(b'\0')[0].decode('latin-1')
+        if n in edits:
+            d[o + 26:o + 36] = bytes(edits[n])
+            seen.add(n)
+    assert seen == set(edits), (seen, edits)
+    path = os.path.join(WORK, 'saves', f'TEAM020_{tag}.BIN')
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    open(path, 'wb').write(d)
+    return path
+
+
+def pk_working(b):
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import re as _re
+    p = lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE'))
+    fp = _re.search(rb'\xbf....\xbe....\xb9\x0f\x00\x00\x00', p.le.obj_bytes(1), _re.S)
+    return p.target(1, fp.start() + 6)[1]
+
+
+def pk_teamgame(b):
+    """(topTeamInGame, bottomTeamInGame) obj2 offsets of build b: SetInGameTeamColors (`test word [D7], 2 / jnz /
+    mov esi, [A2]`), then its two `mov dword [A1], team / call ConvertTeamKitColors`"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import re as _re
+    p = lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE'))
+    d = p.le.obj_bytes(1)
+    h = [m.start() for m in _re.finditer(rb'\x66\xF7\x05....\x02\x00\x75.\x8B\x35', d, _re.S)]
+    assert len(h) == 1, h
+    a = [h[0] + m.start() for m in _re.finditer(rb'\xC7\x05(....)(....)\xE8', d[h[0]:h[0] + 0x200], _re.S)][:2]
+    assert len(a) == 2 and p.target(1, a[0] + 2) == p.target(1, a[1] + 2), a
+    return tuple(p.target(1, x + 6)[1] for x in a)
+
+
+def pk_play(s, errs, tag, play=9):
+    """from the friendly's pre-match menu: play (entry `play`); -> (marks, entry 12 RGB) in the match"""
+    for _ in range(22 if play is not None else 0):     # (play None: the caller pressed it)
+        s.send('down dump:0.5')
+        if s.screen().selected == play:
+            break
+    r = s.send(('fire ' if play is not None else '') + 'fire:3 ' * 8 + 'dump:2')
+    check(r.outcome == 'dump', f'{tag}: match {r}', errs)
+    if r.outcome != 'dump':
+        return None, None
+    s.shot('pink_match_' + tag)
+    o2 = r.read(r.base2, 0x100000)
+    m = o2.find(b'PKMK')
+    marks = tuple(o2[m + 4:m + 6]) if m >= 0 else None
+    s._pk_shirts = tuple(o2[m + 6:m + 8]) if m >= 0 else None
+    s._pk_tg = [struct.unpack('<5H', bytes(r.read(r.base2 + t, 10))) for t in s._pk_teams]    # type, shirt, stripes,
+    return marks, tuple(r.read(r.base2 + s._pk_working + 36, 3))
+
+
+@scenario
+def pink_kits():
+    """4.3 pink (kit colour 11, MC 22/11 option A; Shaved): FIORENTINA in pink (its purple parts -> 11) at home:
+    (1) vs INTER: entry 12 pink in the match, marks (4, 0); (2) vs ROMA (maroon first kit): the kit choice gives one
+    of them the other kit (never pink vs maroon); (3) vs INTER in purple, both kits (every pair clashes): the 4.3
+    fallback, the team on the top half at kick-off keeps its colour in entry 12, the other one's is drawn in the
+    nearest standard colour (FIORENTINA on top: pink, INTER's purple blue; marks (4, 0)); (4) SELECT KITS:
+    editor entry 9 pink for FIORENTINA (pink first kit); a team with a purple first kit and a pink second kit shows
+    purple (the home kit wins), entry 12 the menus' maroon. Red twin: PINK_KITS_BUILD = a 4.2 build FAILs"""
+    b = os.environ.get('PINK_KITS_BUILD') or builds()['it']
+    working = pk_working(b)
+    teams = pk_teamgame(b)
+    errs, info = [], []
+    fio = (0, 11, 11, 2, 11, 0, 2, 2, 11, 2)      # pink plain shirt + white shorts + pink socks / white, pink shorts
+    inter_p = (0, 10, 10, 10, 10, 0, 10, 10, 10, 10)
+    mix = (0, 10, 10, 2, 10, 0, 11, 11, 2, 11)    # (4) INTER: purple first kit, pink second kit
+    cases = (('inter', {'FIORENTINA': fio}, 'INTER', True),
+             ('roma', {'FIORENTINA': fio}, 'ROMA', False),
+             ('fallback', {'FIORENTINA': fio, 'INTER': inter_p}, 'INTER', False),
+             ('fallback_sw', {'FIORENTINA': fio, 'INTER': inter_p}, 'INTER', False),   # INTER at home: the same
+             ('mix', {'FIORENTINA': fio, 'INTER': mix}, 'INTER', True))
+    for tag, edits, away, editor in cases:
+        path = pink_team_file(b, edits, 'PINK_' + tag.upper())
+        with Session('pink_kits_' + tag, b, {'DATA/TEAM.020': path}, 'dump:3', 300, match=True) as s:
+            s._pk_working, s._pk_teams = working, teams
+            s.wait()
+            italy_friendly(s, *(('FIORENTINA', away) if tag != 'fallback_sw' else (away, 'FIORENTINA')))
+            if editor:
+                scr = walk(s, 68, 3)
+                e9 = tuple(s.result.read(s.result.base2 + working + 27, 3))
+                e12 = tuple(s.result.read(s.result.base2 + working + 36, 3))
+                s.shot('pink_editor_' + tag)
+                check(scr.entries[1][1] == 'FIORENTINA' and e9 == PINK_RGB and e12 == MAROON_MENU,
+                      f'{tag} editor {scr.entries[1][1]}: entry 9 {e9} (want pink), entry 12 {e12}', errs)
+                scr = walk(s, 1, 3)
+                e9 = tuple(s.result.read(s.result.base2 + working + 27, 3))
+                if tag == 'mix':                # (a plain INTER shows purple: no pink in its kits)
+                    check(e9 == PURPLE_RGB, f'mix editor INTER (purple first kit, pink second): entry 9 {e9} '
+                          f'(want purple: the home kit wins)', errs)
+                info.append(f'{tag} editor: entry 9 {e9}')
+                walk(s, 20, 3)
+            marks, e12 = pk_play(s, errs, tag)
+            info.append(f'{tag}: marks {marks} entry 12 {e12} kits {s._pk_tg}')
+            if marks is None:
+                continue
+            worn = marks[0] | marks[1]
+            if tag in ('inter', 'mix'):         # (marks: top / bottom half at kick-off, either team)
+                check(worn == 4 and e12 == PINK_RGB, f'{tag}: marks {marks}, entry 12 {e12} (want pink)', errs)
+            elif tag == 'roma':
+                check(worn in (2, 4) and (e12 == PINK_RGB) == (worn == 4), f'roma: marks {marks} entry 12 {e12} '
+                      f'(want one of pink / maroon only)', errs)
+            else:                               # every pair clashes in a friendly: pink > purple, INTER's purple redrawn
+                k = 0 if marks[0] == 4 else 1   # (pk_final: the nearest colour that passes the table, never red)
+                lose = s._pk_tg[1 - k][1:]
+                check(sorted(marks) == [0, 4] and e12 == PINK_RGB and 12 not in lose and 10 not in lose
+                      and 12 in s._pk_tg[k][1:], f'{tag}: marks {marks} entry 12 {e12} kits {s._pk_tg} (want '
+                      f'FIORENTINA pink, INTER without entries 12 / 10)', errs)
+    if not os.environ.get('PINK_KITS_BUILD'):     # the red twin: PKFINAL=0 (pk_final not called) -> the game's own
+        off = build('pink_kits_off', env={'PKFINAL': '0'})          # every-pair fallback: INTER drawn red
+        path = pink_team_file(off, {'FIORENTINA': fio, 'INTER': inter_p}, 'PINK_OFF')
+        with Session('pink_kits_redtwin', off, {'DATA/TEAM.020': path}, 'dump:3', 300, match=True) as s:
+            s._pk_working, s._pk_teams = pk_working(off), pk_teamgame(off)
+            s.wait()
+            italy_friendly(s, 'FIORENTINA', 'INTER')
+            marks, e12 = pk_play(s, errs, 'redtwin')
+            if marks is not None:
+                k = 0 if marks[0] == 4 else 1
+                lose = s._pk_tg[1 - k][1:]
+                check(10 in lose, f'red twin (PKFINAL=0): INTER {lose} (want red, entry 10)', errs)
+                info.append(f'red twin: kits {s._pk_tg}')
+    return not errs, '; '.join(errs + info) if errs else 'pink in the match, editor and fallback; ' + '; '.join(info)
+
+@scenario
+def pink_swospp():
+    """4.3 pink with SWOS++ (SWOSTEST_UI=en; the English build of this tree, or SWOSPP_BUILD = a release-recipe dir;
+    tools/swospp.py + internal/swospp-test LOADER.BIN / SWOSPP.BIN): SWOS++ running, then pink_kits' fallback case -
+    a friendly FIORENTINA in pink v INTER all purple: FIORENTINA keeps pink (entry 12 pink, marks 4 on its side), INTER
+    drawn without entry 12 or red (pk_final's list: blue first)"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import swospp
+    if UI != 'en':
+        return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+    b = os.environ.get('SWOSPP_BUILD') or build('pink_spp', lang='en')      # (an English exe: SWOS++ patches it)
+    pp = os.path.join(MAIN, 'internal', 'swospp-test')
+    out = xdir('pink_swospp')
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.copytree(b, out)
+    swospp.install(os.path.join(b, 'ITALIAN.EXE'), os.path.join(out, 'ITALIAN.EXE'))
+    fio = (0, 11, 11, 2, 11, 0, 2, 2, 11, 2)
+    inter_p = (0, 10, 10, 10, 10, 0, 10, 10, 10, 10)
+    path = pink_team_file(out, {'FIORENTINA': fio, 'INTER': inter_p}, 'PINK_SPP')
+    errs, info = [], []
+    pink_spp_run(out, pp, path, errs, info)
+    return not errs, '; '.join(errs + info) if errs else 'SWOS++ on; pink kept, INTER redrawn: ' + '; '.join(info)
+
+
+def pink_spp_run(out, pp, path, errs, info):
+    with Session('pink_swospp', out, {'LOADER.BIN': os.path.join(pp, 'loader.bin'),
+                                      'SWOSPP.BIN': os.path.join(pp, 'swospp.bin'), 'DATA/TEAM.020': path},
+                 'dump:3', 300, match=True, timer=True) as s:          # (SWOS++ needs the timer, as swospp_bench)
+        s._pk_working, s._pk_teams = pk_working(out), pk_teamgame(out)
+        if s.wait().outcome != 'dump':
+            errs.append(f'START: no first pause ({s.result})')
+            return None
+        on, why = swospp_on(s.result, os.path.join(out, 'ITALIAN.EXE'))
+        check(on, f'SWOS++ not running: {why}', errs)
+        global SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP, SPP_STEP
+        old_step, old_hold, old_nl = SPP_STEP, HOLD, os.environ.get('SWOSTEST_SPP_NOLATCH')
+        SPP_STEP, HOLD = True, SPP_HOLD             # (4.3: bench_world's SWOS++ feed for the menus - no latch, keys
+        os.environ['SWOSTEST_SPP_NOLATCH'] = '1'    # held SPP_HOLD ticks, one tap at a time; walk()'s bare keys
+        def feed_off(fix=True):                     # were lost / doubled in the 4.3 picker; the team picks
+            global SPP_STEP, HOLD                   # with the plain feed, as in 4.2)
+            SPP_STEP, HOLD = old_step, old_hold
+            if old_nl is None:
+                os.environ.pop('SWOSTEST_SPP_NOLATCH', None)
+            else:
+                os.environ['SWOSTEST_SPP_NOLATCH'] = old_nl
+            sc = s.screen()                         # (SERIE A's fire held into the list picks the club under the
+            if fix and any('1 MORE' in x for x in sc.texts()):   # cursor: fire cycles its control to none)
+                pick = sc.entries[sc.selected][1]
+                for _ in range(6):
+                    s.send('fire:1 dump:1')
+                    if any('2 MORE' in x for x in s.screen().texts()):
+                        break
+                check(any('2 MORE' in x for x in s.screen().texts()), f'SWOS++ picker: {pick} (picked by the held '
+                      f'fire) not deselected: {s.screen().texts()[-3:]}', errs)
+                info.append(f'SWOS++ picker: {pick} picked by the held fire, deselected')
+        try:
+            scr = italy_friendly(s, 'FIORENTINA', 'INTER', feed_off)
+        finally:
+            feed_off(False)          # PLAY MATCH under SWOS++: its fire held (SPP_PM_HOLD,
+        SLOW_FIRE, hold0 = 3, HOLD                                #  as euro_swospp / world_cgame_swospp)
+        HOLD, SPP_FIRE_HOLD, WALK_SPP = SPP_CONTI_HOLD, SPP_PM_HOLD, True
+        try:
+            check(press(s, scr, 'PARTITA', 3) is not None, f'pre-match: PLAY MATCH not pressed ({s.result})', errs)
+        finally:
+            SLOW_FIRE, HOLD, SPP_FIRE_HOLD, WALK_SPP = 0, hold0, 0, False
+        marks, e12 = pk_play(s, errs, 'swospp', None)
+        if marks is not None:
+            k = 0 if marks[0] == 4 else 1
+            lose = s._pk_tg[1 - k][1:]
+            check(sorted(marks) == [0, 4] and e12 == PINK_RGB and 12 not in lose and 10 not in lose
+                  and 12 in s._pk_tg[k][1:], f'swospp: marks {marks} entry 12 {e12} kits {s._pk_tg} (want '
+                  f'FIORENTINA pink, INTER without entries 12 / 10)', errs)
+            info.append(f'marks {marks} entry 12 {e12} kits {s._pk_tg}')
+    return marks
+
+
+def pk_sites(exe):
+    """(4.3 pk_final) obj offsets from the original exe: InitializeInGameTeamsAndStartGame's call of the kit choice
+    (pk_final in a 4.3 build; the same obj1 offset), isGameFriendly, A0 (A2 = team 1 = A0 + 8, A3 = A0 + 12)"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'hosttest', 'tests'))
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'hosttest'))
+    import test_pkfinal
+    return test_pkfinal.sites()
+
+
+@scenario
+def pk_career_fr():
+    """4.3 pink, pk_final's keeper in career friendlies (MC 22/11, twin 1): the 4.2 preseason friendlies are KO ties
+    (frstep.c: home ? manager : opponent first) on the career match path, so team 1 = the home side and isGameFriendly
+    0 - pk_final's home rule, never the Play Friendly priority. A World 2026-27 career at FR_TEAMS['ita'] (LIGORNA, draw
+    pinned by FR_TICK), every match start caught at InitializeInGameTeamsAndStartGame's call of the kit choice (team
+    1 / team 2 names from A2 / A3, isGameFriendly) until a home and an away friendly were played (2 + 2 before league
+    week 1): want the club team 1 in one and team 2 in another, isGameFriendly 0 in all. PKFR_BUILD = a ready dir."""
+    exe = os.environ.get('PKFR_BUILD')             # (not fr_exe: its engine probe looks for 4.2-skeleton names)
+    if not exe:
+        src = world_data()
+        if not os.path.isdir(src):
+            raise Skipped(f'private data {src} missing')
+        order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+        exe = build('pk_career_fr', env={'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order])},
+                    lang=UI)
+    exe = nop_league_int3('pk_career_fr_' + os.path.basename(RUNS.rstrip('/')), exe)   # (real play: as bench_*)
+    path = FR_TEAMS['ita']
+    club = path.split(',')[-1]
+    st = pk_sites(exe)
+    seen = []
+    global W84_HOOK
+
+    def hook(s, season, scr):                   # (every step: the breakpoint once, at the first step)
+        if getattr(s, 'pk_bp', False):
+            return
+        s.pk_bp = True
+        base1, base2 = s.result.base1, s.result.base2
+        s.log.append(f'[pk_career_fr] breakpoint at obj1+{st["call"]:#x}')
+
+        def at_call(r):
+            ta, tb = struct.unpack('<II', r.read(base2 + st['A0'] + 8, 8))
+            name = lambda t: r.read(t + 5, 17).split(b'\0')[0].decode('latin-1')
+            seen.append((name(ta), name(tb), struct.unpack('<H', r.read(base2 + st['friendly'], 2))[0]))
+        s.bp(base1 + st['call'], at_call)
+    env = dict(W8485_BUILD=exe, W8485_REALPLAY='AMICHEVOLE', W8485_REALN='4', W8485_REALMAX='4')
+    keep = {k: os.environ.get(k) for k in list(env) + ['CAREER_TICK', 'CORE']}
+    os.environ['CAREER_TICK'] = os.environ.get('FR_TICK') or FR_TICK
+    os.environ['CORE'] = 'normal'               # (breakpoints: the normal core, as purple_stadium)
+    old_hook, W84_HOOK = W84_HOOK, hook
+    errs = []
+    try:                                        # (world8485's real play: the matches of the fixture screens titled
+        ok, msg, _ = sc_season(path, env)       #  AMICHEVOLE, all four, the rest by results)
+    finally:
+        W84_HOOK = old_hook
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    check(ok, f'season: {msg[:300]}', errs)
+    home = [x for x in seen if x[0] == club]
+    away = [x for x in seen if x[1] == club]
+    check(home and away, f'no home + away pair of matches: {seen}', errs)
+    check(all(x[2] == 0 for x in seen), f'isGameFriendly set in a career match: {seen}', errs)
+    return not errs, '; '.join(errs) if errs else f'team 1 = home, isGameFriendly 0: {seen}'
 
 
 @scenario

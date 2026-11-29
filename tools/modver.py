@@ -75,6 +75,9 @@ BUILD_SWITCHES += ('TKUNP_OFF',)
 TEST_VARS += ('GP_S4FORCE', 'FPORT_NOS4')              # 4.3 K_PORT slot-4 guard twin (MC 29/11): gplay's forced native slot-4 contest / the guard compiled out; never a release exe
 BUILD_SWITCHES += ('GP_S4FORCE', 'FPORT_NOS4')         # (buildrel clears them; gplay.py / fpad.py assert modver.is_test())
 
+TEST_VARS += ('PKFINAL',)                          # 4.3 pink: PKFINAL=0 = pk_final not called (pink_kits / test_pkfinal red twin)
+BUILD_SWITCHES += ('PKFINAL',)
+
 RELEASE_ON = ('DBEDIT', 'STARS', 'DBSC', 'STYLE', 'GKSK')   # 4.3 (MC 24/11): switches the release recipe turns ON by default (STYLE: MC 27/11, 43-mktx; GKSK: MC 28/11, the KEEPERS landing unit)
 # (buildrel.sh exports NAME=1 unless the environment sets it; an explicit NAME=0 turns one off - DBSC=1 with STARS=0 is
 # still refused at link, dbsc.require). Never in BUILD_SWITCHES (those buildrel clears). tools/relon.py checks a release

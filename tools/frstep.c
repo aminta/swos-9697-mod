@@ -28,7 +28,7 @@ typedef uint32_t u32;
 /* gplay (fpad.py's gp_offsets: O_* / C_* from gplay.c's GP_OFFS, -D at the compile) */
 struct gp_ko;
 typedef void ko_one_fn(struct gp_ko *, u16, u16, int, int, int, int, int, int, const u8 *);
-extern void *const GP_PAPI[1];          /* ko_one */
+extern void *const GP_PAPI[2];          /* ko_one */
 extern u8 GP_GST[];                     /* GP_ST */
 extern u8 GP_SEAS;
 extern u32 GP_WK;

@@ -3370,6 +3370,7 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
     assert p.get(1, cap, 1) == b'\xe8' and p.get(1, end_site, 1) == b'\xe8'
     for a in (*ps['lend'], ps['ssim'], ps['draw']):
         assert p.get(1, a, 1) == b'\xe8', hex(a)
+    assert not int(os.environ.get('GP_S4FORCE') or 0) or __import__('modver').is_test(), 'gplay: GP_S4FORCE is a test switch (test builds only, never a release exe; MC 29/11)'
     force = int(os.environ.get('GPLAY_FORCE') or 0)         # (test builds: the career club's place in its division)
     if os.environ.get('GPLAY_GOUT'):                        # (test builds: the career club out of the game's groups)
         print('exe: GPLAY_GOUT (test build: the career club last of its group in the other group stages)')
@@ -3398,7 +3399,7 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
         ssf_at, at = at, (at + len(ssf) + 15) & ~15
     import bigtables as _bt
     assert _bt.limit_all() <= 4096, 'gplay.c pg_pend (4096 bits, by global number): LIMIT_ALL must stay <= 4096'
-    obj = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gplay.c'), (gp_cflags := [f'-DSS_NB={nb}', f'-DGP_FORCE={force}', f'-DGP_SPST={split.ST}', f"-DGP_SPGRP={split.OFF['grp']}", f"-DGP_SPPRE={split.OFF['pre']}", f'-DGP_SPMAGIC={split.MAGIC}', f"-DSEC_FORCE={int(os.environ.get('SEC_FORCE') or 0)}",
+    obj = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gplay.c'), (gp_cflags := [f'-DSS_NB={nb}', f'-DGP_FORCE={force}', f"-DGP_S4FORCE={int(os.environ.get('GP_S4FORCE') or 0)}", f'-DGP_SPST={split.ST}', f"-DGP_SPGRP={split.OFF['grp']}", f"-DGP_SPPRE={split.OFF['pre']}", f'-DGP_SPMAGIC={split.MAGIC}', f"-DSEC_FORCE={int(os.environ.get('SEC_FORCE') or 0)}",
                                 f"-DSEC_FORCE_B={int(os.environ.get('SEC_FORCE_B') or 0xFFFF)}",
                                 f"-DGP_RLFORCE={int(os.environ.get('GPLAY_RLFORCE') or 0)}",
                                 f"-DGP_KOFORCE={int(os.environ.get('GPLAY_KOFORCE') or 0)}",

@@ -35,27 +35,28 @@ import struct
 
 PREF = (1, 14, 15, 6, 13, 3, 2, 11, 10)   # grey, green, yellow, orange, light blue, black, white, blue, red (entries)
 BLACK, WHITE, YELLOW, OLD_SHIRT = 3, 2, 15, 8
-SHIRT_COLORS = (1, 2, 3, 6, 10, 11, 12, 13, 14, 15)    # shirtColorTable: kit colour 0..9 -> entry (purple 10 -> 12)
-PURPLE, MAROON = 10, 6
+SHIRT_COLORS = (1, 2, 3, 6, 10, 11, 12, 13, 14, 15)    # shirtColorTable: kit colour 0..9 -> entry (purple, pink -> 12)
+PURPLE, MAROON, PINK = 10, 6, 11        # (4.3: pink, purple.py)
 REF_SPRITES = range(1273, 1284)
 KEEPER_FIRST = (947, 1063)
 
 
 def code_tables():
-    """the game's conflict rows as the mod leaves them (kitcolors' variant C + purple's 11th row): (basic, shorts)"""
+    """the game's conflict rows as the mod leaves them (kitcolors' variant C + purple's rows 10, 11): (basic, shorts)"""
     import kitsim
     v = kitsim.variants()['C']
     out = []
     for rows in (list(v.basic), list(v.shorts)):
-        rows[MAROON] |= 1 << PURPLE
-        rows.append(1 << PURPLE | 1 << MAROON)
+        rows[MAROON] |= 1 << PURPLE | 1 << PINK
+        rows.append(1 << PURPLE | 1 << MAROON | 1 << PINK)
+        rows.append(1 << PURPLE | 1 << MAROON | 1 << PINK)
         out.append(rows)
     return out
 
 
 def entry_tables():
     """the same in palette entries: 16 words each, bit e2 of row e1 = e1 clashes with e2 (any kit colour of each)"""
-    ent = list(SHIRT_COLORS) + [12]
+    ent = list(SHIRT_COLORS) + [12, 12]
     res = []
     for rows in code_tables():
         t = [0] * 16
@@ -110,13 +111,13 @@ def eval_pairs(n=6000, seed=2, data='orig/DATA'):
     """(share of matches with a keeper in the old look, w27 off / on) over random pairs of the TEAM.* home kits"""
     import glob
     import random
-    ent = list(SHIRT_COLORS) + [12]
+    ent = list(SHIRT_COLORS) + [12, 12]
     teams = []
     for f in glob.glob(data + '/TEAM.*'):
         d = open(f, 'rb').read()
         for i in range((len(d) - 2) // 0x2AC):
             ty, st, ba, sh, so = d[2 + i * 0x2AC + 0x1A:2 + i * 0x2AC + 0x1F]
-            if max(st, ba, sh, so) <= 10:      # (ConvertTeamKitColors: the shirt from +1Bh, the stripes +1Ch)
+            if max(st, ba, sh, so) <= PINK:      # (ConvertTeamKitColors: the shirt from +1Bh, the stripes +1Ch)
                 teams.append((ent[st], ent[ba] if ty else ent[st], ent[sh], ent[so]))
     rnd = random.Random(seed)
     old = [0, 0]
@@ -130,7 +131,7 @@ def eval_pairs(n=6000, seed=2, data='orig/DATA'):
 
 def kits():
     """every worn kit (shirt, stripes, shorts, socks) in entries: plain and striped shirts of the 11 kit colours"""
-    ent = list(SHIRT_COLORS) + [12]
+    ent = list(SHIRT_COLORS) + [12, 12]
     ent = sorted(set(ent))
     out = []
     for a in ent:
@@ -183,7 +184,7 @@ kk_same:                                ; ZF = 1: the names at esi / edi are equ
 ; --- 4.2 KEEPKIT.DAT (MC 13/11): SEMPRE's keeper kit of the career club, per game folder (every career / save with
 ; that club shares it). Table on obj4 page 17 (KK_FILE = the file's image): header 'KEEP', u16 1, u16 count, u16 next
 ; stamp, u16 0; KK_N records of KK_ B: world byte, country, u16 stamp (the OK that wrote it), name 17, shirt, shorts,
-; socks (kit colours 0..10). Key: world + country + name (a club clubmap moves between files keeps its country).
+; socks (kit colours 0..11). Key: world + country + name (a club clubmap moves between files keeps its country).
 kk_load:                                ; once: KEEPKIT.DAT -> KK_FILE (swe_recover first); none / short / bad = empty
     cmp byte [KK_LOADED], 0
     jne .x
@@ -223,11 +224,11 @@ kk_load:                                ; once: KEEPKIT.DAT -> KK_FILE (swe_reco
     jl .empty
     mov edi, KK_FILE + KK_HDR
 .v: jecxz .ok
-    cmp byte [edi + 21], 10
+    cmp byte [edi + 21], 11             ; (4.3: pink 11; a 4.2 exe reads a file with pink as empty)
     ja .empty
-    cmp byte [edi + 22], 10
+    cmp byte [edi + 22], 11
     ja .empty
-    cmp byte [edi + 23], 10
+    cmp byte [edi + 23], 11
     ja .empty
     add edi, KK_
     dec ecx
@@ -1063,10 +1064,10 @@ KG_MODE: db 0                           ; (4.2 keeper page) SELECT KITS on the k
 KG_ARM: db 0                            ; OK pressed: the slots' set kits are this match's
     db 0, 0
 KG_ORIG4: dd 0                          ; entry 4's own text (FIRST KIT)
-KS: times 2 * KS_ db 0                  ; per team: name 18, shirt, shorts, socks (kit colours 0..10), set, pad
+KS: times 2 * KS_ db 0                  ; per team: name 18, shirt, shorts, socks (kit colours 0..11), set, pad
 HD1: db HAND1_                          ; (test builds: KITS_HAND1 / 2)
 HD2: db HAND2_
-KT_CODE: db 1, 2, 3, 6, 10, 11, 12, 13, 14, 15, 12   ; kit colour -> palette entry (shirtColorTable; purple 10 -> 12)
+KT_CODE: db 1, 2, 3, 6, 10, 11, 12, 13, 14, 15, 12, 12   ; kit colour -> palette entry (purple 10, pink 11 -> 12)
 GK_DEF: db 0, 2, 2                      ; AUTO's look on the page: grey, black, black
 """
 

@@ -51263,6 +51263,17 @@ def trial_shirt_free():
                 break
             press(s, s.screen(), 'CONTINUA', 3) or press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
         q0 = squad(s.result)
+        if os.environ.get('TRIAL_SHIRT_PIN'):          # (MC 29/11: numbers edited in the squad editor - 12..15 given to
+            free4 = [x for x in q0 if x[2] > 11][:4]    #  four players, the team's PIN_BIT set as shirtedit does)
+            for (k, _n, _sh, _p), num in zip(free4, (12, 13, 14, 15)):
+                s.poke(s.result.base2 + ct + 76 + k * 38 + 2, bytes([num]))
+            pin = s.result.obj2(ct + 23, 1)[0]
+            if os.environ['TRIAL_SHIRT_PIN'] != 'red':
+                s.poke(s.result.base2 + ct + 23, bytes([pin | 0x80]))
+            s.send('dump:1')
+            q0 = squad(s.result)
+            info.append(f'pinned ({os.environ["TRIAL_SHIRT_PIN"]}): byte 23 {pin:#x} -> {s.result.obj2(ct + 23, 1)[0]:#x}, '
+                        f'{[(x[1], x[2]) for x in q0 if 12 <= x[2] <= 15]}')
         if os.environ.get('TRIAL_SHIRT_MEM'):          # (shirt-16 / SWOS++: the bn_new / bn_buy sites and the code
             import benchnum                             #  around them as they are in MEMORY, vs the exe file)
             _b, _s, _a0, _gt, _sl, sq = benchnum.sites(lepatch.LEPatch(os.path.join(ROOT, 'orig', UI_ORIG)))

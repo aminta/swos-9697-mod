@@ -57648,7 +57648,8 @@ def kc50_spp():
         r = s.result
         s.poke(r.lin(tuple(kc['KC_FILES'])), b'\xff' * 32)
         s.send('dump:1')
-        done = lambda s_: bool({'TRASFERIMENTI', 'TRANSFERS', 'CONTINUA CARRIERA'} & set(s_.screen().texts()))  # noqa: E731
+        done = lambda s_: (bool({'TRASFERIMENTI', 'TRANSFERS', 'CONTINUA CARRIERA'} & set(s_.screen().texts()))   # noqa: E731
+                           or 'MANCHESTER UTD' in s_.screen().texts())   # (kcspp9: T4A loads on its day's screen)
         seen = []
         for _ in range(30):                             # (checked taps, kcspp1/2: a plain fire on LOAD OLD COMPETITION
             if done(s):                                 #  was not taken under the timer feed; one screen at a time:
@@ -57678,8 +57679,7 @@ def kc50_spp():
         check(ev == 0, f'SWOS++: KC_EV {ev}', errs)
         check(1 <= nf < 0xFFFF, f'SWOS++: step 1 read no team file (KC_NFILE {nf:#x})', errs)
         s.send('dump:2')
-        check(bool({'TRASFERIMENTI', 'TRANSFERS', 'CONTINUA CARRIERA'} & set(s.screen().texts())),
-              f'SWOS++: not on the career menu after the load ({s.screen()})', errs)
+        check(done(s), f'SWOS++: not on the career screens after the load ({s.screen()})', errs)
     return not errs, '; '.join(errs) or f'SWOS++ 1.9.2.2: KC50 career loaded, careerTeam kits 20..27, step 1 read {nf} files, KC_EV 0'
 
 

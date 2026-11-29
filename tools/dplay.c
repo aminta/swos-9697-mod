@@ -456,7 +456,7 @@ static int force_place(int m) {        /* (DP_FORCE 1..20: Serie B place; 101..1
 #endif
 #endif
 static void cup_force(void) {
-    if (DP_CUPWF && DP_IN.mdiv && DP_CUPWF <= DP_IN.n[DP_IN.mdiv]) DP_IN.cupw = DP_IN.t[DP_IN.mdiv][DP_CUPWF - 1].team;
+    if (DP_CUPWF && DP_IN.mdiv) DP_IN.cupw = DP_IN.t[DP_IN.mdiv][DP_CUPWF - 1].team;   /* (the place's range: dplay.py at build time, -21 B: the 0x2000 window, MC 29/11) */
 #if DP_NOC
     if (DP_CUPFF && DP_CUPFF / 100 >= 1 && DP_CUPFF / 100 <= DP_IN.ng && DP_CUPFF % 100 >= 1 && DP_CUPFF % 100 <= DP_IN.n[DP_CUPFF / 100])
         DP_IN.cupf = DP_IN.t[DP_CUPFF / 100][DP_CUPFF % 100 - 1].team;

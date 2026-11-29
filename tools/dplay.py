@@ -883,6 +883,7 @@ def patch(p, at, limit, tables, bss_at, area):
     SAVE_OFF[0] = save_at
     force = int(os.environ.get('DPLAY_FORCE') or 0)          # (test builds: the career club's Serie B place)
     cupw = int(os.environ.get('DPLAY_CUPW') or 0)            # (test builds: the cup winner's place in that group)
+    assert 0 <= cupw <= 20, ('DPLAY_CUPW: a place 1..20 of a group (dplay.c no longer bounds it)', cupw)
     cg = cgaps()                                             # (4.2: each group's play-out gap, as gp_season reads it)
     obj = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dplay.c'),
                          [f'-DDP_FORCE={force}'] + ([f'-DDP_CUPWF={cupw}'] if cupw else []) + ([f'-DDP_CUPFF={int(os.environ["DPLAY_CUPF"])}'] if os.environ.get('DPLAY_CUPF') else [])

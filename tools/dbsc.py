@@ -46,16 +46,26 @@ TEXTS = {                                       # (DATABASE, RESET DATABASE, the
 IO_TEXTS = {                                    # EXPORT / IMPORT / MERGE (dbsc-export.md): the three buttons, the three
     'it': (b'ESPORTA', b'IMPORTA', b'UNISCI', b'ESPORTA DATABASE', b'IMPORTA DATABASE', b'UNISCI DATABASE',  # dialogs'
            b'SOSTITUIRE LE MODIFICHE ATTUALI?', b'UNIRE AL DATABASE ATTUALE?', b'FILE NON VALIDO',     # titles, the two
-           b'NOME RISERVATO'),                                                                        # prompts, the
+           b'NOME RISERVATO', b'NON DISPONIBILE CON SWOS++'),                                         # prompts, the
     'en': (b'EXPORT', b'IMPORT', b'MERGE', b'EXPORT DATABASE', b'IMPORT DATABASE', b'MERGE DATABASE',  # two errors
-           b'REPLACE THE CURRENT CHANGES?', b'MERGE INTO THE CURRENT DATABASE?', b'INVALID FILE', b'RESERVED NAME'),
+           b'REPLACE THE CURRENT CHANGES?', b'MERGE INTO THE CURRENT DATABASE?', b'INVALID FILE', b'RESERVED NAME',
+           b'NOT AVAILABLE WITH SWOS++'),
     'fr': (b'EXPORTER', b'IMPORTER', b'FUSIONNER', b'EXPORTER LA BASE', b'IMPORTER UNE BASE', b'FUSIONNER UNE BASE',
            b'REMPLACER LES MODIFS ACTUELLES?', b'FUSIONNER AVEC LA BASE ACTUELLE?', b'FICHIER INVALIDE',
-           b'NOM RESERVE'),
+           b'NOM RESERVE', b'INDISPONIBLE AVEC SWOS++'),
     'de': (b'EXPORTIEREN', b'IMPORTIEREN', b'ZUSAMMENFUEHREN', b'DATENBANK EXPORT', b'DATENBANK IMPORT',
            b'DATENBANK VEREINEN', b'AKTUELLE AENDERUNGEN ERSETZEN?', b'IN AKTUELLE DATENBANK EINFUEGEN?',
-           b'UNGUELTIGE DATEI', b'NAME RESERVIERT'),
-}
+           b'UNGUELTIGE DATEI', b'NAME RESERVIERT', b'MIT SWOS++ NICHT MOEGLICH'),
+}                                               # ([10]: IMPORT / MERGE under SWOS++, row 74 MC 29/11: the box)
+NOSPP_PX = 137                                  # (the widest text this box already shows: SVF_T 'SPEICHERN FEHLGESCHLAGEN')
+
+
+def _io_guard():
+    """(MC 29/11) every IO text in the menu fonts; the SWOS++ box text no wider than the box's widest shipped text."""
+    from complist import px, font_odd
+    bad = [(k, x, font_odd(x.decode())) for k, v in IO_TEXTS.items() for x in v if font_odd(x.decode())]
+    bad += [(k, v[10], px(v[10].decode())) for k, v in IO_TEXTS.items() if px(v[10].decode()) > NOSPP_PX]
+    assert not bad, ('dbsc: IO texts', bad)
 EDT = 0x2E454454                                # '.EDT' as the game's extension dword (MASM order: the '.' on top)
 D0_ASM = r"""
 dbs_d0:                                 ; ChooseTeamsDialog's world choice (mainbtn's mb_d0 call site, chained ahead):
@@ -260,6 +270,9 @@ dbs_menu:                               ; EditCustomTeamMenu's `call EditCustomT
 .mrg:
     mov dword [dbs_tb], MRG_TB
 .io:                                    ; IMPORT (REPLACE) / MERGE: the game's load dialog (.EDT), the confirm prompt
+    mov edx, NOSPP_T                    ; (row 74, MC 29/11) under SWOS++ (blond's SPPMMI gate) no dialog: its .HIL
+    cmp byte [SPPMMI], 66h              ; hook lists no .EDT and the 0-file dialog hung at the next key - the box,
+    jne .err                            ; back on this menu
     mov dword [A0], DB_MK + 2              ; (default ABORT), dbsc.c dbs_import (DBEDIT.EDT written; any refusal: the
     mov dword [D0], EDT_                ; database as it was)
     mov esi, [dbs_tb]
@@ -689,7 +702,9 @@ def patch(p, lang):
     it = IO_TEXTS[lang]
     data += [f'EXB_T: {_str(it[0])}', f'IMP_L: {_str(it[1])}', f'MRG_L: {_str(it[2])}', f'EXP_T: {_str(it[3])}',
              f'IMP_T: {_str(it[4])}', f'MRG_T: {_str(it[5])}', 'REP_TXT: db 1', f'    {_str(pad(it[6]))}', 'MRG_TXT: db 1',
-             f'    {_str(pad(it[7]))}', f'BADF_T: {_str(it[8])}', f'RSV_T: {_str(it[9])}']
+             f'    {_str(pad(it[7]))}', f'BADF_T: {_str(it[8])}', f'RSV_T: {_str(it[9])}', f'NOSPP_T: {_str(it[10])}']
+    _io_guard()
+    sym['SPPMMI'] = e_['SPPMMI']
     io = io_sites(p, sym)
     sym.update(SELSAVE=io['SELSAVE'], GETFILE=io['GETFILE'], D1=io['D1'], AHIGH=io['AHIGH'], EDT_=(0, EDT),
                DBS_EXPORT=syms['dbs_export'][:2], DBS_IMPORT=syms['dbs_import'][:2])

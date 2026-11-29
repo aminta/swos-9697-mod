@@ -22,7 +22,7 @@
    a -DGP_OFFSETS compile of it with the build's own flags (fpad.py gp_offsets) */
 struct gp_ko;
 typedef void ko_one_fn(struct gp_ko *, u16, u16, int, int, int, int, int, int, const u8 *);
-extern void *const GP_PAPI[1];          /* gplay.c (obj1): ko_one */
+extern void *const GP_PAPI[2];          /* gplay.c (obj1): ko_one, s4_native (4.3 slot-4 guard) */
 extern u8 GP_GST[];                     /* gplay.c GP_ST (obj2) */
 extern const u8 GP_GIN[];               /* gplay.c GP_IN (obj2) */
 extern const u16 FP_CDIV[1];            /* the game's career-club division word (D6CDC, obj2: gplay._cardiv) */
@@ -371,6 +371,9 @@ const u8 *fp_names(void)                /* GP_PNAMES (gp_fixload_c after a load,
 static u32 install(const sr_port_fixture *f)   /* slot 4's contest for the fixture: 1 built, 0 slot busy */
 {
     if (ko_this() && KB(O_TW) == C_NOC) return 0;   /* (gplay's sc_free: this season's contest still to decide) */
+#ifndef FP_NOS4                         /* (test builds: FPORT_NOS4 = the red twin without the guard) */
+    if (((int (*)(void))GP_PAPI[1])()) return 0;    /* (4.3, shaved-slot4.md: a NATIVE slot-4 contest with a day to come: gplay's s4_native, the one guard) */
+#endif
     const u8 *nm = fx_names(f);
     static const u8 zero[8];            /* (ko_one copies 8 bytes: never a null pointer) */
     ((ko_one_fn *)GP_PAPI[0])((struct gp_ko *)KO0, f->home, f->away, f->unit1, f->unit2, f->legs, C_KPORT, f->level,

@@ -72,6 +72,8 @@ TEST_VARS += ('FRVIEW_NOHOOK', 'FRVIEW_COPYONLY', 'FRVIEW_GTP0', 'FRVIEW_NOWORK'
 BUILD_SWITCHES += ('FRVIEW_NOHOOK', 'FRVIEW_COPYONLY', 'FRVIEW_GTP0', 'FRVIEW_NOWORK')   # twins (world_friendlies_view*)
 TEST_VARS += ('TKUNP_OFF',)                         # 4.3 takers A1 in place: tk_unp stores menuSize only (takers_inplace's twin)
 BUILD_SWITCHES += ('TKUNP_OFF',)
+TEST_VARS += ('GP_S4FORCE', 'FPORT_NOS4')              # 4.3 K_PORT slot-4 guard twin (MC 29/11): gplay's forced native slot-4 contest / the guard compiled out; never a release exe
+BUILD_SWITCHES += ('GP_S4FORCE', 'FPORT_NOS4')         # (buildrel clears them; gplay.py / fpad.py assert modver.is_test())
 
 RELEASE_ON = ('DBEDIT', 'STARS', 'DBSC', 'STYLE', 'GKSK')   # 4.3 (MC 24/11): switches the release recipe turns ON by default (STYLE: MC 27/11, 43-mktx; GKSK: MC 28/11, the KEEPERS landing unit)
 # (buildrel.sh exports NAME=1 unless the environment sets it; an explicit NAME=0 turns one off - DBSC=1 with STARS=0 is

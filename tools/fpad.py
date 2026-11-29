@@ -409,6 +409,9 @@ def patch(p, ssyms, gsyms):
                               text_obj=4, roots=roots)        # swefile's MARGIN: a dry link, its size only)
     left = swreg.FPORT_END - rel_end
     assert left >= SLACK, ('fpad: the FPORT band has under 256 B left (release shape) - stop and report to MC', left)
+    if os.environ.get('FPORT_NOS4'):                 # (test builds: the K_PORT slot-4 guard compiled out = the red twin)
+        assert __import__('modver').is_test(), 'fpad: FPORT_NOS4 is a test switch (test builds only, never a release exe; MC 29/11)'
+        flags.append('-DFP_NOS4')
     if os.environ.get('FPORT_ETFORCE'):              # (test builds, with BPLACE_FORCE: an e.t. decided 1-0 at home)
         flags.append('-DFP_ETFORCE')
     test = test_entries()

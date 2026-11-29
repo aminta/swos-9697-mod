@@ -68,8 +68,9 @@ A1_BSS_AT = 0x40000                     # (A1 .. A1S: BSS_AT before DBSC)
 # gap below linked bands is an all-zero release page, REL43g2); STYLE 0x1000, DBSC 0x1E00, HDTT 0x400 + GPX 0x500 after DBSC;
 # SPARE43 0x34300..0x35000 (PRESS2's 0x800 from it at its merge); the 5.0 block from 0x35000 (the
 # 5.0 line's fixed start, 43-int sizes); TEST_REGION 0x3D400 and every test band +0x2400; BSS_AT 0x44000 (CDKN 0x41C00..0x43C00)
+# + P-1 (MC 29/11, 43-tmdc (c) + A3): MKTHOOK_END = MKTLOAD_AT 0x27C00 -> 0x27A60 (MKTHOOK 0x1960, MKTLOAD 0x11A0)
 MKT_OLD = dict(MKTHOOK=(0x26100, 0x27400), MKTLOAD=(0x27400, 0x28400), MKTAGE=(0x28400, 0x2D000))   # (A1 .. A1E)
-A1M = dict(A1E, MKTHOOK=(0x26100, 0x27C00), MKTLOAD=(0x27C00, 0x28C00), MKTAGE=(0x28C00, 0x2D800), STYLE=(0x30C00, 0x31C00),
+A1M = dict(A1E, MKTHOOK=(0x26100, 0x27A60), MKTLOAD=(0x27A60, 0x28C00), MKTAGE=(0x28C00, 0x2D800), STYLE=(0x30C00, 0x31C00),
            DBSC=(0x31C00, 0x33A00), HDTT=(0x33A00, 0x33E00), GPX=(0x33E00, 0x34300), BENCHX=(0x34B00, 0x35000), SWST=(0x35000, 0x36400),
            NTPORT=(0x36400, 0x37400), E2=(0x37400, 0x3D400), SP_METER=(0x3D400, 0x3F400), DIFF_TC=(0x3F400, 0x40400),
            DRP8D_TC=(0x40600, 0x41400), PRESS2_TC=(0x41400, 0x41C00), CDKN=(0x41C00, 0x43C00))
@@ -180,7 +181,7 @@ def test_swreg_bands():
     assert bands_check(a1m) == [], bands_check(a1m)
     assert (a1m['MKTHOOK_END'] - a1m['MKTHOOK_AT'], a1m['MKTAGE_END'], a1m['STYLE_END'] - a1m['STYLE_AT'],
             a1m['DBSC_END'] - a1m['DBSC_AT'], a1m['DBSC_END'], a1m['HDTT_END'], a1m['GPX_END'] - a1m['GPX_AT']) == \
-        (0x1B00, a1m['STARS_AT'], 0x1000, 0x1E00, a1m['HDTT_AT'], a1m['GPX_AT'], 0x500) and \
+        (0x1960, a1m['STARS_AT'], 0x1000, 0x1E00, a1m['HDTT_AT'], a1m['GPX_AT'], 0x500) and \
         a1m['GPX_END'] <= a1m['SWST_AT'] == 0x35000 and a1m['SWST_END'] - a1m['SWST_AT'] == 0x1400 and \
         a1m['SP_METER_AT'] == a1m['TEST_REGION'] == a1m['E2_END'] and a1m['DIFF_TC_END'] + 0x200 <= a1m['DRP8D_TC_AT'] and \
         a1m['CDKN_END'] <= a1m['BSS_AT'] == A1M_BSS_AT and a1m['BSS_AT'] % 0x1000 == 0

@@ -89,8 +89,8 @@ S3C_AT = 0x19B00                        # 4.2 S3 step 2 (MC 15/11): cuprule.c, t
 S3C_END = 0x19F00                       # state-free leaf TU called by gplay.c and dplay.c; S3 builds only; >= 256 B left (584 B used). After FPORT2 /
                                         # PRACTICE's growth (0x1D000..0x1E400, the Integratore's merges); the 4.3 chain starts at 0x1E800 (MC 15/11)
 MKTHOOK_AT = 0x26100                    # 4.3 reservations only (MC 14/11: sizes 6 KB + 4 KB + 4 KB; MKTHOOK 0x1300 from 16/11 (Mercato 4289 B + floor), final addresses at 4.3 start, after
-MKTHOOK_END = 0x27C00                   # the last 4.2 band): the CPU market's exe hooks (mkthook.c), then MKTLOAD (the .MKT load half),
-MKTLOAD_AT = 0x27C00                    # then MKTAGE (Mercato CPU); unlinked in 4.2 (the unlinked bands go last, so a release never
+MKTHOOK_END = 0x27A60                   # the last 4.2 band): the CPU market's exe hooks (mkthook.c), then MKTLOAD (the .MKT load half),
+MKTLOAD_AT = 0x27A60                    # then MKTAGE (Mercato CPU); unlinked in 4.2 (the unlinked bands go last, so a release never
 MKTLOAD_END = 0x28C00                   # carries an empty page for them). DIFF2 0x1A000..0x1A400 + SPX 0x1A400..0x1A800 stay free
 MKTAGE_AT = 0x28C00                     # here for 42-drp / 42-sp (their swreg lines are taken verbatim)
 MKTAGE_END = 0x2D800                    # (MC 27/11 43-mktx: MKTHOOK 0x1300 -> 0x1B00 (Mercato's buy/sell items), MKTLOAD / MKTAGE +0x800, sizes kept, into the PRESS2 gap 0x2D000..0x2D800, so MKTAGE ends AT STARS (MC 27/11 2nd: a reserved gap there left obj4 page 0x2D000 all-zero below the linked STARS..GPX - mkthook.check_pages, REL43g2; Difficolta's PRESS2 0x800 comes out of SPARE43 at its merge); MKTAGE's end no longer page-aligned: every linker uses the ceiling form; 42-bssat 17/11: FPML measured 0x1A00 -> the 4.3 block +0x200, then DRP8D 0x400 -0x100; its end kept page-aligned: 0x4C00, never shrinks; MC 17/11: after the 4.2 release tail DRP8D..FPML, the end page-aligned, 0x3D00; MC 16/11: +0x2000 behind FRND 0x1000 + FRCH 0x1000, page-aligned, 0x3C00; MC 15/11: 0x20500 -> 0x21500, Mercato measured 0x205FB + floor + h3_team + sweep; +0x800 after TKUI;
@@ -279,6 +279,8 @@ def patch(p, add_ptr):
 #   MC 27/11 43-mktx (A1M): MKTHOOK 0x1B00, MKTLOAD / MKTAGE +0x800 into the PRESS2 gap (MKTAGE ends AT STARS), STYLE 0x1000,
 #   DBSC 0x1E00, HDTT 0x400 + GPX 0x500 after DBSC, SPARE43 0x34300..0x35000 (PRESS2's 0x800 from it); the 5.0 block from 0x35000 (the 5.0 line's start, 43-int sizes),
 #   TEST_REGION 0x3D400 and every test band +0x2400; BSS_AT 0x42000 -> 0x44000 (CDKN 0x41C00..0x43C00, obj4 vsize +0x2000).
+#   MC 29/11 P-1 (43-tmdc, (c) + A3): MKTHOOK_END = MKTLOAD_AT 0x27C00 -> 0x27A60 (MKTHOOK 0x1960, MKTLOAD 0x11A0); the
+#   MKTHOOK floor 256 for 4.3 (MKTLOAD / MKTAGE floors 256 kept); not page-aligned: both are inside obj4, linked by symbol.
 COS4_AT = 0x2EC00                       # 4.3 (Shaved 43-cos2): the zones module out of the full obj1 cosmetics page, 1209 B + 256 floor
 COS4_END = 0x2F200                      # (zones.py's code, out of obj1's full cosmetics page, obj1 237 pages, CONVENTIONS 22; every build)
 COS4_FLOOR = 256                        # >= COS4_FLOOR B left (patch.py)
@@ -362,10 +364,10 @@ assert (S6_END - S6_AT, -(-S6_END // 0x1000)) == (0x200, 0x1E) and S6_END < 0x1E
 assert (TRHD_END - TRHD_AT, TRRB_END - TRRB_AT, TRDR_END - TRDR_AT, -(-TRDR_END // 0x1000)) == (0x500, 0x500, 0x300, 0x1F) and \
     TRHD_END == TRRB_AT and TRRB_END == TRDR_AT and TRDR_END == FRND_AT and FRND_END - FRND_AT == 0x1500 and -(-FRND_END // 0x1000) == 0x21 and FRND_END == FRCH_AT and \
     (FRCH_END - FRCH_AT, -(-FRCH_END // 0x1000)) == (0x1000, 0x22) and FRCH_OWN_END == FRCH_AT + FRCH_OWN_SIZE and \
-    FRCH_PROBE_END == FRCH_OWN_END + FRCH_PROBE_SIZE and FRCH_END == DRP8D_AT and MKTHOOK_END - MKTHOOK_AT == 0x1B00 and \
+    FRCH_PROBE_END == FRCH_OWN_END + FRCH_PROBE_SIZE and FRCH_END == DRP8D_AT and MKTHOOK_END - MKTHOOK_AT == 0x1960 and \
     (DRP8D_END - DRP8D_AT, FPORT_END - FPORT_AT, FPORT2_END - FPORT2_AT) == (0x400, 0x2000, 0x1200) and FPML_END == MKTHOOK_AT and \
-    (MKTLOAD_END - MKTLOAD_AT, MKTAGE_END - MKTAGE_AT) == (0x1000, 0x4C00), \
-    'swreg: TRHD 0x500 | TRRB 0x500 | TRDR 0x300 | FRND 0x1500 (TCACHE folded in, MKTHOOK -0x200) | FRCH 0x1000 | MKTHOOK 0x1B00 (MC 27/11 43-mktx; MKTLOAD 0x1000, MKTAGE 0x4C00 kept), the 4.2 release tail after S6 (ceiling page 0x1F once the traits link, 0x21 with FRND, 0x22 with FRCH; MC 16/11), the 4.3 reservations after it'
+    (MKTLOAD_END - MKTLOAD_AT, MKTAGE_END - MKTAGE_AT) == (0x11A0, 0x4C00), \
+    'swreg: TRHD 0x500 | TRRB 0x500 | TRDR 0x300 | FRND 0x1500 (TCACHE folded in, MKTHOOK -0x200) | FRCH 0x1000 | MKTHOOK 0x1960 (MC 29/11 P-1: -0x1A0 to MKTLOAD 0x11A0 for (c) + A3; MKTAGE 0x4C00 kept), the 4.2 release tail after S6 (ceiling page 0x1F once the traits link, 0x21 with FRND, 0x22 with FRCH; MC 16/11), the 4.3 reservations after it'
 assert DIFF_END <= KITS_AT < KITS_END <= S7SWAP_AT < S7SWAP_END <= OBJ1MV_AT < OBJ1MV_END <= S7GEO_AT < S7GEO_END <= DIFF2_AT < \
     DIFF2_END <= TAKERS_AT < TAKERS_END <= GAMEPLAY_AT < GAMEPLAY_END <= PRACTICE_AT < PRACTICE_END <= S3C_AT < S3C_END <= \
     R17_AT < R17_END <= GPLX_AT < GPLX_END <= SESTRIP_AT < SESTRIP_END <= SREG2_AT < SREG2_END <= TKUI_AT < TKUI_END <= S6_AT < S6_END <= TRHD_AT < TRHD_END <= TRRB_AT < TRRB_END <= TRDR_AT < TRDR_END <= FRND_AT < FRND_END <= \

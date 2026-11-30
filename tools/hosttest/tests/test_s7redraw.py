@@ -219,7 +219,7 @@ def _exe_case(m, t7, down, up, season, sel):
     assert st == t7.OK and nsw == len(up), ('redraw run', st, nsw)
     _, word2, _, rdiv2, _ = t7.reg_parse(m.regb())
     got = divs(word2, rdiv2)
-    xy = struct.unpack('<640h', m.rd(m.at(gm, 'S7GEO_XY'), 1280))
+    xy = _unpack_xy(m.rd(m.at(gm, 'S7GEO_XY'), 960))
     sec = m.rd(m.at(gm, 'S7RD_SEC'), 40) if 'S7RD_SEC' in m.sy[gm] else _sec_csv()
     log = m.rd(m.at(gm, 'S7RD_LOG'), 8) if 'S7RD_LOG' in m.sy[gm] else bytes(8)
     want = dict(got)
@@ -248,6 +248,15 @@ def _exe_case(m, t7, down, up, season, sel):
     lvs = (set(m.up), set(m.lo))
     rg = sum(1 for i in got if any(pre.get(i) in L and got[i] in L and got[i] != pre[i] for L in lvs))
     return want, got, (log, rg), errs
+
+
+def _unpack_xy(b):
+    """s7geo.c's packed coordinates (3 B per ident: (lat - 3540 + 1) << 11 | (lon - 650), lat code 0 = none) -> [lat0, lon0, lat1, lon1, ...] in 0.01 degree"""
+    out = []
+    for i in range(320):
+        v = int.from_bytes(b[3 * i:3 * i + 3], 'little')
+        out += [(v >> 11) - 1 + 3540, (v & 0x7FF) + 650] if v >> 11 else [0, 0]
+    return out
 
 
 def test_s7redraw_exe():

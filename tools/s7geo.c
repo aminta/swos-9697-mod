@@ -18,7 +18,23 @@ int32_t S7GEO_BAD DATA = 0;
    step is the movable club NEAREST to the target girone's centroid (the mean of that girone's stayers, before the move); ties the lowest
    row. S7GEO_HAVE 0 (a pack without coordinates): the lowest row, as before. s7swap.py checks every club has one, inside Italy's box. */
 enum { S7GEO_NID = 320 };
-int16_t S7GEO_XY[S7GEO_NID][2] DATA = {{0}};
+/* 4.3 (MC 30/11 ruling c1, the ladder's room): the coordinates packed LOSSLESS, 3 bytes per ident (960 B, was 1280): a 22-bit code,
+   (lat - S7GEO_LA0 + 1) << 11 | (lon - S7GEO_LO0), little-endian; lat code 0 = none. Italy's box (s7swap.py GEO_BOX: lat 3540..4720,
+   lon 650..1860, in 0.01 degree) fits 11 bits each; s7swap.py asserts the round trip, so every distance keeps its value (and its order). */
+enum { S7GEO_LA0 = 3540, S7GEO_LO0 = 650 };
+uint8_t S7GEO_XY[S7GEO_NID][3] DATA = {{0}};
+static int32_t s7geo_get(uint32_t id, int32_t *la, int32_t *lo)       /* 1 = a coordinate (0.01 degree), 0 = none */
+{
+    uint32_t v = S7GEO_XY[id][0] | S7GEO_XY[id][1] << 8 | S7GEO_XY[id][2] << 16;
+    if (!(v >> 11)) return 0;
+    *la = (int32_t)(v >> 11) - 1 + S7GEO_LA0; *lo = (int32_t)(v & 0x7FF) + S7GEO_LO0;
+    return 1;
+}
+static __attribute__((unused)) void s7geo_set(uint32_t id, int32_t la, int32_t lo)           /* (host tests; s7swap.py packs the same) */
+{
+    uint32_t v = la ? ((uint32_t)(la - S7GEO_LA0 + 1) << 11) | (uint32_t)(lo - S7GEO_LO0) : 0;
+    S7GEO_XY[id][0] = (uint8_t)v; S7GEO_XY[id][1] = (uint8_t)(v >> 8); S7GEO_XY[id][2] = (uint8_t)(v >> 16);
+}
 uint8_t S7GEO_HAVE DATA = 0;
 uint16_t S7GEO_FILE DATA = 0;                                 /* the Serie D file's number (a team word's low byte) */
 int32_t S7GEO_BASE DATA = 0;                                  /* ... and its first global number: row = global - base */
@@ -30,8 +46,9 @@ int32_t s7geo_ll(uint32_t w, int16_t *lat, int16_t *lon)
 {
     if (!S7GEO_HAVE || !S7GEO_IDENT) return 0;
     uint32_t id = S7GEO_IDENT(w);
-    if (id >= S7GEO_NID || !S7GEO_XY[id][0]) return 0;
-    *lat = S7GEO_XY[id][0]; *lon = S7GEO_XY[id][1];
+    int32_t a, b;
+    if (id >= S7GEO_NID || !s7geo_get(id, &a, &b)) return 0;
+    *lat = (int16_t)a; *lon = (int16_t)b;
     return 1;
 }
 
@@ -350,8 +367,8 @@ int32_t s7rd_level(int32_t lvl, int32_t n, const uint16_t *id, const uint8_t *la
     rc = -2;
     for (int32_t k = 0; k < n + nl; k++) {
         uint32_t i = k < n ? id[k] : lid[k - n];
-        if (i >= S7GEO_NID || !S7GEO_XY[i][0]) goto done;
-        int32_t a = S7GEO_XY[i][0], b = S7GEO_XY[i][1];
+        int32_t a, b;
+        if (i >= S7GEO_NID || !s7geo_get(i, &a, &b)) goto done;
         s7rd_travel(&a, &b);
         if (k < n) { la[k] = (int16_t)a; lo[k] = (int16_t)b; } else { pla[k - n] = (int16_t)a; plo[k - n] = (int16_t)b; }
     }

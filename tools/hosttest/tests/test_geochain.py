@@ -217,9 +217,11 @@ def plant_xy(L, have, xy, ident_keep=[]):
     ctypes.c_uint8.in_dll(L, 'S7GEO_HAVE').value = 1 if have else 0
     ctypes.c_uint16.in_dll(L, 'S7GEO_FILE').value = 144
     ctypes.c_int.in_dll(L, 'S7GEO_BASE').value = BASE
-    arr = (ctypes.c_int16 * (2 * 320)).from_address(ctypes.addressof(ctypes.c_int16.in_dll(L, 'S7GEO_XY')))
-    for i in range(320):
-        arr[2 * i], arr[2 * i + 1] = xy.get(i, (0, 0))
+    arr = (ctypes.c_uint8 * (3 * 320)).from_address(ctypes.addressof(ctypes.c_uint8.in_dll(L, 'S7GEO_XY')))
+    for i in range(320):                                     # (4.3: s7geo.c's 3-byte code)
+        la, lo = xy.get(i, (0, 0))
+        v = ((la - 3540 + 1) << 11 | (lo - 650)) if la else 0
+        arr[3 * i], arr[3 * i + 1], arr[3 * i + 2] = v & 255, v >> 8 & 255, v >> 16
     cb = ctypes.CFUNCTYPE(ctypes.c_uint32, ctypes.c_uint32)(lambda w: w >> 8 if (w & 255) == 144 else 0xFFFF)
     ident_keep[:] = [cb]                                     # (kept alive)
     ctypes.c_void_p.in_dll(L, 'S7GEO_IDENT').value = ctypes.cast(cb, ctypes.c_void_p).value

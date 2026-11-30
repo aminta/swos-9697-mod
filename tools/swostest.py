@@ -48331,7 +48331,8 @@ def diff_bu_block(r):
     return r.base4 + at + k if k >= 0 else None
 
 
-def diff_match(name, build, home, away, ctl, seed, level_w=0, frames=13000, polls=120, drib=0, dpk=None, stale_ok=False):
+def diff_match(name, build, home, away, ctl, seed, level_w=0, frames=13000, polls=120, drib=0, dpk=None, stale_ok=False,
+               gmw=None):
     """One deterministic friendly (a DIFF_TRACE build): main menu -> AMICHEVOLE home v away (1996-97 1. LIGA) -> the
     pre-match screen; DF_SEED / DF_CTL / DF_W poked into the DIFF block; PLAY MATCH; no key after the kick-off
     (DF_KICKS > 0); played until DF_FRAMES >= frames. Returns dict(frames, hash, ck, act, goals, stats, errs)."""
@@ -48346,6 +48347,8 @@ def diff_match(name, build, home, away, ctl, seed, level_w=0, frames=13000, poll
         s.poke(blk + DIFF_OFF['SEED'], seed + bytes(ctl))
         s.poke(blk + DIFF_OFF['W'], bytes([level_w, 0]))
         s.poke(blk + DIFF_OFF['DR'], bytes([drib, 0]))
+        if gmw is not None:                             # (4.3 unlock_trace: GM_W 0 PERSONALIZZATO / 1 ORIGINALE, as gameplay_mask)
+            s.poke(r.base4 + __import__('swreg').GAMEPLAY_AT + 0x12, struct.pack('<H', gmw))
         if dpk is not None:                             # (PERSONALIZZATO's steps: DP_K in page 15, found by its defaults)
             import difficulty as dfm
             pg15 = r.read(r.base4 + __import__('swreg').DIFF_AT, 0x1000)
@@ -48496,6 +48499,136 @@ def diff_trace():
                         f', order {a.get("top")} / {b.get("top")})')
     return not errs, '; '.join(errs + info)
 
+
+
+@scenario
+def unlock_trace():
+    """4.3 receiver unlock (MC 29/11 gates): two DIFF_TRACE builds at NORMAL (DIFF_TEST=3), REF = UNLOCK_NOWRITE=1 (the
+    same code, every read and decision, the cancel's game writes compiled out: UNLOCK=0 shifts the timer-driven parts by
+    the calls' cost alone, as diff_trace's BUFRAME - 29/11: REF UNLOCK=0 differed at checkpoint 1 even with ORIGINALE),
+    NEW = the unlock; diff_trace's friendly HAMBURG v SCHALKE, generators pinned, no key after the kick-off.
+    G5: computer v computer (cc) with GAMEPLAY PERSONALIZZATO (GM_W 0) - the CPU is never held, so every checkpoint equal.
+    ORIGINALE twin: human v computer (hc) with GM_W 1 - SP_OK 0, the unlock off: equal. hc with GM_W 0: reported (the idle
+    human side's timer restarts may pass short; unlock_live proves the cancel itself). UNLOCK_PAIRS picks (default all)."""
+    lang = os.environ.get('SWOSTEST_UI', 'it')
+    pin = {'DIFF_TRACE': '1', 'DIFF_TEST': '3', 'DIFF_PINSWAP': '1'}   # (PINSWAP: the friendly's team order by DF_SEED -
+    ref = build('unlock_nowrite', dict(pin, UNLOCK_NOWRITE='1'), lang=lang)   # without it NEW vs NEW took two orders,
+    new = build('unlock_new', pin, lang=lang)                              # server 29/11: frames 13083 / 13053)
+    if os.environ.get('UNLOCK_SELF'):                   # (the harness's own determinism: NEW twice)
+        ref = new
+    seed = bytes.fromhex(os.environ.get('DIFF_SEED', '0102030405a6'))
+    frames = int(os.environ.get('DIFF_FRAMES', '13000'))
+    cases = {'G5 cc PERSONALIZZATO': ((1, 1), 0, True), 'ORIGINALE hc': ((2, 1), 1, True),
+             'hc PERSONALIZZATO': ((2, 1), 0, False)}
+    want = os.environ.get('UNLOCK_PAIRS')
+    errs, info = [], []
+    for k, (tag, (ctl, gmw, must)) in enumerate(cases.items()):
+        if want and str(k) not in want.split(','):
+            continue
+        a = diff_match(f'unlock_trace_{k}_ref', ref, 'HAMBURG', 'SCHALKE', ctl, seed, 0, frames, gmw=gmw)
+        b = diff_match(f'unlock_trace_{k}_new', new, 'HAMBURG', 'SCHALKE', ctl, seed, 0, frames, gmw=gmw)
+        if a['errs'] or b['errs'] or 'ck' not in a or 'ck' not in b:
+            errs.append(f'{tag}: {a["errs"]} / {b["errs"]}')
+            continue
+        eq, kk, n = diff_ck_compare(a, b)
+        if must:
+            check(eq and n * DIFF_CKF >= min(frames, (DIFF_CKN - 1) * DIFF_CKF) - DIFF_CKF,
+                  f'{tag}: differs at checkpoint {kk} of {n}', errs)
+        info.append(f'{tag}: {n} checkpoints, equal {eq}{"" if eq else f" (first diff {kk})"}, frames {a["frames"]} / '
+                    f'{b["frames"]}, dact {a["dact"]}/{b["dact"]}')
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+def unlock_live():
+    """4.3 receiver unlock in the real game (MC 29/11: ORIGINALE off = unlocked, ORIGINALE on = off): unlock_trace's REF
+    (UNLOCK=0) / NEW builds, a human v computer friendly to UNLOCK_FRAME live frames (default 600), then the frozen case
+    poked on the top team, made human (playerNumber 1, an idle pad): mate 3 of its sprites table the pass's receiver (passToPlayerPtr, passingToPlayer 1,
+    passingBall 1, longPass 1, spinTimer 1) standing 160 px ahead of a slow ground ball (speed 700: ~22 px of roll left)
+    that heads at him; NEW: its descriptor WAIT on mate 3 (as the DoPass event leaves it). After one frame:
+    NEW (GM_W 0) = the game's own cancel (passingToPlayer 0); REF and NEW with GM_W 1 (ORIGINALE, SP_OK 0) = held as the
+    original game (passingToPlayer 1)."""
+    import json
+    lang = os.environ.get('SWOSTEST_UI', 'it')
+    ref = build('unlock_ref', {'DIFF_TRACE': '1', 'DIFF_TEST': '3', 'UNLOCK': '0'}, lang=lang)
+    new = build('unlock_new', {'DIFF_TRACE': '1', 'DIFF_TEST': '3'}, lang=lang)
+    ul = json.load(open(os.path.join(new, 'ITALIAN.syms.json')))['unlock']
+    top, ball, st, gspl = (tuple(ul[k]) for k in ('PA_TOP', 'PA_BALL', 'pa_st', 'PA_GSPL'))
+    seed = bytes.fromhex(os.environ.get('DIFF_SEED', '0102030405a6'))
+    frame = int(os.environ.get('UNLOCK_FRAME', '600'))
+    errs, info, got = [], [], {}
+    u16 = lambda r, a: struct.unpack('<H', r.read(a, 2))[0]
+    u32 = lambda r, a: struct.unpack('<I', r.read(a, 4))[0]
+    for tag, b, gmw, want in (('NEW', new, 0, 0), ('REF', ref, 0, 1), ('NEW ORIGINALE', new, 1, 1)):
+        with Session(f'unlock_live_{tag.replace(" ", "_")}', b, {}, 'dump:3', 900, match=True) as s:
+            s.wait()
+            friendly_prematch(s, 'HAMBURG', 'SCHALKE', seed=seed, ctl=(2, 1))
+            r = s.result
+            blk = diff_block(r)
+            s.poke(blk + DIFF_OFF['SEED'], seed + bytes((2, 1)))
+            s.poke(blk + DIFF_OFF['W'], bytes(2))
+            s.poke(blk + DIFF_OFF['DR'], bytes(2))
+            s.poke(r.base4 + __import__('swreg').GAMEPLAY_AT + 0x12, struct.pack('<H', gmw))
+            for _ in range(22):
+                s.send('down dump:0.5')
+                if s.screen().selected == 9:
+                    break
+            r = s.send('fire dump:2')
+            for _ in range(40):
+                if r.outcome != 'dump' or struct.unpack('<I', r.read(blk + DIFF_OFF['KICKS'], 4))[0]:
+                    break
+                r = s.send('fire dump:2')
+            for _ in range(60):
+                if r.outcome != 'dump' or struct.unpack('<I', r.read(blk + DIFF_OFF['FRAMES'], 4))[0] >= frame:
+                    break
+                r = s.send('dump:2')
+            if r.outcome != 'dump':
+                errs.append(f'{tag}: {r}')
+                continue
+            ts = [r.lin(top), r.lin(top) + 0x91]
+            for _ in range(80):                          # (poke in live play: gameStatePl 100, not a restart)
+                if u16(r, r.lin(gspl)) == 100:
+                    break
+                r = s.send('dump:0.1')
+            if r.outcome != 'dump' or u16(r, r.lin(gspl)) != 100:
+                errs.append(f'{tag}: no live play ({r})')
+                continue
+            t = ts[0]                                    # (diff_trace's 'human' side has playerNumber 0, step 0: the top
+            s.poke(t + 0x04, struct.pack('<h', 1))       #  team made player 1's - an idle pad - for the probe)
+            k = ts.index(t)
+            tab = u32(r, t + 0x14)
+            spr = u32(r, tab + 4 * 4)                    # (mate 3: the keeper first)
+            bl = r.lin(ball)
+            s.poke(spr + 0x20, struct.pack('<h', 336))
+            s.poke(spr + 0x24, struct.pack('<h', 460))
+            fd = int(os.environ.get('UNLOCK_FDIR', '128'))   # (fullDirection 0..255: the ball heading down the pitch)
+            for o, v in ((0x20, 336), (0x24, 300), (0x28, 0), (0x2A, int(os.environ.get('UNLOCK_DIR', '4'))), (0x2C, 700),
+                         (0x3A, 336), (0x3C, 1000)):
+                s.poke(bl + o, struct.pack('<h', v))
+            s.poke(bl + 0x52, bytes([fd]))
+            s.poke(spr + 0x52, bytes([fd]))
+            s.poke(t + 0x24, struct.pack('<I', spr))
+            for o, v in ((0x5A, 1), (0x58, 1), (0x76, 1), (0x78, 0), (0x7A, 0)):
+                s.poke(t + o, struct.pack('<h', v))
+            s.poke(t + 0x7C, struct.pack('<I', 1))
+            if b == new:
+                s.poke(r.lin(st) + 2 * k, bytes((1, 3)))
+            seq = []
+            for _ in range(int(os.environ.get('UNLOCK_STEPS', '12'))):   # (one GetKey call each: the frames after the poke)
+                r = s.send('dump:0.001')
+                if r.outcome != 'dump':
+                    break
+                seq.append(f'{u16(r, t + 0x5A)}{r.read(r.lin(st) + 2 * k, 1).hex()[1] if b == new else ""}'
+                           f'{"" if u32(r, t + 0x24) == spr else "p"}g{u16(r, r.lin(gspl))}'
+                           f'@{struct.unpack("<I", r.read(blk + DIFF_OFF["FRAMES"], 4))[0]}')
+            if r.outcome != 'dump':
+                errs.append(f'{tag}: after the poke {r}')
+                continue
+            pto = u16(r, t + 0x5A)
+            check((pto != 0) == bool(want), f'{tag}: passingToPlayer {pto} (want {"held" if want else "0: cancelled"})',
+                  errs)
+            info.append(f'{tag}: ' + ' '.join(seq))
+    return not errs, '; '.join(errs + info)
 
 
 @scenario

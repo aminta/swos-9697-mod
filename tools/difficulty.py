@@ -2245,6 +2245,8 @@ def patch(p, lang):
     import modver
     assert not trace() or modver.is_test(), 'DIFF_TRACE: test builds only'
     s, sym = find(p)
+    import unlock                                       # 4.3 receiver unlock: its sites / game symbols from the bytes before
+    unlock.prefind(p, sym)                              #  difficulty's hooks (unlock.patch links later, after setpieces)
     sym['SWOSPP'] = controls.locate(p)['SWOSPP']
     sym['GM_ROW'], sym['GM_CHK'] = (4, swreg.GAMEPLAY_AT), (4, swreg.GAMEPLAY_AT + 5)   # (gameplay.py's jump table)
     g = gkinj.find(p)

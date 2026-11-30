@@ -1092,6 +1092,8 @@ def patch_exe(src, dst, remap, lang='it'):
     trhead.patch(p, lang)                        # compares (after setpieces: its labels and CEIL sites)
     import hdtap                                 # 4.3 HEADERS DOUBLE TAP: the HDTT band, 2 obj1 `call UpdatePlayers` + trhead's slot 0
     hdtap.patch(p, lang)                         # (after trhead: its jump table; after gameplay: GP_HDTAP)
+    import unlock                                # 4.3 receiver unlock (Marco): PASSES band, sites P + F; ON = SP_OK (after setpieces)
+    unlock.patch(p, lang)
     import gkengine                              # 4.3 keeper skills: the GKSK band + 4 obj1 sites (after setpieces' SPB, gameplay's GP_GKSK)
     gkengine.patch(p, lang)
     import trrb                                  # 4.2 position traits (4): RB / LB half out-of-position loss (after gameplay:

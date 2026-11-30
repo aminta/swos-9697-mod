@@ -113,13 +113,13 @@ edits the players of the real teams, 1996-97 or World 2026-27 (the main menu's w
 
 #### The transfer market in World 2026-27 careers
 Every new World 2026-27 career now starts with the transfer market of this version: your club has no limit of 6
-purchases and 6 sales, buys only in the real transfer windows, and players' ages show on screen (all below). It is on
-by itself; there is nothing to choose when you start a career. The computer's clubs still trade among themselves as
-in 4.2. A World 2026-27 career started before 4.3 gets it too, from the end of the season you are playing: until
-then it plays as before, with no message, and at that season end the computer clubs' market is prepared, once per career: a PLEASE
-WAIT: PREPARING MARKET line shows meanwhile, for some seconds in DOSBox and up to about a minute on slower
-machines such as a MiSTer (the game is not stuck). Players you had sold before 4.3 may show up as free agents when the market starts. Under
-SWOS++ it works the same way.
+purchases and 6 sales, buys only in the real transfer windows, and players' ages show on screen (all below). It is
+on by itself; there is nothing to choose when you start a career. The computer's clubs still trade among themselves
+as in 4.2. A World 2026-27 career started before 4.3 gets it too, from the end of the season you are playing: until
+then it plays as before, with no message, and at that season end the computer clubs' market is prepared, once per
+career: a PLEASE WAIT: PREPARING MARKET line shows meanwhile, up to about half a minute in DOSBox and up to about a
+minute on slower machines such as a MiSTer (the game is not stuck). Players you had sold before 4.3 may show up as
+free agents when the market starts. Under SWOS++ it works the same way.
 
 #### Your own transfers: no limit of 6 purchases + 6 sales, no limit of 2 deals between matches
 In a World 2026-27 career your club no longer has a limit of 6 purchases and 6 sales a season: the chairman's message
@@ -295,7 +295,7 @@ acquisti e 6 cessioni, compra solo nelle finestre di mercato reali, e l'età dei
 qui sotto). È attivo da solo; quando inizi una carriera non c'è niente da scegliere. Le squadre del computer
 continuano a scambiarsi giocatori come nella 4.2. Anche una carriera del Mondo 2026-27 iniziata prima della 4.3 ha
 il mercato, dalla fine della stagione che stai giocando: fino ad allora va come prima, senza messaggi, e a quella fine
-stagione si prepara il mercato delle squadre del computer, una volta sola per carriera: intanto compare una riga ATTENDERE: PREPARAZIONE MERCATO, per qualche secondo in DOSBox e fino a circa un minuto sulle macchine più lente come il MiSTer (il gioco non è bloccato). I giocatori che avevi venduto prima della 4.3 possono comparire tra gli svincolati
+stagione si prepara il mercato delle squadre del computer, una volta sola per carriera: intanto compare una riga ATTENDERE: PREPARAZIONE MERCATO, fino a circa mezzo minuto in DOSBox e fino a circa un minuto sulle macchine più lente come il MiSTer (il gioco non è bloccato). I giocatori che avevi venduto prima della 4.3 possono comparire tra gli svincolati
 quando parte il mercato. Con SWOS++ funziona allo stesso modo.
 
 #### I tuoi trasferimenti: nessun limite di 6 acquisti + 6 cessioni, nessun limite di 2 trattative tra le partite

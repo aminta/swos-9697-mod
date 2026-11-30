@@ -1559,7 +1559,7 @@ def test_mktbin_load_half():
         assert r == want and not x and nb == 0 and h.dpmi_allocs == a0 and waits() == w0, (args, r)
     set_item(0x5EED1234, 1, 2)                                # the restart at the next season end (season 3)
     w0 = waits()
-    assert h.call(S['mkt_restart_in'], 4, pct, 3) == 1 and h.call(S['mkt_restart_in'], 5, pct, 0) == 1
+    assert h.call(S['mkt_restart_in'], 4, pct, 3) == 1 and h.call(S['mkt_restart_in'], 5, pct, 0) == 1 and h.call(S['mkt_restart_in'], 5, pct, 1) == 1
     assert waits() == w0, ('nothing to restart: no line', w0, waits())
     assert h.call(S['mkt_restart_in'], 5, pct, 3) == 0 and item() == good + (0,)    # (a restart keeps the item's ageing byte)
     assert waits() == (w0[0], w0[1], w0[2] + 1, w0[3] + 1), ('MC 29/11: the restart - one "preparing" line over sm_init '
@@ -1668,6 +1668,73 @@ def test_mktbin_load_name():
     return True, ('name from A0 before LoadFile (it clobbers A0), LoadFile once, its eax / ZF / registers kept; the .CAR '
                   'hashed from [A1] for D1 bytes only on ZF = 1 (MC 14/11 C); mkt_loaded with no .CAR on the disk: the pair back, '
                   'xtra_wage\'s cached team word dropped (0xFFFF, MC 22/11)')
+
+
+def test_mktbin_season_site():
+    """mkt_season as the exe links it (-DMKT_SITES; engine.after_season, sacups' DONE at every season start): on 0 / 1
+    = nothing (MC 30/11: one compare); on 2 at a new career's first season (seasonPlaying = MKT_Y0 126: season 1) =
+    nothing; on 2 at seasonPlaying 128 = mkt_restart_in at season 3 (the line 2 then 3, on 1, SmWorld at season 3); low
+    memory (no DPMI block) = MKT_E_ALLOC at once, on 2, the line 2 then 3 (the screen back), no box, no sweep (MC 30/11:
+    fails fast, stays on 2); red twin (-DMKT_Y0=127u: a base off by one) FAILs (season 2, not 3)"""
+    if not _have_w5():
+        return True, 'SKIP: no engine checkout / World 2026-27 data / W5 DATA build'
+    files = {k: v for k, v in _w5_all().items() if k != 'src'}
+    (c, _), _ = _club(files['SMW5.DAT'])[0]
+    ctb = bytes(_careerteam(files, c)[0])
+    ext = dict(SITE_EXT, MKT_CT=0x70000, MKT_SEASONP=0x70800)
+
+    def run(defines):
+        img, syms, end = B.loader_image(('-DMKT_SITES',) + defines, B.ROOTS + ['mkt_season', 'mkt_restart', 'mkt_waits'],
+                                        dict(ext, MKT_ACPP=H2_ACPP, MKT_D0=H2_D0))
+        assert end <= SITE_EXT['MKT_SAVE_PREV'], hex(end)
+        A = {k: B.LOADER_AT + v for k, v in ext.items()}
+        h = B.Host(B.market_bin(), (bytes(img), syms, end))
+        for k, v in files.items():
+            h.dos_files['DATA\\' + k.upper()] = bytes(v)
+        h.uc.mem_write(A['MKT_CT'], ctb)
+        h.uc.mem_write(A['MKT_WORLD'], b'\x05')
+        item = lambda: struct.unpack('<IBBH', h.rd(syms['mkt_item'], 8))
+        set_item = lambda *v: h.uc.mem_write(syms['mkt_item'], struct.pack('<IBBH', *v, 0))
+        waits = lambda: struct.unpack('<IIII', h.rd(syms['mkt_waits'], 16))
+        sp = lambda v: h.uc.mem_write(A['MKT_SEASONP'], bytes([v]))
+        errs = []
+        for on in (0, 1):                               # (on 0 / 1: nothing, whatever the season)
+            set_item(0x5EED1234, 1, on)
+            sp(128)
+            w0, a0 = waits(), h.dpmi_allocs
+            h.call(syms['mkt_season'])
+            if item() != (0x5EED1234, 1, on, 0) or waits() != w0 or h.dpmi_allocs != a0 or h.u32(syms['mkt_ctx']):
+                errs.append(f'on {on}: touched (item {item()}, waits {w0} -> {waits()})')
+        set_item(0x5EED1234, 1, 2)                      # (a new career's first season: 1 - nothing)
+        sp(126)
+        w0 = waits()
+        h.call(syms['mkt_season'])
+        if item()[2] != 2 or waits() != w0 or h.u32(syms['mkt_ctx']):
+            errs.append(f'season 1 (seasonPlaying 126): restarted (item {item()}, waits {w0} -> {waits()})')
+        h.dpmi_fail = True                              # (low memory: fails fast, on 2, the screen back, no box)
+        sp(128)
+        w0, b0 = waits(), h.u32(syms['mkt_boxes'])
+        h.call(syms['mkt_season'])
+        if (item()[2] != 2 or h.u32(syms['mkt_ctx']) or h.u32(syms['mkt_boxes']) != b0
+                or waits() != (w0[0], w0[1], w0[2] + 1, w0[3] + 1)):
+            errs.append(f'low memory: item {item()}, waits {w0} -> {waits()}, boxes +{h.u32(syms["mkt_boxes"]) - b0}')
+        h.dpmi_fail = False
+        w0 = waits()
+        h.call(syms['mkt_season'])                      # (memory back: the restart at season 3)
+        x = h.u32(syms['mkt_ctx'])
+        if not x or item()[2] != 1 or waits() != (w0[0], w0[1], w0[2] + 1, w0[3] + 1):
+            errs.append(f'seasonPlaying 128: no restart (ctx {x:#x}, item {item()}, waits {w0} -> {waits()})')
+        elif h.u32(x + 4 + SEASON_AT) != 3:
+            errs.append(f'seasonPlaying 128: restarted at season {h.u32(x + 4 + SEASON_AT)} (want 3)')
+        h.call(syms['mkt_stop'])
+        return errs
+    errs = run(())
+    assert not errs, errs
+    red = run(('-DMKT_Y0=127u',))
+    assert red, 'red twin (-DMKT_Y0=127u) passed'
+    return True, ('on 0 / 1: nothing (no line, no memory, no market); on 2 at season 1 (seasonPlaying 126): nothing; low '
+                  'memory: on 2, line 2 + 3, no box, no market; seasonPlaying 128: restart at season 3, on 1; red twin '
+                  '(-DMKT_Y0=127u) FAILs: ' + ' | '.join(red))
 
 
 def test_mktbin_menu_site():

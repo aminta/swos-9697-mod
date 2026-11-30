@@ -150,6 +150,10 @@ CT_READS = {   # S6a (c), MC 15/11: GP_MGR / GP_IN.mgr and split's 'SH' block + 
     ('mkthook', 'mkt_h1'): (1, 'C'), ('mkthook', 'mkt_h3job'): (1, 'C'), ('mkthook', 'mkt_xlr_s'): (1, 'C'),
     ('mkthook', 'mkt_xwr_s'): (1, 'C'), ('mkthook', 'mkt_h3_sweep'): (1, 'C'), ('mkthook', 'mkt_buy_site'): (1, 'C'),
     ('mkthook', 'mkt_sale_site'): (1, 'C'), ('mkthook', 'MKT_SAVE_PREV'): (1, 'C'),
+    # 43-tmdc (Mercato 30/11): 3 NEW reads, all C (World 2026-27 careers only, the market's own MKTLOAD / MKTAGE): the 4.2
+    # change list's slots at a load (mkt_prevslot, R 29/11), the W1 records' sweep after a restart (mkt_h3_sweep_w1, J1
+    # 29/11), the restart at a season start (mkt_season, engine.after_season 30/11: mkt_restart_in inlined, careerTeam's key).
+    ('mkthook', 'mkt_prevslot'): (1, 'C'), ('mkthook', 'mkt_h3_sweep_w1'): (1, 'C'), ('mkthook', 'mkt_season'): (1, 'C'),
     ('difficulty', 'SYMS.GM_CHK'): (1, 'C'), ('gkinj', 'SYMS.GK_TAG'): (3, 'C'), ('usmenu', 'SCR'): (4, 'C'),
     # 43-xlist (Mercato 28/11, m43fin10 on babf7f7): NOT new reads. mkthook exports the extern MKT_MDIR_PREV = the call
     # target of MenuProc's direction store = benchx's bx_mdir (obj3+0x10b7), so the nearest-label scan now puts 2 of the

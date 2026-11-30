@@ -438,7 +438,7 @@ __attribute__((unused)) static int mkt_a3(const uint8_t *ct)
 int mkt_restart_in(uint32_t world, const uint8_t *ct, uint32_t season)
 {
     int r;
-    if (world != 5 || mkt_item.on != MKT_ON_WAIT || !season)
+    if (world != 5 || mkt_item.on != MKT_ON_WAIT || season < 2)  /* (season 1: a new career's first - mkt_new's) */
         return 1;
     MKT_TICK(11);
     mkt_wait(2);                        /* (MC 29/11: the "preparing" line over sm_init and every sweep - the W1 one
@@ -498,6 +498,21 @@ void mkt_loaded(void)
 int mkt_restart(uint32_t season)
 {
     return mkt_restart_in(MKT_WORLD, MKT_CT, season);
+}
+
+#ifndef MKT_Y0                           /* World 2026-27's first year - 1900: the exe's from careerworld's WTAB +42 */
+#define MKT_Y0 126u                     /*  (mkthook.load_patch, asserted 126; host builds: this default) */
+#endif
+extern uint8_t MKT_SEASONP;             /* seasonPlaying: careerworld sets it to the world's first year - 1900 (WTAB +42) */
+
+void mkt_season(void)                   /* engine.after_season (sacups' DONE: every season start, seasonPlaying */
+{                                       /*  already the new one's): a market waiting (on 2) restarts at that season */
+    if (mkt_item.on != MKT_ON_WAIT)     /* (MC 30/11: on 0 / 1 = one compare, nothing else) */
+        return;
+#ifdef MKT_RED_NOSEASON
+    return;                             /* (red twin: the hook not wired - the market never restarts, as before 30/11) */
+#endif
+    mkt_restart((uint8_t)(MKT_SEASONP - MKT_Y0) + 1u);   /* (a new career's first season = 1: mkt_restart_in skips < 2) */
 }
 
 extern uint8_t *MKT_A1;                 /* the game's pseudo registers A1 (LoadFile's buffer) and D1 (the bytes read) */

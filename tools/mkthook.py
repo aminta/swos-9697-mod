@@ -221,6 +221,8 @@ def prepare():
         #                                          mkt_age_load: ONE callback, the trailer's world cave has 8 B left)
         #                                          (mkt_age_load: COLONNA GIOCATORI: MKT0's ageing bit 1 <-> the row; a new career
         engine.after_new('mkt_age_new')         #  keeps the session's value - after mkt_new, which zeroes the item)
+        engine.after_season('mkt_season')       # (MC 30/11: the fallback's restart at the career's next season start - a
+                                                #  waiting market (on 2) only; sacups' DONE, bound by engine.bind below)
         engine.before_save('mkt_xl_save')       # (its first 5 back into the .CAR, the rest into HOSTX, at every save;
                                                 #  before the .CAR's write and mkt_saved's NAME.MKT)
 
@@ -241,6 +243,10 @@ def patch(p):
     if TEST:
         assert modver.is_test(), 'MKT_TEST: test builds only'
         flags.append('-DMKT_H4')
+    red = [v for v in os.environ.get('MKT_RED', '').split(',') if v]   # (MC 30/11: red twins = THIS tree's build with a
+    if red:                                                             #  red switch, e.g. MKT_RED=NOC -> -DMKT_RED_NOC)
+        assert TEST and modver.is_test() and all(v.isalnum() and v.isupper() for v in red), 'MKT_RED: MKT_TEST test builds only'
+        flags += [f'-DMKT_RED_{v}' for v in red]
     ext = {k: swefile.LABELS[k] for k in FILE_LAYER}
     ext.update(MKT_D0=(2, site['D0']), MKT_ACPP=p.call_target(1, site['acpp']))
     import careerworld
@@ -278,8 +284,35 @@ def patch(p):
           f'({mend - swreg.MKTAGE_AT} B of MKTAGE\'s {swreg.MKTAGE_END - swreg.MKTAGE_AT}'
           + ('' if ROWS else f'; not shown (A\'), profile {PROFILE0}, ageing NO') + '); h2 cseg_5A6A1 '
           f'obj1+{site["acpp"]:#x}; save item {ITEM}, SAVE_TAIL -> mkt_save_tail' + (' MKT_H4' if TEST else ''))
+    LINKED.clear()
     h3_patch(p, ext, flags, mend)
-    return load_patch(p, ext, flags)
+    LINKED['MKTHOOK'] = (at, swreg.MKTHOOK_END, 0 if TEST else 256)
+    end = load_patch(p, ext, flags)
+    check_layout(LINKED, set(LABELS), not TEST)
+    return end
+
+
+LINKED = {}             # band -> (start, end, floor) as this build linked it (MC 30/11: a release = swreg's exactly)
+TEST_ROOTS = ('mkt_wsnap', 'mkt_wvirt', 'mkt_test_mv', 'mkt_test_rc', 'mkt_sweep_one', 'mkt_tk', 'mkt_dfree')
+
+
+def swreg_layout():
+    """the release layout (P-1, MC 29/11): each band from its swreg start to its swreg end, a 256-B floor below the end"""
+    import swreg
+    return {'MKTHOOK': (swreg.MKTHOOK_AT, swreg.MKTHOOK_END, 256), 'MKTLOAD': (swreg.MKTLOAD_AT, swreg.MKTLOAD_END, 256),
+            'MKTAGE': (swreg.MKTAGE_AT, swreg.MKTAGE_END, 256)}
+
+
+def check_layout(linked, names, release):
+    """MC 30/11: a release build (no MKT_TEST) links the market's three bands exactly as swreg_layout() - no test spill,
+    no band moved, every floor - and none of the test probes (TEST_ROOTS); an MKT_TEST build may spill (TEST_SPILL)"""
+    if not release:
+        return
+    want = swreg_layout()
+    assert linked == want, ('mkthook: a release\'s market layout != swreg', {k: tuple(map(hex, v)) for k, v in linked.items()},
+                            {k: tuple(map(hex, v)) for k, v in want.items()})
+    probes = sorted(set(names) & set(TEST_ROOTS))
+    assert not probes, ('mkthook: test probes linked in a release', probes)
 
 
 H3_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkth3.c')
@@ -364,6 +397,7 @@ def h3_patch(p, ext, flags, at):
                                limit=swreg.MKTAGE_END, text_obj=4, roots=H3_ROOTS + (['mkt_sweep_one'] if TEST else []))
     assert not bss, 'mkth3.c: no .bss'
     assert TEST or 'mkt_sweep_one' not in syms, 'mkth3: the per-club test switch in a release (MKT_TEST only, MC 16/11)'
+    LINKED['MKTAGE'] = (at, swreg.MKTAGE_END, 0 if TEST else 0x100)
     assert end <= swreg.MKTAGE_END - (0 if TEST else 0x100), ('mkth3: under the 256 B floor of MKTAGE_END (MC 15/11)', hex(end))
     LABELS.update(syms)
     p.branch(1, site, 0xE8, *syms['mkt_h3_load'][:2])       # GetTeamPointer's `call cseg_243BD`, then mkt_h3_file
@@ -990,7 +1024,8 @@ WAIT = {'it': ('ATTENDERE: SALVATAGGIO', 'ATTENDERE: CARICAMENTO', 'ATTENDERE: P
 WAIT_W = 304
 LOAD_ROOTS = ['mkt_from_mkt', 'mkt_load_car', 'mkt_restart_in', 'mkt_loaded', 'mkt_restart', 'mkt_load_name',
               'mkt_load_rc', 'mkt_load_fnv', 'mkt_msg', 'mkt_mk', 'mkt_car_hash', 'mkt_car_mem', 'mkt_car_buf',
-              'mkt_load_pre', 'mkt_load_post', 'mkt_wait', 'mkt_wtxt', 'mkt_new_in', 'mkt_new', 'mkt_prevslot']
+              'mkt_load_pre', 'mkt_load_post', 'mkt_wait', 'mkt_wtxt', 'mkt_new_in', 'mkt_new', 'mkt_prevslot',
+              'mkt_season']
 
 
 def load_site(p):
@@ -1069,6 +1104,10 @@ def load_patch(p, ext, flags):
     import xtra
     ext.update(MKT_XTEAM=(1, xtra.LABELS['xteam']))     # (MC 22/11: mkt_loaded drops xtra_wage's cached block)
     import careerworld
+    y0 = p.get(1, careerworld.LABELS['WTAB'] + careerworld.REC * (WORLD - 1) + 42, 1)[0]   # (World 2026-27's first year
+    assert y0 == 126, ('mktload: World 2026-27 first year - 1900 (WTAB +42)', y0)            #  - 1900: mkt_season's base)
+    ext['MKT_SEASONP'] = (2, careerworld.LABELS['sites']['season'])
+    flags = flags + [f'-DMKT_Y0={y0}u']
     ext.update(MKT_NFM2=(2, careerworld.LABELS['nfm2']), MKT_CFMP=(2, careerworld.LABELS['cfmp']))   # (R: mkt_prevslot -
     #                                                                   careerworld w_chg's change list; h3's moves sites find the same)
     import quietend
@@ -1079,6 +1118,7 @@ def load_patch(p, ext, flags):
     assert not bss, 'mktload.c: no .bss'
     assert TEST or not {'mkt_wsnap', 'mkt_test_mv', 'mkt_test_rc'} & set(syms), \
         'mktload: the harness snapshot / forced move in a release (MKT_TEST only, MC 16/11)'
+    LINKED['MKTLOAD'] = (at, swreg.MKTLOAD_END + TEST_SPILL, 0 if TEST else 256)
     assert end + (0 if TEST else 256) <= swreg.MKTLOAD_END + TEST_SPILL, ('mktload: under the 256 B floor of MKTLOAD_END', hex(end))
     fr = LABELS['mkt_from'][:2]
     p.put(*fr, struct.pack('<I', syms['mkt_from_mkt'][1]))     # (season 0's reader: a pointer with its fixup)
@@ -1093,6 +1133,7 @@ def load_patch(p, ext, flags):
     engine.CALL_AT['mkt_loaded'] = syms['mkt_loaded'][:2]
     engine.CALL_AT['mkt_prevslot'] = syms['mkt_prevslot'][:2]
     engine.CALL_AT['mkt_new'] = syms['mkt_new'][:2]          # (engine.after_new; the new career's start lives here)
+    engine.bind(p, 'mkt_season', syms['mkt_season'][:2])    # (engine.after_season: sacups' AS_CB dword, emitted before)
     LABELS.update(syms)
     print(f'exe: CPU market load half (mktload.c): obj4+{at:#x}..{end:#x} ({end - at} B, {swreg.MKTLOAD_END + TEST_SPILL - end} B '
           f'left to MKTLOAD_END {swreg.MKTLOAD_END + TEST_SPILL:#x}); LoadCareerFile call LoadFile obj1+{site:#x}; box "{msg}"')
@@ -1190,6 +1231,8 @@ def check_pages(p):
     import modver
     import swreg
     import obj4check
+    import engine
+    assert not engine.LATE, ('engine: late callback dwords never bound (engine.bind)', engine.LATE)
     if not on() or modver.is_test():
         return
     hi = p.hi.get(4, 0)

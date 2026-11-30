@@ -3672,9 +3672,10 @@ def roomat_poke(s):
     s.log.append(f'ROOMAT numsel {n} ROOMV {cur} -> {cur - (tgt - n) * 684 - dl} (as {tgt} cached, -{dl})')
 
 
-def next_season_save(s, name):
+def next_season_save(s, name, before_save=None):
     """Season-end menu -> CONTINUA CARRIERA -> (messages) -> new season's career menu -> ESCI -> SALVA CARRIERA -> name.
-    Returns the save path or an error string."""
+    Returns the save path or an error string. before_save(s): called on the new season's career menu, before ESCI
+    (4.3: the market's restart checked there - InitializeNewSeason runs at CONTINUA CARRIERA)."""
     for _ in range(8):                                 # sacked: CONTINUA CARRIERA is disabled -> take a job offer
         scr = s.screen()
         i = scr.find('CONTINUA CARRIERA', exact=True)
@@ -3742,6 +3743,8 @@ def next_season_save(s, name):
         press(s, scr, 'CONTINUA') or s.send('fire dump:2')
     else:
         return 'career menu of the new season not reached'
+    if before_save:
+        before_save(s)
     press(s, s.screen(), 'ESCI', wait=3)
     err = menu_check(s, 'season_end')            # the main menu after a career: corrupted buttons? (Davide)
     if err:
@@ -29315,8 +29318,9 @@ def tmdcl_list(s, exe, car):
         out.append((r[0] if r else (e[0], 0xFF, e[2]) if d else e) + (e[0] in t,))
     return got, out
 
-@probe.red_twin(env={'TMDCL_BUILD': probe.rel('REL43tmdT3')}, why="43-tmdchg a3059cb (before (c)): a World 2026-27 .CAR "
-                "from before 4.3 loads with the market off for good (M-c, on 0) - it never starts at the season end",
+@probe.red_twin(env={'TMDCL_BUILD': probe.rel('REL43tmdcN6', 'SWOS')}, why="this tree with -DMKT_RED_NOC,NOSEASON (MKT_RED, "
+                "MC 30/11): a World 2026-27 .CAR from before 4.3 loads with the market off for good (M-c, on 0) - it "
+                "never starts at the season end",
                 expect=r"after the season end: MKT0 on 0")
 @scenario
 def world_tmd_oldcar_se():
@@ -29380,13 +29384,36 @@ def world_tmd_oldcar_se():
             if s.screen().find('CONTINUA CARRIERA', exact=True) is not None:
                 break
             s.send('fire dump:2')
-        path = next_season_save(s, 'BARS2')
+        def at_start(s):                        # (the new season's career menu: InitializeNewSeason ran - the restart)
+            m = st(s)
+            check(m['item'][2] == 1 and m['ctx'], f'the new season\'s menu: MKT0 {m["item"]}, ctx {m["ctx"]:#x} (want on 1)', errs)
+            if m['item'][2] == 1:               # (MC 30/11: one "preparing" line over the whole restart, then the strip back)
+                mkt_wait_check(s, exe, 2, mkthook.WAIT['it'][2], 'oldcar_restart_wait', errs, info)
+            if not tmd_back(s) or tmd_browse(s, CLUB) is None:     # (the new season's career menu, before the save)
+                errs.append(f'{CLUB} not reached after the season end')
+                return
+            rows = tmd_rows(s)
+            s.shot('tmd_oldcar_villarreal')
+            check(GUY not in rows, f'{GUY} back in {CLUB}\'s buy list after the restart (shown twice): {rows}', errs)
+            info.append(f'{CLUB} after the restart: {rows}')
+            tmd_back(s)
+            _, _, _, slots = sq_team(s)          # (the squad screen draws its rows itself - SquadAfterDrawCommon, no
+            ct = s.result.base2 + se_vars()['CT'][1]   # entry texts: careerTeam's names over the squad's slots)
+            names = [s.result.read(ct + 76 + 38 * i + 3, 23).split(b'\0')[0].decode('latin1') for i in slots]
+            n = names.count(GUY)
+            check(n == 1, f"BARI's squad holds {GUY} {n} times: {names}", errs)
+            info.append(f'BARI squad holds {GUY} x{n} ({len(names)} players)')
+            if sq_open(s):
+                s.shot('tmd_oldcar_bari')
+                tmd_back(s)                     # (back on the career menu: next_season_save's ESCI -> SALVA CARRIERA)
+        path = next_season_save(s, 'BARS2', at_start)
         b_ = st(s)
         on = b_['item'][2]
         check(on == 1 and b_['ctx'], f'after the season end: MKT0 on {on}, ctx {b_["ctx"]:#x} (want the market on)', errs)
         mk = path[:-4] + '.MKT' if path.endswith('.CAR') else ''
         check(mk and os.path.exists(mk), f'no NAME.MKT next to the next season\'s save {path}', errs)
         if mk and os.path.exists(mk):
+            sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
             import mkt
             h = mkt.parse(open(mk, 'rb').read())['head']
             check(h['car_fnv'] == mkt.fnv1a(open(path, 'rb').read()), f'the .MKT not paired with {path}', errs)
@@ -29402,20 +29429,12 @@ def world_tmd_oldcar_se():
                   f'next save\'s 0)', errs)
         if 'tk' in b_:
             t = b_['tk']
+            tot = (t[13] - t[11]) & 0xFFFFFFFF
             info.append(f'restart ticks: sm_init + hpid + A3 {(t[12] - t[11]) & 0xFFFFFFFF}, sweeps '
-                        f'{(t[13] - t[12]) & 0xFFFFFFFF}, total {(t[13] - t[11]) & 0xFFFFFFFF}')
-        if not tmd_back(s) or tmd_browse(s, CLUB) is None:
-            errs.append(f'{CLUB} not reached after the season end')
-        else:
-            rows = tmd_rows(s)
-            s.shot('tmd_oldcar_villarreal')
-            check(GUY not in rows, f'{GUY} back in {CLUB}\'s buy list after the restart (shown twice): {rows}', errs)
-            info.append(f'{CLUB} after the restart: {rows}')
-            tmd_back(s)
-            walk(s, 'SQUADRA', 3)
-            n = sum(1 for t in s.screen().texts() if GUY in t)
-            s.shot('tmd_oldcar_bari')
-            check(n == 1, f"BARI's squad lists {GUY} {n} times", errs)
+                        f'{(t[13] - t[12]) & 0xFFFFFFFF}, total {tot}')
+            lim = int(os.environ.get('MKT_RESTART_MAXTK', '273'))  # (MC 30/11: 30 s on ao486 ~ 13400 = 273 ticks at 26800)
+            if os.environ.get('CYCLES') == '26800':     # (the harness default is cycles max: mkt_restart_timing measures)
+                check(t[11] and t[12] and t[13] and tot <= lim, f'restart ticks {tot} (limit {lim} at 26800: 30 s on ao486)', errs)
     return not errs, '; '.join(errs + info)
 
 
@@ -45992,6 +46011,92 @@ def mkt_load_pair():
     return not errs, '; '.join(errs + info)
 
 
+@probe.red_twin(env={'MKT_BUILD': probe.rel('REL43tmdcN6', 'SWOS')}, why="43-tmdc 8a5b76a (before 30/11): mkt_restart had "
+                "no caller in the exe - a refused NAME.MKT left the market off (on 2) for good",
+                expect=r"after the season end: MKT0 on 2")
+@scenario
+def mkt_box_restart():
+    """4.3 the fallback's restart (MC 13/11 S3; wired 30/11: engine.after_season -> mkt_season at sacups' DONE). A new
+    World 2026-27 career (REALISTICO) saved, its .CAR's FNV broken (the pair refused): loaded = the box, the career menu,
+    the market off (rc -23, no block, MKT0.on 2); played to the season end (the chairman never sacks) and saved in the
+    next season: the market on (MKT0.on 1, a block, a NAME.MKT paired with the .CAR, season 2), one "preparing" line
+    over the restart (mkt_wsnap: k 2 the last line drawn, the strip back at the next frame), its ticks (mkt_tk 11..13) in the report. IT only.
+    Red twin: a build with the hook not wired (-DMKT_RED_NOSEASON) - on 2 for good."""
+    x = it_only('mkt_box_restart')
+    if x:
+        return x
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
+    import mkt
+    errs, info = [], []
+    b = mkt_build()
+    files = mkt_files(b)
+    got = mkt_career('mkt_boxr_mk', b, files, 0, None, errs, [])
+    if not got:
+        return False, '; '.join(errs) or 'no career saved'
+    car = got[1]
+    mk = car[:-4] + '.MKT'
+    if not check(os.path.exists(mk), f'no {mk}', errs):
+        return False, '; '.join(errs)
+    nm = os.path.basename(car)[:-4]
+    w = os.path.join(RUNS, 'mkt_box_restart_files')
+    shutil.rmtree(w, ignore_errors=True)
+    os.makedirs(w)
+    pair = {f'{nm}.CAR': mkt_car_edit(car, os.path.join(w, 'FNV.CAR'), pad=0x5A), f'{nm}.MKT': mk}
+    sy = mkt_syms(b)
+
+    def st(s):
+        rd = lambda k, n: s.result.read(s.result.lin(sy[k]), n)
+        o = {'ctx': struct.unpack('<I', rd('mkt_ctx', 4))[0], 'item': struct.unpack('<IBBBB', rd('mkt_item', 8))}
+        if 'mkt_tk' in sy:
+            o['tk'] = struct.unpack('<14I', rd('mkt_tk', 56))
+        return o
+
+    with Session('mkt_box_restart', b, dict(files, **pair), 'dump:3', 3600) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'no first pause ({s.result})'
+        _, box, ld = mkt_load(s, nm, b, False)
+        a = st(s)
+        check(box is not None and ld['menu'] and (ld['rc'], ld['ctx'], ld['on']) == (-23, 0, 2),
+              f'after the load: box {box}, {ld} (want the box, rc -23, off, on 2)', errs)
+        info.append(f'loaded: box, rc {ld["rc"]}, on {ld["on"]}')
+        s.poke(s.result.base2 + nosack_off(os.path.join(b, 'ITALIAN.EXE')), b'\x01\x00')
+        ok, msg = advance(s, season_over, 900)
+        if not check(ok, f'to the season end: {msg}', errs):
+            return False, '; '.join(errs + info)
+        scr = s.screen()
+        if scr.find('FINISCI STAGIONE', exact=True) is not None:
+            press(s, scr, 'FINISCI STAGIONE', wait=3)
+        for _ in range(30):
+            if s.result.outcome != 'dump':
+                return False, f'season end: {s.result}; ' + '; '.join(errs + info)
+            if s.screen().find('CONTINUA CARRIERA', exact=True) is not None:
+                break
+            s.send('fire dump:2')
+        import mkthook
+
+        def at_start(s):                        # (the new season's career menu: InitializeNewSeason ran - the restart)
+            m = st(s)
+            check(m['item'][2] == 1 and m['ctx'], f'the new season\'s menu: MKT0 {m["item"]}, ctx {m["ctx"]:#x} (want on 1)', errs)
+            if m['item'][2] == 1:               # (MC 30/11: one "preparing" line over the whole restart, then the strip back)
+                mkt_wait_check(s, b, 2, mkthook.WAIT['it'][2], 'boxr_restart_wait', errs, info)
+        path = next_season_save(s, 'BOXS2', at_start)
+        b_ = st(s)
+        on = b_['item'][2]
+        check(on == 1 and b_['ctx'], f'after the season end: MKT0 on {on}, ctx {b_["ctx"]:#x} (want the market on)', errs)
+        mk2 = path[:-4] + '.MKT' if path.endswith('.CAR') else ''
+        if check(mk2 and os.path.exists(mk2), f'no NAME.MKT next to the next season\'s save {path}', errs):
+            h = mkt.parse(open(mk2, 'rb').read())['head']
+            check(h['car_fnv'] == mkt.fnv1a(open(path, 'rb').read()) and h['season'] == 2,
+                  f'the .MKT: season {h["season"]} (want 2), paired {h["car_fnv"] == mkt.fnv1a(open(path, "rb").read())}', errs)
+            info.append(f'next season saved: {os.path.basename(path)} + .MKT (season {h["season"]})')
+        if 'tk' in b_:
+            t = b_['tk']
+            tot = (t[13] - t[11]) & 0xFFFFFFFF
+            info.append(f'restart ticks: sm_init + hpid + A3 {(t[12] - t[11]) & 0xFFFFFFFF}, sweeps '
+                        f'{(t[13] - t[12]) & 0xFFFFFFFF}, total {tot} (ao486 30 s ~ 273 at 26800)')
+    return not errs, '; '.join(errs + info)
+
+
 @scenario
 def mkt_oldcar():
     """4.3 old careers (MC 15/11, the ageing row's condition: old careers = NO): a World 2026-27 career (Serie A's first
@@ -47402,6 +47507,212 @@ def mkt_spp_career():
     if got:
         info.append(mkt_check_pair(got[1], 0, errs, 'spp'))
         check(rc.get('mkt_save_rc') == 0 and rc.get('mkt_profile') == 0, f'spp: {rc}', errs)
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+def mkt_restart_timing():
+    """4.3 MC 30/11 condition 4: the market's restart (sm_init + hpid + A3, then the sweeps) timed at CYCLES 26800 on the
+    corpus' World 2026-27 careers without MKT0 (MKTT_CARS, default BARI.CAR (Tally, 44 cached teams) + ENZO.CAR
+    (enzo-20261117, 46: the biggest cache)) on an IT MKT_TEST release-data build (TMDCL_BUILD). Per career: (1) cycles max:
+    loaded (on 2), played to the season end (the chairman never sacks), FINISCI STAGIONE, saved on the season-end menu
+    (SALVA CARRIERA, W84A); (2) CYCLES 26800: W84A loaded, CONTINUA CARRIERA (InitializeNewSeason: the restart) to the
+    new season's menu: on 1, mkt_tk 11..13 -> ticks; limit MKT_RESTART_MAXTK (273 = 30 s on ao486 ~ 13400)."""
+    exe = os.environ.get('TMDCL_BUILD')
+    if not exe or not os.path.exists(os.path.join(exe, 'ITALIAN.syms.json')):
+        return True, 'SKIP: TMDCL_BUILD (an IT MKT_TEST release-data SWOS dir with ITALIAN.syms.json) not set'
+    ur = os.path.join(MAIN, 'internal', 'user-reports')
+    cars = [c for c in os.environ.get('MKTT_CARS', os.path.join(ur, 'tally-bari-20261129', 'BARI.CAR') + ',' +
+                                      os.path.join(ur, 'enzo-20261117', 'ENZO.CAR')).split(',') if c]
+    lim = int(os.environ.get('MKT_RESTART_MAXTK', '273'))
+    sy = mkt_syms(exe)
+    errs, info = [], []
+    rd = lambda s, k, n: s.result.read(s.result.lin(sy[k]), n)
+    on = lambda s: struct.unpack('<IBBBB', rd(s, 'mkt_item', 8))[2]
+    hz = 1193182 / 65536
+    for car in cars:
+        tag = os.path.basename(car)[:-4]
+        if not os.path.exists(car):
+            errs.append(f'{car} missing')
+            continue
+        with Session(f'mktt_{tag}_1', exe, car_pair(tag[:8], car), 'dump:2', 3600) as s:
+            s.wait()
+            s.send(LOAD1 + ' dump:3')
+            if not tmd_back(s):
+                errs.append(f'{tag}: no career menu after the load')
+                continue
+            if not check(on(s) == 2, f'{tag}: loaded with MKT0 on {on(s)} (want 2)', errs):
+                continue
+            s.poke(s.result.base2 + nosack_off(os.path.join(exe, 'ITALIAN.EXE')), b'\x01\x00')
+            ok, msg = advance(s, season_over, 900)
+            if not check(ok, f'{tag}: to the season end: {msg}', errs):
+                continue
+            press(s, s.screen(), 'FINISCI STAGIONE', wait=3)
+            for _ in range(30):
+                if s.result.outcome != 'dump' or s.screen().find('CONTINUA CARRIERA', exact=True) is not None:
+                    break
+                s.send('fire dump:2')
+            if press(s, s.screen(), 'SALVA CARRIERA') is None:
+                errs.append(f'{tag}: no SALVA CARRIERA on the season-end menu ({s.screen().texts()[:8]})')
+                continue
+            s.send(name_entry('W84A') + ' dump:3')
+            w84 = os.path.join(s.run, 'SWOS', 'W84A.CAR')
+            if not check(os.path.exists(w84), f'{tag}: W84A.CAR not written on the season-end menu', errs):
+                continue
+        old = os.environ.get('CYCLES')
+        os.environ['CYCLES'] = MKT_CYCLES
+        try:
+            with Session(f'mktt_{tag}_2', exe, {'W84A.CAR': w84}, 'dump:2', 3600) as s:
+                s.wait()
+                s.send(LOAD1 + ' dump:3')
+                for _ in range(10):             # (the season-end menu back, or a CONTINUA first)
+                    if s.screen().find('CONTINUA CARRIERA', exact=True) is not None:
+                        break
+                    press(s, s.screen(), 'CONTINUA') or s.send('fire dump:2')
+                if not check(s.screen().find('CONTINUA CARRIERA', exact=True) is not None and on(s) == 2,
+                             f'{tag}: W84A loaded: no season-end menu / MKT0 on {on(s)} ({s.screen().texts()[:8]})', errs):
+                    continue
+                press(s, s.screen(), 'CONTINUA CARRIERA', wait=3)
+                for _ in range(20):
+                    if s.result.outcome != 'dump' or {'TRASFERIMENTI', 'VISUALIZZA MONDO'} & set(s.screen().texts()):
+                        break
+                    press(s, s.screen(), 'CONTINUA') or s.send('fire dump:2')
+                t = struct.unpack('<14I', rd(s, 'mkt_tk', 56))
+                tot = (t[13] - t[11]) & 0xFFFFFFFF
+                a3 = struct.unpack('<4H', rd(s, 'mkt_a3_log', 8)) if 'mkt_a3_log' in sy else None
+                check(on(s) == 1 and t[11] and t[13] and tot <= lim,
+                      f'{tag}: restart at 26800: on {on(s)}, ticks {tot} ({tot / hz:.1f} s; limit {lim})', errs)
+                info.append(f'{tag}: restart at 26800 = sm_init + hpid + A3 {(t[12] - t[11]) & 0xFFFFFFFF} + sweeps '
+                            f'{(t[13] - t[12]) & 0xFFFFFFFF} = {tot} ticks ({tot / hz:.1f} s, ao486 ~{2 * tot / hz:.0f} s), '
+                            f'A3 {a3}')
+        finally:
+            if old is None:
+                os.environ.pop('CYCLES', None)
+            else:
+                os.environ['CYCLES'] = old
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+def mkt_spp_season_end():
+    """4.3 MC 30/11 (the restart hook's gate): ONE season end under SWOS++ 1.9.2.2. SPPSE_BUILD = an English MKT_TEST
+    release-data dir (ITALIAN.EXE = the English MKT_TEST exe, its ITALIAN.syms.json; SWOSTEST_UI=en). (1) plain exe: the
+    player's 4.2 save (SPPSE_CAR, default BARI.CAR: no MKT0) loaded - the market waiting ((c): on 2) -, played to the
+    season's last match (the chairman never sacks), saved as W84A (MKT0 on 2 in it). (2) SWOS++ installed on a copy:
+    W84A loaded by spp_load_car (on 2, no block), FINISH SEASON and the season-end screens (spp_fire_held) to CONTINUE
+    CAREER: no trap, the market restarted there (engine.after_season at sacups' DONE under SWOS++: MKT0 on 1, a
+    block, the restart's "preparing" line the last one drawn and the strip back), its ticks in the report."""
+    if UI != 'en':
+        return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+    b = os.environ.get('SPPSE_BUILD')
+    if not b or not os.path.exists(os.path.join(b, 'ITALIAN.syms.json')):
+        return True, 'SKIP: SPPSE_BUILD not set (an English MKT_TEST release-data dir with ITALIAN.syms.json)'
+    car = os.environ.get('SPPSE_CAR') or os.path.join(MAIN, 'internal', 'user-reports', 'tally-bari-20261129', 'BARI.CAR')
+    if not os.path.exists(car):
+        return True, f'SKIP: {car} missing'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import swospp
+    sy = mkt_syms(b)
+    errs, info = [], []
+
+    def st(s):
+        rd = lambda k, n: s.result.read(s.result.lin(sy[k]), n)
+        o = {'ctx': struct.unpack('<I', rd('mkt_ctx', 4))[0], 'item': struct.unpack('<IBBBB', rd('mkt_item', 8))}
+        if 'mkt_tk' in sy:
+            o['tk'] = struct.unpack('<14I', rd('mkt_tk', 56))
+        return o
+
+    with Session('mkt_sppse_1', b, car_pair('BARI', car), 'dump:2', 3600) as s:      # (1) plain exe
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        if not tmd_back(s):
+            return False, f'{os.path.basename(car)}: no career menu after the load {s.screen().texts()[:8]}'
+        a = st(s)
+        check(a['item'][2] == 2 and not a['ctx'], f'plain load: MKT0 {a["item"]}, ctx {a["ctx"]:#x} (want (c): on 2)', errs)
+        s.poke(s.result.base2 + nosack_off(os.path.join(b, 'ITALIAN.EXE')), b'\x01\x00')
+        ok, msg = advance(s, season_over, 900)
+        if not check(ok, f'to the season end: {msg}', errs):
+            return False, '; '.join(errs + info)
+        if not practice_car_save(s, 'W84A', errs):
+            return False, '; '.join(errs + info)
+        w84 = os.path.join(s.run, 'SWOS', 'W84A.CAR')
+        it = mkt_item_of(w84)
+        check(it is not None and it[2] == 2, f'W84A.CAR: MKT0 {it} (want on 2)', errs)
+        info.append(f'(1) {os.path.basename(car)} to its last match, saved W84A (MKT0 on {it and it[2]})')
+    pp = os.path.join(MAIN, 'internal', 'swospp-test')
+    out = xdir('mkt_sppse')
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.copytree(b, out)
+    swospp.install(os.path.join(b, 'ITALIAN.EXE'), os.path.join(out, 'ITALIAN.EXE'))
+    global HOLD, SPP_STEP
+    keep = (HOLD, SPP_STEP, os.environ.get('SWOSTEST_SPP_NOLATCH'))
+    os.environ['SWOSTEST_SPP_NOLATCH'] = '1'
+    HOLD, SPP_STEP = SPP_HOLD, True
+    try:
+        with Session('mkt_sppse_2', out, {'W84A.CAR': w84, 'LOADER.BIN': os.path.join(pp, 'loader.bin'),
+                                         'SWOSPP.BIN': os.path.join(pp, 'swospp.bin')}, 'dump:4', 3600, timer=True) as s:
+            s.wait()
+            why = spp_load_car(s, out)
+            if why:
+                return False, '; '.join(errs + info + [f'(2) {why}'])
+            for _ in range(10):                 # (the first fire after a load is ignored: CONTINUA / fire to the menu)
+                if s.screen().find('FINISCI STAGIONE', exact=True) is not None:
+                    break
+                spp_fire_held(s, 'CONTINUA', 3, lambda q: q.screen().find('FINISCI STAGIONE', exact=True) is not None) \
+                    if s.screen().find('CONTINUA', exact=True) is not None else s.send('dump:1')
+            a = st(s)
+            check(a['item'][2] == 2 and not a['ctx'], f'(2) SWOS++ load: MKT0 {a["item"]}, ctx {a["ctx"]:#x} (want on 2)', errs)
+            if not check(s.screen().find('FINISCI STAGIONE', exact=True) is not None,
+                         f'(2) no FINISH SEASON under SWOS++ ({s.screen().texts()[:8]})', errs):
+                return False, '; '.join(errs + info)
+            spp_fire_held(s, 'FINISCI STAGIONE', 3, lambda q: q.screen().find('FINISCI STAGIONE', exact=True) is None)
+            for _ in range(30):
+                if s.result.outcome != 'dump':
+                    return False, f'(2) season end under SWOS++: {s.result}; ' + '; '.join(errs + info)
+                sc = s.screen()
+                if sc.find('CONTINUA CARRIERA', exact=True) is not None:
+                    break
+                tgt = next((t for t in ('CONTINUA', 'ESCI') if sc.find(t, exact=True) is not None), None)
+                if tgt:
+                    spp_fire_held(s, tgt, 3, lambda q, t0=tuple(sc.texts()): tuple(q.screen().texts()) != t0)
+                else:
+                    s.send('fire dump:2')
+            s.shot('sppse_season_end')
+            if not check(s.screen().find('CONTINUA CARRIERA', exact=True) is not None,
+                         f'(2) the season-end menu not reached under SWOS++ ({s.screen().texts()[:8]})', errs):
+                return False, '; '.join(errs + info)
+            menu = lambda q: bool({'TRASFERIMENTI', 'VISUALIZZA MONDO', 'PROSS. PARTITA'} & set(q.screen().texts()))
+            spp_fire_held(s, 'CONTINUA CARRIERA', 3, lambda q: q.screen().find('CONTINUA CARRIERA', exact=True) is None)
+            for _ in range(20):                 # (InitializeNewSeason ran: the chairman's note, messages -> the career menu)
+                if s.result.outcome != 'dump':
+                    return False, f'(2) new season under SWOS++: {s.result}; ' + '; '.join(errs + info)
+                if menu(s):
+                    break
+                sc = s.screen()
+                tgt = next((t for t in ('CONTINUA', 'ESCI') if sc.find(t, exact=True) is not None), None)
+                if tgt:
+                    spp_fire_held(s, tgt, 3, lambda q, t0=tuple(sc.texts()): tuple(q.screen().texts()) != t0)
+                else:
+                    s.send('fire dump:2')
+            b_ = st(s)
+            s.shot('sppse_new_season')
+            check(menu(s), f'(2) the new season\'s career menu not reached under SWOS++ ({s.screen().texts()[:8]})', errs)
+            check(b_['item'][2] == 1 and b_['ctx'], f'(2) after the season end under SWOS++: MKT0 on {b_["item"][2]}, '
+                  f'ctx {b_["ctx"]:#x} (want the market restarted)', errs)
+            if b_['item'][2] == 1:              # (one "preparing" line over the restart, then the strip back)
+                import mkthook
+                mkt_wait_check(s, b, 2, mkthook.WAIT['en'][2], 'sppse_restart_wait', errs, info)
+            line = f'(2) SWOS++: W84A loaded (on 2), FINISH SEASON -> CONTINUE CAREER -> the new season, MKT0 on {b_["item"][2]}'
+            if 'tk' in b_:
+                t = b_['tk']
+                line += f', restart ticks {(t[13] - t[11]) & 0xFFFFFFFF}'
+            info.append(line)
+    finally:
+        HOLD, SPP_STEP = keep[0], keep[1]
+        if keep[2] is None:
+            os.environ.pop('SWOSTEST_SPP_NOLATCH', None)
+        else:
+            os.environ['SWOSTEST_SPP_NOLATCH'] = keep[2]
     return not errs, '; '.join(errs + info)
 
 

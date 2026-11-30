@@ -147,6 +147,7 @@ MKT_SWEEP_EXT = {'MKT_SELP': 0xF900, 'MKT_NSEL': 0xF904, 'MKT_CURN': 0xF906, 'MK
                  'MKT_SLX': 0xF4EA, 'MKT_PLY': 0xF4EC, 'MKT_SLY': 0xF4EE, 'MKT_GMW': 0xF4F0, 'MKT_D2': 0xF3C8,
                  'MKT_ACPPB_PREV': 0x13000, 'MKT_ACPPS_PREV': 0x13000, 'MKT_PL_BODY': 0x13200,
                  'MKT_SL_BODY': 0x13240, 'MKT_CFMP': 0x14000,
+                 'MKT_SEASONP': 0x16000,      # (seasonPlaying: mkt_season, engine.after_season, 30/11)
                  # (4.3 player windows: the career calendar + its current entry, clubMessagesTable, cseg_5B3B5)
                  'MKT_CAL': 0x14800, 'MKT_CALCUR': 0xF4F2, 'MKT_CLUBMSG': 0x14C00, 'MKT_OFFP_PREV': 0x13280,
                  'MKT_BUYRET': 0x132C0, 'MKT_TTN': 0xF4F6,

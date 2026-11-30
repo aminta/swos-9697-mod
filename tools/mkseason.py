@@ -1243,6 +1243,7 @@ class Pack:
         - nothing else of the record. xi = 11 names (';'), or 'apps' (players.csv apps: the keeper + the 10 outfield players
         with most league appearances, of the 16 the game holds), or 'order' (the same over players.csv's order, when the
         pack's source lists the players by appearances: DDR 1988-89, weltfussball 'Einsaetze'). ONE dated source per row; a club with no row keeps today's tactic + lineup (listed)."""
+        self.hist_xi = []               # (MC 30/11) the sourced real XIs this build wrote: hist_xi() -> histxi.tsv -> lineupcheck
         f_ = os.path.join(self.path, 'tactics.csv')
         if not os.path.exists(f_):
             return
@@ -1252,7 +1253,7 @@ class Pack:
             _need(row['club'] in self.clubs and row['club'] not in rows, f'{w}: unknown or duplicate club')
             _need((row.get('source') or '').strip() and re.search(r'\b1[89]\d\d\b', row['source']), f'{w}: a dated source')
             rows[row['club']] = row
-        kept, done, covered, uncovered, swaps = [], [], [], [], []
+        kept, done, covered, uncovered, swaps, best = [], [], [], [], [], []
         for key in self.clubs:
             if key not in rows:
                 kept.append(key)
@@ -1298,15 +1299,22 @@ class Pack:
                     uncovered.append(f'{key} {miss}')
                 swaps.extend(f'{key}: {x}' for x in self._hist_rebalance(r, key, list(r[60:71]), idx, pos, names))
                 r[60:76] = bytes(auto_lineup(pos, r[24], pool=idx))
+                self.hist_xi.append(dict(file=f, club=bytes(r[5:22]).split(b'\0')[0].decode('latin1'), source=row['source'].strip(),
+                                         xi=';'.join(names[j] for j in idx), kind=(row.get('xi') or '').strip()
+                                         if (row.get('xi') or '').strip() in ('apps', 'order') else 'names'))
             else:
-                r[60:76] = bytes(auto_lineup(pos, r[24], pool=list(r[60:71])))   # (the same XI on the new tactic's slots)
+                # (MC 30/11: a formation with no sourced XI is not a real XI: the squad's best line-up for that tactic,
+                #  as every generated record - lineupcheck checks it against all 16; was: today's XI on the new slots)
+                r[60:76] = bytes(auto_lineup(pos, r[24]))
+                best.append(key)
             b[at:at + TEAM_SIZE] = r
             out[f] = bytes(b)
             done.append(f"{key} {TACTICS[r[24]] if r[24] < len(TACTICS) else r[24]}")
         self.log(f"historic tactics (tactics.csv): {len(done)} clubs ({', '.join(done)}); today's tactic kept, no source: "
                  f"{', '.join(kept) or 'none'}; role cover fired (apps / order XI): {', '.join(covered) or 'none'}; "
                  f"explicit XI not covering its tactic's roles: {', '.join(uncovered) or 'none'}; rebalanced: "
-                 f"{len([x for x in swaps if '<->' in x])} skill swaps ({'; '.join(swaps) or 'none'})")
+                 f"{len([x for x in swaps if '<->' in x])} skill swaps ({'; '.join(swaps) or 'none'}); formation only, no sourced XI "
+                 f"(the squad's best line-up for it): {', '.join(best) or 'none'}")
         self.hist_log = dict(covered=covered, uncovered=uncovered, swaps=swaps)
 
     @staticmethod
@@ -1843,6 +1851,26 @@ def team_files():
         if pk.world is None or ns_stem(pk.world) == 'team':
             out.update(pk.team_files())
     return out
+
+
+def hist_xi():
+    """(MC 30/11, 4.3 rc gate) the sourced real XIs the historic packs' tactics.csv put into the team files this build
+    writes (Pack._hist_tactics): [{file, club, source, xi, kind}], file = 'TEAM.nnn'. patch.write_new_teams writes them
+    to <release>/histxi.tsv (next to build.log, never in DATA); lineupcheck reads that list like clubs.csv lineup_src
+    'real': those records are checked for their structure (the XI = these 11 names, one keeper in slot 1, a game tactic)."""
+    out = []
+    for pk in packs():
+        if pk.world is not None and ns_stem(pk.world) != 'team':
+            continue
+        if not hasattr(pk, 'hist_xi'):
+            pk.team_files()
+        for x in pk.hist_xi:
+            out.append(dict(x, file=x['file'] if isinstance(x['file'], str) else 'TEAM.%03d' % x['file']))
+    return out
+
+
+HISTXI_TSV = 'histxi.tsv'
+HISTXI_COLS = ('file', 'club', 'kind', 'xi', 'source')
 
 
 def xtra_files():

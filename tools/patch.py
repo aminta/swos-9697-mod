@@ -1553,6 +1553,11 @@ def write_new_teams(src_dir, dst_dir):
     k = fix9697.apply(dst_dir)                        # row with its second source; after every team file is written;
     if k[0] or k[1]:                                  # required = the rows of the 1996-97 files this DATA holds)
         print(f'1996-97 player fixes: {k[0]} rows required, {k[1]} applied, {k[2]} of files this build does not write / a pack wrote')
+    hx = mkseason.hist_xi()                           # (MC 30/11) the historic packs' sourced real XIs -> <release>/histxi.tsv
+    with open(os.path.join(dst_dir, os.pardir, os.pardir, mkseason.HISTXI_TSV), 'w', encoding='latin-1') as fo:
+        fo.write('\t'.join(mkseason.HISTXI_COLS) + '\n')   # (next to build.log, never in DATA: lineupcheck reads it)
+        fo.writelines('\t'.join(x[c] for c in mkseason.HISTXI_COLS) + '\n' for x in hx)
+    print(f'historic real XIs (histxi.tsv): {len(hx)}')
     for w in mkseason.worlds():                       # 4.0.6: today's national team names (SERBIA ...): copies of
         for n, data in mkseason.nat_today_files(w, dst_dir).items():   # the build's final TEAM.08x, last
             name = '%s.%03d' % (mkseason.ns_stem(w).upper(), n)

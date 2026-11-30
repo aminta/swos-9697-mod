@@ -29640,11 +29640,34 @@ def lineup_roles():
         return True, 'SKIP: no release dir (FOREIGNBUY_BUILD / SWOSTEST_BUILD with DATA\\POOL05.DAT)'
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import lineupcheck
-    lines, tot, errs = lineupcheck.check_dir(os.path.join(exe, 'DATA'), os.path.join(ROOT, 'orig', 'DATA'))
-    msg = f'{tot[0]} records: original {tot[1]}, exact {tot[2]}, best-possible {tot[3]}'
+    import glob as _g
+    dd = os.path.join(exe, 'DATA')
+    hist = lineupcheck.hist_lineups(dd)
+    if hist is None and _g.glob(os.path.join(ROOT, 'packs', '*', 'tactics.csv')):
+        return False, (f'no {os.path.normpath(os.path.join(dd, os.pardir, os.pardir, "histxi.tsv"))}: this tree has historic '
+                       'tactics.csv but the release was built without their sourced-XI list (MC 30/11): rebuild it')
+    lines, tot, errs = lineupcheck.check_dir(dd, os.path.join(ROOT, 'orig', 'DATA'), hist=hist or {})
+    msg = f'{tot[0]} records: original {tot[1]}, exact {tot[2]}, best-possible {tot[3]}; {lines[0]}'
     if tot[0] < 3000:
         return False, f'only {tot[0]} records read in {exe}/DATA: ' + msg
-    return (not errs), msg + ('' if not errs else '; ' + ' | '.join(errs)[:600])
+    if hist:                                   # red twin (MC 30/11): a listed XI dropped from histxi.tsv must FAIL
+        drop = None
+        for f_, cl in sorted(hist.items()):
+            for c in sorted(cl):
+                h2 = {k: dict(v) for k, v in hist.items()}
+                del h2[f_][c]
+                b_ = open(os.path.join(dd, f_), 'rb').read()
+                o_ = os.path.join(ROOT, 'orig', 'DATA', f_)
+                w2 = lineupcheck.check_file(b_, open(o_, 'rb').read() if os.path.exists(o_) else None, (), set(), h2[f_])[4]
+                if any(x[1] == c for x in w2):
+                    drop = f'{f_} {c}'
+                    break
+            if drop:
+                break
+        if not drop:
+            return False, msg + '; red twin: no listed historic XI FAILs when dropped from histxi.tsv'
+        msg += f'; red twin: {drop} dropped from histxi.tsv FAILs'
+    return (not errs), msg + ('' if not errs else '; ' + ' | '.join(errs)[:900])
 
 
 def market_buy(s, mode, market, errs, info):

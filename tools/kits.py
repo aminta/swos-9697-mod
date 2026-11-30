@@ -12,7 +12,7 @@ converted). The mod:
   shorts / socks) 0.4 % of matches, 0.7 % with the yellow referee. Tighter rules left far more keepers in the old
   look: the teams' shorts too 22 % / 6 PREF colours only 7-13 % / the keepers by the clash table instead of equal
   colours 4-9 %. A hand-set keeper kit (SELECT KITS: this match / always, KEEPKIT.DAT) wins unless it
-  clashes with the other team, the referee or the other keeper; then that match takes the automatic colour (Davide:
+  clashes with the other team or the other keeper (4.3, Davide / Foster: the referee's colour does not count); then that match takes the automatic colour (Davide:
   "passa al colore automatico") and the hand-set kit stays stored.
 - R1. The referee's shirt is yellow (entry 15) when the match is World 2026-27's (the engine's swe_match_w27: a
   career's world byte, a friendly / DIY's contest, else the namespace in the tables), unless either team wears a
@@ -78,13 +78,13 @@ def clash(t, a, b):
 
 def shirt_ok(s, teams, ref, other):
     """teams = (shirt, stripes, ...) entries; other = the other keeper's shirt (0 = none yet)"""
-    return not any(clash(EB, s, t[0]) or clash(EB, s, t[1]) for t in teams) and not clash(EB, s, ref) and s != other
+    return not any(clash(EB, s, t[0]) or clash(EB, s, t[1]) for t in teams) and not (ref is not None and clash(EB, s, ref)) and s != other
 
 
 def keeper(own, oth, ref, other=0, hand=None):
     """(shirt, shorts, socks) entries; own / oth = (shirt, stripes, shorts, socks) of the keeper's team / the other
     team; other = the other keeper's shirt (0 = not chosen yet); hand = a hand-set (shirt, shorts, socks) or None"""
-    if hand and shirt_ok(hand[0], (oth,), ref, other):
+    if hand and shirt_ok(hand[0], (oth,), None, other):     # 4.3: the referee's colour does not reject a hand-set kit
         return tuple(hand)
     for s in PREF:
         if shirt_ok(s, (own, oth), ref, other):
@@ -296,13 +296,13 @@ kk_fill:                                ; a career's new match: the club's keepe
     call kk_mine
     test edi, edi
     jz .x
-    mov eax, [edi + 20]
-    shr eax, 8
-    mov [ebp + 18], ax
-    shr eax, 16
-    mov [ebp + 20], al
+    lea esi, [edi + 21]                 ; (the record's kit 21..23 -> the slot's 18..20: esi / edi free after kk_mine)
+    lea edi, [ebp + 18]
+    movsw
+    movsb
     mov byte [ebp + 21], 1
-.x: ret
+    mov byte [KM_ALWAYS], 1             ; 4.3 (Francesco 29/11, MC GO): a stored kit opens SELECT KITS on SEMPRE, not
+.x: ret                                 ; SOLO PARTITA (an edit there kept one match only: 'lui cambia l'impostazione')
 
 kk_human:                               ; esi -> TeamGame: CF = 1 = NOT the career club's side. 4.3 (MC / Davide 23/11, backlog-43), v2 (MEASURED 23/11: at the
     cmp word [GAMETYPE], 4              ; ChainFont call the two TeamGeneralInfo are still EMPTY - game pointer 0, playerNumber 0 - but the TeamGames and their
@@ -319,7 +319,8 @@ kk_human:                               ; esi -> TeamGame: CF = 1 = NOT the care
     jz .ok
     lea esi, [ebx + 16h]
     lea edi, [ebp + 16h]
-    mov ecx, 17
+    push 17                             ; (3 B: page 17's floor)
+    pop ecx
     repe cmpsb
     jne .ok
     mov esi, ebx
@@ -529,9 +530,11 @@ kt_chain:                               ; ConvertColorsAndTextSprites' `call Cha
 kt_pick:                                ; esi / edi -> own / other TeamGame, cl = the other keeper's shirt (0 = none),
     cmp byte [ebx + 3], 0               ; ebx -> a hand-set kit (shirt, shorts, socks, on), ebp -> the kit out
     je .auto
-    mov al, [ebx]                       ; hand-set: kept unless it clashes with the other team / referee / keeper
-    call kt_okx
+    mov al, [ebx]                       ; hand-set: kept unless it clashes with the other team or is the other keeper's
+    call kt_okt                         ; (4.3, Davide's option B / Foster: NOT the referee's colour)
     jc .auto
+    cmp al, cl
+    je .auto
     mov ax, [ebx]
     mov [ebp], ax
     mov al, [ebx + 2]
@@ -575,11 +578,10 @@ kt_okx:                                 ; al = a shirt: CF = 1 if it clashes wit
     mov dl, [KT_REF]
     call kt_cl
     jc .r
-    cmp al, cl
-    jne .ok
+    cmp al, cl                          ; (CF = 1 if equal: clc leaves ZF, one shared ret)
+    clc
+    jne .r
     stc
-    ret
-.ok: clc
 .r: ret
 
 kt_okt:                                 ; al vs the shirt / stripes of the TeamGame at edi

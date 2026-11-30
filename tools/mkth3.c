@@ -27,7 +27,7 @@ static uint32_t mkt_loc_take(uint32_t *loc, uint32_t n)   /* n locs as read from
     return m;
 }
 
-static int mkt_head(MktCtx *x, MktCut *c, uint32_t nc)  /* SMW5's [0, pre) again: the cuts, its FNV as at the start */
+int mkt_head(MktCtx *x, MktCut *c, uint32_t nc)  /* SMW5's [0, pre) again: the cuts, its FNV as at the start (A3 too) */
 {
     uint32_t f;
     return mkt_pass("DATA\\SMW5.DAT", x->win, c, nc, MKT_SMW5_HEADER, x->pre, &f) >= (int32_t)x->pre
@@ -167,7 +167,7 @@ static void mkt_age_stamp(const MktCtx *x, uint8_t *r, uint32_t c, uint32_t j); 
 #define MKT_HXOFF(x, pid)   (*mkt_pfl(x, pid) &= (uint8_t)~MKT_F_HX)
 #endif
 
-__attribute__((noinline)) static int mkt_same(const uint8_t *p, const uint8_t *q)   /* two records' identity: nationality +0, name +3..+24 */
+__attribute__((noinline)) int mkt_same(const uint8_t *p, const uint8_t *q)   /* two records' identity: nationality +0, name +3..+24 */
 {
     uint32_t k;
     if (p[0] != q[0])
@@ -177,7 +177,7 @@ __attribute__((noinline)) static int mkt_same(const uint8_t *p, const uint8_t *q
     return k == 25 || p[k] == q[k];
 }
 
-static int mkt_hmatch(const uint8_t *ct, uint32_t release)
+__attribute__((noinline)) int mkt_hmatch(const uint8_t *ct, uint32_t release)
 {
     MktCtx *x = mkt_ctx;
     uint32_t *pid, n, s, j, k, where, got, used = 0, m = 0;
@@ -218,7 +218,7 @@ static int mkt_hmatch(const uint8_t *ct, uint32_t release)
                 else
                     x->hsell++, MKT_HXOFF(x, pid[j]);
             }
-    x->hmatch += release ? m : 0;
+    x->hmatch += release ? m : 0;     /* (+ the fallback's restart, mktload.c: Q-1's SM_FA) */
     for (z = (uint8_t *)pid, k = 0; k < (4u + MKT_PL) * SM_SQUAD_CAP; k++)
         z[k] = 0;
     return r < 0 ? r : (int)m;
@@ -911,7 +911,18 @@ int mkt_job_end(const uint8_t *ct)
         for (s = 16; x->w.human && s < SM_MKT_HPID; s++)
             if (x->h.hpid[s] != SM_PID_NONE)
                 *mkt_pfl(x, x->h.hpid[s]) |= MKT_F_HX;
-        if ((r = mkt_h3_sweep(0)) >= 0)
+        MKT_TICK(8);
+        r = mkt_h3_sweep(0);
+        MKT_TICK(9);
+#ifndef MKT_RED_JOBW1                   /* (red twin: the job end without the W1 rewrite, MC 29/11 J1) */
+        if (r >= 0) {                   /* (J1: the old club's W1 copies from SmWorld, a one-club sweep - mkt_job_team = */
+            x->only = mkt_job_team + 1; /*  the career club's word at the begin, now a CPU club with the squad the */
+            r = mkt_h3_sweep_w1(0);     /*  human left; the new club is the human's: skipped) */
+            x->only = 0;
+        }
+#endif
+        MKT_TICK(10);
+        if (r >= 0)
             mkt_item.dirty = 0;
     }
     mkt_job = mkt_job_team = 0;
@@ -1298,7 +1309,8 @@ int mkt_buy_end(const uint8_t *sr)
    records, generated ones by their NAMES.W5 candidates; exactly one match, else SM_PID_NONE: nothing noted gone,
    hgmiss - never a guess, CONVENTIONS 14a). mkt_sale (the SALE site, after the copy) notes him gone; its self-check:
    the recorded record now shows our player, in that one slot of its team record (else hgslot). */
-static uint32_t mkt_cache(uint8_t **r);
+
+static uint32_t mkt_cache(uint8_t **r, uint32_t w1);
 
 #ifdef MKT_RED_PICK                    /* (8b03902's mkt_gone: the overwritten player guessed after the copy) */
 static int mkt_gone(MktCtx *x, uint32_t c, uint32_t word, const uint8_t *our, uint32_t *out)
@@ -1310,7 +1322,7 @@ static int mkt_gone(MktCtx *x, uint32_t c, uint32_t word, const uint8_t *our, ui
     *out = SM_PID_NONE;
     if (!pid)
         return MKT_E_ROOM;
-    for (n = mkt_cache(rl), k = 0; k < n && !t; k++)
+    for (n = mkt_cache(rl, 1), k = 0; k < n && !t; k++)
         if ((rl[k][0] | (uint32_t)rl[k][1] << 8) == (word & 0xFFFF)) {
             for (s = m = 0; s < 16; s++)
                 if (rl[k][76 + MKT_PL * s + 3] && mkt_same(rl[k] + 76 + MKT_PL * s, our))
@@ -1533,8 +1545,15 @@ int mkt_h3_sweep(uint32_t fresh)
     return mkt_sweep(mkt_sw_rec, mkt_sw_n, mkt_sw_ct, fresh);
 }
 
-__attribute__((unused)) static uint32_t mkt_cache(uint8_t **r)  /* (the sweep's records: the host tests' cache) */
+int mkt_h3_sweep_w1(uint32_t fresh)
 {
+    (void)fresh;
+    return 0;
+}
+
+__attribute__((unused)) static uint32_t mkt_cache(uint8_t **r, uint32_t w1)  /* (the sweep's records: the host tests' cache) */
+{
+    (void)w1;
     uint32_t k;
     for (k = 0; k < mkt_sw_n && k < MKT_SW_MAX; k++)
         r[k] = mkt_sw_rec[k];
@@ -1596,24 +1615,52 @@ extern volatile uint16_t MKT_NSEL;      /* (g_numSelectedTeams) */
 extern volatile uint16_t MKT_CURN;      /* (currentTeamNumber) */
 extern uint8_t MKT_CURT[];              /* (currentTeam, a 684-B copy) */
 extern uint8_t MKT_CT[];
+extern uint8_t MKT_WTMD[];              /* (A2: careerworld's W1 records, 684 B each - GetTeamPointer finds the cup clubs */
+extern volatile uint16_t MKT_CFB;       /*  there before any file; careerFileBuffer's word = how many, <= MKT_W1_MAX) */
 
-static uint32_t mkt_cache(uint8_t **r)  /* (the sweep's records: careerworld's cache + currentTeam) */
+static uint32_t mkt_w1(uint8_t **r, uint32_t n)    /* (A2, the Gueye fix 29/11: the W1 records after r[0..n)) */
+{
+    uint32_t k, m = MKT_CFB;
+    if (m > MKT_W1_MAX)
+        m = MKT_W1_MAX;
+    for (k = 0; k < m && n < MKT_SW_MAX; k++)
+        r[n++] = MKT_WTMD + MKT_TEAM * k;
+    return n;
+}
+
+/* (the sweep's records: careerworld's cache + currentTeam, + the W1 records when w1 - MC 29/11 J1: fresh sweeps, the
+   x->only hooks) */
+static uint32_t mkt_cache(uint8_t **r, uint32_t w1)
 {
     uint32_t n = MKT_NSEL, k;
-    if (n > MKT_SW_MAX - 1)
-        n = MKT_SW_MAX - 1;
+    if (n > MKT_SW_MAX - 1 - MKT_W1_MAX)
+        n = MKT_SW_MAX - 1 - MKT_W1_MAX;
     for (k = 0; k < n; k++)
         r[k] = MKT_SELP + MKT_TEAM * k;
     if (MKT_CURN != 0xFFFFu)
         r[n++] = MKT_CURT;
-    return n;
+    return w1 ? mkt_w1(r, n) : n;
 }
 
+/* (MC 29/11 J1: the W1 records only in a fresh sweep - the new career - and a one-club x->only sweep; a full non-fresh
+   sweep over up to 128 W1 records cost ~2.3 ticks each at CYCLES 26800 - +250 at a job change / dirty load) */
 int mkt_h3_sweep(uint32_t fresh)
 {
     uint8_t *r[MKT_SW_MAX];
-    return mkt_sweep(r, mkt_cache(r), MKT_CT, fresh);
+    return mkt_sweep(r, mkt_cache(r, fresh || (mkt_ctx && mkt_ctx->only)), MKT_CT, fresh);
 }
+
+/* (the W1 records alone. fresh 1 - every load, after w_load_tail rebuilt them from their team files + w_chg: SmWorld's
+   squads onto them, MC 29/11 P1: the records are the shipped ones, an identity club skipped with no file read, slot
+   roles from the record; measured +6 ticks per load, the non-fresh path +250. fresh 0 - the restart of a waiting market
+   (on 2, a low-memory career): the records hold the game's own edits of the waiting seasons, which an identity skip
+   would keep - all rewritten, as the cache's sweep there) */
+int mkt_h3_sweep_w1(uint32_t fresh)
+{
+    uint8_t *r[MKT_W1_MAX];
+    return mkt_sweep(r, mkt_w1(r, 0), MKT_CT, fresh);
+}
+
 
 /* the job change's two sites (MC 16/11 Q4): cseg_942F2's `call cseg_5A6A1` (xleft's xl_job before us: MKT_JOB_PREV,
    chained) -> mkt_h1 = mkt_job_begin(careerTeam, selTeamNumber) then the previous target; its `jmp cseg_5DB56` (the

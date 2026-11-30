@@ -150,3 +150,29 @@ def test_mktpages_fixups_over():
     for a in (xt - 3, xt, xt + 4):
         assert mkthook.fixups_over(P([a]), 1, xt, 5) == [a], ('a fixup at', hex(a), 'not reported')
     return True, 'no fixup -> [] (no assert); fields at xt-3 / xt / xt+4 reported; xt-4 / xt+5 not'
+
+
+def test_mktpages_layout():
+    """MC 30/11: a release build (no MKT_TEST) links the market's bands exactly as swreg (mkthook.check_layout, called at
+    the end of mkthook.patch with what the three links used): MKTHOOK / MKTLOAD / MKTAGE from their swreg starts to their
+    swreg ends, a 256-B floor each, no test probe. Green: the P-1 layout (MKTHOOK_END = MKTLOAD_AT 0x27A60) passes.
+    Red twins: an MKT_TEST build's layout (MKTLOAD + TEST_SPILL into MKTAGE, no floors) checked as a release; the same
+    layout with one probe linked (mkt_wsnap); a band moved by 0x10 - each an AssertionError. An MKT_TEST build is not
+    checked (release False)."""
+    want = mkthook.swreg_layout()
+    assert want == {'MKTHOOK': (0x26100, 0x27A60, 256), 'MKTLOAD': (0x27A60, 0x28C00, 256),
+                    'MKTAGE': (0x28C00, 0x2D800, 256)}, want
+    mkthook.check_layout(dict(want), {'mkt_load', 'mkt_season', 'mkt_restart'}, True)
+    test = {'MKTHOOK': (swreg.MKTHOOK_AT, swreg.MKTHOOK_END, 0), 'MKTLOAD': (swreg.MKTLOAD_AT, swreg.MKTLOAD_END + 0x100, 0),
+            'MKTAGE': (swreg.MKTAGE_AT + 0x100, swreg.MKTAGE_END, 0)}
+    mkthook.check_layout(test, {'mkt_wsnap', 'mkt_tk'}, False)       # (an MKT_TEST build: not checked)
+    reds = []
+    for tag, lay, names in (('the MKT_TEST layout as a release', test, set()), ('a probe linked', dict(want), {'mkt_wsnap'}),
+                            ('MKTLOAD moved by 0x10', dict(want, MKTLOAD=(0x27A70, 0x28C00, 256)), set())):
+        try:
+            mkthook.check_layout(lay, names, True)
+        except AssertionError as e:
+            reds.append(f'{tag}: {str(e)[:70]}')
+            continue
+        raise AssertionError(f'red twin passed: {tag}')
+    return True, 'release layout = swreg (P-1); red twins FAIL: ' + ' | '.join(reds)

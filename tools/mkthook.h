@@ -138,8 +138,12 @@ static inline void mkt_h3_forget(MktCtx *x)    /* (the world replaced or changed
 }
 
 typedef struct { uint32_t off, n; uint8_t *dst; } MktCut;
-#define MKT_SW_MAX  161u                /* H3-cache: the cached records a sweep takes (careerworld's SEL_CAP 160 + currentTeam) */
+#define MKT_W1_MAX  128u                /* (A2, the Gueye fix 29/11: careerworld's W1 records - the World 2026-27 cup clubs
+                                           of WORLD05.TMD rebuilt at every load, careerFileBuffer's word of them) */
+#define MKT_SW_MAX  289u                /* H3-cache: the cached records a sweep takes (careerworld's SEL_CAP 160 + currentTeam
+                                           + MKT_W1_MAX) */
 int mkt_h3_sweep(uint32_t fresh);       /* (mkth3.c; 0.. the clubs rewritten, or MKT_E_*) */
+int mkt_h3_sweep_w1(uint32_t fresh);              /* (A2: the W1 records only - a load, after w_load_tail rebuilt them; host: 0) */
 int mkt_job_begin(const uint8_t *ct, uint32_t team);   /* (mkth3.c, h1: before cseg_5A6A1's write-back) */
 int mkt_job_end(const uint8_t *ct);                    /* (mkth3.c, H3-job: after cseg_5DB56, the new club) */
 uint32_t mkt_h3_xjob(uint8_t *blk, const uint8_t *ct, uint32_t n);   /* (mkth3.c: the job's XTRA block, xl_read's tail) */
@@ -155,6 +159,9 @@ typedef struct { uint32_t seed; uint8_t profile, on, ageing, dirty; } MktItem;  
                                            forced MKT_TEST move - and cleared when the H3-cache sweep after it is done;
                                            a load sweeps only when the .CAR has it set. The NAME.MKT reader never sets it:
                                            it restores a world the saved caches already show) */
+#define MKT_AG_DV   0x80u               /* MKT0.ageing bit 7: the change list is on this release's data (R, mkt_prevslot_in) */
+void mkt_prevslot_in(uint32_t world, uint32_t n, uint8_t *e, const uint8_t *ct);   /* (R + the dup draw, mkthook.c) */
+extern uint16_t mkt_ps_log[6];
 #define MKT_ON_NONE 0u                  /* MKT0.on: no item (a 4.2 .CAR, another world) */
 #define MKT_ON      1u                  /*  the market on, NAME.MKT paired with the .CAR at each save */
 #define MKT_ON_WAIT 2u                  /*  off: restarts at the career's next season end (MC 13/11 S3) */
@@ -177,15 +184,20 @@ int mkt_dpmi(uint32_t ax, uint32_t *bx, uint32_t *cx, uint32_t *si, uint32_t *di
 int32_t mkt_pass(const char *name, uint8_t *win, MktCut *c, uint32_t nc, uint32_t hlo, uint32_t hhi, uint32_t *fnv);
 int mkt_start(uint32_t key, uint32_t seed, uint8_t profile, uint32_t season);
 int mkt_hpid(const uint8_t *ct);         /* (after a fresh start: careerTeam's slots -> pids) */
+int mkt_same(const uint8_t *p, const uint8_t *q);   /* (mkth3.c: two records' identity, nat + name; A3 too) */
+int mkt_head(MktCtx *x, MktCut *c, uint32_t nc);   /* (mkth3.c: SMW5's head again, its FNV checked; A3 too) */
+int mkt_hmatch(const uint8_t *ct, uint32_t release);   /* (mkth3.c: hpid; release 1 = h1's, and the restart's Q-1) */
 int mkt_locs(uint32_t c, uint32_t *where, uint32_t *pid);         /* (mkt_records' halves, h3) */
 int mkt_fetch(uint32_t n, const uint32_t *pid, uint8_t *const *dst, uint32_t *got);
 int mkt_h3_team(uint8_t *t, const uint8_t *sr);  /* (h3: a CPU club's 684-B record from SmWorld; mkth3.c part 3) */
 void mkt_stop(void);
 /* MKT_TEST builds only (MKT_H4, never in a release): BIOS ticks at the phase boundaries of a market start / load
    (Regia 14/11: the load's split) - 0 the load's start, 1 the .CAR's FNV, 2 MARKET.BIN, 3 SMW5.DAT, 4 PIDMAP.W5,
-   5 the arena, 6 sm_init / NAME.MKT, 7 the load's end */
+   5 the arena, 6 sm_init / NAME.MKT, 7 the load's end; the job end (MC 29/11 J1): 8 its start, 9 after the full sweep,
+   10 after the old club's W1 rewrite; the fallback's restart (MC 29/11 (c)): 11 its start, 12 after sm_init + hpid +
+   A3, 13 after the sweeps */
 #ifdef MKT_H4
-extern uint32_t mkt_tk[8];
+extern uint32_t mkt_tk[14];
 #define MKT_TICK(i) (mkt_tk[i] = *(volatile uint32_t *)0x46C)
 #else
 #define MKT_TICK(i) ((void)0)

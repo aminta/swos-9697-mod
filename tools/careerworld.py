@@ -2531,6 +2531,38 @@ w_cupnames:                             ; 4.0.1: the 3 cups' name offsets (long,
 .r: popad
     ret
 
+w_chg:                                  ; edi = a W1 (cup TMD) record just rebuilt from its team file: every entry of the CPU
+    pushad                              ; squads' change list (careerForeignMarketPlayers: dw team, db place, db ext, 38 B)
+    movzx ecx, word [NFM2]              ; for its team word put on its place, in list order (cseg_243BD's rule: the last
+    test ecx, ecx                       ; entry of a place wins). GetTeamPointer finds these clubs in the TMD buffer and
+    jz .r                               ; skips cseg_243BD, and the W1 block keeps only VAROFF bytes: without this a player
+    cmp ecx, CL_MAX                     ; bought from a cup club came back to it at every load (Pape Gueye at Villarreal)
+    jbe .c                              ; and the replacement was lost
+    mov ecx, CL_MAX
+.c: mov esi, CFMP
+    mov ax, [edi]
+.e: cmp [esi], ax
+    jne .n
+    movzx ebx, byte [esi + 2]
+    cmp ebx, 16                         ; (a place past the 16: never applied, as xleft drops such entries)
+    jae .n
+                                        ; (no duplicate guard - MC 29/11 final: R + the dup draw (mkthook.c) handle every
+                                        ;  dup R makes; the game's own "replacement already in the 16" stays, as cseg_243BD
+                                        ;  and VISUALIZZA MONDO show it - a guard skipped it and put back the sold player)
+    imul ebx, ebx, 38
+    lea ebx, [edi + ebx + 76]
+    xor edx, edx
+.b: mov al, [esi + edx + 4]
+    mov [ebx + edx], al
+    inc edx
+    cmp edx, 38
+    jb .b
+    mov ax, [edi]                       ; (the copy's al: the team word again)
+.n: add esi, 42
+    dec ecx
+    jnz .e
+.r: popad
+    ret
 w_load_tail:                            ; LoadCareerFile after load_trailer (trailer.LOAD_TAIL)
     call w_big
     jnz .w
@@ -2596,6 +2628,7 @@ w_load_tail:                            ; LoadCareerFile after load_trailer (tra
     mov ecx, 684
     call w_copy
     pop edi
+    call w_chg                          ; 4.3 (Tally BARI.CAR 29/11): the CPU squads' change list onto it, before the saved bytes
     mov esi, [WPTR]
     add esi, 2
     mov ebx, VAROFFS
@@ -2865,6 +2898,14 @@ def patch_tails(p, at, nasmcave):
     D0, A0 = s['regs']['D0R'], s['regs']['A0R']
     pk = lambda x: re.escape(struct.pack('<I', x))
     m = _one(rb'\x66\xa1' + pk(D0) + rb'\x66\xa3.{4}\xe8(.{4})\xc7\x05' + pk(A0), orig, 'GetTeamPointer')
+    # 4.3 (Tally BARI.CAR 29/11): the CPU squads' change list (AddCareerPoolPlayer: `add word [numForeignMarketPlayers2], 1;
+    # add word [..], 1; mov byte [..], 0FFh; ret`, its list base the `mov dword [A6], careerForeignMarketPlayers` before it)
+    cl = [x for x in re.finditer(rb'\x66\x83\x05(....)\x01\x66\x83\x05(....)\x01\xc6\x05....\xff\xc3', orig, re.S)]
+    assert len(cl) == 1, ('AddCareerPoolPlayer', len(cl))
+    k = orig.rfind(b'\xc7\x05' + struct.pack('<I', A0 + 24), cl[0].start() - 0xc0, cl[0].start())
+    assert k > 0, 'careerForeignMarketPlayers'
+    nfm2, cfmp = struct.unpack('<I', cl[0].group(1))[0], struct.unpack_from('<I', orig, k + 6)[0]
+    LABELS['nfm2'], LABELS['cfmp'] = nfm2, cfmp           # (obj2: mkthook.load_patch's R, mktload.c mkt_prevslot)
     load_team = m.end() - 6 + struct.unpack('<i', m.group(1))[0]
     team_buf = p.target(1, m.end())
     sym = {'WRITEFILE': t['WRITEFILE'], 'PROCESS': t['PROCESS'], 'NUMSEL': t['NUMSEL'], 'CAREER': t['CAREER'],
@@ -2874,12 +2915,14 @@ def patch_tails(p, at, nasmcave):
            'TMDBUF': (2, s['tmd']), 'CFB': (2, s['cfb']), 'D0R': (2, D0), 'LOADTEAM': (1, load_team),
            'TEAMBUF': (team_buf[0], team_buf[1] - 2), 'TEAMSLOADED': (2, s['teamsloaded']),
            'w_big': (1, LABELS['w_big']), 'w_copy': (1, LABELS['w_copy']), 'w_dcopy': (1, LABELS['w_dcopy']),
-           'w_rec': (1, LABELS['w_rec'])}                  # (w_cupnames: the world record's own cup structs)
+           'w_rec': (1, LABELS['w_rec']),                  # (w_cupnames: the world record's own cup structs)
+           'NFM2': (2, nfm2), 'CFMP': (2, cfmp), 'CL_MAX': (0, 352)}   # (w_chg: the list's 160h entries)
     b = BSS[0]
     hs = sel_sites(p, D0)
     mmc = hs['mmi'] + 9                          # (SWOSMainMenuInit's `call` after the 9-byte mov: SWOS++ leaves it)
     assert orig[mmc] == 0xe8, orig[mmc:mmc + 5].hex()
     sym['MMIX'] = (1, mmc + 5 + struct.unpack_from('<i', orig, mmc + 1)[0])
+    LABELS['wtmd'] = (2, b + B_TMD)                 # (A2: mkthook.sweep_sites - the W1 records into the market's sweep)
     sym.update({'WTMD': (2, b + B_TMD), 'WCC': (2, b + B_CUPS), 'WCWC': (2, b + B_CUPS + 160),
                 'WUEFA': (2, b + B_CUPS + 320), 'STAGE': (2, b + B_STAGE), 'NEWSEL': (2, b + B_SEL), 'UQBUF': (2, b + B_UQ),
                 'SEL_ROOM': (0, SEL_ROOM), 'SEL_CAP': (0, SEL_CAP), 'A1R': (2, A0 + 4), 'A0R': (2, A0), 'OLDSEL': (2, hs['old']), 'OLDROOM': (0, 68400),

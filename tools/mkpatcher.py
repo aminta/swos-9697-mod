@@ -216,6 +216,10 @@ def world_entries(data_dir=None):
         import sys
         sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cpumarket'))   # data/pidreg/W5.tsv
         __import__('mktdata').check_lineage(data_dir)            #  exists)
+    if mkt:                                                       # (4.3 R, the Gueye fix 29/11: cpumarket/prevslot.py's
+        assert os.path.exists(os.path.join(data_dir, 'PREVSLOT.W5')), \
+            f'4.3 market DATA without PREVSLOT.W5 (mktdata.py: PREV_DATA = the previous release\'s DATA): {data_dir}'
+        mkt.append('PREVSLOT.W5')                                 #  slot map; a market build ships it, the new-file rule)
     names = sorted(set(names) | set(mkt))                          # (4.3 cpumarket/mktdata.py: the CPU market's files,
     #                                                                 a build that links the market; buildrel.sh writes them)
     names = sorted(set(names) | {n for n in os.listdir(data_dir)      # (4.0.6 stadium.py: the stadium names, one

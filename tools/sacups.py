@@ -723,6 +723,15 @@ def career_hooks(p, cups, cave, cups_all=None, caf=None):
     symbols['INT_NW'] = (0, len(own) - 1)
     asm += ('\nINT_OWN: db ' + ', '.join(map(str, own)) + '\nalign 4\nINT_S1: dd ' +
             ', '.join(str(x) for x in s1) + '\n')
+    import engine
+    ases = engine.after_seasons()               # 4.3: engine.after_season callbacks at DONE (the common end of init_sa,
+    if ases:                                    # its .found and euro_found); none = these bytes as before
+        asm += ('\nint4_done:                     ; DONE\'s call: int4_step, then the season-start callbacks\n'
+                '    call int4_step\n' + ''.join(f'    pushfd\n    pushad\n    call [AS_CB + {4 * k}]\n    popad\n    popfd\n'
+                                             for k in range(len(ases))) +
+                '    ret\nalign 4\nAS_CB: dd ' + ', '.join(f'AS_CB{k}' for k in range(len(ases))) + '\n')
+        for k, (name, at) in enumerate(ases):
+            symbols[f'AS_CB{k}'] = at or (1, cave)  # (bound by engine.bind when its owner links it)
     code, fix = nasmcave.assemble(asm, cave, symbols)
     labels = nasmcave.labels(asm, cave, symbols)
     LISTS_OUT[0] = labels['lists_out']
@@ -735,8 +744,10 @@ def career_hooks(p, cups, cave, cups_all=None, caf=None):
     hook(p, found, 12, found + 8, labels['euro_found'])
     hook(p, load0, 10, load0 + 3, labels['load_slot1'])
     hook(p, load, 12, load + 3, labels['load_slot3'])
-    p.put(1, done + 1, struct.pack('<i', labels['int4_step'] - (done + 5)))    # call cseg_8DAC3 -> int4_step
-    import engine
+    p.put(1, done + 1, struct.pack('<i', labels['int4_done' if ases else 'int4_step'] - (done + 5)))   # call cseg_8DAC3 ->
+    for k, (name, at) in enumerate(ases):                                       # int4_step (int4_done: + after_season)
+        if at is None:
+            engine.LATE.append(('call', name, labels['AS_CB'] + 4 * k))
     engine.CALL_AT['sa_int_new'] = (1, labels['sa_int_new'])
     engine.after_new('sa_int_new')              # (trailer.patch, assembled after us, calls it)
     INT_TABLES[0] = (own, s1)
@@ -748,7 +759,7 @@ def career_hooks(p, cups, cave, cups_all=None, caf=None):
     print('exe: Intercontinental owner per world (sacups 1 / other 0): ' + ' '.join(f'{w}:{o}' for w, o in enumerate(own[:-1]))
           + f'; season-1 pair world 0 {s1[0]:#010x}, others none')
     hook(p, po, 13, po + 2, labels['playoffs'])
-    print(f'exe: Intercontinental slot 4: call obj1+{done:#x} -> int4_step, play-offs obj1+{po:#x} (slot4 buf obj2+{slot4:#x}, '
+    print(f'exe: Intercontinental slot 4: call obj1+{done:#x} -> int4_step' + (f' + after_season {", ".join(n for n, _ in ases)}' if ases else '') + f', play-offs obj1+{po:#x} (slot4 buf obj2+{slot4:#x}, '
           f'league subs obj2+{league_subs:#x})')
     print(f'exe: career hooks InitializeNewSeason obj1+{init:#x}, ProcessCareerFile obj1+{load0:#x}/{load:#x}, '
           f'Supercopa -> slot 1 (slot1 buf obj2+{slot1:#x}, cseg_8B2D3 obj1+{c8b2d3:#x})')

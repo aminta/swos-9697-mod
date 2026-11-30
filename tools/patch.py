@@ -243,6 +243,8 @@ def patch_exe(src, dst, remap, lang='it'):
     engine.CALL_AT.clear()                       # (4.3 MODOPT fix: the routine / item addresses are per exe - a second
     engine.ITEM_AT.clear()                       #  patch_exe in one process (test_styles, test_difficulty) bound the
                                                  #  trailer's slots to the first exe's addresses at trailer.patch, never late)
+    del engine.LATE[:]                           # (MC 30/11, 43-tmdc must-fix B: the late callback dwords are per exe -
+                                                 #  a second patch_exe in one process starts from none; asserted empty below)
     careerworld.set_ext_room(bigtables.ext_room())    # (4.3 option C: SEL_ROOM grows by BX + UX; 0 = today's builds)
     CAREER_END[0] = None
     LT_SPACE.clear()
@@ -478,6 +480,9 @@ def patch_exe(src, dst, remap, lang='it'):
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.FRND_END + 0xFFF) // 0x1000)
     import mkthook                                     # 4.3 the CPU market's hooks (MC 13/11): page 20, needs the file layer
     mkthook.prepare()
+    if os.environ.get('ENGINE_LATE_RED'):              # (MC 30/11 red twin of the LATE assert: an after_season name nobody
+        assert __import__('modver').is_test(), 'ENGINE_LATE_RED: test builds only'   # binds -> sacups leaves its dword late)
+        engine.after_season('late_red')
     if mkthook.on():
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, mkthook.page_end() // 0x1000)
     import swefile
@@ -1318,6 +1323,8 @@ def patch_exe(src, dst, remap, lang='it'):
         __import__('frnd').check(p)              # 4.2 friendlies: the season hook, GP_PSTEP / GP_PLEG, fi_gate's dword
     __import__('tempmark').check()               # MC 17/11: a release build with a TEMP-* block linked is REFUSED here
     import mkthook
+    assert not engine.LATE, ('engine: late callback dwords never bound (engine.bind)', engine.LATE)   # (MC 30/11: every
+                                                 #  late slot bound before the exe is written; red twin ENGINE_LATE_RED)
     mkthook.check_pages(p)                       # (4.3: market linked => no empty obj4 page in a release)
     delta, shift = p.save(dst)
     import le as _le, lepatch as _lp, swreg as _sr   # 4.2 (MC 17/11): obj4's file pages end at its highest LINKED byte

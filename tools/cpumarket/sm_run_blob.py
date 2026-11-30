@@ -34,6 +34,7 @@ CACHE = os.path.expanduser(os.environ.get('MKT_CACHE', '~/swos-mod/internal/swos
 
 LOADER_AT, DATA_AT, ALLOC_AT = 0x00100000, 0x00200000, 0x00400000
 ALLOC_CAP = 0x00400000
+ALLOC2_AT, ALLOC2_CAP = 0x00800000, 0x00800000   # (a second block, as DOS/4GW gives: A3's scratch beside the market's, 29/11)
 DRIVER_AT = 0x01000000
 HEAP_AT, HEAP_END = 0x02000000, 0x0E000000
 STR_AT, STACK_AT, RET = 0x0E000000, 0x0F000000, 0x0FFF0000
@@ -129,7 +130,8 @@ ROOTS = ['mkt_load', 'mkt_start', 'mkt_stop', 'mkt_records', 'mkt_ctx', 'mkt_err
 HOST_ONLY = ('mkt_sw_rec', 'mkt_sw_n', 'mkt_sw_ct', 'mkt_sweep_one')   # (mkth3.c without MKT_SITES: the host cache + switch)
 
 
-MKT_SWEEP_EXT = {'MKT_SELP': 0xF900, 'MKT_NSEL': 0xF904, 'MKT_CURN': 0xF906, 'MKT_CURT': 0xF910,   # (to 0xFBBC)
+MKT_SWEEP_EXT = {'MKT_SELP': 0xF900, 'MKT_NSEL': 0xF904, 'MKT_CURN': 0xF906, 'MKT_CURT': 0xF910,
+                 'MKT_WTMD': 0x40000, 'MKT_CFB': 0xF508,   # (A2: the W1 records past the image - 128 x 684 B -, their count)   # (to 0xFBBC)
                  'MKT_SEL': 0xFBC0, 'MKT_JOB_PREV': 0xF340, 'MKT_5DB56': 0xF360,   # (h1 / H3-job's game symbols)
                  'MKT_GETPLAYER': 0xF380, 'MKT_SOLD_PREV': 0xF390, 'MKT_SALE_PREV': 0xF3A0, 'MKT_RM_PREV': 0xF3B0,
                  'MKT_REGS': 0xF3C0,            # (the BUY / SALE hooks': stand-ins + the pseudo registers, 60 B)
@@ -145,6 +147,7 @@ MKT_SWEEP_EXT = {'MKT_SELP': 0xF900, 'MKT_NSEL': 0xF904, 'MKT_CURN': 0xF906, 'MK
                  'MKT_SLX': 0xF4EA, 'MKT_PLY': 0xF4EC, 'MKT_SLY': 0xF4EE, 'MKT_GMW': 0xF4F0, 'MKT_D2': 0xF3C8,
                  'MKT_ACPPB_PREV': 0x13000, 'MKT_ACPPS_PREV': 0x13000, 'MKT_PL_BODY': 0x13200,
                  'MKT_SL_BODY': 0x13240, 'MKT_CFMP': 0x14000,
+                 'MKT_SEASONP': 0x16000,      # (seasonPlaying: mkt_season, engine.after_season, 30/11)
                  # (4.3 player windows: the career calendar + its current entry, clubMessagesTable, cseg_5B3B5)
                  'MKT_CAL': 0x14800, 'MKT_CALCUR': 0xF4F2, 'MKT_CLUBMSG': 0x14C00, 'MKT_OFFP_PREV': 0x13280,
                  'MKT_BUYRET': 0x132C0, 'MKT_TTN': 0xF4F6,
@@ -244,7 +247,12 @@ class Host:
         self.str_at = STR_AT
         self.code = None
         self.blob_path = blob_path
-        self.dpmi_block, self.dpmi_allocs, self.dpmi_frees, self.dpmi_fail = None, 0, 0, False
+        self.dpmi_blocks, self.dpmi_allocs, self.dpmi_frees, self.dpmi_fail = {}, 0, 0, False
+
+    @property
+    def dpmi_block(self):
+        """None: no DPMI block held (every 0501h freed); else the first held block's size"""
+        return next(iter(self.dpmi_blocks.values()))[1] if self.dpmi_blocks else None
 
     # --- registers / memory ---------------------------------------------------------------------------------------
     def reg(self, r, v=None):
@@ -327,23 +335,28 @@ class Host:
         self.reg('eflags', fl | 1 if err else fl & ~1)
 
     def _dpmi(self):
-        """DOS/4GW's 0501h / 0502h: one block at ALLOC_AT (a second 0501h before its 0502h: refused, a leak)"""
+        """DOS/4GW's 0501h / 0502h: up to two blocks - the first at ALLOC_AT (handle 1234h:5678h), a second one held
+        with it at ALLOC2_AT (handle 1235h:5679h; A3's scratch beside the market's block, 29/11); a third: refused"""
         ax = self.reg('eax') & 0xFFFF
         if ax == 0x0501:
             size = (self.reg('ebx') & 0xFFFF) << 16 | self.reg('ecx') & 0xFFFF
-            if self.dpmi_block is not None or size > ALLOC_CAP or self.dpmi_fail:
+            k = next((k for k in (0, 1) if k not in self.dpmi_blocks), None)
+            if k is None or size > (ALLOC_CAP, ALLOC2_CAP)[k] or self.dpmi_fail:
                 return self._ret(0x8013, True)
-            self.dpmi_block = size
+            at = (ALLOC_AT, ALLOC2_AT)[k]
+            self.dpmi_blocks[k] = (at, size)
             self.dpmi_allocs += 1
-            self.uc.mem_write(ALLOC_AT, b'\xEE' * size)        # (the game's old bytes: nothing may rely on zeroes)
-            self.reg('ebx', ALLOC_AT >> 16)
-            self.reg('ecx', ALLOC_AT & 0xFFFF)
-            self.reg('esi', 0x1234)
-            self.reg('edi', 0x5678)
+            self.uc.mem_write(at, b'\xEE' * size)            # (the game's old bytes: nothing may rely on zeroes)
+            self.reg('ebx', at >> 16)
+            self.reg('ecx', at & 0xFFFF)
+            self.reg('esi', 0x1234 + k)
+            self.reg('edi', 0x5678 + k)
             return self._ret(self.reg('eax'))
         if ax == 0x0502:
-            ok = self.dpmi_block is not None and (self.reg('esi') & 0xFFFF, self.reg('edi') & 0xFFFF) == (0x1234, 0x5678)
-            self.dpmi_block = None if ok else self.dpmi_block
+            k = (self.reg('esi') & 0xFFFF) - 0x1234
+            ok = k in self.dpmi_blocks and (self.reg('edi') & 0xFFFF) == 0x5678 + k
+            if ok:
+                del self.dpmi_blocks[k]
             self.dpmi_frees += ok
             return self._ret(self.reg('eax'), not ok)
         raise AssertionError(f'int 31h ax {ax:#x}')

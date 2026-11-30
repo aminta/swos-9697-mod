@@ -42,6 +42,7 @@ def clear():
     del GPLAY[:], PGROUPS[:], SPLITS[:], RESERVES[:]
     ITEM_AT.clear()
     CALL_AT.clear()
+    del LATE[:]
 
 
 RETIRED = {}            # engine P: name -> size of a load-only item (an older build's, its state now elsewhere)
@@ -123,6 +124,34 @@ def after_new(name):
 
 def after_news():
     return [(n, CALL_AT.get(n)) for n in AFTER_NEW]
+
+
+AFTER_SEASON = []       # 4.3: callbacks at a career's season start (InitializeNewSeason, after its cups: sacups' DONE)
+LATE = []               # (kind, name, obj1 offset of a dword): bound by trailer.late() like the trailer's own
+
+
+def after_season(name):
+    """Call CALL_AT[name] (pushfd / pushad / popad / popfd around it, no arguments) at the end of InitializeNewSeason's
+    cup set-up (sacups: the common DONE of init_sa, its .found and euro_found: every season start, a new career's first
+    too, seasonPlaying already the new season's). Registered before sacups.patch runs (patch.py: mkthook.prepare);
+    none registered = sacups' bytes as before. CALL_AT may come later (bound by trailer.late)."""
+    if name not in AFTER_SEASON:
+        AFTER_SEASON.append(name)
+
+
+def after_seasons():
+    return [(n, CALL_AT.get(n)) for n in AFTER_SEASON]
+
+
+def bind(p, name, at):
+    """CALL_AT[name] = at (obj, offset), and every LATE dword of `name` pointed there (its fixup retargeted): the owner
+    calls it when it links the routine after the caller's table was emitted (mkthook's mktload half, after sacups)"""
+    import struct
+    CALL_AT[name] = at
+    for e in [e for e in LATE if e[1] == name]:
+        p.retarget(1, e[2], at[0], at[1])
+        p.put(1, e[2], struct.pack('<I', at[1]))
+        LATE.remove(e)
 
 
 def after_processes():

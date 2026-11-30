@@ -11,11 +11,27 @@
          windows and the ages kept. The removed texts are kept for the driver release in
          internal/handoff/mercato-aprime-removed-texts.md. Harness mkt_rows_absent (+ _red), mkt_oldsave_win 4.3off.
          The items below on the rows / ageing / big clubs / loans are superseded by this.
-     [x] CPU MARKET / MERCATO CPU row: REALISTIC, CALM, OFF; OFF (DISATTIVATO / DESACTIVE / AUS) is the default
-         (Davide 14/11, M-c 2666922)
-     [x] careers started before 4.3 load without the market, no message (Davide 14/11)
+     [x] LOANS -> 5.0 (Davide 29/11, "si' confermo ... anche se avrei preferito 4.3"; backlog row 134): loans
+         (straight, conditional obligation, bonuses; option B club-trained exact) come with the CPU driver in 5.0;
+         README EN + IT decision line in the 4.3 market paragraph (Mercato 29/11, MC asked). No player note: nothing changes.
+     [-] SUPERSEDED by A' (27/11): the row is hidden and a new World 2026-27 career starts REALISTIC (ON) + AGEING NO.
+         Was: CPU MARKET / MERCATO CPU row: REALISTIC, CALM, OFF; OFF (DISATTIVATO / DESACTIVE / AUS) the default
+         (Davide 14/11, M-c 2666922); the code keeps the row for the driver release (mkthook.ROWS False)
+     [-] SUPERSEDED by (c) (Davide 29/11 "C si"): was "careers started before 4.3 load without the market, no message"
+         (Davide 14/11, M-c)
+     [x] (c) a World 2026-27 career started before 4.3 (no MKT0) loads with the market waiting (on 2, silent, no box):
+         it starts at the end of the current season (the fallback's restart, PLEASE WAIT line), REALISTIC, AGEING NO;
+         A3 (MC 29/11, strict): its players bought before 4.3 are claimed from their old clubs when exactly one shipped
+         record in the world has the same nationality + name + position, else left as they are (Mercato 29/11)
+         Q-1 (MC 29/11): its players sold before 4.3 (in no careerTeam slot) become free agents at the restart (the
+         placement at the one cached club showing them: 492 B > the 476 B above the three floors - MC 29/11: SM_FA in
+         4.3, the full placement with the 5.0 driver)
      [x] "DATI MERCATO CPU ASSENTI: RIPARTE A FINE STAGIONE" box only for careers with the market whose .MKT is
          missing or not theirs (Davide 14/11)
+     [x] the restart at the career's next season start (box path, (c), low memory): engine.after_season -> mkt_season
+         at sacups' DONE (InitializeNewSeason), on 2 only, one "preparing" line (MC 30/11; never wired before 30/11); cost at CYCLES 26800: BARI 575 ticks (31.6 s), ENZO 498 (27.4 s), so ~55-63 s on ao486 (estimate, 2x
+         26800 timing; no MiSTer run yet): over the 30 s limit, accepted as a one-off behind the wait line (MC 30/11 ruling (a));
+         the lazy sweep = a 4.3.x row
      [x] SWOS++: no row, the market on REALISTIC
      [~] job change (MC 16/11, h1 + H3-job): the old club keeps the human's squad (sales out; purchases need the BUY
          hook: backlog-43 rc BLOCKER), then a CPU club; a job outside the map: market on, no human (Q3);
@@ -31,7 +47,8 @@
      [~] the league driver plays each country's league at its own dates (C6 per-country legs, MC 15/11: exact
          transfer windows per country): leg 0 / leg 1 / tables per country set (engine + oracle runs lc6-; hooks
          to come)
-     [ ] AGEING / INVECCHIAMENTO / VIEILLISSEMENT / ALTERN row at the career start, YES / NO, default NO, fixed for the
+     [-] SUPERSEDED by A' (27/11): the row is hidden, every new World 2026-27 career has AGEING NO; the row comes with
+         the driver release. Was: AGEING / INVECCHIAMENTO / VIEILLISSEMENT / ALTERN row at the career start, YES / NO, default NO, fixed for the
          career, every club alike, yours too (Davide 12/11; text written 15/11, the row and your own squad's ageing +
          "retired from your squad" list are a 4.3 item at Regia, mercato-integration.md); engine: SmWorld.ageing
          0 unset = refused, 1 NO, 2 YES (MC 15/11); giants gate with NO: to measure
@@ -77,7 +94,14 @@
          with the market on (mkth3 mkt_ttn_s at the two `sub`, mkt_negot 1; market OFF / GAMEPLAY ORIGINALE = the
          original); no save change. README + notes section. Host twin test_mktmoves_negot; DOSBox mkt_negot
      [ ] 1996-97 ages from benefactor_r's table (OpenSWOS Career+ fork; measure only, internal/ages9697): credit in
-         README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it -->
+         README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it
+     [x] Gueye fix (Tally BARI.CAR 29/11; MC + Regia scope v2, MC final 29/11): w_chg applies the CPU squads' change list
+         to every rebuilt W1 (cup TMD) record (= cseg_243BD, no duplicate guard: MC 29/11); A2 = the W1 records in the
+         market's sweeps (MC 29/11 P1 + J1: fresh at every load +6 ticks at CYCLES 26800, the job end's old club, all at a restart; never in the full non-fresh sweep: +250); R = a 4.2 .CAR's
+         list remapped once at load through DATA\PREVSLOT.W5 (new file, 40,096 B, in the patcher; World 2026-27 only,
+         marker MKT0.ageing bit 7), plus (b) the dup draw from POOL05 (seeded by team word + place). Texts: "Players you
+         bought no longer reappear..." + "Careers from 4.2" (EN + IT, MC's text 29/11). Harness world_tmd_changelist,
+         world_tmd_buy43 (+ red twins); host test_mktprevslot, test_mktw1 -->
 ## English
 
 **SWOS 96/97 Mod 4.3 (draft)**
@@ -89,10 +113,13 @@ edits the players of the real teams, 1996-97 or World 2026-27 (the main menu's w
 
 #### The transfer market in World 2026-27 careers
 Every new World 2026-27 career now starts with the transfer market of this version: your club has no limit of 6
-purchases and 6 sales, buys only in the real transfer windows, and players' ages show on screen (all below). It is on
-by itself; there is nothing to choose when you start a career. The computer's clubs still trade among themselves as
-in 4.2. Careers started before 4.3 keep playing as before, without it, with no message. Under SWOS++ it works the
-same way.
+purchases and 6 sales, buys only in the real transfer windows, and players' ages show on screen (all below). It is
+on by itself; there is nothing to choose when you start a career. The computer's clubs still trade among themselves
+as in 4.2. A World 2026-27 career started before 4.3 gets it too, from the end of the season you are playing: until
+then it plays as before, with no message, and at that season end the computer clubs' market is prepared, once per
+career: a PLEASE WAIT: PREPARING MARKET line shows meanwhile, up to about half a minute in DOSBox and up to about a
+minute on slower machines such as a MiSTer (the game is not stuck). Players you had sold before 4.3 may show up as
+free agents when the market starts. Under SWOS++ it works the same way.
 
 #### Your own transfers: no limit of 6 purchases + 6 sales, no limit of 2 deals between matches
 In a World 2026-27 career your club no longer has a limit of 6 purchases and 6 sales a season: the chairman's message
@@ -152,6 +179,11 @@ with BY SKILLS a goalkeeper who has skills of his own plays by them instead of b
 
 #### Preseason friendly and play-off names after loading a career
 a career saved with another version, or in another language of the game, could show a wrong name on the fixture list for a preseason friendly or a one-match play-off after you loaded it (a few letters of another name, such as "AMPEONES" or "GIORN. 1"). After loading, the game now writes these names again in the language you are playing.
+
+#### Players you bought no longer reappear at their old cup club (World 2026-27; reported on the bug form)
+players you bought no longer reappear at their old cup club after loading a career: a player bought from a club that plays a continental cup (for example Villarreal) came back to that club's list after loading, and you could buy him a second time, while the player who had taken his place was lost. Now the club keeps the player who replaced him, after every load, also in careers saved with an earlier version.
+
+Careers from 4.2: at the first load in 4.3, the changes your transfers made to CPU clubs' squads are carried over to the 4.3 squads, so no club lists the same player twice. If the player a replacement stood in for has left that club in 4.3, the club keeps its 4.3 player. The CPU transfer market stays off in these careers, as before.
 
 #### Friendly goals no longer count as league goals (reported by Jacopo, Gianmarco and Pietro)
 the goals of the preseason friendlies were added to the league's top scorers, so the opponents' players could show up in your league's scorer list. Friendlies now count in no scorer list, as in the original game.
@@ -274,8 +306,10 @@ modifica i giocatori delle squadre vere, 1996-97 o Mondo 2026-27 (l'impostazione
 Ogni nuova carriera del Mondo 2026-27 ora parte con il mercato di questa versione: la tua squadra non ha il limite di 6
 acquisti e 6 cessioni, compra solo nelle finestre di mercato reali, e l'età dei giocatori si vede sullo schermo (tutto
 qui sotto). È attivo da solo; quando inizi una carriera non c'è niente da scegliere. Le squadre del computer
-continuano a scambiarsi giocatori come nella 4.2. Le carriere iniziate prima della 4.3 continuano come prima, senza,
-e senza messaggi. Con SWOS++ funziona allo stesso modo.
+continuano a scambiarsi giocatori come nella 4.2. Anche una carriera del Mondo 2026-27 iniziata prima della 4.3 ha
+il mercato, dalla fine della stagione che stai giocando: fino ad allora va come prima, senza messaggi, e a quella fine
+stagione si prepara il mercato delle squadre del computer, una volta sola per carriera: intanto compare una riga ATTENDERE: PREPARAZIONE MERCATO, fino a circa mezzo minuto in DOSBox e fino a circa un minuto sulle macchine più lente come il MiSTer (il gioco non è bloccato). I giocatori che avevi venduto prima della 4.3 possono comparire tra gli svincolati
+quando parte il mercato. Con SWOS++ funziona allo stesso modo.
 
 #### I tuoi trasferimenti: nessun limite di 6 acquisti + 6 cessioni, nessun limite di 2 trattative tra le partite
 In una carriera del Mondo 2026-27 la tua squadra non ha più il limite di 6 acquisti e 6 cessioni a stagione: il
@@ -337,6 +371,11 @@ scegliendo CON ABILITA un portiere che ha abilità sue gioca in base a quelle in
 
 #### Nomi di amichevoli e spareggi dopo il caricamento di una carriera
 una carriera salvata con un'altra versione, o in un'altra lingua del gioco, poteva mostrare sul calendario un nome sbagliato per un'amichevole estiva o uno spareggio in partita unica dopo il caricamento (qualche lettera di un altro nome, come "AMPEONES" o "GIORN. 1"). Dopo il caricamento il gioco riscrive ora questi nomi nella lingua in cui giochi.
+
+#### I giocatori che hai comprato non ricompaiono più nel loro vecchio club di coppa (Mondo 2026-27; segnalato dal modulo di segnalazione)
+i giocatori che hai comprato non ricompaiono più nel loro vecchio club di coppa dopo aver caricato una carriera: un giocatore comprato da un club che gioca una coppa continentale (per esempio il Villarreal) tornava nella rosa di quel club dopo il caricamento, e potevi comprarlo una seconda volta, mentre il giocatore che aveva preso il suo posto andava perso. Ora il club tiene il giocatore che lo ha sostituito, a ogni caricamento, anche nelle carriere salvate con una versione precedente.
+
+Carriere della 4.2: al primo caricamento nella 4.3, le modifiche che i tuoi trasferimenti hanno fatto alle rose dei club CPU vengono riportate sulle rose della 4.3, così nessun club ha due volte lo stesso giocatore. Se il giocatore che un rimpiazzo sostituiva ha lasciato quel club nella 4.3, il club tiene il suo giocatore della 4.3. In queste carriere il mercato CPU resta spento, come prima.
 
 #### I gol delle amichevoli non contano più come gol di campionato (segnalato da Jacopo, Gianmarco e Pietro)
 i gol delle amichevoli estive finivano nella classifica marcatori del campionato, così i giocatori delle avversarie potevano comparire tra i marcatori del tuo campionato. Ora le amichevoli non contano in nessuna classifica marcatori, come nel gioco originale.

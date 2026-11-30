@@ -3699,9 +3699,10 @@ def roomat_poke(s):
     s.log.append(f'ROOMAT numsel {n} ROOMV {cur} -> {cur - (tgt - n) * 684 - dl} (as {tgt} cached, -{dl})')
 
 
-def next_season_save(s, name):
+def next_season_save(s, name, before_save=None):
     """Season-end menu -> CONTINUA CARRIERA -> (messages) -> new season's career menu -> ESCI -> SALVA CARRIERA -> name.
-    Returns the save path or an error string."""
+    Returns the save path or an error string. before_save(s): called on the new season's career menu, before ESCI
+    (4.3: the market's restart checked there - InitializeNewSeason runs at CONTINUA CARRIERA)."""
     for _ in range(8):                                 # sacked: CONTINUA CARRIERA is disabled -> take a job offer
         scr = s.screen()
         i = scr.find('CONTINUA CARRIERA', exact=True)
@@ -3769,6 +3770,8 @@ def next_season_save(s, name):
         press(s, scr, 'CONTINUA') or s.send('fire dump:2')
     else:
         return 'career menu of the new season not reached'
+    if before_save:
+        before_save(s)
     press(s, s.screen(), 'ESCI', wait=3)
     err = menu_check(s, 'season_end')            # the main menu after a career: corrupted buttons? (Davide)
     if err:
@@ -29838,6 +29841,495 @@ def world_national_buy():
     return foreign_buy(exe, '2627', 'NAZIONALE')
 
 
+def tmd_browse(s, club, path=('EUROPA', 'SPAGNA', 'LALIGA')):
+    """TRASFERIMENTI > ACQUISTA GIOCATORE > ACQ. ALTRO GIOCAT. STRANIERO > path (the steps on screen) > club -> the
+    club's 16 rows (buyOtherPlayersMenu: BuyOtherPlayersInit -> GetTeamPointer, the TMD path for a cup club) or None."""
+    walk(s, 'TRASFERIMENTI', 3)
+    walk(s, 2, 3)                                  # ACQUISTA GIOCATORE
+    walk(s, 5, 3)                                  # ACQ. ALTRO GIOCAT. STRANIERO
+    for t in list(path) + [club]:
+        if s.screen().find(t, exact=True) is not None:
+            walk(s, t, 3)
+        elif t == club:
+            s.log.append(f'[tmd] {club} not on {s.screen().texts()[:30]}')
+            return None
+    return s.screen()
+
+
+_TMD_TP = {}
+
+
+def tmd_teamptr():
+    """obj2 offset of the club browse's teamPtr (BuyOtherPlayersInit: mov ax,[teamOffering]; mov [D0],ax;
+    call GetTeamPointer; mov eax,[A0]; mov [teamPtr],eax), the same site xbrowse.find uses, from the original exe."""
+    if UI_ORIG not in _TMD_TP:
+        sys.path.insert(0, os.path.join(ROOT, 'tools'))
+        import lepatch
+        import sacups
+        p = lepatch.LEPatch(os.path.join(ROOT, 'orig', UI_ORIG))
+        d1 = p.le.obj_bytes(1)
+        r = sacups.regs(d1)
+        pk = lambda a: re.escape(struct.pack('<I', a))
+        m = [x for x in re.finditer(rb'\x66\xa1(....)\x66\xa3' + pk(r['D7'] - 28) + rb'\xe8....\xa1' + pk(r['A0'])
+                                    + rb'\xa3(....)', d1, re.S) if p.target(1, x.start() + 2)[0] == 2]
+        m = [x for x in m if any(f[0] == 2 and (f[3], f[4]) == (1, x.start()) for f in p.le.fixups())]
+        assert len(m) == 1, ('BuyOtherPlayersInit', len(m))
+        _TMD_TP[UI_ORIG] = p.target(1, m[0].end() - 4)[1]
+    return _TMD_TP[UI_ORIG]
+
+
+def tmd_rows(s):
+    """The 16 player names of the record the club browse shows: the menu's own pointer (xbrowse teamptr, set by
+    BuyOtherPlayersInit from GetTeamPointer; the rows are drawn from it, they are not menu entries)."""
+    tp = tmd_teamptr()
+    a = struct.unpack('<I', bytes(s.result.obj2(tp, 4)))[0]
+    r = bytes(s.result.read(a, 684))
+    return [r[76 + 38 * k + 3:76 + 38 * k + 26].split(b'\0')[0].decode('latin-1') for k in range(16)]
+
+
+def tmd_pick(s, nth):
+    """Put the club browse's cursor on its nth player row on screen (0 = the top one; the rows are the menu's entries in
+    the rows' area, sorted by y - the screen orders them by role, not by the record's slots). True if moved there."""
+    sc = s.screen()
+    rows = sorted((g[1], i) for i, g in enumerate(sc.geom) if g and 16 <= g[1] < 160 and g[2] > 100)
+    if nth >= len(rows):
+        s.log.append(f'[tmd pick] {len(rows)} row entries only: {rows}')
+        return False
+    i = rows[nth][1]
+    for k in (sc.path(i) or []):
+        s.send(k + ' dump:0.5')
+    return s.screen().selected == i
+
+
+def tmd_records(mem, word, name):
+    """[(linear address, place names 0..15)] of every 684-byte record in memory with team word `word` and club `name`
+    (+5): the W1 record and any team-file buffer copy."""
+    out = []
+    for m in re.finditer(re.escape(struct.pack('<H', word)) + b'...' + re.escape(name.encode()) + b'\x00', mem, re.S):
+        a = m.start()
+        out.append((a, [mem[a + 76 + 38 * k + 3:a + 76 + 38 * k + 26].split(b'\0')[0].decode('latin-1') for k in range(16)]))
+    return out
+
+
+def tmd_back(s):
+    for _ in range(10):
+        if 'PROSS. PARTITA' in s.screen().texts():
+            return True
+        sc = s.screen()
+        press(s, sc, 'ABBANDONA', 3) or press(s, sc, 'CONTINUA', 3) or press(s, sc, 'ESCI', 3) or s.send('fire dump:2')
+    return 'PROSS. PARTITA' in s.screen().texts()
+
+
+
+def tmdcl_list(s, exe, car):
+    """(the change list in memory after the load, prevslot.remap over the .CAR's own list + exe's DATA/PREVSLOT.W5 or
+    None without it): [(team word, place, player name)] each (the oracle's + listed: the club in PREVSLOT); careerForeignMarketPlayers / numForeignMarketPlayers2 found
+    as careerworld.patch_tails finds them (AddCareerPoolPlayer), in the original exe"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
+    import lepatch
+    import prevslot
+    import sacups
+    p = lepatch.LEPatch(os.path.join(ROOT, 'orig', UI_ORIG))
+    d1 = bytes(p.le.obj_bytes(1))
+    A0 = sacups.regs(d1)['A0']
+    cl = [x for x in re.finditer(rb'\x66\x83\x05(....)\x01\x66\x83\x05(....)\x01\xc6\x05....\xff\xc3', d1, re.S)]
+    k = d1.rfind(b'\xc7\x05' + struct.pack('<I', A0 + 24), cl[0].start() - 0xc0, cl[0].start())
+    nfm2, cfmp = p.target(1, cl[0].start() + 3)[1], p.target(1, k + 6)[1]
+    n = min(struct.unpack('<H', bytes(s.result.obj2(nfm2, 2)))[0], 352)
+    m = bytes(s.result.obj2(cfmp, 42 * n))
+    ent = lambda b, i: (struct.unpack_from('<H', b, 42 * i)[0], b[42 * i + 2], b[42 * i + 7:42 * i + 30].split(b'\0')[0].decode('latin-1'))
+    got = [ent(m, i) for i in range(n)]
+    ps = os.path.join(exe, 'DATA', 'PREVSLOT.W5')
+    if not os.path.exists(ps):
+        return got, None
+    c = open(car, 'rb').read()
+    at = c.find(m[42 * (n - 1) + 4:42 * n]) - 42 * (n - 1) - 4      # (the .CAR's list: its last entry's player bytes)
+    old = [ent(c[at:at + 42 * n], i) for i in range(n)]
+    t = prevslot.read(open(ps, 'rb').read())
+    out = []
+    for e in old:                                   # (prevslot.remap's rule, entry by entry, dropped = place FF; + listed:
+        r, d = prevslot.remap([e] if e[1] < 16 else [], t)      #  the club in PREVSLOT - only those get the dup draw)
+        out.append((r[0] if r else (e[0], 0xFF, e[2]) if d else e) + (e[0] in t,))
+    return got, out
+
+@probe.red_twin(env={'TMDCL_BUILD': probe.rel('REL43tmdcN6', 'SWOS')}, why="this tree with -DMKT_RED_NOC,NOSEASON (MKT_RED, "
+                "MC 30/11): a World 2026-27 .CAR from before 4.3 loads with the market off for good (M-c, on 0) - it "
+                "never starts at the season end",
+                expect=r"after the season end: MKT0 on 0")
+@scenario
+def world_tmd_oldcar_se():
+    """4.3 (c) (Davide 29/11 "C si") + A3 (MC 29/11, strict): the player's real 4.2 save (TMDCL_CAR, default
+    internal/user-reports/tally-bari-20261129/BARI.CAR: no MKT0, PAPE GUEYE bought from VILLARREAL in 4.2) loaded on an
+    IT MKT_TEST release-data build (TMDCL_BUILD; ITALIAN.syms.json): no box, the career menu, the market waiting
+    (mkt_load_rc 2, no block, MKT0.on 2, REALISTIC); played to the season end (the chairman never sacks) and saved in the
+    next season: the market on (MKT0.on 1, a block, a NAME.MKT paired with the .CAR), the restart's "preparing" line the
+    last one drawn (mkt_wsnap, k 2; mkt_waits +1 preparing / +1 strip back), A3 claimed >= 1 (mkt_a3_log, no file
+    error), his ticks (mkt_tk 11..13: sm_init + hpid + A3, the sweeps) in the report; VILLARREAL's buy list lacks PAPE
+    GUEYE and BARI's squad lists him once (never shown twice). Red twin: the build before (c) - the market never starts."""
+    exe = os.environ.get('TMDCL_BUILD') or foreign_exe()
+    if not exe:
+        return True, 'SKIP: no release SWOS dir (TMDCL_BUILD, or SWOSTEST_BUILD / W8485_BUILD with DATA/POOL05.DAT)'
+    if not os.path.exists(os.path.join(exe, 'ITALIAN.syms.json')):
+        return True, f'SKIP: {exe} has no ITALIAN.syms.json (an IT MKT_TEST + HOSTTEST_SYMS build: bitT.sh)'
+    car = os.environ.get('TMDCL_CAR') or os.path.join(MAIN, 'internal', 'user-reports', 'tally-bari-20261129', 'BARI.CAR')
+    if not os.path.exists(car):
+        return True, f'SKIP: {car} missing'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkthook
+    CLUB, GUY = 'VILLARREAL', 'PAPE GUEYE'
+    sy = mkt_syms(exe)
+    errs, info = [], []
+
+    def st(s):
+        rd = lambda k, n: s.result.read(s.result.lin(sy[k]), n)
+        o = {'rc': struct.unpack('<i', rd('mkt_load_rc', 4))[0], 'ctx': struct.unpack('<I', rd('mkt_ctx', 4))[0],
+             'item': struct.unpack('<IBBBB', rd('mkt_item', 8))}
+        if 'mkt_a3_log' in sy:
+            o['a3'] = struct.unpack('<4H', rd('mkt_a3_log', 8))
+        if 'mkt_waits' in sy:
+            o['waits'] = struct.unpack('<4I', rd('mkt_waits', 16))
+        if 'mkt_tk' in sy:
+            o['tk'] = struct.unpack('<14I', rd('mkt_tk', 56))
+        if 'mkt_wsnap' in sy:
+            o['wline'] = rd('mkt_wsnap', 404)[400] - 1
+        return o
+
+    with Session('tmd_oldcar_se', exe, car_pair('BARI', car), 'dump:2', 3600) as s:
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        box = next((b for b in mkthook.BOX.values() if b in s.screen().texts()), None)
+        if not tmd_back(s):
+            return False, f'BARI.CAR: no career menu after the load {s.screen().texts()[:8]}'
+        a = st(s)
+        check(box is None and a['rc'] == 2 and not a['ctx'] and a['item'][2] == 2 and a['item'][1] == 0,
+              f'after the load: box {box}, rc {a["rc"]}, ctx {a["ctx"]:#x}, MKT0 {a["item"]} (want (c): no box, rc 2, '
+              f'on 2, REALISTIC)', errs)
+        info.append(f'loaded: rc {a["rc"]}, MKT0 on {a["item"][2]}, profile {a["item"][1]}')
+        s.poke(s.result.base2 + nosack_off(os.path.join(exe, 'ITALIAN.EXE')), b'\x01\x00')
+        ok, msg = advance(s, season_over, 900)
+        if not check(ok, f'to the season end: {msg}', errs):
+            return False, '; '.join(errs + info)
+        scr = s.screen()
+        if scr.find('FINISCI STAGIONE', exact=True) is not None:
+            press(s, scr, 'FINISCI STAGIONE', wait=3)
+        for _ in range(30):
+            if s.result.outcome != 'dump':
+                return False, f'season end: {s.result}; ' + '; '.join(errs + info)
+            if s.screen().find('CONTINUA CARRIERA', exact=True) is not None:
+                break
+            s.send('fire dump:2')
+        def at_start(s):                        # (the new season's career menu: InitializeNewSeason ran - the restart)
+            m = st(s)
+            check(m['item'][2] == 1 and m['ctx'], f'the new season\'s menu: MKT0 {m["item"]}, ctx {m["ctx"]:#x} (want on 1)', errs)
+            if m['item'][2] == 1:               # (MC 30/11: one "preparing" line over the whole restart, then the strip back)
+                mkt_wait_check(s, exe, 2, mkthook.WAIT['it'][2], 'oldcar_restart_wait', errs, info)
+            if not tmd_back(s) or tmd_browse(s, CLUB) is None:     # (the new season's career menu, before the save)
+                errs.append(f'{CLUB} not reached after the season end')
+                return
+            rows = tmd_rows(s)
+            s.shot('tmd_oldcar_villarreal')
+            check(GUY not in rows, f'{GUY} back in {CLUB}\'s buy list after the restart (shown twice): {rows}', errs)
+            info.append(f'{CLUB} after the restart: {rows}')
+            tmd_back(s)
+            _, _, _, slots = sq_team(s)          # (the squad screen draws its rows itself - SquadAfterDrawCommon, no
+            ct = s.result.base2 + se_vars()['CT'][1]   # entry texts: careerTeam's names over the squad's slots)
+            names = [s.result.read(ct + 76 + 38 * i + 3, 23).split(b'\0')[0].decode('latin1') for i in slots]
+            n = names.count(GUY)
+            check(n == 1, f"BARI's squad holds {GUY} {n} times: {names}", errs)
+            info.append(f'BARI squad holds {GUY} x{n} ({len(names)} players)')
+            if sq_open(s):
+                s.shot('tmd_oldcar_bari')
+                tmd_back(s)                     # (back on the career menu: next_season_save's ESCI -> SALVA CARRIERA)
+        path = next_season_save(s, 'BARS2', at_start)
+        b_ = st(s)
+        on = b_['item'][2]
+        check(on == 1 and b_['ctx'], f'after the season end: MKT0 on {on}, ctx {b_["ctx"]:#x} (want the market on)', errs)
+        mk = path[:-4] + '.MKT' if path.endswith('.CAR') else ''
+        check(mk and os.path.exists(mk), f'no NAME.MKT next to the next season\'s save {path}', errs)
+        if mk and os.path.exists(mk):
+            sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
+            import mkt
+            h = mkt.parse(open(mk, 'rb').read())['head']
+            check(h['car_fnv'] == mkt.fnv1a(open(path, 'rb').read()), f'the .MKT not paired with {path}', errs)
+            info.append(f'next season saved: {os.path.basename(path)} + .MKT (season {h["season"]})')
+        if 'a3' in b_:
+            check(b_['a3'][0] >= 1 and b_['a3'][3] == 0, f'A3 log {b_["a3"]} (want >= 1 claimed, rc 0)', errs)
+            info.append(f'A3: claimed {b_["a3"][0]}, none {b_["a3"][1]}, ambiguous {b_["a3"][2]}')
+        if 'waits' in b_:
+            check(b_['waits'][2] == a['waits'][2] + 1 and b_['waits'][3] >= a['waits'][3] + 1,
+                  f'waits {a["waits"]} -> {b_["waits"]} (want +1 preparing, the strip back)', errs)
+        if 'wline' in b_ and on == 1:
+            check(b_['wline'] in (0, 2), f'the last wait line drawn: k {b_["wline"]} (the restart\'s preparing 2, or the '
+                  f'next save\'s 0)', errs)
+        if 'tk' in b_:
+            t = b_['tk']
+            tot = (t[13] - t[11]) & 0xFFFFFFFF
+            info.append(f'restart ticks: sm_init + hpid + A3 {(t[12] - t[11]) & 0xFFFFFFFF}, sweeps '
+                        f'{(t[13] - t[12]) & 0xFFFFFFFF}, total {tot}')
+            lim = int(os.environ.get('MKT_RESTART_MAXTK', '640'))  # (MC 30/11 review: 4.3 accepts 575 / 498 ticks at 26800; 640 = the
+            #  regression guard (was 273 = 30 s on ao486 ~ 13400); row 140 lowers it to 320 in 4.3.x)
+            if os.environ.get('CYCLES') == '26800':     # (the harness default is cycles max: mkt_restart_timing measures)
+                check(t[11] and t[12] and t[13] and tot <= lim, f'restart ticks {tot} (limit {lim} at 26800: 30 s on ao486)', errs)
+    return not errs, '; '.join(errs + info)
+
+
+@probe.red_twin(env={'TMDCL_BUILD': probe.rel('REL43g30')}, why="43-int 96bcaa1: a cup-TMD club's W1 record rebuilt from its "
+                "team file at every load, the CPU squads' change list never applied, a 4.2 save's list never remapped "
+                "(Tally BARI.CAR, Pape Gueye)", expect=r"place 2 = 'GEORGES MIKAUTADZE'")
+@scenario
+def world_tmd_changelist():
+    """4.3 (Tally 29/11, BARI.CAR: Pape Gueye bought from VILLARREAL came back in its buy list after a load, VISUALIZZA MONDO
+    showed his replacement). The World 2026-27 cup clubs (WORLD05.TMD) live in the W1 block of the save: careerworld
+    w_load_tail rebuilt each from its team file and GetTeamPointer finds them in the TMD buffer, skipping cseg_243BD - the
+    change list (careerForeignMarketPlayers) never reached them. Now w_chg applies it to every rebuilt record. On a release
+    dir (TMDCL_BUILD, else foreign_exe). (A) the player's real save (TMDCL_CAR, default internal/user-reports/
+    tally-bari-20261129/BARI.CAR, written by 4.2 = before the fix): loaded, VILLARREAL's place 7 in the W1 record and its
+    browse list = TAJON BUCHANAN (the change list's entry 39), not PAPE GUEYE - the old save heals at its load.
+    (B) the same career buys TMDCL_BUY (default MIKAUTADZE, VILLARREAL's place 9 after the save's entries: the browse
+    row named so) with the bank poked to 500 M (FFP off), saved as TMDB, reloaded: VILLARREAL's list holds his replacement
+    (as listed in-session after the buy), not him; BARI's squad screen lists him once; his W1 place = the replacement."""
+    exe = os.environ.get('TMDCL_BUILD') or foreign_exe()
+    if not exe:
+        return True, 'SKIP: no release SWOS dir (TMDCL_BUILD, or SWOSTEST_BUILD / W8485_BUILD with DATA/POOL05.DAT)'
+    car = os.environ.get('TMDCL_CAR') or os.path.join(MAIN, 'internal', 'user-reports', 'tally-bari-20261129', 'BARI.CAR')
+    if not os.path.exists(car):
+        return True, f'SKIP: {car} missing'
+    want = os.environ.get('TMDCL_BUY', 'AYOZE PEREZ')
+    VW, CLUB, OLD, NEW = 0x0267, 'VILLARREAL', 'PAPE GUEYE', 'TAJON BUCHANAN'
+    errs, info = [], []
+
+    def w1_place(s, k):                            # (VILLARREAL's records in memory; the W1 one: record 0 of the block
+        recs = tmd_records(bytes(s.result.mem), VW, CLUB)   # 8 x 684 below it holds the save's first W1 team word)
+        info.append('records ' + ', '.join(f'{a:#x} place {k} {n[k]!r}' for a, n in recs))
+        return recs
+
+    ff = ffp_sites(exe)[0] if b'FFPS' in open(os.path.join(exe, 'ITALIAN.EXE'), 'rb').read() else None
+    nb_at = ffp_sites(exe)[1]['NEWBAL'][1]
+    bought, repl = None, None
+    with Session('tmdcl_bari', exe, car_pair('BARI', car), 'dump:2', 900) as s:
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        if not tmd_back(s):
+            return False, f'(A) BARI.CAR: no career menu after the load {s.screen().texts()[:8]}'
+        recs = w1_place(s, 7)
+        sc = tmd_browse(s, CLUB)
+        if sc is None:
+            return False, '(A) VILLARREAL not reached in the foreign club browse; ' + '; '.join(info)
+        rows = tmd_rows(s)
+        s.shot('tmdcl_bari_villarreal')
+        info.append(f'(A) VILLARREAL list after loading BARI.CAR: {rows}')
+        # R (scope v2): the 4.2 save's change list remapped onto 4.3's slots at load (mktload.c mkt_prevslot through
+        # DATA/PREVSLOT.W5) = prevslot.remap over the .CAR's own list; then w_chg (= cseg_243BD, no guard) on the W1 record
+        got, orc = tmdcl_list(s, exe, car)
+        if orc is not None:                    # (team word + place = prevslot.remap; a name differs only by the dup draw)
+            bad = [(i, g, w) for i, (g, w) in enumerate(zip(got, orc)) if g[:2] != w[:2]]
+            drawn = [(i, g, w) for i, (g, w) in enumerate(zip(got, orc)) if g[:2] == w[:2] and g[2] != w[2]]
+            check(not bad and len(got) == len(orc), f'(A) change list after the load != prevslot.remap: {bad[:4]}', errs)
+            info.append(f'(A) change list = prevslot.remap ({len(orc)} entries, {sum(1 for w in orc if w[1] == 0xFF)} '
+                        f'dropped), drawn {[(i, w[2], g[2]) for i, g, w in drawn]}')
+            pp = os.path.join(exe, 'DATA', 'POOL05.DAT')
+            pool = open(pp, 'rb').read() if os.path.exists(pp) else b''      # (none: the red twin without (b))
+            pnames = {pool[58 * i + 23:58 * i + 46].split(b'\0')[0].decode('latin-1') for i in range(len(pool) // 58)}
+            def club16(tw):                    # (the club's 16 names in this release's team file: an entry whose
+                b = open(os.path.join(exe, 'DATA', 'TMW5.%03d' % (tw & 0xFF)), 'rb').read()   # player is one = a dup)
+                r = b[2 + 684 * (tw >> 8):2 + 684 * (tw >> 8) + 684]
+                return {r[76 + 38 * j + 3:76 + 38 * j + 26].split(b'\0')[0].decode('latin-1') for j in range(16)}
+            dups = [(i, w[2]) for i, w in enumerate(orc) if w[3] and w[1] < 16 and w[2] in club16(w[0])]   # (remapped
+            #   entries only: an unlisted club's list is the 4.2 game's own, its FROM SQUAD entries untouched by R)
+            for i, g, w in drawn:
+                check(g[2] in pnames and g[2] not in club16(g[0]), f'(A) entry {i}: {g[2]!r} drawn for {w[2]!r} - not a '
+                      f'pool player, or already in the club', errs)
+            check([(i, w[2]) for i, g, w in drawn] == dups and (39, NEW) in dups,
+                  f'(A) the draws {[(i, w[2]) for i, g, w in drawn]} != the dups {dups} (entry 39 {NEW} among them)', errs)
+        for k, nm in ((2, 'MATTEO BRUNORI'), (9, 'SANTI COMESANA'), (13, 'LUIZ JUNIOR')):
+            check(rows[k] == nm, f'(A) VILLARREAL\'s place {k} = {rows[k]!r}, not {nm}', errs)
+        check(rows.count(NEW) == 1, f'(A) {NEW} listed {rows.count(NEW)} times (real at 4.3 place 10: entry 39 drawn from the pool)', errs)
+        check('JARI VANDEPUTTE' not in rows, '(A) JARI VANDEPUTTE listed (his 4.2 place 13 = NATHAN SALIBA, gone in 4.3)', errs)
+        dup = sorted({r for r in rows if r and rows.count(r) > 1})
+        check(not dup, f'(A) VILLARREAL lists {dup} twice', errs)
+        check(OLD not in rows, f'(A) {OLD} still in VILLARREAL\'s buy list (the dup draw, MC 29/11 (b))', errs)
+        info.append(f'(A) place 7 = {rows[7]!r} (entry 39 {NEW} drawn from the pool: {NEW} is real at 4.3 place 10)')
+        rows_a = rows
+        # (B) a new purchase from the cup club: the player on the browse's 10th row (TMDCL_ROW), named by the offer
+        nth = int(os.environ.get('TMDCL_ROW', '9'))
+        pick, k = None, None
+        if ff:
+            s.poke(s.result.lin(ff) + 1, b'\x00')              # (FF_BLOCK 0)
+        bank = struct.unpack('<i', bytes(s.result.obj2(nb_at, 4)))[0]
+        s.poke(s.result.base2 + nb_at, struct.pack('<i', 500000000))
+        if not tmd_pick(s, nth):
+            errs.append(f'(B) cursor never on row {nth}')
+        s.send('fire dump:4')
+        o = s.screen()
+        s.log.append(f'[tmd offer] {o}')
+        if not any('VILLARREAL' in t for t in o.texts()):
+            errs.append(f'(B) no offer to VILLARREAL ({o.texts()[:12]})')
+        else:                                  # (the offer screen draws the name, no text: the bought player = the one
+            for kk in (o.path(9) or []):       #  slot of VILLARREAL's record that changes in-session after the buy)
+                s.send(kk + ' dump:0.5')
+            ans = xtra_bid(s)
+            ok = any("E' LIETO" in x or 'HAPPY TO SELL' in x for x in ans)
+            check(ok, f'(B) row {nth}: the offer was not accepted ({ans[:6]})', errs)
+            tmd_back(s)
+            s.poke(s.result.base2 + nb_at, struct.pack('<i', bank))
+            if ok:
+                sc = tmd_browse(s, CLUB)
+                rows2 = tmd_rows(s) if sc else []
+                ch = [j for j in range(16) if rows2 and rows2[j] != rows[j]]
+                if len(ch) == 1:
+                    k = ch[0]
+                    bought, pick, repl = rows[k], rows[k], [rows2[k]]
+                    info.append(f'(B) bought {pick} (place {k}); VILLARREAL in-session place {k} = {rows2[k]!r}')
+                check(len(ch) == 1 and bought not in rows2, f'(B) in-session list after the buy {rows2} (changed {ch})', errs)
+                tmd_back(s)
+                walk(s, 'ESCI', 3)
+                walk(s, 'SALVA CARRIERA', 2)
+                s.send(name_entry('TMDB') + ' dump:3')
+        tmdb = os.path.join(s.run, 'SWOS', 'TMDB.CAR')
+    with Session('tmdcl_bari2', exe, car_pair('BARI', car), 'dump:2', 900) as s2:   # (load again, no save: the same
+        s2.wait()                                                                  #  remap + draw, MC 29/11)
+        s2.send(LOAD1 + ' dump:3')
+        rows_b = tmd_rows(s2) if tmd_back(s2) and tmd_browse(s2, CLUB) is not None else None
+        check(rows_b == rows_a, f'(A) a second load without saving: {rows_b} != {rows_a}', errs)
+        info.append(f'(A) second load: the same 16 rows' if rows_b == rows_a else '(A) second load differs')
+    if bought and repl:
+        check(os.path.exists(tmdb), '(B) no TMDB.CAR saved', errs)
+    if bought and repl and os.path.exists(tmdb):
+        with Session('tmdcl_reload', exe, car_pair('TMDB', tmdb), 'dump:2', 900) as s:
+            s.wait()
+            s.send(LOAD1 + ' dump:3')
+            if not tmd_back(s):
+                return False, f'(B) TMDB: no career menu after the reload {s.screen().texts()[:8]}; ' + '; '.join(errs + info)
+            recs = w1_place(s, k)
+            sc = tmd_browse(s, CLUB)
+            rows3 = tmd_rows(s) if sc else []
+            s.shot('tmdcl_reload_villarreal')
+            info.append(f'(B) VILLARREAL after the reload {rows3}')
+            check(bought not in rows3, f'(B) {bought} back in VILLARREAL\'s buy list after the reload (buyable twice)', errs)
+            check(rows3 and rows3[k] == repl[0], f'(B) place {k} after the reload {rows3[k] if rows3 else None!r}, not the replacement {repl[0]}', errs)
+            tmd_back(s)
+            walk(s, 'SQUADRA', 3)
+            sq = s.screen().texts()
+            n = sum(1 for t in sq if bought in t)
+            check(n == 1, f'(B) BARI\'s squad lists {bought} {n} times', errs)
+            info.append(f'(B) BARI squad holds {bought} x{n}')
+    return not errs, '; '.join(errs + info)
+
+
+
+@probe.red_twin(env={'TMDCL_BUILD': probe.rel('REL43g30')}, why="43-int 96bcaa1: a cup-TMD club's W1 record rebuilt from its "
+                "team file at every load, the market's sweep never reaches it (A2 missing)", expect=r"the W1 record after the reload")
+@scenario
+def world_tmd_buy43():
+    """4.3 A2 (MC 29/11, the Gueye fix on a career STARTED on 4.3): a new World 2026-27 career (INTER) buys from a cup club
+    (VILLARREAL, in WORLD05.TMD: its W1 record), the player on the browse's TMDCL_ROW row (default 9) with the bank poked to
+    500 M (FFP off); the in-session list after the buy: him gone, one slot changed (his replacement); saved as TMDN,
+    reloaded: VILLARREAL lacks him and holds the same replacement at his place, INTER's squad lists him once. The BIOS
+    ticks of the career's start (FIRE on INTER -> the career menu) and of the reload (FIRE on TMDN) go in the report
+    (run with CYCLES=26800 for emulated time; A2's sweep of up to 128 W1 records: host count ~1.1 ticks)."""
+    exe = os.environ.get('TMDCL_BUILD') or foreign_exe()
+    if not exe:
+        return True, 'SKIP: no release SWOS dir (TMDCL_BUILD, or SWOSTEST_BUILD / W8485_BUILD with DATA/POOL05.DAT)'
+    VW, CLUB = 0x0267, 'VILLARREAL'
+    errs, info = [], []
+    nth = int(os.environ.get('TMDCL_ROW', '9'))
+    ff = ffp_sites(exe)[0] if b'FFPS' in open(os.path.join(exe, 'ITALIAN.EXE'), 'rb').read() else None
+    nb_at = ffp_sites(exe)[1]['NEWBAL'][1]
+    bought, repl, k = None, None, None
+    with Session('tmdn_new', exe, {}, 'dump:2', 900) as s:
+        s.wait()
+        for t in ['CARRIERA', 'SCEGLI SQUADRA', 'CARR. STORICHE', 'MONDO 2026-27', 'EUROPA', 'ITALIA', 'SERIE A', 'INTER']:
+            if press(s, s.screen(), t, 3) is None:
+                return False, f'new career: {t} not reached'
+        t0 = mkt_ticks(s)
+        s.send('fire dump:0')
+        t1 = mkt_ticks(s)
+        s.send('dump:3')
+        info.append(f'start {(t1 - t0) & 0xFFFFFFFF} ticks')
+        if not tmd_back(s):
+            return False, f'no career menu after the start {s.screen().texts()[:8]}'
+        recs = tmd_records(bytes(s.result.mem), VW, CLUB)
+        info.append(f'VILLARREAL records {[hex(a) for a, _ in recs]}')
+        if tmd_browse(s, CLUB) is None:
+            return False, 'VILLARREAL not reached in the foreign club browse; ' + '; '.join(info)
+        rows = tmd_rows(s)
+        info.append(f'VILLARREAL before {rows}')
+        dup = sorted({r for r in rows if r and rows.count(r) > 1})
+        check(not dup, f'VILLARREAL lists {dup} twice at the start', errs)
+        if ff:
+            s.poke(s.result.lin(ff) + 1, b'\x00')              # (FF_BLOCK 0)
+        bank = struct.unpack('<i', bytes(s.result.obj2(nb_at, 4)))[0]
+        s.poke(s.result.base2 + nb_at, struct.pack('<i', 500000000))
+        if not tmd_pick(s, nth):
+            return False, f'cursor never on row {nth}; ' + '; '.join(info)
+        s.send('fire dump:4')
+        o = s.screen()
+        s.log.append(f'[tmd offer] {o}')
+        if not any('VILLARREAL' in t for t in o.texts()):
+            return False, f'no offer to VILLARREAL ({o.texts()[:12]}); ' + '; '.join(info)
+        for kk in (o.path(9) or []):
+            s.send(kk + ' dump:0.5')
+        ans = xtra_bid(s)
+        ok = any("E' LIETO" in x or 'HAPPY TO SELL' in x for x in ans)
+        if not ok:
+            return False, f'row {nth}: the offer was not accepted ({ans[:6]}); ' + '; '.join(info)
+        tmd_back(s)
+        s.poke(s.result.base2 + nb_at, struct.pack('<i', bank))
+        rows2 = tmd_rows(s) if tmd_browse(s, CLUB) is not None else []
+        ch = [j for j in range(16) if rows2 and rows2[j] != rows[j]]
+        if len(ch) != 1:
+            return False, f'in-session list after the buy {rows2} (changed {ch}); ' + '; '.join(info)
+        k = ch[0]
+        bought, repl = rows[k], rows2[k]
+        info.append(f'bought {bought} (place {k}); in-session place {k} = {repl!r}')
+        check(bought not in rows2, f'{bought} still in VILLARREAL in-session {rows2}', errs)
+        tmd_back(s)
+        walk(s, 'ESCI', 3)
+        walk(s, 'SALVA CARRIERA', 2)
+        s.send(name_entry('TMDN') + ' dump:3')
+        tmdn = os.path.join(s.run, 'SWOS', 'TMDN.CAR')
+    if not check(os.path.exists(tmdn), 'no TMDN.CAR saved', errs):
+        return False, '; '.join(errs + info)
+    with Session('tmdn_reload', exe, car_pair('TMDN', tmdn), 'dump:2', 900) as s:
+        s.wait()
+        s.send(LOAD1.rsplit(' fire', 1)[0] + ' dump:2')       # (LOAD1 up to the save's FIRE: that one timed)
+        t0 = mkt_ticks(s)
+        s.send('fire:2 dump:0')
+        t1 = mkt_ticks(s)
+        s.send('dump:3')
+        info.append(f'reload {(t1 - t0) & 0xFFFFFFFF} ticks')
+        if not tmd_back(s):
+            return False, f'TMDN: no career menu after the reload {s.screen().texts()[:8]}; ' + '; '.join(errs + info)
+        # (A2: with the market on, the buy browse gets VILLARREAL from SmWorld - the H3 GetTeamPointer - so its list is
+        #  right even on 43-int; the W1 record itself, read by the paths that bypass it, is what A2 rewrites. It is the
+        #  one copy in memory among other clubs' records - a neighbour of another team file -, unlike a team-file buffer)
+        mem = bytes(s.result.mem)
+        def w1like(a):
+            for d in (-684, 684):
+                q = a + d
+                if 0 <= q and q + 22 < len(mem) and mem[q] != mem[a] and mem[q] >= 101 and mem[q + 5:q + 22].split(b'\0')[0].isupper():
+                    return True
+            return False
+        w1 = [(a, n) for a, n in tmd_records(mem, VW, CLUB) if w1like(a)]
+        info.append(f'W1 record after the reload {[(hex(a), n[k]) for a, n in w1]}')
+        info.append('all VILLARREAL records ' + ', '.join(f'{a:#x} {n[k]!r}' for a, n in tmd_records(mem, VW, CLUB)))
+        check(w1 and all(n[k] == repl for _, n in w1), f'the W1 record after the reload: place {k} = '
+              f'{[n[k] for _, n in w1]}, not {repl!r} (A2: the market sweep never reached W1)', errs)
+        rows3 = tmd_rows(s) if tmd_browse(s, CLUB) is not None else []
+        s.shot('tmdn_reload_villarreal')
+        info.append(f'VILLARREAL after the reload {rows3}')
+        check(bought not in rows3, f'{bought} back in VILLARREAL\'s buy list after the reload (buyable twice)', errs)
+        check(rows3 and rows3[k] == repl, f'place {k} after the reload {rows3[k] if rows3 else None!r}, not {repl!r}', errs)
+        dup = sorted({r for r in rows3 if r and rows3.count(r) > 1})
+        check(not dup, f'VILLARREAL lists {dup} twice after the reload', errs)
+        tmd_back(s)
+        walk(s, 'SQUADRA', 3)
+        n = sum(1 for t in s.screen().texts() if bought in t)
+        check(n == 1, f'INTER\'s squad lists {bought} {n} times', errs)
+        info.append(f'INTER squad holds {bought} x{n}')
+    return not errs, '; '.join(errs + info)
+
 @scenario
 def world_national_buy_9697():
     """world_national_buy in a real 1996-97 career (the control)."""
@@ -46502,13 +46994,99 @@ def mkt_load_pair():
     return not errs, '; '.join(errs + info)
 
 
+@probe.red_twin(env={'MKT_BUILD': probe.rel('REL43tmdcN6', 'SWOS')}, why="43-tmdc 8a5b76a (before 30/11): mkt_restart had "
+                "no caller in the exe - a refused NAME.MKT left the market off (on 2) for good",
+                expect=r"after the season end: MKT0 on 2")
+@scenario
+def mkt_box_restart():
+    """4.3 the fallback's restart (MC 13/11 S3; wired 30/11: engine.after_season -> mkt_season at sacups' DONE). A new
+    World 2026-27 career (REALISTICO) saved, its .CAR's FNV broken (the pair refused): loaded = the box, the career menu,
+    the market off (rc -23, no block, MKT0.on 2); played to the season end (the chairman never sacks) and saved in the
+    next season: the market on (MKT0.on 1, a block, a NAME.MKT paired with the .CAR, season 2), one "preparing" line
+    over the restart (mkt_wsnap: k 2 the last line drawn, the strip back at the next frame), its ticks (mkt_tk 11..13) in the report. IT only.
+    Red twin: a build with the hook not wired (-DMKT_RED_NOSEASON) - on 2 for good."""
+    x = it_only('mkt_box_restart')
+    if x:
+        return x
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
+    import mkt
+    errs, info = [], []
+    b = mkt_build()
+    files = mkt_files(b)
+    got = mkt_career('mkt_boxr_mk', b, files, 0, None, errs, [])
+    if not got:
+        return False, '; '.join(errs) or 'no career saved'
+    car = got[1]
+    mk = car[:-4] + '.MKT'
+    if not check(os.path.exists(mk), f'no {mk}', errs):
+        return False, '; '.join(errs)
+    nm = os.path.basename(car)[:-4]
+    w = os.path.join(RUNS, 'mkt_box_restart_files')
+    shutil.rmtree(w, ignore_errors=True)
+    os.makedirs(w)
+    pair = {f'{nm}.CAR': mkt_car_edit(car, os.path.join(w, 'FNV.CAR'), pad=0x5A), f'{nm}.MKT': mk}
+    sy = mkt_syms(b)
+
+    def st(s):
+        rd = lambda k, n: s.result.read(s.result.lin(sy[k]), n)
+        o = {'ctx': struct.unpack('<I', rd('mkt_ctx', 4))[0], 'item': struct.unpack('<IBBBB', rd('mkt_item', 8))}
+        if 'mkt_tk' in sy:
+            o['tk'] = struct.unpack('<14I', rd('mkt_tk', 56))
+        return o
+
+    with Session('mkt_box_restart', b, dict(files, **pair), 'dump:3', 3600) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'no first pause ({s.result})'
+        _, box, ld = mkt_load(s, nm, b, False)
+        a = st(s)
+        check(box is not None and ld['menu'] and (ld['rc'], ld['ctx'], ld['on']) == (-23, 0, 2),
+              f'after the load: box {box}, {ld} (want the box, rc -23, off, on 2)', errs)
+        info.append(f'loaded: box, rc {ld["rc"]}, on {ld["on"]}')
+        s.poke(s.result.base2 + nosack_off(os.path.join(b, 'ITALIAN.EXE')), b'\x01\x00')
+        ok, msg = advance(s, season_over, 900)
+        if not check(ok, f'to the season end: {msg}', errs):
+            return False, '; '.join(errs + info)
+        scr = s.screen()
+        if scr.find('FINISCI STAGIONE', exact=True) is not None:
+            press(s, scr, 'FINISCI STAGIONE', wait=3)
+        for _ in range(30):
+            if s.result.outcome != 'dump':
+                return False, f'season end: {s.result}; ' + '; '.join(errs + info)
+            if s.screen().find('CONTINUA CARRIERA', exact=True) is not None:
+                break
+            s.send('fire dump:2')
+        import mkthook
+
+        def at_start(s):                        # (the new season's career menu: InitializeNewSeason ran - the restart)
+            m = st(s)
+            check(m['item'][2] == 1 and m['ctx'], f'the new season\'s menu: MKT0 {m["item"]}, ctx {m["ctx"]:#x} (want on 1)', errs)
+            if m['item'][2] == 1:               # (MC 30/11: one "preparing" line over the whole restart, then the strip back)
+                mkt_wait_check(s, b, 2, mkthook.WAIT['it'][2], 'boxr_restart_wait', errs, info)
+        path = next_season_save(s, 'BOXS2', at_start)
+        b_ = st(s)
+        on = b_['item'][2]
+        check(on == 1 and b_['ctx'], f'after the season end: MKT0 on {on}, ctx {b_["ctx"]:#x} (want the market on)', errs)
+        mk2 = path[:-4] + '.MKT' if path.endswith('.CAR') else ''
+        if check(mk2 and os.path.exists(mk2), f'no NAME.MKT next to the next season\'s save {path}', errs):
+            h = mkt.parse(open(mk2, 'rb').read())['head']
+            check(h['car_fnv'] == mkt.fnv1a(open(path, 'rb').read()) and h['season'] == 2,
+                  f'the .MKT: season {h["season"]} (want 2), paired {h["car_fnv"] == mkt.fnv1a(open(path, "rb").read())}', errs)
+            info.append(f'next season saved: {os.path.basename(path)} + .MKT (season {h["season"]})')
+        if 'tk' in b_:
+            t = b_['tk']
+            tot = (t[13] - t[11]) & 0xFFFFFFFF
+            info.append(f'restart ticks: sm_init + hpid + A3 {(t[12] - t[11]) & 0xFFFFFFFF}, sweeps '
+                        f'{(t[13] - t[12]) & 0xFFFFFFFF}, total {tot} (ao486 30 s ~ 273 at 26800)')
+    return not errs, '; '.join(errs + info)
+
+
 @scenario
 def mkt_oldcar():
     """4.3 old careers (MC 15/11, the ageing row's condition: old careers = NO): a World 2026-27 career (Serie A's first
     club) started and saved at its first career menu on the 4.1.1 release exe (MKT_OLD41, default c/REL411/SWOS) and
     on a 4.2 build (MKT_OLD42, default c/REL42i58/SWOS) - real .CARs with no MKT0 item - each loaded on this build
-    (CARICA VECCHIA COMPETIZIONE): no box, the career menu, the market silently off (mkt_load_rc 3, no block, MKT0.on
-    0) and MKT0 = (seed 0, profile 0, ageing 0: NO). IT only."""
+    (CARICA VECCHIA COMPETIZIONE): no box, the career menu, the market waiting ((c), Davide 29/11: mkt_load_rc 2, no
+    block, MKT0.on 2: it starts at the next season end) with profile 0 (REALISTIC), AGEING NO. IT only."""
     x = it_only('mkt_oldcar')
     if x:
         return x
@@ -46546,9 +47124,10 @@ def mkt_oldcar():
                 continue
             _, box, st = mkt_load(s, nm, b, False)
             it = struct.unpack('<IBxB', s.result.read(s.result.lin(mkt_syms(b)['mkt_item']), 7))
-            check(box is None and st['menu'] and (st['rc'], st['ctx'], st['on']) == (3, 0, 0) and it == (0, 0, 0),
-                  f'{tag}: box {box}, {st}, MKT0 {it} (want silent off: rc 3, on 0, ageing 0)', errs)
-            info.append(f'{tag} .CAR: silent off, rc {st["rc"]}, ageing {it[2]} (NO)')
+            check(box is None and st['menu'] and (st['rc'], st['ctx'], st['on']) == (2, 0, 2) and it[1] == 0
+                  and not it[2] & 1, f'{tag}: box {box}, {st}, MKT0 {it} (want (c): silent, waiting - rc 2, on 2, '
+                  f'REALISTIC, AGEING NO)', errs)
+            info.append(f'{tag} .CAR: (c) waits silently, rc {st["rc"]}, on {st["on"]}, profile {it[1]}, ageing {it[2]:#x}')
     return not errs, '; '.join(errs + info)
 
 
@@ -46620,7 +47199,8 @@ def mkt_oldsave_win():
             check(h['nln'] == 0, f'{tag}: the old NAME.MKT already holds {h["nln"]} loans', errs)
             info.append(f'{tag} old save: .MKT format {h["format"]}, nln {h["nln"]}')
         load = dict(files, **{f'{nm}.CAR': car}, **({f'{nm}.MKT': mk} if not off else {}))
-        want_rc = 3 if off else 0
+        want_rc = 2 if off else 0               # ((c), Davide 29/11: a .CAR with no MKT0 / a pre-DV MKT0 {on 0} - no
+        #  release had the latter - waits, on 2, silently: the market at its next season end; never reached here)
         with Session(f'mkt_oldsave_{nm}_play', b, load, 'dump:3', 3600) as s:
             if s.wait().outcome != 'dump':
                 errs.append(f'{tag} play: no first pause ({s.result})')
@@ -47634,6 +48214,10 @@ def mkt_job_gate():
             if not str(car).endswith('.CAR'):
                 return False, '; '.join(errs + [f'next season: {car}'])
             got['job'] = state(s)
+            if 'mkt_tk' in sy:                 # (MKT_H4 build: the job end's ticks, mkt_tk[8..10] - MC 29/11 J1)
+                tk = struct.unpack('<11I', bytes(s.result.read(s.result.lin(sy['mkt_tk']), 44)))
+                info.append(f'job end ticks (CYCLES {os.environ.get("CYCLES")}): full sweep {(tk[9] - tk[8]) & 0xFFFFFFFF}, '
+                            f'the old club\'s W1 rewrite (J1) {(tk[10] - tk[9]) & 0xFFFFFFFF}')
             s.shot('job')
     finally:
         if old is None:
@@ -47909,6 +48493,213 @@ def mkt_spp_career():
     if got:
         info.append(mkt_check_pair(got[1], 0, errs, 'spp'))
         check(rc.get('mkt_save_rc') == 0 and rc.get('mkt_profile') == 0, f'spp: {rc}', errs)
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+def mkt_restart_timing():
+    """4.3 MC 30/11 condition 4: the market's restart (sm_init + hpid + A3, then the sweeps) timed at CYCLES 26800 on the
+    corpus' World 2026-27 careers without MKT0 (MKTT_CARS, default BARI.CAR (Tally, 44 cached teams) + ENZO.CAR
+    (enzo-20261117, 46: the biggest cache)) on an IT MKT_TEST release-data build (TMDCL_BUILD). Per career: (1) cycles max:
+    loaded (on 2), played to the season end (the chairman never sacks), FINISCI STAGIONE, saved on the season-end menu
+    (SALVA CARRIERA, W84A); (2) CYCLES 26800: W84A loaded, CONTINUA CARRIERA (InitializeNewSeason: the restart) to the
+    new season's menu: on 1, mkt_tk 11..13 -> ticks; limit MKT_RESTART_MAXTK (640 in 4.3: the regression guard over
+    the accepted 575 / 498, MC 30/11; row 140 lowers it to 320 in 4.3.x; 273 = 30 s on ao486 ~ 13400)."""
+    exe = os.environ.get('TMDCL_BUILD')
+    if not exe or not os.path.exists(os.path.join(exe, 'ITALIAN.syms.json')):
+        return True, 'SKIP: TMDCL_BUILD (an IT MKT_TEST release-data SWOS dir with ITALIAN.syms.json) not set'
+    ur = os.path.join(MAIN, 'internal', 'user-reports')
+    cars = [c for c in os.environ.get('MKTT_CARS', os.path.join(ur, 'tally-bari-20261129', 'BARI.CAR') + ',' +
+                                      os.path.join(ur, 'enzo-20261117', 'ENZO.CAR')).split(',') if c]
+    lim = int(os.environ.get('MKT_RESTART_MAXTK', '640'))
+    sy = mkt_syms(exe)
+    errs, info = [], []
+    rd = lambda s, k, n: s.result.read(s.result.lin(sy[k]), n)
+    on = lambda s: struct.unpack('<IBBBB', rd(s, 'mkt_item', 8))[2]
+    hz = 1193182 / 65536
+    for car in cars:
+        tag = os.path.basename(car)[:-4]
+        if not os.path.exists(car):
+            errs.append(f'{car} missing')
+            continue
+        with Session(f'mktt_{tag}_1', exe, car_pair(tag[:8], car), 'dump:2', 3600) as s:
+            s.wait()
+            s.send(LOAD1 + ' dump:3')
+            if not tmd_back(s):
+                errs.append(f'{tag}: no career menu after the load')
+                continue
+            if not check(on(s) == 2, f'{tag}: loaded with MKT0 on {on(s)} (want 2)', errs):
+                continue
+            s.poke(s.result.base2 + nosack_off(os.path.join(exe, 'ITALIAN.EXE')), b'\x01\x00')
+            ok, msg = advance(s, season_over, 900)
+            if not check(ok, f'{tag}: to the season end: {msg}', errs):
+                continue
+            press(s, s.screen(), 'FINISCI STAGIONE', wait=3)
+            for _ in range(30):
+                if s.result.outcome != 'dump' or s.screen().find('CONTINUA CARRIERA', exact=True) is not None:
+                    break
+                s.send('fire dump:2')
+            if press(s, s.screen(), 'SALVA CARRIERA') is None:
+                errs.append(f'{tag}: no SALVA CARRIERA on the season-end menu ({s.screen().texts()[:8]})')
+                continue
+            s.send(name_entry('W84A') + ' dump:3')
+            w84 = os.path.join(s.run, 'SWOS', 'W84A.CAR')
+            if not check(os.path.exists(w84), f'{tag}: W84A.CAR not written on the season-end menu', errs):
+                continue
+        old = os.environ.get('CYCLES')
+        os.environ['CYCLES'] = MKT_CYCLES
+        try:
+            with Session(f'mktt_{tag}_2', exe, {'W84A.CAR': w84}, 'dump:2', 3600) as s:
+                s.wait()
+                s.send(LOAD1 + ' dump:3')
+                for _ in range(10):             # (the season-end menu back, or a CONTINUA first)
+                    if s.screen().find('CONTINUA CARRIERA', exact=True) is not None:
+                        break
+                    press(s, s.screen(), 'CONTINUA') or s.send('fire dump:2')
+                if not check(s.screen().find('CONTINUA CARRIERA', exact=True) is not None and on(s) == 2,
+                             f'{tag}: W84A loaded: no season-end menu / MKT0 on {on(s)} ({s.screen().texts()[:8]})', errs):
+                    continue
+                press(s, s.screen(), 'CONTINUA CARRIERA', wait=3)
+                for _ in range(20):
+                    if s.result.outcome != 'dump' or {'TRASFERIMENTI', 'VISUALIZZA MONDO'} & set(s.screen().texts()):
+                        break
+                    press(s, s.screen(), 'CONTINUA') or s.send('fire dump:2')
+                t = struct.unpack('<14I', rd(s, 'mkt_tk', 56))
+                tot = (t[13] - t[11]) & 0xFFFFFFFF
+                a3 = struct.unpack('<4H', rd(s, 'mkt_a3_log', 8)) if 'mkt_a3_log' in sy else None
+                check(on(s) == 1 and t[11] and t[13] and tot <= lim,
+                      f'{tag}: restart at 26800: on {on(s)}, ticks {tot} ({tot / hz:.1f} s; limit {lim})', errs)
+                info.append(f'{tag}: restart at 26800 = sm_init + hpid + A3 {(t[12] - t[11]) & 0xFFFFFFFF} + sweeps '
+                            f'{(t[13] - t[12]) & 0xFFFFFFFF} = {tot} ticks ({tot / hz:.1f} s, ao486 ~{2 * tot / hz:.0f} s), '
+                            f'A3 {a3}')
+        finally:
+            if old is None:
+                os.environ.pop('CYCLES', None)
+            else:
+                os.environ['CYCLES'] = old
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+def mkt_spp_season_end():
+    """4.3 MC 30/11 (the restart hook's gate): ONE season end under SWOS++ 1.9.2.2. SPPSE_BUILD = an English MKT_TEST
+    release-data dir (ITALIAN.EXE = the English MKT_TEST exe, its ITALIAN.syms.json; SWOSTEST_UI=en). (1) plain exe: the
+    player's 4.2 save (SPPSE_CAR, default BARI.CAR: no MKT0) loaded - the market waiting ((c): on 2) -, played to the
+    season's last match (the chairman never sacks), saved as W84A (MKT0 on 2 in it). (2) SWOS++ installed on a copy:
+    W84A loaded by spp_load_car (on 2, no block), FINISH SEASON and the season-end screens (spp_fire_held) to CONTINUE
+    CAREER: no trap, the market restarted there (engine.after_season at sacups' DONE under SWOS++: MKT0 on 1, a
+    block, the restart's "preparing" line the last one drawn and the strip back), its ticks in the report."""
+    if UI != 'en':
+        return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+    b = os.environ.get('SPPSE_BUILD')
+    if not b or not os.path.exists(os.path.join(b, 'ITALIAN.syms.json')):
+        return True, 'SKIP: SPPSE_BUILD not set (an English MKT_TEST release-data dir with ITALIAN.syms.json)'
+    car = os.environ.get('SPPSE_CAR') or os.path.join(MAIN, 'internal', 'user-reports', 'tally-bari-20261129', 'BARI.CAR')
+    if not os.path.exists(car):
+        return True, f'SKIP: {car} missing'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import swospp
+    sy = mkt_syms(b)
+    errs, info = [], []
+
+    def st(s):
+        rd = lambda k, n: s.result.read(s.result.lin(sy[k]), n)
+        o = {'ctx': struct.unpack('<I', rd('mkt_ctx', 4))[0], 'item': struct.unpack('<IBBBB', rd('mkt_item', 8))}
+        if 'mkt_tk' in sy:
+            o['tk'] = struct.unpack('<14I', rd('mkt_tk', 56))
+        return o
+
+    with Session('mkt_sppse_1', b, car_pair('BARI', car), 'dump:2', 3600) as s:      # (1) plain exe
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        if not tmd_back(s):
+            return False, f'{os.path.basename(car)}: no career menu after the load {s.screen().texts()[:8]}'
+        a = st(s)
+        check(a['item'][2] == 2 and not a['ctx'], f'plain load: MKT0 {a["item"]}, ctx {a["ctx"]:#x} (want (c): on 2)', errs)
+        s.poke(s.result.base2 + nosack_off(os.path.join(b, 'ITALIAN.EXE')), b'\x01\x00')
+        ok, msg = advance(s, season_over, 900)
+        if not check(ok, f'to the season end: {msg}', errs):
+            return False, '; '.join(errs + info)
+        if not practice_car_save(s, 'W84A', errs):
+            return False, '; '.join(errs + info)
+        w84 = os.path.join(s.run, 'SWOS', 'W84A.CAR')
+        it = mkt_item_of(w84)
+        check(it is not None and it[2] == 2, f'W84A.CAR: MKT0 {it} (want on 2)', errs)
+        info.append(f'(1) {os.path.basename(car)} to its last match, saved W84A (MKT0 on {it and it[2]})')
+    pp = os.path.join(MAIN, 'internal', 'swospp-test')
+    out = xdir('mkt_sppse')
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.copytree(b, out)
+    swospp.install(os.path.join(b, 'ITALIAN.EXE'), os.path.join(out, 'ITALIAN.EXE'))
+    global HOLD, SPP_STEP
+    keep = (HOLD, SPP_STEP, os.environ.get('SWOSTEST_SPP_NOLATCH'))
+    os.environ['SWOSTEST_SPP_NOLATCH'] = '1'
+    HOLD, SPP_STEP = SPP_HOLD, True
+    try:
+        with Session('mkt_sppse_2', out, {'W84A.CAR': w84, 'LOADER.BIN': os.path.join(pp, 'loader.bin'),
+                                         'SWOSPP.BIN': os.path.join(pp, 'swospp.bin')}, 'dump:4', 3600, timer=True) as s:
+            s.wait()
+            why = spp_load_car(s, out)
+            if why:
+                return False, '; '.join(errs + info + [f'(2) {why}'])
+            for _ in range(10):                 # (the first fire after a load is ignored: CONTINUA / fire to the menu)
+                if s.screen().find('FINISCI STAGIONE', exact=True) is not None:
+                    break
+                spp_fire_held(s, 'CONTINUA', 3, lambda q: q.screen().find('FINISCI STAGIONE', exact=True) is not None) \
+                    if s.screen().find('CONTINUA', exact=True) is not None else s.send('dump:1')
+            a = st(s)
+            check(a['item'][2] == 2 and not a['ctx'], f'(2) SWOS++ load: MKT0 {a["item"]}, ctx {a["ctx"]:#x} (want on 2)', errs)
+            if not check(s.screen().find('FINISCI STAGIONE', exact=True) is not None,
+                         f'(2) no FINISH SEASON under SWOS++ ({s.screen().texts()[:8]})', errs):
+                return False, '; '.join(errs + info)
+            spp_fire_held(s, 'FINISCI STAGIONE', 3, lambda q: q.screen().find('FINISCI STAGIONE', exact=True) is None)
+            for _ in range(30):
+                if s.result.outcome != 'dump':
+                    return False, f'(2) season end under SWOS++: {s.result}; ' + '; '.join(errs + info)
+                sc = s.screen()
+                if sc.find('CONTINUA CARRIERA', exact=True) is not None:
+                    break
+                tgt = next((t for t in ('CONTINUA', 'ESCI') if sc.find(t, exact=True) is not None), None)
+                if tgt:
+                    spp_fire_held(s, tgt, 3, lambda q, t0=tuple(sc.texts()): tuple(q.screen().texts()) != t0)
+                else:
+                    s.send('fire dump:2')
+            s.shot('sppse_season_end')
+            if not check(s.screen().find('CONTINUA CARRIERA', exact=True) is not None,
+                         f'(2) the season-end menu not reached under SWOS++ ({s.screen().texts()[:8]})', errs):
+                return False, '; '.join(errs + info)
+            menu = lambda q: bool({'TRASFERIMENTI', 'VISUALIZZA MONDO', 'PROSS. PARTITA'} & set(q.screen().texts()))
+            spp_fire_held(s, 'CONTINUA CARRIERA', 3, lambda q: q.screen().find('CONTINUA CARRIERA', exact=True) is None)
+            for _ in range(20):                 # (InitializeNewSeason ran: the chairman's note, messages -> the career menu)
+                if s.result.outcome != 'dump':
+                    return False, f'(2) new season under SWOS++: {s.result}; ' + '; '.join(errs + info)
+                if menu(s):
+                    break
+                sc = s.screen()
+                tgt = next((t for t in ('CONTINUA', 'ESCI') if sc.find(t, exact=True) is not None), None)
+                if tgt:
+                    spp_fire_held(s, tgt, 3, lambda q, t0=tuple(sc.texts()): tuple(q.screen().texts()) != t0)
+                else:
+                    s.send('fire dump:2')
+            b_ = st(s)
+            s.shot('sppse_new_season')
+            check(menu(s), f'(2) the new season\'s career menu not reached under SWOS++ ({s.screen().texts()[:8]})', errs)
+            check(b_['item'][2] == 1 and b_['ctx'], f'(2) after the season end under SWOS++: MKT0 on {b_["item"][2]}, '
+                  f'ctx {b_["ctx"]:#x} (want the market restarted)', errs)
+            if b_['item'][2] == 1:              # (one "preparing" line over the restart, then the strip back)
+                import mkthook
+                mkt_wait_check(s, b, 2, mkthook.WAIT['en'][2], 'sppse_restart_wait', errs, info)
+            line = f'(2) SWOS++: W84A loaded (on 2), FINISH SEASON -> CONTINUE CAREER -> the new season, MKT0 on {b_["item"][2]}'
+            if 'tk' in b_:
+                t = b_['tk']
+                line += f', restart ticks {(t[13] - t[11]) & 0xFFFFFFFF}'
+            info.append(line)
+    finally:
+        HOLD, SPP_STEP = keep[0], keep[1]
+        if keep[2] is None:
+            os.environ.pop('SWOSTEST_SPP_NOLATCH', None)
+        else:
+            os.environ['SWOSTEST_SPP_NOLATCH'] = keep[2]
     return not errs, '; '.join(errs + info)
 
 

@@ -136,7 +136,7 @@ class _Site(M._Trade):
                    MKT_DEALS_PREV=b1 + g['sale_fn'] - B.LOADER_AT, MKT_DEALB_PREV=b1 + g['buy_fn'] - B.LOADER_AT)
         img, syms, end = B.loader_image(('-DMKT_SITES', *defines), B.ROOTS + ['mkt_pick_s', 'mkt_sale_s', 'mkt_rm_s', 'mkt_sold',
                                                                       'mkt_deal_s', 'mkt_deal_b', 'mkt_hpid', 'mkt_opt_row',
-                                                                      'mkt_opt_tog', 'mkt_age_load', 'mkt_age_new', 'mkt_name_tog'], ext)
+                                                                      'mkt_opt_tog', 'mkt_age_load', 'mkt_age_new', 'mkt_name_tog', 'mkt_h3_sweep_w1'], ext)
         img = bytearray(img)
         img[RM_PREV:RM_PREV + 7] = b'\x66\xa1' + struct.pack('<I', b2 + g['sel']) + b'\xc3'   # (mov ax, selTeamNumber; ret)
         import mkthook

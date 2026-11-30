@@ -2004,6 +2004,8 @@ def swap_rows(s, rows, a, b):
     """Rows a < 11 and b (0-based) of the first 16 change places: a window row (12..16) first, after the window is
     back at the top (long bench), then the starter's row (rows 1..11 never move)."""
     ent = [r[0] if isinstance(r, tuple) else r for r in rows]
+    if b >= len(ent) or a >= len(ent):          # (Panchina 30/11, Shaved's world8485 MAN UTD 1997-98 season 2: a squad screen with fewer rows than the place asked: IndexError ent[b])
+        return False
     if b >= 11 and not window_home(s):
         return False
     return press(s, s.screen(), ent[b], wait=1) is not None and \
@@ -2034,7 +2036,7 @@ def keeper_in(s, rows, g):
     screen row of fit keeper place g: rows g, g + 1, g - 1, g + 2, g - 2 tried, each checked in memory (place 1 a fit
     keeper after the swap, else swapped back). The row taken, or None."""
     for r in (g, g + 1, g - 1, g + 2, g - 2):
-        if not 1 <= r < 16:
+        if not 1 <= r < 16 or r >= len(rows):
             continue
         if not swap_rows(s, rows, 0, r):
             return None

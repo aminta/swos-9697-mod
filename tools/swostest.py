@@ -23059,7 +23059,10 @@ def pink_kits():
     fallback, the team on the top half at kick-off keeps its colour in entry 12, the other one's is drawn in the
     nearest standard colour (FIORENTINA on top: pink, INTER's purple blue; marks (4, 0)); (4) SELECT KITS:
     editor entry 9 pink for FIORENTINA (pink first kit); a team with a purple first kit and a pink second kit shows
-    purple (the home kit wins), entry 12 the menus' maroon. Red twin: PINK_KITS_BUILD = a 4.2 build FAILs"""
+    purple (the home kit wins), entry 12 the menus' maroon. Red twin: PINK_KITS_BUILD = a 4.2 build FAILs. In-scenario
+    red twin (PKFINAL=0, the game's own every-pair fallback: the top team at kick-off keeps entry 12): FIORENTINA on
+    top -> INTER drawn red; INTER on top -> INTER purple, FIORENTINA without pink - both the 4.3 rule broken (the side
+    varies run to run; 29/11 flaky FAIL fixed). PK_CASES=a,b runs only those cases (redtwin = the red twin)."""
     b = os.environ.get('PINK_KITS_BUILD') or builds()['it']
     working = pk_working(b)
     teams = pk_teamgame(b)
@@ -23072,7 +23075,10 @@ def pink_kits():
              ('fallback', {'FIORENTINA': fio, 'INTER': inter_p}, 'INTER', False),
              ('fallback_sw', {'FIORENTINA': fio, 'INTER': inter_p}, 'INTER', False),   # INTER at home: the same
              ('mix', {'FIORENTINA': fio, 'INTER': mix}, 'INTER', True))
+    only = [x for x in os.environ.get('PK_CASES', '').split(',') if x]   # (29/11: one case alone, e.g. PK_CASES=redtwin)
     for tag, edits, away, editor in cases:
+        if only and tag not in only:
+            continue
         path = pink_team_file(b, edits, 'PINK_' + tag.upper())
         with Session('pink_kits_' + tag, b, {'DATA/TEAM.020': path}, 'dump:3', 300, match=True) as s:
             s._pk_working, s._pk_teams = working, teams
@@ -23108,7 +23114,7 @@ def pink_kits():
                 check(sorted(marks) == [0, 4] and e12 == PINK_RGB and 12 not in lose and 10 not in lose
                       and 12 in s._pk_tg[k][1:], f'{tag}: marks {marks} entry 12 {e12} kits {s._pk_tg} (want '
                       f'FIORENTINA pink, INTER without entries 12 / 10)', errs)
-    if not os.environ.get('PINK_KITS_BUILD'):     # the red twin: PKFINAL=0 (pk_final not called) -> the game's own
+    if not os.environ.get('PINK_KITS_BUILD') and (not only or 'redtwin' in only):     # the red twin: PKFINAL=0 (pk_final not called) -> the game's own
         off = build('pink_kits_off', env={'PKFINAL': '0'})          # every-pair fallback: INTER drawn red
         path = pink_team_file(off, {'FIORENTINA': fio, 'INTER': inter_p}, 'PINK_OFF')
         with Session('pink_kits_redtwin', off, {'DATA/TEAM.020': path}, 'dump:3', 300, match=True) as s:
@@ -23116,11 +23122,17 @@ def pink_kits():
             s.wait()
             italy_friendly(s, 'FIORENTINA', 'INTER')
             marks, e12 = pk_play(s, errs, 'redtwin')
-            if marks is not None:
-                k = 0 if marks[0] == 4 else 1
-                lose = s._pk_tg[1 - k][1:]
-                check(10 in lose, f'red twin (PKFINAL=0): INTER {lose} (want red, entry 10)', errs)
-                info.append(f'red twin: kits {s._pk_tg}')
+            if marks is not None:                       # (the game's own fallback: the TOP team at kick-off keeps
+                if 4 in marks:                          #  entry 12 - which team starts on top varies run to run,
+                    k = marks.index(4)                  #  not from Rand / Rand2 (pinned at the pre-match menu, 29/11:
+                    lose = s._pk_tg[1 - k][1:]          #  both sides seen); runs-r74f FAILed with INTER on top)
+                    check(10 in lose, f'red twin (PKFINAL=0), FIORENTINA on top: INTER {lose} (want red, entry 10)', errs)
+                else:                                   # INTER on top keeps its purple in entry 12: FIORENTINA lost pink
+                    k = 0 if marks[0] else 1
+                    check(marks[k] == 1 and 12 in s._pk_tg[k][1:] and 12 not in s._pk_tg[1 - k][1:],
+                          f'red twin (PKFINAL=0), INTER on top: marks {marks} kits {s._pk_tg} (want INTER purple in '
+                          f'entry 12, FIORENTINA without pink)', errs)
+                info.append(f'red twin: marks {marks} kits {s._pk_tg}')
     return not errs, '; '.join(errs + info) if errs else 'pink in the match, editor and fallback; ' + '; '.join(info)
 
 @scenario

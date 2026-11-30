@@ -1974,10 +1974,9 @@ void mkt_age_nf_c(void)
 {
     int32_t a = mkt_age_row();
     if (a >= 0) {
-        uint32_t d0 = MKT_REGS[0] & 0xFFFF;
         mkt_age_txt(mkt_age_nfb, (const uint8_t *)(uintptr_t)MKT_REGS[12], 0, a);
         MKT_REGS[12] = (uint32_t)(uintptr_t)mkt_age_nfb;
-        MKT_REGS[0] = (MKT_REGS[0] & ~0xFFFFu) | (d0 > 4 ? d0 - 3 : 1);   /* (" nn": the game's limit 3 less) */
+        *(uint16_t *)MKT_REGS -= 3;             /* (" nn": the game's limit 3 less; D0 = 13 + 16 - length(club) >= 13) */
     }
 }
 

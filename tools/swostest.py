@@ -46830,8 +46830,10 @@ def mkt_wait_line():
     import mkthook
     errs, info = [], []
     b = mkt_build()
-    files = mkt_files(b)
     sy = mkt_syms(b)
+    if 'mkt_wsnap' not in sy:                    # (4.3 tour 30/11: MKT_BUILD = a release exe - no MKT_H4 snapshot)
+        return True, f'SKIP: {b} is not an MKT_TEST build (no mkt_wsnap / mkt_wvirt: MKT_H4); run without MKT_BUILD'
+    files = mkt_files(b)
 
     def keep(s):
         mkt_wait_check(s, b, 0, mkthook.WAIT['it'][0], 'wait_it_save', errs, info)
@@ -47447,12 +47449,30 @@ def mkt_offer_rate():
 
 
 
+def mkt_build_data():
+    """the World 2026-27 data of the market build: MKT_BUILD's own (its SRC_STAMP.json "data" name, in the dir or its
+    parent: c/RELxx/SRC_STAMP.json for c/RELxx/SWOS), else world_data() (mkt_build builds with it). 4.3 tour 30/11:
+    REL43g39 carries world5tm-43rv-rd (Italy open 47..64 + 94..8) while the default world5tm-h2 has 56..63 + 0..3 -
+    mkt_win_closed poked week 4 as "closed" into an exe where it is open"""
+    b = os.environ.get('MKT_BUILD')
+    for d in ([b, os.path.dirname(os.path.normpath(b))] if b else []):
+        f = os.path.join(d, 'SRC_STAMP.json')
+        if os.path.isfile(f):
+            name = (json.load(open(f)).get('data') or {}).get('name')
+            src = name and os.path.join(MAIN, 'internal', 'world2526', name)
+            if src and os.path.isdir(src):
+                DATA_USED.setdefault(wd_hash(src), name)
+                return src
+    return world_data()
+
+
 def mkt_win_weeks(country='ita'):
-    """(an open week, a closed week) of the year in country's transfer windows over world_data(): cal.winh, the table
-    mksmw5 writes in SMW5 format 5 (world5tm-43's default Italy [56, 63, 0, 3]: the career start, week 48, is closed)"""
+    """(an open week, a closed week) of the year in country's transfer windows over the build's data (mkt_build_data):
+    cal.winh, the table mksmw5 writes in SMW5 format 5 (world5tm-43's default Italy [56, 63, 0, 3]: the career start,
+    week 48, is closed; world5tm-43rv(-rd): 47..64 + 94..8, closed 9)"""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import cal
-    ent = cal.winh(cal.world(world_data()), [country])
+    ent = cal.winh(cal.world(mkt_build_data()), [country])
     op = [w for w in range(96) if cal.winh_open(ent, w)]
     assert op and len(op) < 96, (country, ent)
     return op[0], next(w for w in range(96) if w not in op)

@@ -113,19 +113,47 @@ def fix_file(data, todo, ns, header=True):
     return bytes(d), hit
 
 
-def relineup(d, t):
-    """(MC 30/11, lineup_roles) a pos change on a STARTER: when the record's XI no longer starts its roles as well as its
-    squad allows (lineupcheck's rule), its line-up (bytes 60..75) is re-picked by mkseason.auto_lineup for the record's
-    tactic. Only the line-up changes; a record that still fits keeps its line-up byte for byte."""
+def pick(pos, val, tactic, lu):
+    """(Shaved 30/11) the line-up a relineup writes: candidates = the record's starters (lu[:11]) by value, highest
+    first, then its bench (lu[11:]) the same way; the tactic's slots (mkseason.slots_of) filled by the same two passes
+    as auto_lineup (the exact position, then the same class); a slot still empty takes the first unused OUTFIELD
+    candidate (a keeper never goes to an outfield slot); the bench = the rest in the record's bench order."""
     import mkseason
+    order = sorted(lu[:11], key=lambda j: -val[j]) + sorted(lu[11:], key=lambda j: -val[j])
+    used, start = set(), [None] * 11
+    slots = mkseason.slots_of(tactic)
+    for exact in (True, False):
+        for k, want in enumerate(slots):
+            if start[k] is None:
+                j = next((j for j in order if j not in used and (pos[j] == want if exact else
+                          mkseason._POS_CLASS[pos[j]] == mkseason._POS_CLASS[want])), None)
+                if j is not None:
+                    start[k] = j; used.add(j)
+    for k, want in enumerate(slots):
+        if start[k] is None:
+            j = next((j for j in order if j not in used and (pos[j] != 0) == (want != 0)), None)
+            start[k] = j if j is not None else next(j for j in order if j not in used)
+            used.add(start[k])
+    return start + [j for j in lu if j not in used]
+
+
+def score(pos, xi, tactic):
+    """(exact slot positions, same-class slots) of an XI on the tactic (lineupcheck._score's rule)"""
+    import mkseason
+    sl = mkseason.slots_of(tactic)
+    return (sum(pos[j] == w for j, w in zip(xi, sl)), sum(mkseason._POS_CLASS[pos[j]] == mkseason._POS_CLASS[w]
+                                                          for j, w in zip(xi, sl)))
+
+
+def relineup(d, t):
+    """(MC 30/11, lineup_roles; Shaved 30/11) a pos change on a STARTER: the record's line-up (bytes 60..75) is replaced
+    by pick() only when that improves the XI's score; a record that still fits keeps its line-up byte for byte."""
     pos = [d[t + PL0 + j * PL_SIZE + 26] >> 5 for j in range(16)]
+    val = [d[t + PL0 + j * PL_SIZE + 32] for j in range(16)]
     lu, tac = list(d[t + 60:t + 76]), d[t + 24]
-    slot = mkseason.slots_of(tac)
-    score = lambda xi: (sum(pos[j] == w for j, w in zip(xi, slot)),
-                        sum(mkseason._POS_CLASS[pos[j]] == mkseason._POS_CLASS[w] for j, w in zip(xi, slot)))
-    best = mkseason.auto_lineup(pos, tac)
-    if score(lu[:11]) < score(best[:11]):
-        d[t + 60:t + 76] = bytes(best)
+    new = pick(pos, val, tac, lu)
+    if score(pos, new[:11], tac) > score(pos, lu[:11], tac):
+        d[t + 60:t + 76] = bytes(new)
 
 
 def pack_files():

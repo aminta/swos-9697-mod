@@ -1147,6 +1147,16 @@ def patch_exe(src, dst, remap, lang='it'):
     assert st_end <= LT3_AT, hex(st_end)                     # of the bench player / the two in a change; the chain's end
     st_end = bplace.force(p, (st_end + 15) & ~15)            # (BPLACE_FORCE test builds only: such ties forced; in
     assert st_end <= LT3_AT, hex(st_end)                     # obj3 since 4.0.6: the obj1 controls page is full)
+    import b1drop                                # 4.2 (Marco): a CPU club buying our player drops its least valuable bench
+    if lt3_tail is not None:                     # player; on the longtable page's tail (after sella when a TEST build
+        b1_at = sl_end if sl_need > LT3_AT and modver.is_test() else lt3_tail   # put it there)
+        if eu_end and eu_room and eu_room[2] == 3:   # 4.3: euro (placed before) fills the page from lt3_tail: b1 after it
+            b1_at = max(b1_at, eu_end)
+        b1_end = b1drop.patch(p, b1_at, LT3_AT + 0x1000)
+        assert b1_end <= LT3_AT + 0x1000, hex(b1_end)
+    else:
+        st_end = b1drop.patch(p, (st_end + 15) & ~15)
+        assert st_end <= LT3_AT, hex(st_end)
     print(f'exe: obj3 end {st_end:#x} ({LT3_AT - st_end} B left before the longtable page obj3+{LT3_AT:#x})')
     assert lt3_room_ok(LT3_AT - st_end, modver.is_test()), (f'obj3: < {lt3_floor(modver.is_test())} B left before the longtable page (MC 14/11: claim room in internal/handoff/obj1-room.md)', hex(st_end))
     p.set_vsize(3, 0x1000 * OBJ3_PAGES + cg_bss, bss=cg_bss)

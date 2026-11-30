@@ -51690,6 +51690,158 @@ def cpurefill_cl_sites():
     return {'nfm2': struct.unpack('<I', m[0].group(1))[0], 'cfmp': struct.unpack_from('<I', d1, k + 6)[0]}
 
 
+
+def b1_expect(rec, pos_in):
+    """b1drop's choice in a 684-B team record for an incoming player of position pos_in: the lineup's bench slots
+    (11..15) -> places, the lowest value (+32), a tie the higher place; a bench keeper kept when the 16 hold two at most
+    and the incoming player is not a keeper. None: no candidate (the game's own scan)."""
+    pl = lambda k: rec[76 + 38 * k:76 + 38 * (k + 1)]
+    gks = sum(1 for k in range(16) if pl(k)[26] >> 5 == 0)
+    best = None
+    for k in rec[60 + 11:76]:
+        if k > 15 or (pl(k)[26] >> 5 == 0 and pos_in != 0 and gks <= 2):
+            continue
+        if best is None or pl(k)[32] < pl(best)[32] or (pl(k)[32] == pl(best)[32] and k > best):
+            best = k
+    return best
+
+
+@scenario
+def cpu_sell_bench():
+    """4.2 b1 (Marco 09/11, b1drop.py): a CPU club buying our player drops its least valuable BENCH player, never a
+    starter. A new World 2026-27 INTER career; MILAN's squad opened on the market (its record cached), then a
+    third-party offer of MILAN poked (as xfersweep / world_transfer_offer) for our player CSB_PL (default 5; the run also
+    sells place 0, the keeper) and accepted: in MILAN's cached record our player sits in the place b1_expect names (a
+    lineup bench slot, b1's rule), the 11 starters' places untouched, the change list's last entry = MILAN, that place.
+    CSB_EXPECT=off: a build without b1drop, only reported (the game's own place)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import xtra
+    from le import LE
+    exe = os.environ.get('CSB_BUILD') or builds()['it']
+    le = LE(open(os.path.join(exe, 'ITALIAN.EXE'), 'rb').read())
+    d1 = le.obj_bytes(1)
+    t1 = {f[1]: f[4] for f in le.fixups() if f[0] == 1 and f[3] == 2}
+    m = re.search(rb'\xc6\x46\x0d\x00\x66\x83\x05(.{4})\x01', d1, re.S)     # (xfersweep: the offer table)
+    nof = t1[m.start(1)]
+    c = list(re.finditer(rb'\xc7\x05(.{4})(.{4})\xa1.{4}\x01\x05\1', d1[m.start() - 600:m.start()], re.S))
+    rec_at = t1[m.start() - 600 + c[-1].start(2)]
+    ct = xtra.sites(lepatch.LEPatch(os.path.join(exe, 'ITALIAN.EXE')))[2]
+    xs = cpurefill_cl_sites()
+    o2size = le.objs[1].vsize if hasattr(le.objs[1], 'vsize') else 0x80000
+    expect = os.environ.get('CSB_EXPECT', 'b1') == 'b1'
+    mkt_off = os.environ.get('CSB_MKT', 'on') == 'off'   # 4.3 (Mercato 29/11): market ON (the default) the deal lives in SmWorld and the
+    path = ['CARRIERA', 'SCEGLI SQUADRA', 'CARR. STORICHE', 'MONDO 2026-27', 'EUROPA', 'ITALIA', 'SERIE A', 'INTER']   # game adds NO list entry
+    errs, info, placed = [], [], []
+    w16 = lambda r, a: struct.unpack('<H', r.obj2(a, 2))[0]
+    nm = lambda p: p[3:26].split(b'\0')[0].decode('latin1')
+
+    def leave(s):
+        for _ in range(10):
+            if 'PROSS. PARTITA' in s.screen().texts():
+                return
+            press(s, s.screen(), 'CONTINUA', 3) or press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+
+    def milan(r):                                       # MILAN's cached record(s) in obj2
+        o2 = bytes(r.read(r.base2, o2size))
+        out, k = [], o2.find(b'MILAN\0')
+        while k >= 0:
+            if k >= 5 and o2[k - 5 + 60:k - 5 + 76] and sorted(o2[k - 5 + 60:k - 5 + 76]) == list(range(16)):
+                out.append(k - 5)
+            k = o2.find(b'MILAN\0', k + 1)
+        return o2, out
+
+    with Session('cpu_sell_bench', exe, {}, 'dump:2', 900) as s:
+        s.wait()
+        if mkt_off:                                     # (4.3: the CPU market off = the game appends the change list)
+            mkt_rows_poke(s, profile=2)                 # (mkthook.OFF)
+        if not pick_career(s, path):
+            return False, 'new career: ' + str(s.screen().texts()[:8])
+        s.send('fire dump:3')
+        leave(s)
+        for pl in [int(os.environ.get('CSB_PL', 5)), 0]:
+            walk(s, 'TRASFERIMENTI', 3)                 # MILAN's squad on the market: its record cached
+            walk(s, 2, 3)
+            walk(s, 4, 3)
+            walk(s, 'SERIE A', 3)
+            walk(s, 'MILAN', 3)
+            leave(s)
+            r = s.result
+            o2, at = milan(r)
+            if not at:
+                errs.append(f'place {pl}: MILAN\'s record not found in obj2')
+                break
+            rec0 = o2[at[-1]:at[-1] + 684]
+            ours = bytes(r.obj2(ct + 76 + 38 * pl, 38))
+            want = b1_expect(rec0, ours[26] >> 5)
+            n0 = w16(r, xs['nfm2'])
+            s.poke(r.base2 + rec_at, struct.pack('<HBBBBHHHBB', struct.unpack('<H', rec0[:2])[0], pl, 0xFF, 0xFF, 0xFF,
+                                                   1300, 0, 0, 10, 0))
+            s.poke(r.base2 + nof, struct.pack('<H', 1))
+            s.send('dump:0.5')
+            for st in ('TRASFERIMENTI', 'VISUAL. OFFERTE', 2):
+                walk(s, st, 3)
+            sc = s.screen()
+            i = sc.find('ACCETTA OFFERTA', exact=True)
+            if i is None:
+                errs.append(f'place {pl}: no ACCETTA OFFERTA ({sc.texts()[:8]})')
+                break
+            for k in (sc.path(i) or []):
+                s.send(k + ' dump:0.5')
+            if s.send('fire dump:4').outcome != 'dump':
+                return False, '; '.join(errs + [f'place {pl}: the deal trapped: {s.result}'])
+            leave(s)
+            r = s.result
+            o2b, at1 = milan(r)
+            has = lambda q: [k for k in range(16) if o2b[q + 76 + 38 * k + 3:q + 76 + 38 * k + 26] == ours[3:26]]
+            q1 = next((q for q in at1 if has(q)), at1[-1] if at1 else None)
+            rec1 = o2b[q1:q1 + 684] if q1 is not None else bytes(684)
+            got = has(q1) if q1 is not None else []
+            if len(at) > 1:
+                info.append(f'(MILAN records at {[hex(q) for q in at]}, equal {len({o2[q:q + 684] for q in at}) == 1})')
+            n1 = w16(r, xs['nfm2'])
+            last = bytes(r.obj2(xs['cfmp'] + 42 * (n1 - 1), 42)) if n1 else bytes(42)
+            gone = nm(rec0[76 + 38 * got[0]:]) if got else '?'
+            info.append(f'{nm(ours)} (pos {ours[26] >> 5}) -> MILAN place {got} (dropped {gone}, value '
+                        f'{rec0[76 + 38 * got[0] + 32] if got else "?"}); b1 wants {want}; bench '
+                        f'{[(k, rec0[76 + 38 * k + 32]) for k in rec0[71:76]]}; list {n0} -> {n1}')
+            check(len(got) == 1, f'{nm(ours)}: in MILAN\'s record {len(got)} times', errs)
+            starters = [k for k in rec0[60:71]]
+            moved = [k for k in starters if rec1[76 + 38 * k:76 + 38 * (k + 1)] != rec0[76 + 38 * k:76 + 38 * (k + 1)]
+                     and not (got and k == got[0])]
+            check(not moved, f'{nm(ours)}: starters\' places changed {moved}', errs)
+            placed.append((nm(ours), ours, got[:]))
+            info.append(f'pre-reload {nm(ours)}: records with him {[(hex(q), has(q)) for q in at1]}')
+            if mkt_off:
+                check(n1 == n0 + 1 and struct.unpack('<H', last[:2])[0] == struct.unpack('<H', rec0[:2])[0] and got and
+                      last[2] == got[0], f'{nm(ours)}: change list {n0} -> {n1}, last entry {last[:4].hex()}', errs)
+            else:
+                check(n1 == n0, f'{nm(ours)}: change list {n0} -> {n1} (market on: no entry, the deal is in SmWorld)', errs)
+            if expect:
+                check(got == [want], f'{nm(ours)}: placed at {got}, b1 wants {want}', errs)
+                check(got and got[0] not in starters, f'{nm(ours)}: a starter dropped (place {got})', errs)
+            s.shot(f'after_{pl}')
+        if os.environ.get('CSB_RELOAD', '1') == '1' and placed and not errs:
+            # 4.3 (MC 29/11): the reload twin: SALVA CARRIERA + CARICA, MILAN's squad opened again: every MILAN record holds our
+            # players at the places b1 named (market off: the change list's w_chg puts them on the W1 copies; on: SmWorld)
+            if not practice_car_save(s, 'B1R', errs, load=True):
+                return False, '; '.join(errs + info)
+            walk(s, 'TRASFERIMENTI', 3)
+            walk(s, 2, 3)
+            walk(s, 4, 3)
+            walk(s, 'SERIE A', 3)
+            walk(s, 'MILAN', 3)
+            leave(s)
+            o2c, atc = milan(s.result)
+            check(bool(atc), 'reload: MILAN\'s record not found in obj2', errs)
+            for name_, ours_, got_ in placed:
+                at_ = [[k for k in range(16) if o2c[q + 76 + 38 * k + 3:q + 76 + 38 * k + 26] == ours_[3:26]] for q in atc]
+                info.append(f'reload {name_}: records {[hex(q) for q in atc]} places {at_} (want {got_})')
+                have = [x for x in at_ if x]           # (a record that has him: at b1's place; >= 2: the team cache + the W1 copy;
+                check(len(have) >= 2 and all(x == got_ for x in have),     # the record that never holds him is not a live squad: info)
+                      f'reload {name_}: places {at_} in MILAN records, want {got_} in >= 2', errs)
+    return not errs, '; '.join(errs + info)
+
 def cpurefill_club(exe, club):
     """(team word, [its 16 record players], [its XTRA block, 38 bytes each, blanks kept]) from the build's DATA."""
     team, _ = xtra_club_block(exe, club)

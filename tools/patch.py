@@ -78,6 +78,18 @@ OBJ3_PAGES = __import__('swreg').OBJ3_GP3[1] // 0x1000   # (31 = 15 + the GP3 ba
                              # bskip, longtable, mainbtn in a build with gplay (patched before the chain: gplay's room)
 LT3_AT = __import__('swreg').OBJ3_LT   # (0xE000, PINNED - 4.2 x3all: was 0x1000 * OBJ3_PAGES - 0x1000)
 assert LT3_AT + 0x1000 == __import__('swreg').OBJ3_GP3[0] and 0x1000 * OBJ3_PAGES <= OBJ3_ARENA
+LT3_FLOOR, LT3_FLOOR_TEST = 256, 64   # obj3 low chain's room before LT3_AT: 256 B in a release exe (MC 14/11); 64 B in a build with
+                             # a test switch (modver.is_test(): TEST_VARS / *_FORCE - BPLACE_FORCE's bplace.force sits on
+                             # the chain's end, 131 B), never a release exe (MC 29/11, row 23 item 5 case A)
+
+
+def lt3_floor(test):
+    return LT3_FLOOR_TEST if test else LT3_FLOOR
+
+
+def lt3_room_ok(left, test):
+    """The obj3 low chain's floor check: left = LT3_AT - st_end; test = modver.is_test() of the build."""
+    return left >= lt3_floor(test)
 GP3_AT, GP3_END = __import__('swreg').OBJ3_GP3   # (4.2 x3all: the GP3 band after the longtable page: gplay.c; ctgame's scratch
                              # CG_BSS, vsize only, follows at 0x1000 * OBJ3_PAGES - Shaved's condition-2 exception, MC 16/11)
 assert GP3_END == 0x1000 * OBJ3_PAGES
@@ -1131,7 +1143,7 @@ def patch_exe(src, dst, remap, lang='it'):
     st_end = bplace.force(p, (st_end + 15) & ~15)            # (BPLACE_FORCE test builds only: such ties forced; in
     assert st_end <= LT3_AT, hex(st_end)                     # obj3 since 4.0.6: the obj1 controls page is full)
     print(f'exe: obj3 end {st_end:#x} ({LT3_AT - st_end} B left before the longtable page obj3+{LT3_AT:#x})')
-    assert LT3_AT - st_end >= 256, ('obj3: < 256 B left before the longtable page (MC 14/11: claim room in internal/handoff/obj1-room.md)', hex(st_end))
+    assert lt3_room_ok(LT3_AT - st_end, modver.is_test()), (f'obj3: < {lt3_floor(modver.is_test())} B left before the longtable page (MC 14/11: claim room in internal/handoff/obj1-room.md)', hex(st_end))
     p.set_vsize(3, 0x1000 * OBJ3_PAGES + cg_bss, bss=cg_bss)
     assert 0x1000 * OBJ3_PAGES + cg_bss <= OBJ3_ARENA
     p.set_vsize(1, OBJ1_NEW_VSIZE + (0x1000 * (cp + 2 + cdp) if worlds else 0) + h2 + 0x1000 * (lpb + sp_pg + sc_pg + ct_pg + ctl_pg))

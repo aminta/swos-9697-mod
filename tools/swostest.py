@@ -48093,7 +48093,7 @@ def mkt_age_list():
         for _ in range(8):
             if 'TRASFERIMENTI' in s.screen().texts():
                 return True
-            press(s, s.screen(), 'ESCI', 3) or s.send('escape dump:2')
+            press(s, s.screen(), 'ESCI', 3) or s.send('esc dump:2')
         return False
 
     def rows(s, tag):

@@ -13,6 +13,11 @@ import fix9697 as F  # noqa: E402
 ORIG = os.path.join(os.path.dirname(TOOLS), 'orig', 'DATA')
 
 
+# the records whose line-up fix9697.relineup() re-picks (a corrected position moves a starter): their line-up bytes 60..75
+# may change, a permutation of 0..15; any other changed byte outside the player bytes stays red
+RELINEUP = {'LAVAL', 'ORGRYTE', 'LOS ANGELES'}
+
+
 def _nib(p, j):
     b = p[28 + (j + 1) // 2]
     return ((b >> 4) if (j + 1) % 2 == 0 else b) & 7
@@ -28,25 +33,35 @@ def test_fix9697():
     for f in files:
         shutil.copy(os.path.join(ORIG, f), d)
     assert F.apply(d, skip=()) == (len(rs), len(rs), 0)
-    changed = 0
+    changed, relined = 0, set()
     for f in files:
         a, b = open(os.path.join(ORIG, f), 'rb').read(), open(os.path.join(d, f), 'rb').read()
         assert len(a) == len(b)
         diff = [i for i in range(len(a)) if a[i] != b[i]]
-        for i in diff:                                   # only bytes 0 / 26 / 28..32 of a player record
-            off = (i - 2) % F.TEAM_SIZE
-            assert off >= F.PL0 and (off - F.PL0) % F.PL_SIZE in (0, 26, 28, 29, 30, 31, 32), (f, hex(i))
+        relu = set()
+        for i in diff:                                   # only bytes 0 / 26 / 28..32 of a player record, or the line-up
+            off = (i - 2) % F.TEAM_SIZE                  # (60..75) of a record relineup() re-picks (RELINEUP)
+            t = i - off
+            club = b[t + 5:t + 22].split(b'\0')[0].decode('latin-1')
+            if 60 <= off < 76 and club in RELINEUP:
+                relu.add((t, club))
+                continue
+            assert off >= F.PL0 and (off - F.PL0) % F.PL_SIZE in (0, 26, 28, 29, 30, 31, 32), (f, hex(i), club)
+        for t, club in relu:                             # a re-pick only reorders the same 16 players
+            assert sorted(b[t + 60:t + 76]) == sorted(a[t + 60:t + 76]) == list(range(16)), (f, club)
+        relined |= {c for _, c in relu}
         for t in F._records(b, True):                    # value == skill sum for every outfield player, keepers skills 0
             for j in range(16):
                 p = b[t + F.PL0 + j * F.PL_SIZE:t + F.PL0 + (j + 1) * F.PL_SIZE]
                 s = sum(_nib(p, k) for k in range(7))
                 assert (s == 0) if p[26] >> 5 == 0 else (s == p[32]), (f, p[3:26])
         changed += bool(diff)
+    assert relined == RELINEUP, ('relineup records', sorted(relined))
     import mkpatcher
     shipped = {x[0] for x in mkpatcher.FILES}
     miss = [f for f in files if f not in shipped]
     assert not miss, ('team files fixed but not in the patcher', miss)
-    return True, f'{len(rs)} rows in {len(files)} files ({changed} changed), only player bytes, value = skill sum, all patcher entries'
+    return True, f'{len(rs)} rows in {len(files)} files ({changed} changed), only player bytes + the line-ups of {sorted(RELINEUP)}, value = skill sum, all patcher entries'
 
 
 def test_fix9697_builds():

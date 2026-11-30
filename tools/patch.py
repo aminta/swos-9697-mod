@@ -240,6 +240,9 @@ CAREER_END = [None]                # the career cave's end after its code (4.0.1
 def patch_exe(src, dst, remap, lang='it'):
     __import__('gphooks').reset()                # (4.2: the gplay hook registry, per exe)
     __import__('tempmark').reset()               # (MC 17/11: the TEMP markers of this exe)
+    engine.CALL_AT.clear()                       # (4.3 MODOPT fix: the routine / item addresses are per exe - a second
+    engine.ITEM_AT.clear()                       #  patch_exe in one process (test_styles, test_difficulty) bound the
+                                                 #  trailer's slots to the first exe's addresses at trailer.patch, never late)
     careerworld.set_ext_room(bigtables.ext_room())    # (4.3 option C: SEL_ROOM grows by BX + UX; 0 = today's builds)
     CAREER_END[0] = None
     LT_SPACE.clear()

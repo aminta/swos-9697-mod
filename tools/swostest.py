@@ -58437,6 +58437,50 @@ def bss_at_saves():
 
 
 __import__('pidprobe').register(sys.modules[__name__])   # 4.3 pid: slot-write probe (tools/pidprobe.py)
+
+
+@scenario
+def stadium_car():
+    """4.3 (Pergola 28/11): his ISCHIA.CAR (STADIUM_CAR) loaded on STADIUM_BUILD, the career pressed on to the first match where the
+    versus screen is drawn: shot + the stadium name the game shows (home match: the club's own ground)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    b = os.environ.get('STADIUM_BUILD')
+    car = os.environ.get('STADIUM_CAR')
+    if not b or not car:
+        return True, 'SKIP: STADIUM_BUILD / STADIUM_CAR not set'
+    b = nop_league_int3('stadium_car_' + os.path.basename(RUNS.rstrip('/')), b)
+    p = lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE'))
+    at = p.le.obj_bytes(3).find(b'STNM')
+    if at < 0:
+        return False, 'no STNM in obj3'
+    at = Off3(at)
+    errs, info = [], []
+    os.environ['CORE'] = 'normal'
+    name = os.path.basename(car)
+    with Session('stadium_car', b, {name: car}, 'dump:2', 600, match=True) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        s.shot('start')
+        info.append('start: ' + str(s.screen()))
+        s.send(os.environ.get('STADIUM_LOAD', 'down down down down down') + ' fire dump:2')
+        s.shot('menu2')
+        info.append('after pick: ' + str(s.screen()))
+        s.send('fire dump:2')
+        s.shot('career')
+        info.append('career: ' + str(s.screen()))
+        got = stadium_vs(s, at)
+        ok, msg = advance(s, lambda scr: len(got) >= int(os.environ.get('STADIUM_N', 3)), int(os.environ.get('STADIUM_STEPS', 150)))
+        info.append(msg)
+        check(bool(got), f'no versus screen reached: {msg}', errs)
+        for k, h in enumerate(got):
+            g = h['log']
+            info.append(f'VERSUS {k}: name {g["name"]!r} shown {g["shown"]} key {g["key"]}')
+            s.box.shot(f'versus_{k}', h['pal'], h['vga'])
+    return not errs, '; '.join(errs + info)
+
+
 if __name__ == '__main__':
     sys.exit(main(sys.argv[1:]))
+
 

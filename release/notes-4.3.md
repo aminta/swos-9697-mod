@@ -251,6 +251,9 @@ first divisions of England, Spain, Germany, France, Portugal and the Netherlands
 started most in each role in this season's league matches, on the formation they have used most, with the bench by
 call-ups and minutes.
 
+#### Serie C groups (World 2026-27)
+Serie C groups are redrawn every summer again, also in careers that had several second teams in one group. the groups of Serie C are redrawn every summer again, also in careers that had several second teams (Juventus Next Gen, Milan Futuro, Inter U23...) in the same group: when the rules cannot all be kept, the game drops first 'not in the group of last season' (never two second teams in one group stays) and, with more second teams than groups, puts one in each group and places the others by geography; it no longer leaves the groups as they were.
+
 #### Bench goalkeepers (World 2026-27)
 The bench goalkeeper is the one with the most minutes played (Serie A and Serie B) and, in the other leagues, a goalkeeper from the extras who is worth at least twice the bench keeper takes his place in the squad of 16, so a real second keeper is no longer left among the extras with a very low price (for example Svilar at Roma).
 
@@ -442,6 +445,9 @@ Le squadre del Mondo 2026-27 si schierano come nelle partite vere della stagione
 i club delle prime divisioni di Inghilterra, Spagna, Germania, Francia, Portogallo e Olanda ora partono con i
 giocatori più spesso titolari in ogni ruolo nelle partite di campionato di questa stagione, con il modulo che hanno
 usato di più, e la panchina secondo convocazioni e minuti.
+
+#### Gironi di Serie C (Mondo 2026-27)
+I gironi di Serie C vengono di nuovo rifatti ogni estate, anche nelle carriere che avevano più squadre B in un girone. i gironi di Serie C vengono di nuovo rifatti ogni estate, anche nelle carriere che avevano più squadre B (Juventus Next Gen, Milan Futuro, Inter U23...) nello stesso girone: quando le regole non si possono rispettare tutte, il gioco lascia cadere per prima 'non nel girone della stagione scorsa' (non ci sono mai due squadre B nello stesso girone) e, con più squadre B che gironi, ne mette una per girone e sistema le altre per geografia; non lascia più i gironi come erano.
 
 #### Portieri in panchina (Mondo 2026-27)
 Il portiere in panchina è quello con più minuti giocati (Serie A e Serie B) e, negli altri campionati, un portiere tra gli extra che vale almeno il doppio di quello in panchina prende il suo posto tra i 16, così un vero secondo portiere non resta più tra gli extra con un prezzo bassissimo (per esempio Svilar alla Roma).

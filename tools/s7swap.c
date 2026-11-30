@@ -185,7 +185,7 @@ struct { uint16_t old, neww; int16_t league, pad; } S7_CLOG DATA = {0};   /* the
 
 /* the result (harness: S7_LOG) */
 enum { S7_OK = 1, S7_NOREG = 2, S7_STALE = 3, S7_BAD = 4, S7_COUNT = 5, S7_PLACE = 6, S7_REG = 7, S7_NOCLUB = 8,
-       S7_WSITE = 9, S7_WMAP = 10, S7_SKIP = 11, S7_RIMV_BAD = 12, S7_SIZE = 13 };
+       S7_WSITE = 9, S7_WMAP = 10, S7_SKIP = 11, S7_RIMV_BAD = 12, S7_SIZE = 13, S7_OKFB = 14 };
 struct { uint8_t status, season, nswap, ncross; int32_t rc; } S7_LOG DATA = {0};   /* (the swaps: the arena's SW_AT) */
 
 static int32_t fi_of(uint8_t file) {
@@ -367,6 +367,7 @@ void s7_flush(void)
 }
 
 uint8_t S7RD_NEWER DATA = 0;            /* 1: the last season end met a newer rule version (no redraw; host tests / harness) */
+uint8_t S7RD_FB DATA = 0;               /* 4.3 (MC ruling B): the highest fallback step of this season end's redraws (0 = the full rule, 1 / 2 = fallback 2 / 3) */
 uint8_t S7RD_BIG DATA = 0;              /* 1: the last season end had nclub > SR_REG_CLUBS (no redraw; MC 19/11) */
 #define S7RD_RULE_VER 1u              /* (the frozen rule: 42-redraw 31db319, STAY 540, isqrt((4 dlat)^2 + (3 dlon)^2), integer Hungarian) */
 /* the redraw (s7geo.c's s7rd_level, obj4+S7GEO; s7swap.py sets it; 0: no redraw, the crossers' place() groups stay) */
@@ -388,7 +389,9 @@ static void redraw(int32_t lvl, const sr_registry *R, uint8_t *nd, const uint8_t
         if (gp >= 0) { if (nl == 2 * RD_N) return; lid[nl] = (uint16_t)i; lgrp[nl++] = (uint8_t)gp; }
         if (gn >= 0) { if (n == RD_N) return; id[n] = (uint16_t)i; last[n++] = gp >= 0 ? (uint8_t)gp : 0xFF; cap[gn]++; }
     }
-    if (!n || S7RD_PTR(lvl, n, id, last, sec, nl, lid, lgrp, ng, cap, seed, out, SWE_ARENA_AT + RD_WORK_AT)) return;
+    int32_t rc;
+    if (!n || (rc = S7RD_PTR(lvl, n, id, last, sec, nl, lid, lgrp, ng, cap, seed, out, SWE_ARENA_AT + RD_WORK_AT)) < 0) return;
+    if (rc > S7RD_FB) S7RD_FB = (uint8_t)rc;     /* (4.3 ladder: the fallback step this season end used, 0 = the full rule) */
     for (int32_t k = 0; k < n; k++) nd[id[k]] = lv[out[k]];
 }
 
@@ -485,7 +488,7 @@ static int32_t run0(void *pv) {
     uint8_t *nd = SWE_ARENA_AT + ND_AT;
     uint16_t *order = (uint16_t *)(SWE_ARENA_AT + ORD_AT);
     sr_registry *R = SREG_REG;
-    S7_LOG.nswap = S7_LOG.ncross = 0; S7_LOG.rc = 0;
+    S7_LOG.nswap = S7_LOG.ncross = 0; S7_LOG.rc = 0; S7RD_FB = 0;
     extern uint8_t RI_FRESH;                /* (consumed first, before any early return: never 1 after s7_season - MC 13/11) */
     int32_t nri = RI_FRESH ? RI_NMOVES : 0;  /* (RI_NMOVES / RI_MOVES stay as logged: the harness) */
     RI_FRESH = 0;
@@ -607,7 +610,7 @@ static int32_t run0(void *pv) {
     if (S7RD_PTR && !S7RD_NEWER)        /* 4.2 redraw: the rule version in the 'IT' flags' spare bits 4..7 (s7-redraw.md 3: a later rule
                                            change can tell an old career's groups from its own; 0 = no redraw season end yet) */
         SREG_FLAGS = (SREG_FLAGS & ~(uint32_t)0xF0) | S7RD_RULE_VER << 4;
-    return S7_LOG.status = S7_OK;
+    return S7_LOG.status = S7RD_FB ? S7_OKFB : S7_OK;   /* (S7_OK only when every redraw used the full rule) */
 }
 
 static int32_t run(void *pv)           /* the season end, then rdiv = the table the game goes on with (leaguesTableCopy as it

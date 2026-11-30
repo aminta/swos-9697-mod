@@ -123,20 +123,42 @@ def total(clubs, anchors, grp):
     return sum(idist(clubs[i], anchors[g]) for i, g in grp.items())
 
 
-def rule(clubs, anchors, size, last, second=None, prev_second=None, seed=0):
+MAXSEC = 4                               # (the C table's second-team capacity: s7geo.c S7RD_MAXSEC; more is the ladder's step 3)
+
+
+def rule_step(clubs, anchors, size, last, second=None, prev_second=None, seed=0):
+    """(grp, step) - step 0 the full rule, 1 'not last season's group' dropped (never two in a group kept), 2 more second teams than groups:
+    one per group (each group in order takes the nearest not yet placed, ties the lower ident), the rest by geography (4.3, MC ruling B: the
+    regroup never fails; the C twin s7geo.c s7rd_rule returns the same step)."""
     second = sorted(second or [])
     prev_second = prev_second or {}
     groups = sorted(anchors)
     if not second:
-        return assign(clubs, anchors, size, last)       # (Serie D's one second team has no written constraint: an ordinary club)
+        return assign(clubs, anchors, size, last), 0     # (Serie D's one second team has no written constraint: an ordinary club)
+    if len(second) > len(groups) or len(second) > MAXSEC:                     # step 3
+        fixed, left = {}, list(second)
+        for g in groups:
+            if not left:
+                break
+            i = min(left, key=lambda i: (idist(clubs[i], anchors[g]), i))
+            left.remove(i)
+            fixed[i] = g
+        return assign(clubs, anchors, size, last, fixed=fixed), 2
     # second teams: the official placement is a DRAW (the career's season seed) among the arrangements that respect the written
     # constraints - distinct groups, none on last season's (the alternation clause). The arrangements are listed in a fixed order
     # (lexicographic over the sorted groups), the seed picks one; the other clubs are then assigned around them.
     allowed = [arr for arr in itertools.permutations(groups, len(second))
                if not any(prev_second.get(i) == g for i, g in zip(second, arr))]
-    assert allowed, 'no arrangement of the second teams respects the alternation'
+    step = 0
+    if not allowed:                                                          # step 2: the alternation clause dropped
+        allowed = list(itertools.permutations(groups, len(second)))
+        step = 1
     arr = allowed[seed % len(allowed)]
-    return assign(clubs, anchors, size, last, fixed=dict(zip(second, arr)))
+    return assign(clubs, anchors, size, last, fixed=dict(zip(second, arr))), step
+
+
+def rule(clubs, anchors, size, last, second=None, prev_second=None, seed=0):
+    return rule_step(clubs, anchors, size, last, second, prev_second, seed)[0]
 
 
 def compactness(clubs, grp):
@@ -322,6 +344,25 @@ GOLDEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), 's7redraw_gold
 if __name__ == '__main__':
     import sys
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    if sys.argv[1:] == ['ladder']:                       # 4.3 (MC ruling B): append the ladder's goldens to the frozen ones (the 27 stay as they are)
+        import json
+        cs = json.load(open(GOLDEN))
+        cs = [c for c in cs if not c['name'].startswith('ladder')]
+        base = next(c for c in cs if c['name'] == 'real_C')
+        clubs, anchors, size, lastg, sec, prev, _sd = golden_inputs(base)
+        groups = sorted(anchors)
+        for name, second, prv, seed in (
+                ('ladder2_bari', sorted(sec), {k: groups[-1] for k in sec}, 0),                   # step 2: the 3 second teams all in last season's group C
+                ('ladder2_seed2', sorted(sec), {k: groups[-1] for k in sec}, 2),
+                ('ladder3_k4', sorted(sec) + [min(k for k in clubs if k not in sec)], {k: groups[-1] for k in sec}, 0)):      # step 3: 4 > 3 groups
+            out, step = rule_step(clubs, anchors, size, lastg, set(second), prv, seed)
+            c = dict(base, name=name, seed=seed, second=second, prev_second=[[k, prv[k]] for k in sorted(prv)], out=[[k, out[k]] for k in sorted(out)], step=step)
+            assert step == (2 if name.endswith('k4') else 1), (name, step)
+            cs.append(c)
+        with open(GOLDEN, 'w') as f:
+            f.write('[\n' + ',\n'.join(json.dumps(c, sort_keys=True, separators=(',', ':')) for c in cs) + '\n]\n')
+        print('wrote', GOLDEN, len(cs), 'cases')
+        raise SystemExit
     if sys.argv[1:] == ['golden']:
         import json
         cs = [golden_json(c) for c in golden_cases()]    # (one case a line: later diffs stay readable)

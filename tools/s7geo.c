@@ -194,8 +194,9 @@ int32_t s7rd_near(int32_t n, const uint16_t *word, const uint8_t *nd, const uint
    - the others: the min-cost assignment to the group slots (slots = groups in order, each repeated by its free places), cost =
      isqrt(16 dlat^2 + 9 dlon^2) - S7RD_STAY if the slot's group is the club's last one; the Hungarian algorithm (Jonker-Volgenant
      form, the oracle's loop order: the same optimum and the same tie choices). out[k] = the club's group.
-   Returns 0, or -1 (inputs out of range / no allowed arrangement / caps not summing to n): out untouched then (the caller keeps
-   today's placement). work: S7RD_WORK bytes, 4-aligned. */
+   Returns the step used - 0 the full rule, 1 'not last season's group' dropped (never two in a group kept), 2 more second teams than
+   groups (one per group, the nearest in group order; the rest by geography) - or -1 (inputs out of range / caps not summing to n):
+   out untouched then (the caller keeps today's placement). work: S7RD_WORK bytes, 4-aligned. */
 #ifndef S7RD_STAY_TEST
 #define S7RD_STAY_TEST 540                                  /* (host test control: 0 = no stability bonus) */
 #endif
@@ -230,6 +231,12 @@ static int32_t rd_nextperm(uint8_t *a, int32_t k, int32_t ng)
     return 0;
 }
 
+static int32_t rd_dd(const int16_t *la, const int16_t *lo, int32_t i, const int32_t *ala, const int32_t *alo, int32_t g)
+{
+    int32_t dla = la[i] - ala[g], dlo = lo[i] - alo[g];
+    return (int32_t)rd_isqrt((uint32_t)(16 * dla * dla + 9 * dlo * dlo));
+}
+
 static int32_t rd_allowed(const uint8_t *a, int32_t k, const uint8_t *sp)
 {
     for (int32_t i = 0; i < k; i++) if (sp[i] == a[i]) return 0;
@@ -241,20 +248,38 @@ int32_t s7rd_rule(int32_t n, const int16_t *la, const int16_t *lo, const uint8_t
 {
     struct s7rd_work *w = (struct s7rd_work *)work;
     uint8_t si[S7RD_MAXSEC], sp[S7RD_MAXSEC], a[S7RD_MAXSEC], fixg[S7RD_MAXSEC], left[S7RD_MAXG];
-    int32_t k = 0, tot = 0;
+    int32_t k = 0, tot = 0, step = 0;
     if (n <= 0 || n > S7RD_MAXN || ng <= 0 || ng > S7RD_MAXG) return -1;
     for (int32_t g = 0; g < ng; g++) { left[g] = cap[g]; tot += cap[g]; }
     if (tot != n) return -1;
-    for (int32_t i = 0; i < n; i++) if (sec[i]) {
-        if (k == S7RD_MAXSEC) return -1;
-        si[k] = (uint8_t)i; sp[k] = prev[i]; k++;
+    for (int32_t i = 0; i < n; i++) {
+        w->used[i] = 0; k += sec[i] != 0;
+        for (int32_t g = 0; g < ng; g++) w->d[i][g] = (int16_t)rd_dd(la, lo, i, ala, alo, g);   /* (isqrt distance of club i to group g, once) */
     }
-    if (k > ng) return -1;
-    if (k) {                                                /* the second teams' draw among the allowed arrangements */
+    if (k > ng || k > S7RD_MAXSEC) {                        /* step 3 (4.3, MC ruling B): more second teams than groups (or than the table holds):
+                                                               each group in order takes the nearest second team not yet placed; the rest are free */
+        step = 2;
+        for (int32_t g = 0; g < ng; g++) {
+            int32_t best = -1, bd = 0;
+            for (int32_t i = 0; i < n; i++) if (sec[i] && !w->used[i]) {
+                if (best < 0 || w->d[i][g] < bd) { best = i; bd = w->d[i][g]; }
+            }
+            if (best < 0 || !left[g]) continue;
+            w->used[best] = 1; out[best] = (uint8_t)g; left[g]--;
+        }
+        k = 0;
+    } else if (k) {                                         /* the second teams' draw among the allowed arrangements */
         uint32_t cnt = 0, pick;
-        for (int32_t i = 0; i < k; i++) a[i] = (uint8_t)i;
-        do cnt += rd_allowed(a, k, sp); while (rd_nextperm(a, k, ng));
-        if (!cnt) return -1;
+        int32_t j = 0;
+        for (int32_t i = 0; i < n; i++) if (sec[i]) { si[j] = (uint8_t)i; sp[j] = prev[i]; j++; }
+        for (;;) {                                          /* step 1: the arrangements that respect the alternation; none -> step 2 (4.3, MC ruling B):
+                                                               "not last season's group" dropped, "never two in a group" kept */
+            for (int32_t i = 0; i < k; i++) a[i] = (uint8_t)i;
+            do cnt += rd_allowed(a, k, sp); while (rd_nextperm(a, k, ng));
+            if (cnt || step) break;
+            step = 1;
+            for (int32_t i = 0; i < k; i++) sp[i] = 0xFF;
+        }
         pick = seed % cnt;
         for (int32_t i = 0; i < k; i++) a[i] = (uint8_t)i;
         for (;;) {
@@ -265,20 +290,14 @@ int32_t s7rd_rule(int32_t n, const int16_t *la, const int16_t *lo, const uint8_t
             fixg[i] = a[i];
             if (!left[a[i]]) return -1;
             left[a[i]]--;
+            w->used[si[i]] = 1;
         }
     }
     /* the free clubs (ident order) and the slots (groups in order, each its free places) */
     int32_t m = 0, s = 0;
-    for (int32_t i = 0; i < n; i++) if (!sec[i]) w->fr[m++] = (int16_t)i;
+    for (int32_t i = 0; i < n; i++) if (!w->used[i]) w->fr[m++] = (int16_t)i;
     for (int32_t g = 0; g < ng; g++) for (int32_t j = 0; j < left[g]; j++) w->slot[s++] = (uint8_t)g;
     if (s != m) return -1;
-    for (int32_t r = 0; r < m; r++) {
-        int32_t i = w->fr[r];
-        for (int32_t g = 0; g < ng; g++) {
-            int32_t dla = la[i] - ala[g], dlo = lo[i] - alo[g];
-            w->d[r][g] = (int16_t)rd_isqrt((uint32_t)(16 * dla * dla + 9 * dlo * dlo));
-        }
-    }
     /* Hungarian (the oracle's hungarian(): 1-based, column 0 the dummy) */
     const int32_t INF = 0x3FFFFFFF;
     for (int32_t j = 0; j <= m; j++) { w->u[j] = w->v[j] = 0; w->p[j] = w->way[j] = 0; }
@@ -292,7 +311,7 @@ int32_t s7rd_rule(int32_t n, const int16_t *la, const int16_t *lo, const uint8_t
             for (int32_t j = 1; j <= m; j++) {
                 if (w->used[j]) continue;
                 int32_t g = w->slot[j - 1];
-                int32_t cur = w->d[i0 - 1][g] - (last[ci] == g ? S7RD_STAY : 0) - w->u[i0] - w->v[j];
+                int32_t cur = w->d[ci][g] - (last[ci] == g ? S7RD_STAY : 0) - w->u[i0] - w->v[j];
                 if (cur < w->minv[j]) { w->minv[j] = cur; w->way[j] = (int16_t)j0; }
                 if (w->minv[j] < delta) { delta = w->minv[j]; j1 = j; }
             }
@@ -307,7 +326,7 @@ int32_t s7rd_rule(int32_t n, const int16_t *la, const int16_t *lo, const uint8_t
     }
     for (int32_t i = 0; i < k; i++) out[si[i]] = fixg[i];
     for (int32_t j = 1; j <= m; j++) out[w->fr[w->p[j] - 1]] = w->slot[j - 1];
-    return 0;
+    return step;
 }
 
 /* s7rd_level: one level's redraw from registry idents (s7swap.c's run, through S7RD_PTR): n next-season members id[] (ident order),
@@ -339,7 +358,7 @@ int32_t s7rd_level(int32_t lvl, int32_t n, const uint16_t *id, const uint8_t *la
     for (int32_t k = 0; k < n; k++) { sec[k] = use_sec && (S7RD_SEC[id[k] >> 3] >> (id[k] & 7) & 1); prv[k] = last[k]; }
     s7rd_centroid(nl, pla, plo, lgrp, ng, ala, alo);
     rc = s7rd_rule(n, la, lo, last, prv, sec, ng, cap, ala, alo, seed, out, work);
-    if (!rc) {
+    if (rc >= 0) {                                         /* (0 = the full rule, 1 / 2 = the fallback steps 2 / 3: the regroup always ran) */
         int32_t mv = 0;
         for (int32_t k = 0; k < n; k++) mv += last[k] != 0xFF && last[k] != out[k];
         S7RD_LOG[lvl & 1].status = 1; S7RD_LOG[lvl & 1].moved = (uint8_t)mv;

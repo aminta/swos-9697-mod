@@ -61,7 +61,7 @@ def test_s7redraw_golden():
     n_ok = 0
     for c in cases:
         rc, got = run(L, c)
-        assert rc == 0, (c['name'], rc)
+        assert rc == c.get('step', 0), (c['name'], rc)           # (4.3: the ladder's step: 0 the full rule, 1 / 2 the fallbacks)
         want = dict((k, g) for k, g in c['out'])
         bad = [(k, want[k], got[k]) for k in want if want[k] != got[k]]
         assert not bad, (c['name'], len(bad), bad[:6])
@@ -72,6 +72,53 @@ def test_s7redraw_golden():
         assert run(L, c)[1] == got, (c['name'], 'not deterministic')
         n_ok += 1
     return True, f'{n_ok} golden cases byte for byte (C {sum(c["level"] == "C" for c in cases)}, D {sum(c["level"] == "D" for c in cases)})'
+
+
+def test_s7redraw_ladder():
+    """4.3 (MC ruling B, BARI.CAR): s7rd_rule never gives up on a legal input. Step 1 = the full rule; 2 = no arrangement respects the alternation
+    (the 3 second teams all in last season's group C): 'not last season's group' dropped, never two in a group kept; 3 = more second teams than
+    groups (k = 4 > 3): one per group (each group in order takes the nearest, ties the lower ident), the rest by geography. C == the oracle
+    (the goldens ladder*), the step returned = the oracle's, sizes kept; the red twin = the code before the ladder (git HEAD s7geo.c): -1."""
+    cases = {c['name']: c for c in json.load(open(GOLD))}
+    L = lib()
+    lad = [c for n, c in cases.items() if n.startswith('ladder')]
+    assert len(lad) == 3, [c['name'] for c in lad]
+    for c in lad:
+        rc, got = run(L, c)
+        assert rc == c['step'] and rc in (1, 2), (c['name'], rc, c['step'])
+        sec = c['second']
+        gs = [got[k] for k in sec]
+        if rc == 1:
+            assert len(set(gs)) == len(gs), (c['name'], 'two second teams in one group', gs)
+        else:
+            assert len(set(gs[:3])) == 3 or len(set(gs)) >= 3, (c['name'], gs)
+            per = {}
+            for k in sec:
+                per[got[k]] = per.get(got[k], 0) + 1
+            assert sorted(per.values())[:3] and max(per.values()) <= 2, (c['name'], per)
+        sizes = {}
+        for g in got.values():
+            sizes[g] = sizes.get(g, 0) + 1
+        assert set(sizes.values()) == {c['size']} and len(sizes) == len(c['anchors']), (c['name'], sizes)
+    # the steps are separate: the real case stays at step 0
+    assert run(L, cases['real_C'])[0] == 0
+    # red twin: the code before the ladder returns -1 on every ladder case (and on nothing else)
+    import tempfile
+    d = tempfile.mkdtemp(prefix='s7rd0')
+    src = os.path.join(d, 's7geo_old.c')
+    r = subprocess.run(['git', '-C', TOOLS, 'show', os.environ.get('S7LADDER_BASE', '43-int') + ':tools/s7geo.c'], capture_output=True, text=True)
+    if r.returncode or 's7rd_rule' not in r.stdout:
+        return True, 'ladder: C == oracle on 3 cases (red twin SKIP: no git base)'
+    open(src, 'w').write(r.stdout)
+    so = os.path.join(d, 's7geo_old.dylib')
+    rr = subprocess.run(['cc', '-shared', '-fPIC', '-O1', '-w', '-DDATA=', '-o', so, src], capture_output=True, text=True)
+    assert not rr.returncode, rr.stderr[-500:]
+    L0 = ctypes.CDLL(so)
+    if 'return step;' in r.stdout:
+        return True, 'ladder: C == oracle on 3 cases (the base already has the ladder: red twin SKIP)'
+    bad = [c['name'] for c in lad if run(L0, c)[0] != -1]
+    assert not bad, ('red twin: the pre-ladder code did not return -1', bad)
+    return True, 'ladder: steps 1 / 2 / 3 C == oracle on 3 cases, red twin (pre-ladder code) -1 on all'
 
 
 def test_s7redraw_controls():

@@ -11609,6 +11609,9 @@ def bench_squad(s, scr, bx, cmp_, cnp, errs, info, mark, woff=4, box=30, row1=13
                     s.send(f'{k}:0.3 dump:0.4')
                     got[e] = s.screen().selected
                 want_ = {e: (c if got[e] is not None else None) for e in got}
+                q_ = s.screen()                 # (Panchina 30/11, takers 43-takers: the pre-match screen's TIRATORI button, entry 69, is ESCI's up link: 'ESCI up -> 69' in tools/takers.py)
+                if got.get(8) is not None and len(q_.entries) > 69 and not q_.entries[69][2] and os.environ.get('BENCH_TAKERS', '1') == '1':
+                    want_[8] = 69
                 check(got == want_, f'{tag}: ESCI up / UTN left -> {got}, want {want_}', errs)
                 return got
             if vis:
@@ -12853,7 +12856,7 @@ def bench_play(s, gmax, top, bot, wants, errs, info, mark, sub=None, icons=None,
         after = s.result.read(s.result.base2 + goal[2], 38)
         diff = [(i, goal[3][i], after[i]) for i in range(38) if goal[3][i] != after[i]]
         info.append(f'{goal[0]} (squad {goal[1]}) record after the match: changed {diff}')
-        if os.environ.get('BENCH_FRGOAL') == 'none':   # (spp_career_load: its first match is a preseason friendly;
+        if os.environ.get('BENCH_FRGOAL', 'none') == 'none':   # (Panchina 30/11: 'none' is the default from 1ab6379 - the first match of a World 2026-27 career is a preseason friendly; BENCH_FRGOAL=written: a build before it) (spp_career_load: its first match is a preseason friendly;
             check(not any(33 <= i <= 36 for i, _, _ in diff),   # 4.3 1ab6379: friendly goals in no scorer list -
                   f'{goal[0]}: a friendly\'s goal written back ({diff})', errs)   # the record's goals unchanged)
         else:

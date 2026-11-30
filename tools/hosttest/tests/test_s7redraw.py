@@ -309,6 +309,84 @@ def test_s7redraw_exe():
 
 
 # ---- MC 15/11 condition 1 (the rule version in the 'IT' flags' spare bits 4..7): every save we can load has bits 2..7 = 0 today -------------
+def test_s7redraw_exe_stacked():
+    """4.3 (MC ruling B, Tally's BARI.CAR, 29/11): the EXE's season end from the state that locked 4.2 - THREE second teams stacked in ONE
+    Serie C girone (the save's girone C: Juventus NG, Milan Futuro, Inter U23 with last season's alternation making every arrangement
+    illegal). 4.2: s7rd_rule -1, Serie C left untouched, S7_LOG OK. 4.3: the ladder (step 1 here, as the host golden ladder2_bari) regroups: the season
+    end comes back S7_OKFB (14), S7RD_FB >= 1, every second team in a girone of its own, every C girone still 20, no ident twice, the
+    rule version stamped. Control: the same registry unstacked ends S7_OK (13 is S7_SIZE; OK = 0 in the enum) with S7RD_FB 0."""
+    if not os.path.exists(RD_EXE) or not os.path.exists(RD_EXE[:-4] + '.syms.json'):
+        return True, f'SKIP: {RD_EXE} (release recipe h3s7r + HOSTTEST_SYMS=1) missing'
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import test_s7swap as t7
+    import test_sreg as tg
+    m = t7.M(RD_EXE)
+    if 'S7RD_FB' not in m.sy['s7swap']:
+        return False, f'{RD_EXE}: no S7RD_FB (a build before the ladder)'
+    m.fresh()
+    fs, word, at, rdiv, rows = t7.reg_parse(m.regb())
+    down, up = t7.crossings(fs, m.gb)
+    r0 = m.regb()
+    sec = m.rd(m.at('s7swap', 'S7RD_SEC'), 40)
+    fidx = {f[0]: i for i, f in enumerate(fs)}
+    fa = fidx[t7.FA & 0xFF]
+    seco = [i for i, w in enumerate(word) if w != 0xFFFF and (w & 0xFF) == (t7.FA & 0xFF) and sec[i >> 3] >> (i & 7) & 1]
+    cdiv = list(m.up)                                    # (the three Serie C divisions of file 102)
+    where = {i: rdiv[fa][word[i] >> 8] for i in seco}
+    assert len(seco) >= 3, ('second teams in Serie C', where)
+    tgt = cdiv[2]
+    # (stack three second teams in the last girone: each swapped with a club of that girone that is not a second team)
+    b = bytearray(r0)
+    wo = 8 + tg.FILES * tg.FSIZE
+    ato = wo + 2 * tg.CLUBS
+    rdo = ato + tg.FILES * 512
+    free = [i for i, w in enumerate(word) if w != 0xFFFF and (w & 0xFF) == (t7.FA & 0xFF) and rdiv[fa][w >> 8] == tgt and not sec[i >> 3] >> (i & 7) & 1]
+    picks = [i for i in seco if where[i] != tgt][:3 - sum(1 for i in seco if where[i] == tgt)]
+    for a in picks:
+        c = free.pop(0)
+        ra, rc = word[a] >> 8, word[c] >> 8
+        wa, wc = word[a], word[c]
+        struct.pack_into('<H', b, wo + 2 * a, wc)
+        struct.pack_into('<H', b, wo + 2 * c, wa)
+        struct.pack_into('<H', b, ato + 512 * fa + 2 * ra, c)
+        struct.pack_into('<H', b, ato + 512 * fa + 2 * rc, a)
+        word[a], word[c] = wc, wa
+    m.w(m.reg, bytes(b))
+    fs1, word1, at1, rdiv1, rows1 = t7.reg_parse(m.regb())
+    inC = [i for i in seco if rdiv1[fa][word1[i] >> 8] == tgt]
+    assert len(inC) >= 3, ('stack failed', inC)
+    errs = []
+    m.w(m.at('s7swap', 'S7_SELTEAM'), struct.pack('<H', t7.FA | 60 << 8))
+    st, nsw, ncr = _season(m, t7, down, up, t7.SEASON)
+    fb = m.rd(m.at('s7swap', 'S7RD_FB'), 1)[0]
+    if st != 14 or fb < 1:
+        errs.append(f'stacked: status {st} (want 14 S7_OKFB), S7RD_FB {fb} (want >= 1)')
+    fs2, word2, at2, rdiv2, rows2 = t7.reg_parse(m.regb())
+    cnt = {}
+    for o in range(rows2[fa]):
+        cnt[rdiv2[fa][o]] = cnt.get(rdiv2[fa][o], 0) + 1
+    if any(cnt.get(d) != 20 for d in cdiv):
+        errs.append(f'stacked: Serie C sizes {[(d, cnt.get(d)) for d in cdiv]}')
+    gs = [rdiv2[fa][word2[i] >> 8] for i in seco if rdiv2[fa][word2[i] >> 8] in cdiv]
+    if len(gs) >= 3 and len(set(gs[:3])) < 3 and len(set(rdiv2[fa][word2[i] >> 8] for i in inC)) < 3:
+        errs.append(f'stacked: the three stacked second teams end in {sorted(set(rdiv2[fa][word2[i] >> 8] for i in inC))}')
+    allr = [at2[k][o] for k in range(len(fs2)) for o in range(rows2[k])]
+    if len(set(allr)) != len(allr):
+        errs.append('stacked: an ident twice')
+    fl = struct.unpack('<I', m.rd(m.at('sreg', 'SREG_FLAGS'), 4))[0]
+    if (fl >> 4 & 0xF) != 1:
+        errs.append(f'stacked: SREG_FLAGS {fl:#x} (want the rule version 1 stamped)')
+    # control: the unstacked registry, the full rule (S7_OK, S7RD_FB 0)
+    m.fresh()
+    m.w(m.at('s7swap', 'S7_SELTEAM'), struct.pack('<H', t7.FA | 60 << 8))
+    st0, _, _ = _season(m, t7, down, up, t7.SEASON)
+    fb0 = m.rd(m.at('s7swap', 'S7RD_FB'), 1)[0]
+    if st0 != t7.OK or fb0 != 0:
+        errs.append(f'control: status {st0} (want OK), S7RD_FB {fb0} (want 0)')
+    return not errs, '; '.join(errs[:4]) or (f'3 second teams stacked in one Serie C girone -> S7_OKFB (14), S7RD_FB {fb}, the {len(inC)} stacked second teams in '
+                                              f'girones of their own, C 3 x 20, no ident twice, rule version stamped; unstacked control S7_OK, S7RD_FB 0')
+
+
 # Every .CAR under ~/swos-mod/internal (the oldsave trio's and the other scenarios' saves, the hosttest fixtures, Davide's and the players'
 # saves, the 4.1.x ones the import reads): its trailer's EN block -> SWC1 -> section 'IT' (the registry) -> the u16 flags at +8.
 def _it_flags(b):

@@ -9286,9 +9286,9 @@ def world_roundtrip():
     """World 3 (31 countries, euro 128): W128B load/save twice; saves equal, W1 block, 128 records, cups 32/32/64.
     On a RELEASE dir (SWOSTEST_BUILD = c/RELxx/SWOS, CONVENTIONS 17a; MC 30/11) the test world is not there: the
     release's own world instead (world_roundtrip_rel), in SWOSTEST_UI's language (ui_build)."""
-    rel = foreign_exe()
-    if rel and os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(os.path.normpath(rel))), 'build.log')):
-        return world_roundtrip_rel(ui_build(rel))
+    rel = rel_dir_of(foreign_src())                  # (43-uibuild: the source dir's build.log, not the ui copy's)
+    if rel:
+        return world_roundtrip_rel(ui_dir(rel))
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import careerworld
     src = os.path.join(SAVES, 'W128B.CAR')
@@ -29620,8 +29620,26 @@ def world_cuplist():
 
 
 def foreign_exe():
+    """foreign_src() through ui_dir (43-uibuild, Regia 30/11): SWOSTEST_UI=en/fr/de on a release dir runs that language's exe
+    (the server's -j1 path read SWOSTEST_BUILD raw: 'the exe launched is it'; only run -jN had mapped it)"""
+    d = foreign_src()
+    return ui_dir(d) if d else None
+
+
+def rel_dir_of(b):
+    """the release dir (holding build.log) build b comes from, or None: b = c/RELxx/SWOS, or b = the ui_build copy run -jN
+    passes as SWOSTEST_BUILD (its source in SWOSTEST_BUILD_SRC: the copy in builds-x has no build.log next to it)"""
+    for d in (b, os.environ.get('SWOSTEST_BUILD_SRC') if b and os.path.realpath(b) == os.path.realpath(
+            os.environ.get('SWOSTEST_BUILD') or '') else None):
+        if d and os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(os.path.normpath(d))), 'build.log')):
+            return d
+    return None
+
+
+def foreign_src():
     """The release dir the foreign-market scenarios run on (CONVENTIONS 17a): FOREIGNBUY_BUILD, else the suite's
-    SWOSTEST_BUILD / W8485_BUILD when it is a release-like dir (DATA\\POOL05.DAT: the world pool the test builds lack)."""
+    SWOSTEST_BUILD / W8485_BUILD when it is a release-like dir (DATA\\POOL05.DAT: the world pool the test builds lack).
+    As given (foreign_exe: the SWOSTEST_UI language's copy)."""
     for k in ('FOREIGNBUY_BUILD', 'SWOSTEST_BUILD', 'W8485_BUILD'):
         d = os.environ.get(k)
         if d and os.path.exists(os.path.join(d, 'ITALIAN.EXE')) and (k == 'FOREIGNBUY_BUILD' or
@@ -45279,6 +45297,9 @@ def run_parallel(names, jobs):
     """run -jN: each scenario in its own process (own run dirs and DOSBox-X, one host core each in turbo); the
     builds are made once here first. Output in the order of the names; exit code 1 on a failure."""
     env = dict(os.environ, SWOSTEST_BUILD=builds()['it'])
+    src = os.environ.get('SWOSTEST_BUILD')            # (43-uibuild: the dir the ui_build copy came from, for rel_dir_of)
+    if src and os.path.realpath(src) != os.path.realpath(env['SWOSTEST_BUILD']) and not os.environ.get('SWOSTEST_BUILD_SRC'):
+        env['SWOSTEST_BUILD_SRC'] = src
     if 'world_roundtrip' in names:
         world_build()
     t0, todo, running, out = time.time(), list(names), {}, {}

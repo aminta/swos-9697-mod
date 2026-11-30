@@ -128,7 +128,7 @@ def make_hook(T, build, label, out, week_min=0, max_=12, every=1):
         for lab, off, obj in labs:
             s.bp(s.result.lin((obj, off)), lambda r, lab=lab: hit(r, lab))   # (Result.lin: each object's own base)
     hook.at_load = True
-    hook.pre_load = any(lab.startswith('trailer.load') for lab, *_ in labs)   # (armed before the load's key)
+    hook.pre_load = any(lab.startswith(('trailer.load', 'kc50.kc_load')) for lab, *_ in labs)   # (armed before the load's key; kc50 step 1 runs in the load)
     return hook, st
 
 

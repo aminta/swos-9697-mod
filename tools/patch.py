@@ -478,6 +478,8 @@ def patch_exe(src, dst, remap, lang='it'):
     if frnd.on():                                      # 4.2 friendlies (frnd.py): FRSS.DAT through the file layer, the
         swe.SWEFILE = True                             # FRND band's pages
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.FRND_END + 0xFFF) // 0x1000)
+    import kc50                                        # 4.3 KC50 kit colours K2 (KC50=1): obj4 KC50 band, the file layer,
+    kc50.prepare()                                     # save item 'KC' (SEL_ROOM: bigtables.room_items), save / load hooks
     import mkthook                                     # 4.3 the CPU market's hooks (MC 13/11): page 20, needs the file layer
     mkthook.prepare()
     if os.environ.get('ENGINE_LATE_RED'):              # (MC 30/11 red twin of the LATE assert: an after_season name nobody
@@ -1273,6 +1275,8 @@ def patch_exe(src, dst, remap, lang='it'):
     dbsc.patch(p, lang)                          # (dbo_load_main) and fmtpage (WN: ESCI, ShowMenu)
     import modopt                                # 4.3 MODOPT.DAT (row 115): in SETPIECE after set pieces (after swe:
     modopt.patch(p, lang)                        # the file layer; after controls: joyfix's boot call, OPTIONS onDraw)
+    import kc50                                  # 4.3 KC50 K2 (obj4 KC50 band; KC50=1 only): after careerworld (w_write),
+    kc50.patch(p, os.path.join(os.path.dirname(os.path.abspath(dst)), 'DATA'))   # trailer (EN_FOUND), swefile; KC_FILES from this DATA
     if R17_ON[0]:
         import r17                               # 4.2 the row-17 hint ("+13"), after benchx (its counts) and kits
         r17.patch(p)
@@ -1560,6 +1564,11 @@ def write_new_teams(src_dir, dst_dir):
     k = fix9697.apply(dst_dir)                        # row with its second source; after every team file is written;
     if k[0] or k[1]:                                  # required = the rows of the 1996-97 files this DATA holds)
         print(f'1996-97 player fixes: {k[0]} rows required, {k[1]} applied, {k[2]} of files this build does not write / a pack wrote')
+    hx = mkseason.hist_xi()                           # (MC 30/11) the historic packs' sourced real XIs -> <release>/histxi.tsv
+    with open(os.path.join(dst_dir, os.pardir, os.pardir, mkseason.HISTXI_TSV), 'w', encoding='latin-1') as fo:
+        fo.write('\t'.join(mkseason.HISTXI_COLS) + '\n')   # (next to build.log, never in DATA: lineupcheck reads it)
+        fo.writelines('\t'.join(x[c] for c in mkseason.HISTXI_COLS) + '\n' for x in hx)
+    print(f'historic real XIs (histxi.tsv): {len(hx)}')
     for w in mkseason.worlds():                       # 4.0.6: today's national team names (SERBIA ...): copies of
         for n, data in mkseason.nat_today_files(w, dst_dir).items():   # the build's final TEAM.08x, last
             name = '%s.%03d' % (mkseason.ns_stem(w).upper(), n)

@@ -22,7 +22,7 @@ def test_room43_paid():
     import mkthook
     led = open(LEDGER).read()
     rows = {m.group(1): int(m.group(2)) for m in re.finditer(r'^\| ([A-Z][A-Z0-9_]*) \| (\d+) \| [^|]* \| 4\.3\b', led, re.M)}
-    keep = (dbedx.on, mkthook.on, frnd.on, mkseason.worlds)
+    keep = (dbedx.on, mkthook.on, frnd.on, mkseason.worlds)    # (KC50's 'KC' is a SWC1 section since MC 28/11: no row)
     dbedx.on, mkthook.on, frnd.on, mkseason.worlds = (lambda: True,) * 3 + (lambda: [5],)
     try:
         items = dict(bigtables.room_items())

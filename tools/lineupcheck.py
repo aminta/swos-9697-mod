@@ -43,6 +43,36 @@ def real_lineups(d):
     return out
 
 
+def hist_lineups(d):
+    """(MC 30/11) {team file name: {club: [the 11 XI names]}} of the historic packs' SOURCED real XIs (tactics.csv, one
+    dated source each) that the build of the release whose DATA dir is d wrote: <release>/histxi.tsv (mkseason.hist_xi,
+    written by patch.write_new_teams next to build.log). Known by DATA, never by file name; None without the file."""
+    import csv
+    p = os.environ.get('LINEUP_HISTXI') or os.path.join(d, os.pardir, os.pardir, mkseason.HISTXI_TSV)
+    if not os.path.exists(p):
+        return None
+    out = {}
+    for x in csv.DictReader(open(p, encoding='latin-1'), delimiter='\t'):
+        assert x['source'].strip() and len(x['xi'].split(';')) == 11, ('lineupcheck: histxi.tsv row without its source / 11 names', x)
+        out.setdefault(x['file'].upper(), {})[x['club']] = x['xi'].split(';')
+    return out
+
+
+def hist_structure(r, lu, pos, xi):
+    """'' (fine) or what is wrong with a historic real XI (hist_lineups): the 11 starters are the listed names, one keeper,
+    in slot 1, a game tactic. Its roles are the source's (a 1947-48 'sistema' XI on 3-4-3 slots), not checked here."""
+    names = [bytes(r[76 + 38 * j + 3:76 + 38 * j + 26]).split(b'\0')[0].decode('latin1') for j in range(16)]
+    if sorted(names[j] for j in lu[:11]) != sorted(xi):
+        return 'the XI is not the sourced eleven'
+    if pos[lu[0]] != 0:
+        return 'no keeper in slot 1'
+    if any(pos[j] == 0 for j in lu[1:11]):
+        return 'a second keeper in the XI'
+    if r[24] >= len(mkseason.TACTICS):
+        return f'tactic {r[24]} is not a game tactic'
+    return ''
+
+
 def control():
     """MC 14/11: a default (identity) line-up that starts worse than its squad allows must be wrong, whatever the
     real-line-up set holds for other clubs; the same record marked 'real' is checked on its own 11 only."""
@@ -63,19 +93,29 @@ def control():
         t[off:off + len(val)] = val
         w = check_file((1).to_bytes(2, 'big') + bytes(t), real={(0, 'CTRL')})[4]
         assert w and want in w[0][2], f'lineupcheck control: a real XI with {want!r} gave {w}'
+    for j in range(16):                           # (MC 30/11: historic sourced XIs, by histxi.tsv)
+        r[76 + 38 * j + 3:76 + 38 * j + 26] = (b'P%02d' % j).ljust(23, b'\0')
+    b = (1).to_bytes(2, 'big') + bytes(r)
+    xi = ['P%02d' % j for j in range(11)]
+    assert not check_file(b, hist={'CTRL': xi})[4], 'lineupcheck control: a listed historic XI was checked against all 16'
+    assert check_file(b, hist={'OTHER': xi})[4], 'lineupcheck control: an unlisted historic XI passed (red twin: dropped from histxi)'
+    w = check_file(b, hist={'CTRL': xi[:10] + ['P15']})[4]
+    assert w and 'not the sourced eleven' in w[0][2], f'lineupcheck control: a historic XI that is not the listed one gave {w}'
 
 
-def check_dir(d, orig_dir=None, real=None):
+def check_dir(d, orig_dir=None, real=None, hist=None):
     """-> (lines, totals(records, original, exact, best-possible), wrong_total, errors): errors = wrong records beyond
     KNOWN_EXPLICIT, files seen. real = the clubs whose XI is the data's (default: real_lineups(d)), REAL_FILES only."""
     control()
     real = real_lineups(d) if real is None else real
+    hist = (hist_lineups(d) or {}) if hist is None else hist
     shapes = orig_shapes(orig_dir) if orig_dir and os.path.isdir(orig_dir) else set()
-    lines, tot, errs = [f'real line-ups (lineup_src real): {len(real)}'], [0, 0, 0, 0], []
+    lines, tot, errs = [f'real line-ups (lineup_src real): {len(real)}; historic sourced XIs (histxi.tsv): '
+                        f'{sum(map(len, hist.values()))}'], [0, 0, 0, 0], []
     for f, b in team_files(d):
         op = os.path.join(orig_dir, f) if orig_dir else ''
         n, same, ex, oo, wrong = check_file(b, open(op, 'rb').read() if os.path.exists(op) else None, shapes,
-                                            real if f.upper().startswith(REAL_FILES) else set())
+                                            real if f.upper().startswith(REAL_FILES) else set(), hist.get(f.upper(), {}))
         tot = [a + c for a, c in zip(tot, (n, same, ex, oo))]
         lines.append(f'{f}: {n} records, original {same}, exact {ex}, best-possible {oo}, wrong {len(wrong)}')
         if len(wrong) > KNOWN_EXPLICIT.get(f, 0):
@@ -114,7 +154,7 @@ def real_structure(lu, pos, tactic):
     return ''
 
 
-def check_file(data, orig=None, shapes=(), real=()):
+def check_file(data, orig=None, shapes=(), real=(), hist=None):
     """-> (records, orig_same, exact, other_ok, wrong[(ordinal, name, got)]). A record byte-identical to the original
     game's (orig = that file's bytes) is left alone (its lineup is the original's, whatever its squad). Any other must
     start 11 players whose roles match the slot roles at least as well as the best choice of its squad (auto_lineup);
@@ -135,6 +175,13 @@ def check_file(data, orig=None, shapes=(), real=()):
         name = r[5:22].split(b'\0')[0].decode('latin1')
         if sorted(lu) != list(range(16)):
             wrong.append((i, name, 'not a permutation')); continue
+        if hist and name in hist:                # (MC 30/11: a historic pack's sourced real XI, by histxi.tsv)
+            bad = hist_structure(r, lu, pos, hist[name])
+            if bad:
+                wrong.append((i, name, 'historic real XI: ' + bad))
+            else:
+                ok_other += 1
+            continue
         if (r[0], name) in real:
             # 4.2 real line-up (clubs.csv lineup_src 'real', reallineups2: rows 1..11 = the real XI, its tactic the club's
             # own record): the XI and its slots are the data's choice by the players' MATCH-SHEET roles, which a team file

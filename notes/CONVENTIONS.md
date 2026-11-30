@@ -348,3 +348,6 @@ with Fable and, where it helps, hand the work to Fable.
     euro_found (InitializeNewSeason, careers only): after new_career_defaults and the euro cups, before the season-end
     save, never on a load. With no callback registered sacups' bytes are unchanged. A callback's glue lives in its own
     module's band (mkt_restart: MKTLOAD), and anything slow runs behind a wait line and quotes its CYCLES 26800 ticks.
+36. **MKTAGE (obj4, mkth3) is CLOSED for growth after row 140 step 1'** (MC 30/11, 4.3.x): release room 286 B over the
+    256 B floor; a new byte there needs MC's ruling, like SWST, NTPORT and the obj3 low chain (rule 33). Test-only switches
+    that compile out probe code (MKT_NOJT, DIFF_PINSWAP) are refused in release and RC builds.

@@ -88,16 +88,20 @@ def _fnv(b):
 
 
 def test_mktdata_deterministic():
-    """mktdata twice over copies of one release DATA: the four files byte-identical; SMW5's slots of PIDMAP.W5 and
-    NAMES.W5 = the files written next to it (size + FNV)"""
+    """mktdata twice over copies of one release DATA: the four files (+ PREVSLOT.W5 when the previous release's DATA
+    is there: $PREV_DATA / mktdata.PREV_DATA) byte-identical; SMW5's slots of PIDMAP.W5 and NAMES.W5 = the files
+    written next to it (size + FNV)"""
     why = _why_skip()
     if why:
         return True, 'SKIP: ' + why
+    prev = os.environ.get('PREV_DATA', mktdata.PREV_DATA)
+    prev = prev if prev and os.path.isdir(prev) else ''
+    want = list(mktdata.MARKET_FILES) + ([f'PREVSLOT.W{mktdata.WORLD}'] if prev else [])
     with tempfile.TemporaryDirectory() as t:
         a, b = _copy(t, 'a'), _copy(t, 'b')
-        ra, rb = mktdata.write(a, WORLD), mktdata.write(b, WORLD)
-        assert [n for n, _, _ in ra] == list(mktdata.MARKET_FILES), ra
-        for n in mktdata.MARKET_FILES:
+        ra, rb = mktdata.write(a, WORLD, prev_data=prev), mktdata.write(b, WORLD, prev_data=prev)
+        assert [n for n, _, _ in ra] == want, ra
+        for n in want:
             x, y = (open(os.path.join(d, n), 'rb').read() for d in (a, b))
             assert x == y, f'{n} differs between two runs'
         s = open(os.path.join(a, 'SMW5.DAT'), 'rb').read()
@@ -105,7 +109,8 @@ def test_mktdata_deterministic():
             e = s[mksmw5.HEADER + mksmw5.FILE_ENTRY * slot:][:mksmw5.FILE_ENTRY]
             f = open(os.path.join(a, n), 'rb').read()
             assert e[:12].rstrip(b'\0').decode() == n and struct.unpack_from('<II', e, 12) == (len(f), _fnv(f)), (n, e)
-    return True, ', '.join(f'{n} {sz} B' for n, sz, _ in ra) + '; identical twice; SMW5 slots = PIDMAP.W5 / NAMES.W5'
+    return True, (', '.join(f'{n} {sz} B' for n, sz, _ in ra) + '; identical twice; SMW5 slots = PIDMAP.W5 / NAMES.W5'
+                  + ('' if prev else '; no previous DATA: no PREVSLOT'))
 
 
 def test_mktdata_patcher_entries():

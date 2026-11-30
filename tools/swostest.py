@@ -449,6 +449,32 @@ def build(name, env=None, branch=None, lang='it', euro=False):
     return out
 
 
+RUN_CLAIMS = {}                                     # run dir name -> the open, flock'ed fd (held until this process ends)
+
+
+def claim_run(name):
+    """(MC 30/11, 17a flake) one live process per run dir: RUNS/.claim-<name> flock'ed (LOCK_EX | LOCK_NB) for the rest of
+    this process (every -j scenario is its own process: the kernel drops the lock at its exit, a crash included). A
+    second process asking for a dir in use = SetupError naming the holder, never a silent shared dir: 17a REL43g36,
+    world_foreign_buy + world_national_buy both ran in foreign_buy_2627 under -j4 and wiped each other's files
+    ('MEMDUMPBIN ... no file', 'Directory not empty'). The same process may reuse its own dir (Sessions in a row)."""
+    import fcntl
+    if name in RUN_CLAIMS:
+        return
+    os.makedirs(RUNS, exist_ok=True)
+    fd = os.open(os.path.join(RUNS, '.claim-' + name.replace(os.sep, '_')), os.O_RDWR | os.O_CREAT, 0o644)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        held = os.pread(fd, 300, 0).decode(errors='replace').strip()
+        os.close(fd)
+        raise SetupError(f'run dir {os.path.join(RUNS, name)} is in use by another live run ({held}): two scenarios '
+                         f'share this Session name - give each its own')
+    os.ftruncate(fd, 0)
+    os.pwrite(fd, f'pid {os.getpid()}: {" ".join(sys.argv[1:])[:200]}\n'.encode(), 0)
+    RUN_CLAIMS[name] = fd
+
+
 def prepare(name, exe_dir, cars, steps, match=False, timer=False):
     """runs/<name>/SWOS = base + exe_dir (ITALIAN.EXE + DATA, or an .EXE file) + saves {dos name: source path}."""
     if os.environ.get('SWOSTEST_BUILD_ONLY'):
@@ -458,6 +484,7 @@ def prepare(name, exe_dir, cars, steps, match=False, timer=False):
     except OSError:
         pass
     run = os.path.join(RUNS, name)
+    claim_run(name)
     if os.path.isdir(run):
         shutil.rmtree(run)
     game = os.path.join(run, 'SWOS')
@@ -3518,8 +3545,8 @@ def two_saves(name, exe_dir, src, timeout=120):
     for k in (1, 2):
         cur = src if k == 1 else files[-1]
         out = re.sub(r'[^A-Z0-9]', '', name.upper())[:6] + str(k)
-        r = run_case(f'{name}_{k}', exe_dir, {os.path.basename(cur).upper(): cur},
-                     f'{LOAD1} {quit_and_save(out)} dump:3', timeout)
+        r = run_case(f'{name}_{k}', exe_dir, car_pair(os.path.basename(cur).upper()[:-4], cur),   # (+ its .MKT: a 4.3
+                     f'{LOAD1} {quit_and_save(out)} dump:3', timeout)                                  #  market career)
         path = os.path.join(r.game, out + '.CAR')
         if r.outcome != 'dump' or not os.path.exists(path):
             return f'save {k}: {r}; written: {os.path.exists(path)}', None, None
@@ -9256,7 +9283,12 @@ def roundtrip():
 
 @scenario
 def world_roundtrip():
-    """World 3 (31 countries, euro 128): W128B load/save twice; saves equal, W1 block, 128 records, cups 32/32/64"""
+    """World 3 (31 countries, euro 128): W128B load/save twice; saves equal, W1 block, 128 records, cups 32/32/64.
+    On a RELEASE dir (SWOSTEST_BUILD = c/RELxx/SWOS, CONVENTIONS 17a; MC 30/11) the test world is not there: the
+    release's own world instead (world_roundtrip_rel), in SWOSTEST_UI's language (ui_build)."""
+    rel = foreign_exe()
+    if rel and os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(os.path.normpath(rel))), 'build.log')):
+        return world_roundtrip_rel(ui_build(rel))
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import careerworld
     src = os.path.join(SAVES, 'W128B.CAR')
@@ -9346,6 +9378,40 @@ def w84_cupdraw():
         start = list(d[hits[0] + 0x2CD:hits[0] + 0x2CD + 64])
     check(start == list(range(64)), f'round 1 list {start[:16]}... (ties.csv order: 0..63)', errs)
     return not errs, '; '.join(errs) or f'FA Cup round 1 = ties.csv (slot obj2+{hits[0]:#x})'
+
+
+RT_TEAM = 'SUDAMERICA,BRASILE,BRASILEIRAO SERIE A,SAO PAULO'   # (xfersweep's club: its path is mapped in every language)
+
+
+def world_roundtrip_rel(b):
+    """world_roundtrip on a release dir b: a new World 2026-27 career (RT_TEAM) saved from the main menu (WRT0 + its
+    .MKT), then two_saves: loaded and saved twice. PASS: both saves equal (.CAR and .MKT), world byte 5, the league
+    table's sum 0. The language is the exe's (SWOSTEST_UI with ui_build: no IT-only step)."""
+    errs = []
+    with Session('world_roundtrip_0', b, {}, 'dump:2', 600) as s:
+        s.wait()
+        for t in ['CARRIERA', 'SCEGLI SQUADRA', 'CARR. STORICHE', 'MONDO 2026-27'] + RT_TEAM.split(','):
+            if press(s, s.screen(), career_entry(s, t)) is None:
+                return False, f'new career: {t} not on screen ({s.screen().texts()[:12]})'
+        s.send('fire dump:3')
+        walk(s, 'ESCI', 3)
+        walk(s, 'SALVA CARRIERA', 2)
+        s.send(name_entry('WRT0') + ' dump:3')
+        x0 = os.path.join(s.run, 'SWOS', 'WRT0.CAR')
+    if not os.path.exists(x0):
+        return False, 'the new career was not saved (no WRT0.CAR)'
+    err, x1, x2 = two_saves('world_roundtrip', b, x0, 300)
+    if err:
+        return False, err
+    info = car_info(x2)
+    check(info['world'] == 5 and info['sum'] == 0, f"world byte {info['world']} (5: World 2026-27), table sum {info['sum']}", errs)
+    check(ndiff(x1, x2) == 0, f'save 1 vs 2: {ndiff(x1, x2)} bytes differ', errs)
+    m1, m2 = x1[:-4] + '.MKT', x2[:-4] + '.MKT'
+    mk = os.path.exists(m1) and os.path.exists(m2)
+    if os.path.exists(x0[:-4] + '.MKT'):
+        check(mk and ndiff(m1, m2) == 0, f'.MKT: {"missing" if not mk else str(ndiff(m1, m2)) + " bytes differ"}', errs)
+    return not errs, (f"{'; '.join(errs) or 'ok'} (release {UI}: World 2026-27 {RT_TEAM.rsplit(',', 1)[-1]}, "
+                      f"saves {os.path.getsize(x2)} B{', .MKT equal' if mk else ''})")
 
 
 def world_build():
@@ -29655,7 +29721,8 @@ def foreign_buy(exe, mode, market='STRANIERO'):
             return None
 
     car_in = os.environ.get('FOREIGNBUY_CAR')            # (a saved career instead of a new one: mode 'load')
-    with Session('foreign_buy_' + mode, exe, car_pair('W84A', car_in) if car_in else {}, 'dump:2', 600) as s:
+    tag = mode + ('' if market == 'STRANIERO' else '_' + market.lower()[:3])   # (17a 30/11: national_buy had foreign_buy's run
+    with Session('foreign_buy_' + tag, exe, car_pair('W84A', car_in) if car_in else {}, 'dump:2', 600) as s:   #  dirs: -j4 wiped them)
         s.wait()
         if car_in:
             s.send(LOAD1 + ' dump:3')
@@ -29708,7 +29775,7 @@ def foreign_buy(exe, mode, market='STRANIERO'):
         car = os.path.join(s.run, 'SWOS', 'FBUY.CAR')
         check(os.path.exists(car), f'{mode}: no save', errs)
     if os.path.exists(car):
-        with Session('foreign_buy_reload_' + mode, exe, car_pair('FBUY', car), 'dump:2', 600) as s:
+        with Session('foreign_buy_reload_' + tag, exe, car_pair('FBUY', car), 'dump:2', 600) as s:
             s.wait()
             s.send(LOAD1 + ' dump:3')
             n2 = squad_n(s)
@@ -45545,9 +45612,46 @@ def mkt_files(b):
     return {os.path.join('DATA', n): os.path.join(out, n) for n in names}
 
 
+def rel_syms(b, stem='ITALIAN'):
+    """(path of build b's <stem>.syms.json, None) or (None, why). A scenario build: b/<stem>.syms.json (HOSTTEST_SYMS). A
+    release dir c/RELxx/SWOS: c/RELxx/<stem>.syms.json, next to SWOS/ (tools/relsyms.py: a cmp-identical HOSTTEST_SYMS
+    rebuild, MC 30/11), taken only while its '_exe_md5' is b's <stem>.EXE (a rebuilt release = stale symbols: refused)."""
+    own = os.path.join(b, stem + '.syms.json')
+    if os.path.isfile(own):
+        return own, None
+    side = os.path.join(os.path.dirname(os.path.abspath(os.path.normpath(b))), stem + '.syms.json')
+    exe = os.path.join(b, stem + '.EXE')
+    if not os.path.isfile(side):
+        return None, (f'{b}: no {stem}.syms.json (a scenario build: HOSTTEST_SYMS=1; a release dir: '
+                      f'SYMS_ONLY=1 buildrel.sh <RELxx> <data> -> tools/relsyms.py)')
+    want = (json.load(open(side)).get('_exe_md5') or [None, None])[1]
+    got = hashlib.md5(open(exe, 'rb').read()).hexdigest() if os.path.isfile(exe) else None
+    if want != got:
+        return None, f'{side}: stale (its exe md5 {want}, {exe} is {got}): rerun tools/relsyms.py'
+    return side, None
+
+
+def syms_json(b, stem='ITALIAN'):
+    """build b's symbols (rel_syms), AssertionError naming why when there are none"""
+    p, why = rel_syms(b, stem)
+    assert p, why
+    return json.load(open(p))
+
+
+def mkt_rel_dir():
+    """the market release dir under test: MKT_BUILD, else SWOSTEST_BUILD when that is a release dir (c/RELxx/SWOS with
+    c/RELxx/build.log: the 17a / rc runs set only SWOSTEST_BUILD), else None (SKIP)"""
+    if os.environ.get('MKT_BUILD'):
+        return os.environ['MKT_BUILD']
+    b = os.environ.get('SWOSTEST_BUILD')
+    if b and os.path.isfile(os.path.join(os.path.dirname(os.path.abspath(os.path.normpath(b))), 'build.log')):
+        return b
+    return None
+
+
 def mkt_syms(b):
-    """build b's mkthook symbols {name: (obj, offset)} (HOSTTEST_SYMS' ITALIAN.syms.json)"""
-    return {k: tuple(v) for k, v in json.load(open(os.path.join(b, 'ITALIAN.syms.json'))).get('mkthook', {}).items()}
+    """build b's mkthook symbols {name: (obj, offset)} (rel_syms: HOSTTEST_SYMS' ITALIAN.syms.json)"""
+    return {k: tuple(v) for k, v in syms_json(b).get('mkthook', {}).items()}
 
 
 def mkt_row(s, lbl=None, nvals=3):
@@ -46634,14 +46738,15 @@ def mkt_rel_buy():
     x = it_only('mkt_rel_buy')
     if x:
         return x
-    if not os.environ.get('MKT_BUILD'):
-        return True, 'SKIP: MKT_BUILD (a market release SWOS dir with ITALIAN.syms.json) not set'
+    if not mkt_rel_dir():
+        return True, 'SKIP: MKT_BUILD (a market release SWOS dir) not set and SWOSTEST_BUILD is no release dir'
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import mkthook
     errs, info = [], []
-    b = mkt_build()
-    if not os.path.exists(os.path.join(b, 'ITALIAN.syms.json')):
-        return False, f'{b}: no ITALIAN.syms.json (rebuild ITALIAN.EXE with HOSTTEST_SYMS=1, cmp-identical)'
+    b = mkt_rel_dir()
+    sp, why = rel_syms(b)
+    if not sp:
+        return False, why
     files = mkt_files(b)
     sy = mkt_syms(b)
     off = mkthook.ctx_off('hbuy', 'hsell', 'hmiss', 'trrc')
@@ -47277,17 +47382,18 @@ def mkt_xtra_buy():
     x = it_only('mkt_xtra_buy')
     if x:
         return x
-    if not os.environ.get('MKT_BUILD'):
-        return True, 'SKIP: MKT_BUILD (a market release SWOS dir with ITALIAN.syms.json) not set'
+    if not mkt_rel_dir():
+        return True, 'SKIP: MKT_BUILD (a market release SWOS dir) not set and SWOSTEST_BUILD is no release dir'
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import mkthook
     errs, info = [], []
-    b = mkt_build()
-    if not os.path.exists(os.path.join(b, 'ITALIAN.syms.json')):
-        return False, f'{b}: no ITALIAN.syms.json (rebuild ITALIAN.EXE with HOSTTEST_SYMS=1, cmp-identical)'
+    b = mkt_rel_dir()
+    sp, why = rel_syms(b)
+    if not sp:
+        return False, why
     files = mkt_files(b)
     sy = mkt_syms(b)
-    js = json.load(open(os.path.join(b, 'ITALIAN.syms.json')))
+    js = json.load(open(sp))
     xs = {k: tuple(v) for k, v in js['xtra'].items()}     # (xtra's labels: plain obj1 offsets; CT careerTeam's obj2 one)
     seller, team, first, nblk = mkt_xtra_seller(b, os.environ.get('MKT_XTRA_ME', 'ATALANTA'))
     info.append(f'seller {seller} (team {team:#x}): XTW5.102 block of {nblk}, place 17 = {first}')
@@ -47404,19 +47510,20 @@ def mkt_job_gate():
     x = it_only('mkt_job_gate')
     if x:
         return x
-    if not os.environ.get('MKT_BUILD'):
-        return True, 'SKIP: MKT_BUILD (a market release SWOS dir with ITALIAN.syms.json) not set'
+    if not mkt_rel_dir():
+        return True, 'SKIP: MKT_BUILD (a market release SWOS dir) not set and SWOSTEST_BUILD is no release dir'
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import lepatch
     import mkthook
     import xtra
     errs, info = [], []
-    b = mkt_build()
-    if not os.path.exists(os.path.join(b, 'ITALIAN.syms.json')):
-        return False, f'{b}: no ITALIAN.syms.json (rebuild ITALIAN.EXE with HOSTTEST_SYMS=1, cmp-identical)'
+    b = mkt_rel_dir()
+    sp, why = rel_syms(b)
+    if not sp:
+        return False, why
     files = mkt_files(b)
     sy = mkt_syms(b)
-    xs = {k: tuple(v) for k, v in json.load(open(os.path.join(b, 'ITALIAN.syms.json')))['xtra'].items()}
+    xs = {k: tuple(v) for k, v in json.load(open(sp))['xtra'].items()}
     club = os.environ.get('MKT_JOB_CLUB', 'INTER')     # (8 extras: 24 players, room for the buy; CAGLIARI's 30 drew
                                                         #  the chairman's 'squad too big' note, no purchase - run 1)
     blk = xtra_club_block(b, club)

@@ -1057,9 +1057,19 @@ def run_sim():
     return not errs, '; '.join(errs) or summary(fin, o) + f'; {msg[:60]}'
 
 
+FPML_OFF_BASE = '5aa7682'      # (MC 29/11) run_off's reference: a PINNED 4.3 base (43-int 5aa7682 = kcmap merged), never
+                               # the moving 43-int tip; at the rc repoint it to the rc sha (internal/release-tools/rc43-checklist.md)
+FPML_OFF_DRIFT = ('ITALIAN.EXE', 'DATA/FMT*5.DAT', 'DATA/TEAM.013', 'DATA/TEAM.035', 'DATA/XP5*.DAT')
+# (MC 29/11) the files a later 4.3 checkout may change against the pinned base with no mini_leagues row (the exe, the
+# world-5 format / XP tables, the two Italian team files the 4.3 data work touches); any other file differing = FAIL
+
+
 def run_off():
     """the structural OFF (builds only, no DOSBox): this checkout built on a copy of the data WITHOUT the mini_leagues
-    row against the reference commit (FPML_OFF_REF, default 42-int) on the same copy.
+    row against the reference commit (FPML_OFF_REF, default FPML_OFF_BASE: a pinned 4.3 base, MC 29/11) on the same
+    copy. Differences inside FPML_OFF_DRIFT are the expected drift of a later checkout (listed in the result); a file
+    outside it differing, or a new DATA file, FAILs (red twin FPML_OFF_TWIN=1: one byte of a DATA file outside the set
+    flipped in a copy). The ref not in this machine's repository (the server's ~/swos-mod copy) -> SKIP, said so.
     plain (no row, no switch): ITALIAN.EXE and every DATA file byte-identical - without a row there is no byte of
     the port, the producer or the views in the build.
     fport (FPORT=1 FPORT_TEST=<fpgate's schedule A>, no row): the DATA files identical; the exe CANNOT be (17/11,
@@ -1091,7 +1101,14 @@ def run_off():
             shutil.copy(src + '.txt', tmp + '.txt')
             os.replace(tmp + '.txt', off + '.txt')
             os.rename(tmp, off)
-    ref = os.environ.get('FPML_OFF_REF') or '42-int'
+    ref = os.environ.get('FPML_OFF_REF') or FPML_OFF_BASE
+    import fnmatch
+    import subprocess
+    if subprocess.run(['git', '-C', T.MAIN, 'rev-parse', '--verify', '--quiet', ref + '^{commit}'],
+                      capture_output=True).returncode:
+        return True, (f'SKIP: the reference {ref} is not in {T.MAIN}\'s repository on this machine (the server\'s copy '
+                      f'lags: fetch it there, or run world_supc_off here)')
+    drift = lambda f: any(fnmatch.fnmatch(f.upper(), p.upper()) for p in FPML_OFF_DRIFT)   # noqa: E731
     sys.path.insert(0, HERE)
     import fpgate
     errs, info = [], []
@@ -1101,9 +1118,24 @@ def run_off():
         files = ([] if extra else ['ITALIAN.EXE']) + sorted(os.path.join('DATA', x) for x in os.listdir(os.path.join(b, 'DATA')))
         diff = [f for f in files if not os.path.exists(os.path.join(a, f)) or
                 not filecmp.cmp(os.path.join(a, f), os.path.join(b, f), shallow=False)]
+        if os.environ.get('FPML_OFF_TWIN') == '1' and tag == 'plain':   # (red twin: a flipped byte outside the set)
+            f = next(x for x in files if not drift(x) and x not in diff and os.path.getsize(os.path.join(a, x)))
+            td = T.xdir('supc_off_twin')
+            os.makedirs(td, exist_ok=True)
+            cp = os.path.join(td, os.path.basename(f))
+            shutil.copy(os.path.join(a, f), cp)
+            with open(cp, 'r+b') as h:
+                c0 = h.read(1)
+                h.seek(0)
+                h.write(bytes([c0[0] ^ 0xFF]))
+            if not filecmp.cmp(cp, os.path.join(b, f), shallow=False):
+                diff.append(f)
         extra_f = sorted(set(os.listdir(os.path.join(a, 'DATA'))) - set(os.listdir(os.path.join(b, 'DATA'))))
-        T.check(not diff and not extra_f, f'{tag}: differs from {ref} in {diff[:6]}, new files {extra_f[:6]}', errs)
-        info.append(f'{tag}: {len(files)} files identical to {ref}')
+        bad = [f for f in diff if not drift(f)] + [os.path.join('DATA', x) for x in extra_f if not drift(os.path.join('DATA', x))]
+        T.check(not bad, f'{tag}: differs from {ref} outside the expected drift in {bad[:6]}', errs)
+        seen = [f for f in diff if drift(f)]
+        info.append(f'{tag}: {len(files) - len(diff)} of {len(files)} files identical to {ref}'
+                    + (f', expected drift {seen}' if seen else ''))
         if extra:                                       # (the port linked without a row: no producer row in the exe)
             from le import LE
             A = addrs(a)
@@ -1266,6 +1298,8 @@ def register(mod):
         return run_c20()
 
     @sc
+    @__import__('probe').red_twin(env={'FPML_OFF_TWIN': '1'}, why='one byte of a DATA file outside the expected drift '
+                                  'flipped in a copy of the plain build', expect=r'outside the expected drift')
     def world_supc_off():
         """Supercoppa Serie C, the structural OFF (builds only): no mini_leagues row = the reference commit's exe and
         data, byte for byte, with and without the port"""

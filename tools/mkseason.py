@@ -202,6 +202,15 @@ def flex_positions(positions, tactic):
     return out
 
 
+def _orig_shapes():
+    """(lineup, positions) of every original 1996-97 record (lineupcheck.orig_shapes of orig/DATA): a world record that
+    keeps one of them is the original game's own choice (the 1984-85 national teams' copies), never re-picked"""
+    if not hasattr(_orig_shapes, 'c'):
+        import lineupcheck
+        _orig_shapes.c = lineupcheck.orig_shapes(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'orig', 'DATA'))
+    return _orig_shapes.c
+
+
 def auto_lineup(positions, tactic=0, pool=None):
     """16-byte lineup (record bytes 60..75) from the 16 players' position bytes (0 G 1 RB 2 LB 3 D 4 RW 5 LW 6 M 7 A,
     file order): the 11 starters take the slot roles of the tactic (slots_of: 4-4-2 = GK RB D D LB RW M M LW A A;
@@ -1649,7 +1658,7 @@ class Pack:
                     sl, best = slots_of(r[24]), auto_lineup(ps, r[24])
                     sc = lambda xi: (sum(ps[j] == w for j, w in zip(xi, sl)),
                                      sum(_POS_CLASS[ps[j]] == _POS_CLASS[w] for j, w in zip(xi, sl)))
-                    if sc(list(r[60:71])) < sc(best[:11]):
+                    if sc(list(r[60:71])) < sc(best[:11]) and (bytes(r[60:76]), bytes(ps)) not in _orig_shapes():
                         r[60:76] = bytes(best)
                         self._relined = getattr(self, '_relined', []) + [key]
                 more = [_xtra_cap(bytearray(self._explicit_player(row)), r) for row in rows[16:]]

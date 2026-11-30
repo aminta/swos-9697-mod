@@ -29662,6 +29662,9 @@ def market_buy(s, mode, market, errs, info):
     walk(s, next(e[0] for e in scr.entries if e[1] and ('VISUAL. MERCATO ' + market) in e[1]), 3)
     walk(s, 7, 3)                              # ELENCA
     scr = s.screen()
+    if os.environ.get('MKT_LIST_SHOT'):        # (Panchina 30/11, rc visual tour: the market list on screen + its texts)
+        s.shot(f'market_list_{mode}_{market.lower()[:3]}')
+        info.append(f'{mode}: list texts {[e[1] for e in scr.entries if e[1]][:40]}')
     row = int(os.environ.get('FOREIGNBUY_ROW', 0)) or next(e[0] for e in scr.entries if 10 <= e[0] < 20 and not e[2])
     who = f'list row {row}'
     for k in (scr.path(row) or []):

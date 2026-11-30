@@ -2004,6 +2004,8 @@ def swap_rows(s, rows, a, b):
     """Rows a < 11 and b (0-based) of the first 16 change places: a window row (12..16) first, after the window is
     back at the top (long bench), then the starter's row (rows 1..11 never move)."""
     ent = [r[0] if isinstance(r, tuple) else r for r in rows]
+    if b >= len(ent) or a >= len(ent):          # (Panchina 30/11, Shaved's world8485 MAN UTD 1997-98 season 2: a squad screen with fewer rows than the place asked: IndexError ent[b])
+        return False
     if b >= 11 and not window_home(s):
         return False
     return press(s, s.screen(), ent[b], wait=1) is not None and \
@@ -2034,7 +2036,7 @@ def keeper_in(s, rows, g):
     screen row of fit keeper place g: rows g, g + 1, g - 1, g + 2, g - 2 tried, each checked in memory (place 1 a fit
     keeper after the swap, else swapped back). The row taken, or None."""
     for r in (g, g + 1, g - 1, g + 2, g - 2):
-        if not 1 <= r < 16:
+        if not 1 <= r < 16 or r >= len(rows):
             continue
         if not swap_rows(s, rows, 0, r):
             return None
@@ -11612,6 +11614,9 @@ def bench_squad(s, scr, bx, cmp_, cnp, errs, info, mark, woff=4, box=30, row1=13
                     s.send(f'{k}:0.3 dump:0.4')
                     got[e] = s.screen().selected
                 want_ = {e: (c if got[e] is not None else None) for e in got}
+                q_ = s.screen()                 # (Panchina 30/11, takers 43-takers: the pre-match screen's TIRATORI button, entry 69, is ESCI's up link: 'ESCI up -> 69' in tools/takers.py)
+                if got.get(8) is not None and len(q_.entries) > 69 and not q_.entries[69][2] and os.environ.get('BENCH_TAKERS', '1') == '1':
+                    want_[8] = 69
                 check(got == want_, f'{tag}: ESCI up / UTN left -> {got}, want {want_}', errs)
                 return got
             if vis:
@@ -12856,7 +12861,7 @@ def bench_play(s, gmax, top, bot, wants, errs, info, mark, sub=None, icons=None,
         after = s.result.read(s.result.base2 + goal[2], 38)
         diff = [(i, goal[3][i], after[i]) for i in range(38) if goal[3][i] != after[i]]
         info.append(f'{goal[0]} (squad {goal[1]}) record after the match: changed {diff}')
-        if os.environ.get('BENCH_FRGOAL') == 'none':   # (spp_career_load: its first match is a preseason friendly;
+        if os.environ.get('BENCH_FRGOAL', 'none') == 'none':   # (Panchina 30/11: 'none' is the default from 1ab6379 - the first match of a World 2026-27 career is a preseason friendly; BENCH_FRGOAL=written: a build before it) (spp_career_load: its first match is a preseason friendly;
             check(not any(33 <= i <= 36 for i, _, _ in diff),   # 4.3 1ab6379: friendly goals in no scorer list -
                   f'{goal[0]}: a friendly\'s goal written back ({diff})', errs)   # the record's goals unchanged)
         else:
@@ -29703,6 +29708,9 @@ def market_buy(s, mode, market, errs, info):
     walk(s, next(e[0] for e in scr.entries if e[1] and ('VISUAL. MERCATO ' + market) in e[1]), 3)
     walk(s, 7, 3)                              # ELENCA
     scr = s.screen()
+    if os.environ.get('MKT_LIST_SHOT'):        # (Panchina 30/11, rc visual tour: the market list on screen + its texts)
+        s.shot(f'market_list_{mode}_{market.lower()[:3]}')
+        info.append(f'{mode}: list texts {[e[1] for e in scr.entries if e[1]][:40]}')
     row = int(os.environ.get('FOREIGNBUY_ROW', 0)) or next(e[0] for e in scr.entries if 10 <= e[0] < 20 and not e[2])
     who = f'list row {row}'
     for k in (scr.path(row) or []):

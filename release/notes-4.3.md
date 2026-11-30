@@ -266,6 +266,9 @@ Shirt numbers: an outfield player whose real number was not known no longer take
 #### Foreign transfer list (World 2026-27)
 Foreign transfer list (World 2026-27): the players you can sign from abroad at the start of a career now also come from the top leagues of the countries that are not in the world (for example Uzbekistan, Thailand, Indonesia, Vietnam, Iraq, Nigeria, Senegal), at their real values, and the pool clubs no longer have two players with the same shirt number. The list still has no stars, as in no other part of this world: the real stars already play in the clubs of the world, so the foreign players left are the second-tier and far-away ones.
 
+#### Stadium names (World 2026-27)
+153 clubs, mostly Serie D (for example Ischia, reported by Francesco Pergola), had no stadium name on the versus screen because their team-file position had changed since the list was made; the list now follows the current team files, so every club with a known ground shows it (2016 clubs).
+
 
 #### 1996-97: the Intercontinental Cup and the UEFA Super Cup
 the Intercontinental Cup is no longer lost when you also play the UEFA Super Cup: the Super Cup is played after it, in the first free week (as in reality: Intercontinental 26 November 1996, Super Cup 15 January and 5 February 1997). And it is no longer skipped after loading a save made between the end of the season and the first week of the next one.
@@ -460,6 +463,9 @@ Numeri di maglia: un giocatore di movimento di cui non si conosceva il numero ve
 
 #### Lista degli stranieri sul mercato (Mondo 2026-27)
 Lista degli stranieri sul mercato (Mondo 2026-27): i giocatori che puoi comprare dall'estero a inizio carriera ora vengono anche dai primi campionati dei paesi che non sono nel mondo (per esempio Uzbekistan, Thailandia, Indonesia, Vietnam, Iraq, Nigeria, Senegal), con i loro valori veri, e i club della lista non hanno più due giocatori con lo stesso numero di maglia. Nella lista continuano a non esserci stelle: le vere stelle giocano già nei club del mondo, quindi restano i giocatori di seconda fascia e dei paesi lontani.
+
+#### Nomi degli stadi (Mondo 2026-27)
+153 club, per lo più di Serie D (per esempio l'Ischia, segnalato da Francesco Pergola), non avevano il nome dello stadio nella schermata della partita perché la loro posizione nei file squadra era cambiata dopo aver fatto la lista; ora la lista segue i file squadra attuali, così ogni club con uno stadio noto lo mostra (2016 club).
 
 
 #### 1996-97: Coppa Intercontinentale e Supercoppa UEFA

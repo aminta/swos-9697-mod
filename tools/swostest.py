@@ -5102,6 +5102,28 @@ def s7_size_offsets(exe):
     return None, None
 
 
+def fixture_cap(car):
+    """A save's <stem>.RECIPE.json 'max_season' flag (MC 29/11, W2627JUV: a pre-4.0 dev save whose season state traps the
+    next season end on every exe since 4.2 - not a player case). None for a normal save; else (steps, message): the
+    save may only be LOADED and played for its 'max_steps' (default 100) steps - a scenario that would play it past its
+    season end FAILs with the message, never a trap."""
+    import json as _j
+    rp = os.path.splitext(car)[0] + '.RECIPE.json'
+    try:
+        r = _j.load(open(rp))
+    except (OSError, ValueError):
+        return None
+    if not r.get('max_season'):
+        return None
+    return int(r.get('max_steps', 100)), f"invalid fixture past season {r['max_season']} ({r.get('why', 'pre-4.0 dev save')}): {os.path.basename(car)}"
+
+
+def fixture_cap_hit(n, cap):
+    """fixture_cap's step check: the n-th step of a run on a max_season fixture (cap = fixture_cap(car)) stops it - with
+    cap[1] as the FAIL - from step cap[0] on (max_steps 100: steps 1..99 run, the 100th stops); no cap: never."""
+    return bool(cap) and n >= cap[0]
+
+
 @scenario
 def world8485():
     """Europe 1984-85 world (world 4): new career at Liverpool, two seasons (save, reload, save), checkw1 on both"""
@@ -5118,6 +5140,9 @@ def world8485():
     first = os.environ.get('W8485_FROM')                   # resume from a season-1 save (W84A.CAR)
     if first:
         out, msgs = [first], [f'season 1: from {first}']
+    cap = fixture_cap(first) if first else None             # (MC 29/11: a max_season fixture - W2627JUV - is load-only:
+    if cap and W84_HOOK is None:                            #  a plain season run FAILs before it starts; a hook-driven
+        return False, cap[1]                                #  twin FAILs at its cap step, never a trap)
     for season in ((2,) if first else (1,) if os.environ.get('W8485_ONE') == '1' else (1, 2)):   # (W8485_ONE: season 1 only)
         cars = {} if season == 1 else {'W84A.CAR': out[0]}
         with Session(f'{w84_tag()}_{season}', exe, cars, 'dump:2', int(os.environ.get('W8485_TMO', 240)), int(os.environ.get('W8485_SHOTS', 0)),
@@ -5252,7 +5277,13 @@ def world8485():
                 path = os.path.join(s.run, 'SWOS', 'W84A.CAR')
                 return os.path.exists(path), f'saved mid-season: {path}'
 
+            capn = [0, False]                          # (fixture_cap: steps played on a max_season fixture)
             def stop(scr):                             # the player's European cup: no same-country tie in rounds 1-2
+                if cap:
+                    capn[0] += 1
+                    if fixture_cap_hit(capn[0], cap):
+                        capn[1] = True
+                        return True
                 if os.environ.get('W8485_FILLWATCH') and not getattr(stop, 'fill_bad', False):   # (debug: the first
                     title = scr.entries[0][1] if scr.entries else ''                    # step whose screen left the
                     if fill_check(s, f'step {title}') is False:                         # menu texture changed)
@@ -5351,6 +5382,8 @@ def world8485():
             r2only = os.environ.get('W8485_R2') == '1'         # stop once the player's round 2 is checked
             peek = [int(os.environ['W8485_PEEK'], 0), 0] if os.environ.get('W8485_PEEK') else None
             ok, msg = advance(s, stop, 900)
+            if capn[1]:
+                return False, f'{cap[1]} (step {capn[0]})'
             if mid[0] and midc[0] >= int(mid[2]):
                 return midsave()
             if r2only:
@@ -41460,6 +41493,29 @@ def world_uru_nacional():
             else:
                 os.environ[k] = v
     return ok, msg
+
+
+@scenario
+def world_oldsave_juv412():
+    """4.3 (MC 29/11, the W2627JUV case): a real 4.1.2-release career (saves/JUV412_S1.CAR: JUVENTUS, Serie A, season 1
+    played and saved by c/REL412c - its RECIPE.json) loaded by this build (JUV412_BUILD, default the IT build) and its
+    season 2 played to the end: the season end and the next load must not trap (the season-end fixture that replaces
+    the load-only W2627JUV.CAR)"""
+    car = os.environ.get('JUV412_CAR') or os.path.join(MAIN, 'internal', 'swostest', 'saves', 'JUV412_S1.CAR')
+    if not os.path.exists(car):
+        return True, f'SKIP: {car} missing'
+    keep = {k: os.environ.get(k) for k in ('URU_BUILD', 'URU_TEAM', 'W8485_FROM')}
+    os.environ.update(W8485_FROM=car, URU_TEAM='EUROPA,ITALIA,SERIE A,JUVENTUS')
+    if os.environ.get('JUV412_BUILD'):
+        os.environ['URU_BUILD'] = os.environ['JUV412_BUILD']
+    try:
+        return world_uru_nacional()
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
 
 
 @scenario

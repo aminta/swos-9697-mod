@@ -108,7 +108,24 @@ def fix_file(data, todo, ns, header=True):
                     _set(p, r['field'], r['new'], ns)
                     d[a:a + PL_SIZE] = p
                     hit.append(k)
+                    if r['field'] == 'pos' and j in d[t + 60:t + 71]:
+                        relineup(d, t)
     return bytes(d), hit
+
+
+def relineup(d, t):
+    """(MC 30/11, lineup_roles) a pos change on a STARTER: when the record's XI no longer starts its roles as well as its
+    squad allows (lineupcheck's rule), its line-up (bytes 60..75) is re-picked by mkseason.auto_lineup for the record's
+    tactic. Only the line-up changes; a record that still fits keeps its line-up byte for byte."""
+    import mkseason
+    pos = [d[t + PL0 + j * PL_SIZE + 26] >> 5 for j in range(16)]
+    lu, tac = list(d[t + 60:t + 76]), d[t + 24]
+    slot = mkseason.slots_of(tac)
+    score = lambda xi: (sum(pos[j] == w for j, w in zip(xi, slot)),
+                        sum(mkseason._POS_CLASS[pos[j]] == mkseason._POS_CLASS[w] for j, w in zip(xi, slot)))
+    best = mkseason.auto_lineup(pos, tac)
+    if score(lu[:11]) < score(best[:11]):
+        d[t + 60:t + 76] = bytes(best)
 
 
 def pack_files():

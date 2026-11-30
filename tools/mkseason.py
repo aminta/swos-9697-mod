@@ -202,15 +202,6 @@ def flex_positions(positions, tactic):
     return out
 
 
-def _orig_shapes():
-    """(lineup, positions) of every original 1996-97 record (lineupcheck.orig_shapes of orig/DATA): a world record that
-    keeps one of them is the original game's own choice (the 1984-85 national teams' copies), never re-picked"""
-    if not hasattr(_orig_shapes, 'c'):
-        import lineupcheck
-        _orig_shapes.c = lineupcheck.orig_shapes(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'orig', 'DATA'))
-    return _orig_shapes.c
-
-
 def auto_lineup(positions, tactic=0, pool=None):
     """16-byte lineup (record bytes 60..75) from the 16 players' position bytes (0 G 1 RB 2 LB 3 D 4 RW 5 LW 6 M 7 A,
     file order): the 11 starters take the slot roles of the tactic (slots_of: 4-4-2 = GK RB D D LB RW M M LW A A;
@@ -1649,18 +1640,6 @@ class Pack:
                       + (f' + at most {extra} more (squads "extra")' if extra else '') + f' ({len(rows)})')
                 for j, row in enumerate(rows[:16]):
                     r[76 + j * 38:76 + (j + 1) * 38] = self._explicit_player(row)
-                if self.world is not None and (c.get('lineup_src') or '').strip() != 'real':
-                    # (MC 30/11, lineup_roles) a world club's generated clubs.csv line-up written before its positions were
-                    # re-derived (POOL05 R / world5tm-43rv: VADUZ, MARSAXLOKK ...) is re-picked by auto_lineup when its XI
-                    # starts the tactic's roles worse than the squad allows; a fitting one stays byte for byte; real XIs
-                    # (lineup_src 'real') and the historic packs' hand-written line-ups are never touched
-                    ps = [r[76 + 38 * j + 26] >> 5 for j in range(16)]
-                    sl, best = slots_of(r[24]), auto_lineup(ps, r[24])
-                    sc = lambda xi: (sum(ps[j] == w for j, w in zip(xi, sl)),
-                                     sum(_POS_CLASS[ps[j]] == _POS_CLASS[w] for j, w in zip(xi, sl)))
-                    if sc(list(r[60:71])) < sc(best[:11]) and (bytes(r[60:76]), bytes(ps)) not in _orig_shapes():
-                        r[60:76] = bytes(best)
-                        self._relined = getattr(self, '_relined', []) + [key]
                 more = [_xtra_cap(bytearray(self._explicit_player(row)), r) for row in rows[16:]]
                 used = {r[76 + j * 38 + 2] for j in range(16)}
                 for q in more:                         # extras: numbers 1..99 (shirtnum), else a free one from 17
@@ -1676,9 +1655,6 @@ class Pack:
                 self.xtra[self.files[fk][0]] = xtra.build(blocks, len(recs), extra)
         # 4.2 (MC 14/11): only the tactics nobody gave (squad fallback, spread draw) may not crowd on one tactic (> 70%);
         # a coach's formation or a historic database's own byte is real data, whatever its share
-        if getattr(self, '_relined', None):
-            self.log(f"world line-ups re-picked (positions re-derived, XI worse than the squad allows): {', '.join(self._relined)}")
-            self._relined = []
         tactic_spread([t for t, src in self._tactics if src in ('squad', 'spread')],
                       f"{self.meta['id']}: {'+'.join(sq['files'])} (squad / spread tactics)")
         n = len(self._tactics)

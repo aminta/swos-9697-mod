@@ -1107,6 +1107,7 @@ def patch(p, lang):
         p.put(1, o + 5, b'\x0f\x85' + struct.pack('<i', ft_n - (o + 11)) + b'\x90' * 3)
     LABELS.clear()
     LABELS.update(lab)
+    LABELS['SP_USED'] = at + len(code)              # (4.3 MODOPT links after it in the band: modopt.py, MC 29/11)
     SITES.clear()
     SITES.update(s)
     print(f'exe: set pieces (SP_TEST={start}): code obj4+{at:#x} ({len(code)} B, {left} B left), SPX obj4+{swreg.SPX_AT:#x} '

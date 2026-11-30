@@ -43,7 +43,10 @@ ul_p:
 
 
 def on():
-    return os.environ.get('UNLOCK', '1') != '0'
+    """UNLOCK=0 = off; and only with set pieces' band (its ON = SP_OK): a pure DIFF_TRACE build has no OPTIONS rows, no
+    set pieces (setpieces.on() = difficulty.knobs()) - there the unlock is off too, as in the original game (43-int 0440284)"""
+    import setpieces
+    return os.environ.get('UNLOCK', '1') != '0' and setpieces.on()
 
 
 def sites(p, sym):
@@ -119,7 +122,7 @@ def prefind(p, sym):
 
 def patch(p, lang):
     if not on():
-        print('exe: receiver unlock NOT linked (UNLOCK=0)')
+        print('exe: receiver unlock NOT linked (UNLOCK=0, or no set pieces: a pure DIFF_TRACE build)')
         return None
     import cobj
     import difficulty

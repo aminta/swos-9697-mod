@@ -70,7 +70,7 @@ A1_BSS_AT = 0x40000                     # (A1 .. A1S: BSS_AT before DBSC)
 # 5.0 line's fixed start, 43-int sizes); TEST_REGION 0x3D400 and every test band +0x2400; BSS_AT 0x44000 (CDKN 0x41C00..0x43C00)
 MKT_OLD = dict(MKTHOOK=(0x26100, 0x27400), MKTLOAD=(0x27400, 0x28400), MKTAGE=(0x28400, 0x2D000))   # (A1 .. A1E)
 A1M = dict(A1E, MKTHOOK=(0x26100, 0x27C00), MKTLOAD=(0x27C00, 0x28C00), MKTAGE=(0x28C00, 0x2D800), STYLE=(0x30C00, 0x31C00),
-           DBSC=(0x31C00, 0x33A00), HDTT=(0x33A00, 0x33E00), GPX=(0x33E00, 0x34300), BENCHX=(0x34B00, 0x35000), SWST=(0x35000, 0x36400),
+           DBSC=(0x31C00, 0x33A00), HDTT=(0x33A00, 0x33E00), GPX=(0x33E00, 0x34300), PASSES=(0x34300, 0x34B00), BENCHX=(0x34B00, 0x35000), SWST=(0x35000, 0x36400),
            NTPORT=(0x36400, 0x37400), E2=(0x37400, 0x3D400), SP_METER=(0x3D400, 0x3F400), DIFF_TC=(0x3F400, 0x40400),
            DRP8D_TC=(0x40600, 0x41400), PRESS2_TC=(0x41400, 0x41C00), CDKN=(0x41C00, 0x43C00))
 del A1M['PRESS2']                       # (no PRESS2 gap below linked bands: its 0x800 comes out of SPARE43)
@@ -79,7 +79,7 @@ A1M_BSS_AT = 0x44000
 # A1R (MC 28/11, KC50 room ruling): KC50 + DBED + STYLE re-split inside 0x2F800..0x31C00, nothing outside moves:
 # KC50 0xC00 (K2 + step 1 measured ~1.6 KB + the match / editor parts), DBED 0xF00 (2766 B + format 4), STYLE 0x900 (~1009 IT)
 A1R = dict(A1M, KC50=(0x2F800, 0x30400), DBED=(0x30400, 0x31300), STYLE=(0x31300, 0x31C00))
-KC_BANDS = ('KC50', 'DBED', 'STYLE', 'DBSC', 'HDTT', 'GPX', 'BENCHX')    # (A1M 27/11: HDTT / GPX / BENCHX new; (the A1 / A1G models predate them: dropped there; A1K drops STYLE, A1S DBSC)
+KC_BANDS = ('KC50', 'DBED', 'STYLE', 'DBSC', 'HDTT', 'GPX', 'BENCHX', 'PASSES')    # (A1M 27/11: HDTT / GPX / BENCHX new; MC 29/11: PASSES = SPARE43 GPX_END..BENCHX_AT, the receiver unlock; (the A1 / A1G models predate them: dropped there; A1K drops STYLE, A1S DBSC)
 
 
 def bands(g):

@@ -219,6 +219,9 @@ first divisions of England, Spain, Germany, France, Portugal and the Netherlands
 started most in each role in this season's league matches, on the formation they have used most, with the bench by
 call-ups and minutes.
 
+#### Starting line-ups in their real roles
+Some clubs' starting line-ups now put their players in their real roles.
+
 #### Bench goalkeepers (World 2026-27)
 The bench goalkeeper is the one with the most minutes played (Serie A and Serie B) and, in the other leagues, a goalkeeper from the extras who is worth at least twice the bench keeper takes his place in the squad of 16, so a real second keeper is no longer left among the extras with a very low price (for example Svilar at Roma).
 
@@ -403,6 +406,9 @@ Le squadre del Mondo 2026-27 si schierano come nelle partite vere della stagione
 i club delle prime divisioni di Inghilterra, Spagna, Germania, Francia, Portogallo e Olanda ora partono con i
 giocatori più spesso titolari in ogni ruolo nelle partite di campionato di questa stagione, con il modulo che hanno
 usato di più, e la panchina secondo convocazioni e minuti.
+
+#### Titolari nei loro ruoli
+Alcune squadre ora schierano i titolari nei loro ruoli reali.
 
 #### Portieri in panchina (Mondo 2026-27)
 Il portiere in panchina è quello con più minuti giocati (Serie A e Serie B) e, negli altri campionati, un portiere tra gli extra che vale almeno il doppio di quello in panchina prende il suo posto tra i 16, così un vero secondo portiere non resta più tra gli extra con un prezzo bassissimo (per esempio Svilar alla Roma).

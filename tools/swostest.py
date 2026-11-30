@@ -2505,15 +2505,30 @@ NO_FIXTURE_ROWS = {'conti_ocl122_oldsave',
                    'mkt_h3_9697'}   # (MC ok 28/11: its verdict is the byte compare of two .CARs; it never opens a fixture list)
 
 
+# (MC 29/11 ruling 4) One scenario + one save whose career menus show NO fixture row by the save itself (OS412_BRA_MID:
+# its weeks have an empty gameListArray on both builds, kc50_twin bra / kc50_time). Set by the scenario for that save
+# only (EXPECT_NO_FIXTURE_ROWS_NOW = the save's name): every menu read must be an EMPTY gameListArray (LABEL_STATS
+# 'empty' == 'menus'), else FAIL; any row read -> the normal label check (the flag never hides a row).
+EXPECT_NO_FIXTURE_ROWS = {('kc50_twin', 'OS412_BRA_MID.CAR'), ('kc50_time', 'OS412_BRA_MID.CAR')}
+EXPECT_NO_FIXTURE_ROWS_NOW = None
+
+
 def label_verdict(name, st):
     """-> (error or None, note for the result) for scenario `name` with LABEL_STATS `st`"""
+    if (name, EXPECT_NO_FIXTURE_ROWS_NOW) in EXPECT_NO_FIXTURE_ROWS and not st['rows']:
+        if not st['menus'] or st.get('empty', 0) != st['menus']:
+            return (f"label_check: {name} on {EXPECT_NO_FIXTURE_ROWS_NOW} expects an EMPTY gameListArray at every menu: "
+                    f"{st.get('empty', 0)} empty of {st['menus']} menu(s) read"
+                    + (f"; drawn rows not checked: {st['skip']}" if st.get('skip') else '')), ''
+        return None, f" [labels: EXPECT_NO_FIXTURE_ROWS {EXPECT_NO_FIXTURE_ROWS_NOW}: gameListArray empty on all {st['menus']} menus]"
     if name in NO_FIXTURE_ROWS:
         if st['rows']:
             return (f"label_check: {name} is flagged NO_FIXTURE_ROWS but {st['rows']} fixture-list row(s) were read on "
                     f"{st['menus']} menu(s)"), ''
         return None, ' [labels: n/a - NO_FIXTURE_ROWS scenario (between seasons), 0 rows read]'
     if st['menus'] and not st['rows']:
-        return f"label_check: {st['menus']} career menu(s), no fixture-list row read", ''
+        return (f"label_check: {st['menus']} career menu(s), no fixture-list row read"
+                + (f" (drawn rows not checked: {st['skip']})" if st.get('skip') else '')), ''
     if st['menus']:
         return None, f" [labels: {st['rows']} rows on {st['menus']} menus]"
     return None, ''
@@ -3031,6 +3046,8 @@ def label_check(s, step):
         data = _label_data()
     except Exception:                                   # (no career calendar on this screen)
         return
+    if not gla[0]:                                      # (an EMPTY gameListArray read: EXPECT_NO_FIXTURE_ROWS's count)
+        LABEL_STATS['empty'] = LABEL_STATS.get('empty', 0) + 1
     for k in range(14):
         cp = gla[2 * k]                                 # (a calendar entry: [0] = its slot; gla[2k + 1] = the game)
         if not cp:
@@ -3038,18 +3055,22 @@ def label_check(s, step):
         try:
             slot = r.read(cp, 1)[0]
             if slot > 4 or not ptrs[slot] or not bufs[slot]:
+                LABEL_STATS.setdefault('skip', {}).__setitem__(f'slot {slot}', LABEL_STATS['skip'].get(f'slot {slot}', 0) + 1)   # (MC 29/11: why a drawn row is not checked)
                 continue
             typ = struct.unpack('<H', bytes(r.read(bufs[slot], 2)))[0]
             c = bytes(r.read(ptrs[slot], 0x80))
             if not c[5]:                                # (no names block: the game's generic LEAGUE / CUP text)
                 LABEL_STATS['fallback'].add(f'generic slot {slot}')
+                LABEL_STATS.setdefault('skip', {}).__setitem__(f'generic slot {slot} id {c[0]:02X}', LABEL_STATS['skip'].get(f'generic slot {slot} id {c[0]:02X}', 0) + 1)
                 continue
             no = 5 + c[5] + (div * 8 if typ == 0 else 0)  # (a league: its division's name - dseg_D6CDC; else one)
             if no + 8 > len(c):
+                LABEL_STATS.setdefault('skip', {}).__setitem__('names past 0x80', LABEL_STATS['skip'].get('names past 0x80', 0) + 1)
                 continue
             rel = struct.unpack_from('<I', c, no + 4)[0]
             txt = bytes(r.read(b2 + STR_BASE_AT + rel, 40)).split(b'\0')[0].decode('latin-1').upper() if rel < 0x100000 else '?'
-        except Exception:
+        except Exception as x_:
+            LABEL_STATS.setdefault('skip', {}).__setitem__(f'read error {type(x_).__name__}', LABEL_STATS['skip'].get(f'read error {type(x_).__name__}', 0) + 1)
             continue
         cid = c[0]
         LABEL_STATS['rows'] += 1
@@ -51954,7 +51975,8 @@ def main(argv):
                 del LABEL_ERRS[:]
                 del CAL_ERRS[:]
                 CAL_STATS.update(checks=0, c4=0, c2l=0, c2b=0, c2b_last=None)
-                LABEL_STATS.update(rows=0, keyed=0, fallback=set(), menus=0)
+                LABEL_STATS.update(rows=0, keyed=0, fallback=set(), menus=0, empty=0, skip={})
+                globals()['EXPECT_NO_FIXTURE_ROWS_NOW'] = None
                 del CTSD_ERRS[:]
                 del X3_ERRS[:]
                 del STAMP_WARNS[:]
@@ -59522,6 +59544,470 @@ def bss_at_saves():
                               for o in dw if o + 4 <= min(len(a), len(b2))) + ')')
     return not errs, '; '.join(errs) or ', '.join(notes)
 
+
+
+# ---- KC50 §12.5 twins (Shaved, MC 28/11 ruling: #10 / #13 / (c) / #14 / #12 / SWOS++ / (d)) --------------------------
+class _KcDone(Exception):                       # (a kc50 probe run has what it needs: leave the career at once)
+    pass
+
+
+def _kc_syms(exe):
+    return json.load(open(os.path.join(exe, 'ITALIAN.syms.json')))
+
+
+def kc50_probe_run(name, exe, car, on, sy, red=False, misses=None, hook_extra=None, steps=None):
+    """one load of `car` on `exe` (W8485_FROM), stopped `steps` career steps after the load (KCT_STEPS, default 12: a
+    big-cache career may read no team file for weeks) or after `misses` lazy LoadTeamFile calls if given. Captures (all by the
+    KC50 build's symbols `sy`: the two builds share every obj1 / obj2 address, test_kc50_layout in kc50_twin):
+    'load' = careerTeam + TMD + the cache records (the CPU squads) + RI_STATE at the career's first menu, 'miss<k>' =
+    teamFileBuffer (its count's records), teamsLoaded, lastLoadedExtNumber, WTPHYS at LoadTeamFile's ret, the k-th
+    call after the load, and the career block + cache again at the 2nd. on: KC_FILES all set + KC_RC 0FFh before the
+    load (step 1 reads every distinct team file: the release DATA has no code >= 11 yet), and the KC50 counters.
+    red: one cache record's byte flipped after the load (the probe twin). -> (captures, log tail) or (None, why)"""
+    import ripool
+    kc, cw = sy['kc50'], sy['careerworld']
+    car_o, fixed = cw['tsym.CAREER'][1], cw['tsym.FIXED'][1]
+    selv, lt, d0 = cw['tsym.SELBASEV'][1], kc['KC_LOADTEAM'][1], kc['KC_D0R'][1]
+    tfb, tl, le_ = kc['KC_TFB'], kc['KC_TLOADED'], kc['KC_LASTEXT']
+    ris = sy['gplay']['RI_STATE']
+    wtp = sy['careerworld']['WTPHYS'][1]
+    cap = {}
+    st = {'n': 0}
+
+    def blocks(r):
+        c = r.read(r.base2 + car_o, fixed)
+        n = min(struct.unpack_from('<H', c, 0x173AF)[0], 160)
+        sel = struct.unpack('<I', r.read(r.base1 + selv, 4))[0]
+        return c + r.read(sel, n * 684), n
+
+    steps = steps or int(os.environ.get('KCT_STEPS', '12'))
+    misses = misses or int(os.environ.get('KCT_MISSES', '0')) or None
+
+    def fstate(rr):
+        cnt = struct.unpack('>H', rr.read(rr.lin(tuple(tfb)), 2))[0]
+        return (rr.read(rr.lin(tuple(tfb)), 2 + min(cnt, 256) * 684), rr.read(rr.lin(tuple(tl)), 2),
+                rr.read(rr.lin(tuple(le_)), 1), rr.read(rr.base1 + wtp, 1))
+
+    def hook(s_, season, scr):
+        r = s_.result
+        if not st.get('pre'):
+            st['pre'] = True
+            if on:
+                s_.poke(r.lin(tuple(kc['KC_FILES'])), b'\xff' * 32)
+                s_.poke(r.lin(tuple(kc['KC_RC'])), b'\xff')
+            return
+        if not st.get('armed'):                         # (the career's first menu: lazy loads from here on - step 1's
+            st['armed'] = True                          #  own LoadTeamFile calls ran inside the load, before)
+            ld = r.base2 + d0
+            code = r.read(r.base1 + lt, 0x400)
+            pro = b''.join(b'\xff\x35' + struct.pack('<I', ld + 4 * k) for k in range(15))
+            if not code.startswith(pro):
+                raise SetupError(f'{name}: LoadTeamFile not at obj1+{lt:#x} in {exe} (the builds differ in obj1)')
+            k = code.find(b'\x8f\x05' + struct.pack('<I', ld) + b'\xc3')
+            if k < 0:
+                raise SetupError(f'{name}: LoadTeamFile ret not found')
+
+            def miss(rr):
+                st['n'] += 1
+                cap[f'miss{st["n"]}'] = fstate(rr)
+                if misses and st['n'] >= misses:
+                    cap['after'] = (blocks(rr)[0], fstate(rr), rr.read(rr.lin(tuple(ris)), ripool.RI_SIZE))
+                    raise _KcDone()
+            s_.bp(r.base1 + lt + k + 6, miss)
+        if 'load' in cap:                               # (W84_HOOK runs at every step: the load's state once, then
+            st['steps'] = st.get('steps', 0) + 1        #  `steps` steps on: the CPU squads and the file state again)
+            if st['steps'] >= steps:
+                cap['after'] = (blocks(r)[0], fstate(r), r.read(r.lin(tuple(ris)), ripool.RI_SIZE))
+                raise _KcDone()
+            return
+        b, n = blocks(r)
+        if red:
+            sel = struct.unpack('<I', r.read(r.base1 + selv, 4))[0]
+            s_.poke(sel + 684 * (n // 2) + 40, bytes([r.read(sel + 684 * (n // 2) + 40, 1)[0] ^ 0x5A]))
+            b, n = blocks(r)
+        cap['load'] = (b, n, r.read(r.lin(tuple(ris)), ripool.RI_SIZE), fstate(r))
+        if on:
+            cap['kc'] = {k_: r.read(r.lin(tuple(kc[k_])), w) for k_, w in
+                         (('KC_NFILE', 2), ('KC_EV', 1), ('KC_RC', 1), ('KC_NCAT', 4))}
+            if 'KC_TICKS' in kc:
+                cap['kc']['KC_TICKS'] = r.read(r.lin(tuple(kc['KC_TICKS'])), 8)
+        if hook_extra:
+            hook_extra(s_, cap)
+    hook.pre_load = True
+    hook.at_load = True
+    keep = {k: os.environ.get(k) for k in ('W8485_BUILD', 'W8485_FROM', 'W8485_WORLD', 'W8485_WNUM', 'W8485_NOSACK',
+                                           'W8485_TMO', 'W8485_ONE')}
+    os.environ.update(W8485_BUILD=exe, W8485_FROM=car, W8485_WORLD='MONDO 2026-27', W8485_WNUM='5', W8485_NOSACK='1',
+                      W8485_TMO=os.environ.get('KCT_TMO', '600'))
+    os.environ.pop('W8485_ONE', None)
+    global W84_HOOK
+    W84_HOOK = hook
+    try:
+        ok, msg = world8485()
+        why = f'{name}: the run ended {st.get("steps", 0)} steps after the load ({str(msg)[:200]})'
+    except _KcDone:
+        why = None
+    finally:
+        W84_HOOK = None
+        for k, v in keep.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    if why:
+        return None, why
+    return cap, ''
+
+
+def _kc_diff(a, b):
+    d = [i for i in range(min(len(a), len(b))) if a[i] != b[i]]
+    return f'{len(d)} bytes differ (first at +{d[0]:#x})' if d else ('' if len(a) == len(b) else f'length {len(a)} / {len(b)}')
+
+
+@scenario
+@probe.red_twin(env={'KCT_TWIN': '1'}, why='fixture: one byte of a cached club flipped on the KC50 run after its load',
+                expect=r'CPU squads differ')
+def kc50_twin():
+    """KC50 §12.5 twins #10 / #13 / (c) (MC 28/11): the same World 2026-27 save (KCT_CAR, default saves/W2627JUV.CAR -
+    Juventus; world 5 has pooled files: ESP / GER / POR / NED / ITA / BRA) loaded on the KC50 build (KCT_BUILD: a
+    release-recipe KC50 + DBEDIT + HOSTTEST_SYMS build with DATA/KCOL.DAT, step 1 forced over every distinct team
+    file) and on the same tree's build without KC50 (KCT_OFF_BUILD). Byte-identical: careerTeam + TMD + the cache
+    records (#13: the CPU squads) and RI_STATE (#10: the pooled identities) after the load; at the first and second
+    lazy LoadTeamFile after it (c): teamFileBuffer, teamsLoaded, lastLoadedExtNumber, WTPHYS (the right file read);
+    the career block + cache at the second (#13: after the first lazy miss, h3's rewrite redone). KC50 run: KC_NFILE
+    >= 1 (step 1 read files), KC_EV 0."""
+    on, off = ui_dir(os.environ.get('KCT_BUILD')), ui_dir(os.environ.get('KCT_OFF_BUILD'))
+    require(on and off and os.path.isdir(on) and os.path.isdir(off), 'KCT_BUILD / KCT_OFF_BUILD: two build dirs')
+    car = os.environ.get('KCT_CAR') or os.path.join(WORK, 'saves', 'W2627JUV.CAR')
+    global EXPECT_NO_FIXTURE_ROWS_NOW
+    EXPECT_NO_FIXTURE_ROWS_NOW = os.path.basename(car).upper()   # (label_verdict: OS412_BRA_MID only, MC 29/11)
+    require(os.path.isfile(car), f'no save {car}')
+    require(any(f.upper() == 'KCOL.DAT' for f in os.listdir(os.path.join(on, 'DATA'))), f'{on}: no DATA/KCOL.DAT')
+    sy, so = _kc_syms(on), _kc_syms(off)
+    require('kc50' in sy and 'kc50' not in so, 'KCT_BUILD must have KC50, KCT_OFF_BUILD must not')
+    lay = [(m, k) for m in sy if m not in ('_src', 'kc50') for k in sy[m] if so.get(m, {}).get(k) != sy[m][k]]
+    require(not lay and sy['_src']['src'] == so['_src']['src'],
+            f'the two builds differ outside kc50 ({lay[:4]}) or in their source stamp')
+    a, why = kc50_probe_run('kc50_twin_on', on, car, True, sy, red=os.environ.get('KCT_TWIN') == '1', misses=1)
+    if a is None:
+        return False, why
+    b, why = kc50_probe_run('kc50_twin_off', off, car, False, sy, misses=1)
+    if b is None:
+        return False, why
+    errs, notes = [], []
+    nf, ev = struct.unpack('<H', a['kc']['KC_NFILE'])[0], a['kc']['KC_EV'][0]
+    check(1 <= nf < 0xFFFF and ev == 0, f'KC50 run: KC_NFILE {nf:#x}, KC_EV {ev}, KC_RC {a["kc"]["KC_RC"][0]} (step 1 '
+                                         f'did not read files)', errs)
+    d = _kc_diff(a['load'][0], b['load'][0])
+    check(not d, f'#13 CPU squads differ after the load (career block + {a["load"][1]} cache records): {d}', errs)
+    check(a['load'][2] == b['load'][2], f'#10 RI_STATE differs after the load: {_kc_diff(a["load"][2], b["load"][2])}', errs)
+    na, nb = sorted(k for k in a if k.startswith('miss')), sorted(k for k in b if k.startswith('miss'))
+    check(na == nb, f'(c) lazy team loads after the load: {len(na)} on KC50, {len(nb)} without', errs)
+    what = ('teamFileBuffer', 'teamsLoaded', 'lastLoadedExtNumber', 'WTPHYS')
+    tl, lx = struct.unpack('<H', a['load'][3][1])[0], a['load'][3][2][0]   # (c) the tag step 1 leaves: invalidated, so
+    check((tl, lx) == (0, 0xFF), f'(c) KC50 run after the load: teamsLoaded {tl}, lastLoadedExtNumber {lx:#x} '
+                                 f'(want 0 / 0xFF: the next lazy load must re-read)', errs)   # the next lazy load re-reads
+    for k in [x for x in na if x in nb]:                # (file state only at a lazy load: before one, step 1's last
+        fa, fb = a[k], b[k]                             #  file sits in the buffer with the tag invalidated, by design)
+        for i, w in enumerate(what):
+            dd = _kc_diff(fa[i], fb[i])
+            check(not dd, f'(c) {k}: {w} differs: {dd}', errs)
+    d = _kc_diff(a['after'][0], b['after'][0])
+    check(not d, f'#13 CPU squads differ at the first lazy load after the load: {d}', errs)
+    check(a['after'][2] == b['after'][2], f'#10 RI_STATE differs later: {_kc_diff(a["after"][2], b["after"][2])}', errs)
+    notes.append(f'step 1 read {nf} files; career block + {a["load"][1]} cached clubs and RI_STATE after the load and '
+                 + (f'at the first lazy team load (file {a["after"][1][2][0]}: buffer, tag, WTPHYS)' if na else
+                    f'{os.environ.get("KCT_STEPS", "12")} steps on (no lazy team load in a big-cache career: (c) = the '
+                    f'tag invalidated after the load, teamsLoaded 0 / LASTEXT FFh)')
+                 + ': identical to the build without KC50')
+    return not errs, '; '.join(errs or notes)
+
+
+
+@scenario
+@probe.red_twin(env={'KCT_MISS_TWIN': '1'}, why="fixture: the KC50 run's tag made stale after the load (teamsLoaded 1, lastLoadedExtNumber "
+                "= the file the browse asks for: LoadTeamFile skips the read, step 1's last file stays in the buffer)",
+                expect=r'the file read at the miss differs')
+def kc50_miss():
+    """KC50 §12.5 (c) with a FORCED lazy miss (MC 29/11 ruling 5). A big-cache career reads no team file for weeks
+    (kc50_twin: none in 12..60 steps), so the miss is made: right after the load (step 1 done, the tag invalidated:
+    teamsLoaded 0 / LASTEXT FFh), TRASFERIMENTI > ACQUISTA GIOCATORE > ACQ. ALTRO GIOCAT. STRANIERO > KCT_MISS_PATH
+    (default EUROPA > INGHILTERRA > PREMIER LEAGUE > first club: a club outside the career's cache - its file is not
+    cached, LoadTeamFile reads it; the career's cache is static in a season, the game never evicts a cached club, so
+    opening an uncached one is the game's own miss). Both builds (KCT_BUILD / KCT_OFF_BUILD, as kc50_twin): exactly one
+    LoadTeamFile in the browse, and at its ret teamFileBuffer (the file + its squads), teamsLoaded, lastLoadedExtNumber,
+    WTPHYS identical, the tag = the file asked for; the KC50 run's tag right after the load FFh. Red twin: on the KC50
+    run, right after the load, teamsLoaded 1 + lastLoadedExtNumber = the file the browse asks for (KCT_MISS_EXT, 65h:
+    a stale tag kept) -> LoadTeamFile's cache test hits, no read, step 1's last file stays in the buffer. (A debugger
+    breakpoint at LoadTeamFile's entry never fired in kcmiss5 - hence the tag set before the browse.)"""
+    on, off = ui_dir(os.environ.get('KCT_BUILD')), ui_dir(os.environ.get('KCT_OFF_BUILD'))
+    require(on and off, 'KCT_BUILD / KCT_OFF_BUILD')
+    car = os.environ.get('KCT_CAR') or os.path.join(WORK, 'saves', 'W2627JUV.CAR')
+    path = os.environ.get('KCT_MISS_PATH', 'EUROPA,INGHILTERRA,PREMIER LEAGUE').split(',')
+    sy = _kc_syms(on)
+    kc = sy['kc50']
+    lt, d0 = kc['KC_LOADTEAM'][1], kc['KC_D0R'][1]
+    red = os.environ.get('KCT_MISS_TWIN') == '1'
+    out = {}
+
+    def browse(tag, stale):
+        def go(s_, cap):
+            r = s_.result
+            cap['tag0'] = (r.read(r.lin(tuple(kc['KC_TLOADED'])), 2), r.read(r.lin(tuple(kc['KC_LASTEXT'])), 1))
+            if stale:                                   # (red: the tag left on the file the browse asks for - KCT_MISS_EXT,
+                cap['staled'] = bytes((int(os.environ.get('KCT_MISS_EXT', '65'), 16),))   # default 65h = TMW5.101,
+                s_.poke(r.lin(tuple(kc['KC_LASTEXT'])), cap['staled'])   # PREMIER LEAGUE's file in World 2026-27,
+                s_.poke(r.lin(tuple(kc['KC_TLOADED'])), b'\x01\x00')   # the green run's tag at the miss)
+            steps = ['TRASFERIMENTI', 2, 5] + path
+            for t_ in steps:
+                if isinstance(t_, int):
+                    walk(s_, t_, 3)
+                elif press(s_, s_.screen(), t_, 3) is None:
+                    cap['nav'] = f'{t_} not reached: {s_.screen().texts()[:12]}'
+                    raise _KcDone()
+            sc = s_.screen()                            # (the league's clubs: the first one)
+            clubs = [e[1] for e in sc.entries if e[1] and not e[2] and e[1] not in path and e[1] != 'ESCI'
+                     and not e[1].startswith('ACQ.')]  # (the list's title: ACQ. ALTRO GIOCAT. STRANIERO - <country>)
+            cap['club'] = clubs[0] if clubs else None
+            if not clubs or press(s_, sc, clubs[0], 3) is None:
+                cap['nav'] = f'no club on {sc.texts()[:12]}'
+                raise _KcDone()
+            cap['squad'] = [x for x in s_.screen().texts()][:40]
+            s_.send('dump:1')
+            raise _KcDone()
+        return go
+
+    for tag, b, kc_on in (('on', on, True), ('off', off, False)):
+        cap, why = kc50_probe_run(f'kc50_miss_{tag}', b, car, kc_on, sy, misses=None,
+                                  hook_extra=browse(tag, red and kc_on), steps=10 ** 6)
+        if cap is None and why:
+            return False, why
+        out[tag] = cap
+    errs = []
+    for tag in ('on', 'off'):
+        c = out[tag]
+        if 'nav' in c:
+            return False, f'{tag}: browse: {c["nav"]}'
+        n = sum(1 for k_ in c if k_.startswith('miss'))
+        check(n == 1, f'{tag}: {n} LoadTeamFile calls in the browse (want 1)', errs)
+    a, b_ = out['on'], out['off']
+    check(a['tag0'] == (b'\0\0', b'\xff'), f'KC50 run: the tag after the load {a["tag0"]} (want teamsLoaded 0 / LASTEXT FFh)', errs)
+    if red and 'miss1' in a:                            # (the fixture's own check: the stale tag named the file asked for)
+        check(a['miss1'][2] == a['staled'], f'red fixture: KCT_MISS_EXT {a["staled"].hex()} is not the file asked for '
+              f'({a["miss1"][2].hex()})', errs)
+    if 'miss1' in a and 'miss1' in b_:
+        for i_, what in enumerate(('teamFileBuffer', 'teamsLoaded', 'lastLoadedExtNumber', 'WTPHYS')):
+            if a['miss1'][i_] != b_['miss1'][i_]:
+                errs.append(f'the file read at the miss differs: {what} ' +
+                            (_kc_diff(a['miss1'][i_], b_['miss1'][i_]) if i_ == 0 else f'{a["miss1"][i_].hex()} / {b_["miss1"][i_].hex()}'))
+        check(a.get('club') in (a.get('squad') or []) and len(a['squad']) > 4,       # (one player a page: the
+              f'the squad screen read {a.get("squad")} (not the club\'s player page)', errs)   #  club + its first player)
+        check(a.get('squad') == b_.get('squad'), f'the squad screens differ: {a.get("squad")} / {b_.get("squad")}', errs)
+    cnt = struct.unpack('>H', a['miss1'][0][:2])[0] if 'miss1' in a else -1
+    note = (f'{a.get("club")} ({" > ".join(path)}): one lazy LoadTeamFile on both builds, the file ({cnt} clubs) + '
+            f'tag + WTPHYS + the squad screen ({len(a.get("squad") or [])} texts) identical; KC50 tag after the load 0 / FFh' + (f'; red: tag set to {a.get("staled")} at the entry, at the ret {a["miss1"][2].hex() if "miss1" in a else "-"}' if red else ''))
+    return not errs, '; '.join(errs) or note
+
+
+@scenario
+@probe.red_twin(env={'KCT_TIME_TWIN': '1'}, why='fixture: the limit set to -1 ms (any time is over it)', expect=r'over the limit')
+def kc50_time():
+    """KC50 §12.5 (d) (MC 28/11 ruling 9): the load time step 1 adds, DOSBox at normal speed (TURBO=0, CYCLES=26800)
+    on a World 2026-27 career with many team files: KCT_TIME_CAR (default saves/OS412_BRA_MID.CAR, 44 distinct files
+    in its records - the largest harness save) on KCT_TIME_BUILD (a KC50_TIME=1 build with DATA/KCOL.DAT; KC_FILES all
+    set, so step 1 reads every file). KC_TICKS = the BIOS tick count around kc_load: <= 1 s (MC's limit: +1 s)."""
+    exe = ui_dir(os.environ.get('KCT_TIME_BUILD'))
+    require(exe and os.path.isdir(exe), 'KCT_TIME_BUILD: a KC50_TIME=1 build dir')
+    car = os.environ.get('KCT_TIME_CAR') or os.path.join(WORK, 'saves', 'OS412_BRA_MID.CAR')
+    global EXPECT_NO_FIXTURE_ROWS_NOW
+    EXPECT_NO_FIXTURE_ROWS_NOW = os.path.basename(car).upper()   # (label_verdict: OS412_BRA_MID only, MC 29/11)
+    require(os.path.isfile(car), f'no save {car}')
+    sy = _kc_syms(exe)
+    require('KC_TICKS' in sy.get('kc50', {}), f'{exe}: no KC_TICKS (not a KC50_TIME=1 build)')
+    require(any(f.upper() == 'KCOL.DAT' for f in os.listdir(os.path.join(exe, 'DATA'))), f'{exe}: no DATA/KCOL.DAT')
+    keep = {k: os.environ.get(k) for k in ('TURBO', 'CYCLES')}
+    os.environ.update(TURBO='0', CYCLES='26800')
+    try:
+        a, why = kc50_probe_run('kc50_time', exe, car, True, sy, steps=1)
+    finally:
+        for k, v in keep.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    if a is None:
+        return False, why
+    t0, t1 = struct.unpack('<II', a['kc']['KC_TICKS'])
+    nf = struct.unpack('<H', a['kc']['KC_NFILE'])[0]
+    ms = (t1 - t0) * 1000 * 65536 / 1193182
+    lim = -1 if os.environ.get('KCT_TIME_TWIN') == '1' else 1000
+    if not 1 <= nf < 0xFFFF:
+        return False, f'step 1 read no file (KC_NFILE {nf:#x}): nothing measured'
+    if ms > lim:
+        return False, f'kc_load {t1 - t0} ticks = {ms:.0f} ms for {nf} team files: over the limit {lim} ms'
+    return True, f'kc_load {t1 - t0} ticks = {ms:.0f} ms for {nf} team files at CYCLES 26800 (limit 1000 ms)'
+
+
+def _kc_renamed(src, dst, fname):
+    """a copy of build dir src with DATA/<fname> renamed to <fname>.OFF (redone each run: the copy is the run's own)"""
+    if os.path.isdir(dst):
+        shutil.rmtree(dst)
+    shutil.copytree(src, dst, symlinks=True)
+    dd = os.path.join(dst, 'DATA')
+    f = next((x for x in os.listdir(dd) if x.upper() == fname.upper()), None)
+    require(f, f'{src}: no DATA/{fname}')
+    os.rename(os.path.join(dd, f), os.path.join(dd, f + '.OFF'))
+    return dst
+
+
+@scenario
+def kc50_rename():
+    """KC50 §12.5 #14 (MC 28/11 ruling 6): one team file the save's records need is missing (KCT_REN_FILE, default
+    TMW5.102: every record of saves/W2627JUV.CAR). KC50 build (KCT_BUILD, step 1 forced) and the same tree without KC50
+    (KCT_OFF_BUILD), each copied with that file renamed, load the save. The game's own failure (its error screen on the
+    missing file) must be the only one: step 1 meets it at the load, the build without KC50 at its first lazy load -
+    the same screen, no trap / hang of its own."""
+    on, off = ui_dir(os.environ.get('KCT_BUILD')), ui_dir(os.environ.get('KCT_OFF_BUILD'))
+    require(on and off, 'KCT_BUILD / KCT_OFF_BUILD')
+    car = os.environ.get('KCT_CAR') or os.path.join(WORK, 'saves', 'W2627JUV.CAR')
+    fn = os.environ.get('KCT_REN_FILE', 'TMW5.102')
+    sy = _kc_syms(on)
+    base = os.path.join(RUNS, 'kc50_rename_builds')
+    out = {}
+    for tag, b, kc in (('on', on, True), ('off', off, False)):
+        d = _kc_renamed(b, os.path.join(base, tag), fn)
+        try:                                            # (kcren1: the game's own exit at the load - DOSBox ends with
+            cap, why = kc50_probe_run(f'kc50_rename_{tag}', d, car, kc, sy, steps=2)   # code 0, the harness's
+            out[tag] = ('loaded', why or '')            # screen() asserts 'exit')
+        except AssertionError as x:
+            out[tag] = ('exit', str(x)[:80]) if str(x).startswith('exit') else ('other', str(x)[:160])
+        except Exception as x:                          # (a trap / hang / timeout: a failure of its own)
+            out[tag] = ('other', f'{type(x).__name__}: {str(x)[:160]}')
+    ok = out['on'][0] == 'exit' and out['off'][0] in ('exit', 'loaded')
+    note = (f'{fn} missing: KC50 build {out["on"][0]} at the load (step 1 meets it), build without KC50 {out["off"][0]}'
+            + (' (no lazy load of it within 2 steps)' if out['off'][0] == 'loaded' else ''))
+    return ok, note if ok else f'a failure mode of its own: on {out["on"]}; off {out["off"]}'
+
+
+@scenario
+@probe.red_twin(env={'KCT_DB_TWIN': '1'}, why="fixture: one byte of an edited player's name in careerTeam flipped after the load",
+                expect=r'not as the overlay after the load')
+def kc50_dbed():
+    """KC50 §12.5 #12 (MC 28/11 ruling 2): a DATABASE-editor edit survives a load with KC50. KCT_BUILD (KC50 + DBEDIT,
+    DATA/KCOL.DAT): a new 1996-97 career at LAZIO with DBEDIT.EDT = dbedit_fixture's overlay (slot 2 renamed, slot 5
+    skills + price) - careerTeam as the overlay; KC_FILES all set; save KCDB + load: step 1 reads TEAM.020 (LAZIO's
+    file) under kc_probe (db_ovl skips it), KC_NFILE >= 1, kc_probe 0 again, and careerTeam's players are still the
+    overlay's."""
+    b = ui_dir(os.environ.get('KCT_BUILD'))
+    require(b and os.path.isdir(b), 'KCT_BUILD: a KC50 + DBEDIT build dir')
+    sy = _kc_syms(b)
+    require('kc50' in sy and 'dbedx' in sy, f'{b}: not a KC50 + DBEDIT HOSTTEST_SYMS build')
+    require(any(f.upper() == 'KCOL.DAT' for f in os.listdir(os.path.join(b, 'DATA'))), f'{b}: no DATA/KCOL.DAT')
+    D, rec, good, other = dbedit_fixture(b)
+    f = os.path.join(WORK, 'saves', 'KC50_DBED.EDT')
+    open(f, 'wb').write(good)
+    kc = sy['kc50']
+    errs, notes = [], []
+    want = D.apply(b'\0\1' + rec, 0, D.read(good)[1])[0][2:]
+    fld = lambda b_, k: (b_[76 + 38 * k + 3:76 + 38 * k + 26], b_[76 + 38 * k + 28:76 + 38 * k + 33])   # noqa: E731
+
+    def players(s):
+        r = s.result
+        return r.read(r.base2 + se_vars()['CT'][1], 76 + 38 * 16)
+
+    with Session('kc50_dbed', b, {'DBEDIT.EDT': f}, 'dump:3', 900) as s:
+        s.wait()
+        new_career(s, 'ITALIA', 'SERIE A', 'LAZIO', original=True)
+        ct = players(s)
+        bad = [k for k in range(16) if fld(ct, k) != fld(want, k)]
+        require(not bad, f'new career: careerTeam players {bad} not as the overlay (the DBEDIT precondition)')
+        r = s.result
+        s.poke(r.lin(tuple(kc['KC_FILES'])), b'\xff' * 32)
+        if not practice_car_save(s, 'KCDB', errs, load=True):
+            return False, '; '.join(errs) or 'save / load KCDB failed'
+        r = s.result
+        if os.environ.get('KCT_DB_TWIN') == '1':
+            a = r.base2 + se_vars()['CT'][1] + 76 + 38 * 2 + 3
+            s.poke(a, bytes([r.read(a, 1)[0] ^ 0x20]))
+        nf = struct.unpack('<H', r.read(r.lin(tuple(kc['KC_NFILE'])), 2))[0]
+        pr = r.read(r.lin(tuple(sy['dbedx']['DBO_KCPROBE'])), 1)[0]
+        check(1 <= nf < 0xFFFF, f'step 1 read no team file at the load (KC_NFILE {nf:#x})', errs)
+        check(pr == 0, f'kc_probe {pr} after the load (must be 0)', errs)
+        ct = players(s)
+        bad = [k for k in range(16) if fld(ct, k) != fld(want, k)]
+        check(not bad, f'careerTeam players {bad} not as the overlay after the load ({[fld(ct, k) for k in bad]})', errs)
+        notes.append(f'LAZIO with the overlay saved and loaded with KC50: step 1 read {nf} files, careerTeam still edited')
+    return not errs, '; '.join(errs or notes)
+
+
+@scenario
+@probe.red_twin(env={'KCT_SPP_TWIN': '1'}, why='fixture: one kit byte of careerTeam flipped after the load',
+                expect=r'careerTeam kits')
+def kc50_spp():
+    """KC50 §12.5 SWOS++ row (MC 28/11 ruling 5). The read: SWOS++'s 54 run-time sites (notes/swospp.md) hook neither
+    LoadTeamFile nor GetTeamPointer nor the SETGLOBALS chain; it uses teamFileBuffer only for its own netplay / DIY team
+    loads, outside step 1 - no kc_probe needed. The twin: step 1 + step 2 on the SWOS++ upgrade build. KCT_SPP_BUILD
+    (an English KC50 + DBEDIT HOSTTEST_SYMS release-recipe dir, ITALIAN.EXE = the English exe, DATA/KCOL.DAT) +
+    SWOS++ 1.9.2.2 (swospp.install, as swospp_menu); KC_FILES all set; saves/KC50_T4A.CAR (a 1996-97 career at
+    MANCHESTER UTD whose SWC1 'KC' section holds codes 20..27: kc_t4 stage a on c/GKC6k, 29/11 - the 28/11 T4 save
+    was the pre-72b4fcf 'KC' item, no SWC1 section, and kept the clamped kits) loaded: no crash, the career menu, careerTeam
+    wears 20..27, KC_EV 0, step 1 read team files. Needs 43-int's row-74 SWOS++ load fix (3a5791a / 7e18696): on a
+    tree without it the save list never opens under SWOS++ (swospp_menu (3) fails the same way)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import kcg1
+    import swospp
+    if UI != 'en':
+        return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+    b = ui_dir(os.environ.get('KCT_SPP_BUILD'))
+    require(b and os.path.isdir(b), 'KCT_SPP_BUILD: an English KC50 build dir')
+    sy = _kc_syms(b)
+    require('kc50' in sy, f'{b}: no kc50 symbols')
+    require(any(f.upper() == 'KCOL.DAT' for f in os.listdir(os.path.join(b, 'DATA'))), f'{b}: no DATA/KCOL.DAT')
+    car = os.environ.get('KCT_SPP_CAR') or os.path.join(WORK, 'saves', 'KC50_T4A.CAR')
+    require(os.path.isfile(car), f'no save {car}')
+    pp = os.path.join(MAIN, 'internal', 'swospp-test')
+    out = xdir('kc50_spp')
+    shutil.rmtree(out, ignore_errors=True)
+    shutil.copytree(b, out)
+    swospp.install(os.path.join(b, 'ITALIAN.EXE'), os.path.join(out, 'ITALIAN.EXE'))
+    kc, cw = sy['kc50'], sy['careerworld']
+    ct = cw['tsym.CAREER'][1] + kcg1.CT_AT
+    want = bytes([20, 21, 22, 23, 24, 25, 26, 27])
+    errs = []
+    with Session('kc50_spp', out, {'LOADER.BIN': os.path.join(pp, 'loader.bin'),
+                                   'SWOSPP.BIN': os.path.join(pp, 'swospp.bin'), 'KCT4.CAR': car},
+                 'dump:3', 300, timer=True) as s:
+        s.wait()
+        r = s.result
+        s.poke(r.lin(tuple(kc['KC_FILES'])), b'\xff' * 32)
+        s.send('dump:1')
+        done = lambda s_: (bool({'TRASFERIMENTI', 'TRANSFERS', 'CONTINUA CARRIERA'} & set(s_.screen().texts()))   # noqa: E731
+                           or 'MANCHESTER UTD' in s_.screen().texts())   # (kcspp9: T4A loads on its day's screen)
+        seen = []
+        for _ in range(30):                             # (checked taps, kcspp1/2: a plain fire on LOAD OLD COMPETITION
+            if done(s):                                 #  was not taken under the timer feed; one screen at a time:
+                break                                   #  the main menu -> its LOAD entry, the save list -> KCT4)
+            sc = s.screen()
+            seen.append(str(sc)[:80])
+            h = (None, 6, 12, 18)[min(len(seen) - 1, 3)]   # (kcspp4-6: a 1-tick fire can fall between the menu's
+            if sc.find('KCT4', exact=True) is not None:    #  key reads - each try held longer, as spp_load_car;
+                spp_go(s, 'KCT4', 4, hold=h)               #  the save list first: its title is the LOAD entry's text)
+                seen[-1] += f' [KCT4 fire hold {h}]'
+            elif sc.find('CARICA VECCHIA COMPETIZIONE', exact=True) is not None:
+                spp_go(s, 'CARICA VECCHIA COMPETIZIONE', 4, hold=h)
+                seen[-1] += f' [LOAD fire hold {h}]'
+            else:
+                s.send('dump:1')
+        else:
+            s.shot('spp_noload')
+            return False, f'SWOS++: the career did not load ({s.screen()}; screens {seen[-6:]})'
+        r = s.result
+        if os.environ.get('KCT_SPP_TWIN') == '1':
+            a = r.base2 + ct + kcg1.COLOUR[3]
+            s.poke(a, bytes([r.read(a, 1)[0] ^ 1]))
+        kits = bytes(r.read(r.base2 + ct + c, 1)[0] for c in kcg1.COLOUR)
+        nf = struct.unpack('<H', r.read(r.lin(tuple(kc['KC_NFILE'])), 2))[0]
+        ev = r.read(r.lin(tuple(kc['KC_EV'])), 1)[0]
+        check(kits == want, f'SWOS++: careerTeam kits {list(kits)} after the load (want {list(want)})', errs)
+        check(ev == 0, f'SWOS++: KC_EV {ev}', errs)
+        check(1 <= nf < 0xFFFF, f'SWOS++: step 1 read no team file (KC_NFILE {nf:#x})', errs)
+        s.send('dump:2')
+        check(done(s), f'SWOS++: not on the career screens after the load ({s.screen()})', errs)
+    return not errs, '; '.join(errs) or f'SWOS++ 1.9.2.2: KC50 career loaded, careerTeam kits 20..27, step 1 read {nf} files, KC_EV 0'
 
 
 __import__('pidprobe').register(sys.modules[__name__])   # 4.3 pid: slot-write probe (tools/pidprobe.py)

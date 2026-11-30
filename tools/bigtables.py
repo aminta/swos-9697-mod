@@ -136,6 +136,7 @@ def room_items():
     import mkseason                             # world build pays 8 B it does not use: trailer allows over-payment only)
     if frnd.on() and mkseason.worlds():
         items.append(('FG', frnd.FG_SIZE))
+    # (4.3 KC50: 'KC' is a section of SWC1 - MC 28/11 -, inside SWC1's 32 B: no row here, 0 B of SEL_ROOM)
     return items
 
 

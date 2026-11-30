@@ -208,6 +208,8 @@ def world_entries(data_dir=None):
         names = sorted(set(names) | {'KITFIX.DAT'})          # build's team files changed - the career kit refresh)
     if os.path.exists(os.path.join(data_dir, 'STRMAP41.DAT')):   # (4.2 strmap.py: a 4.1 save's past-season names;
         names = sorted(set(names) | {'STRMAP41.DAT'})              # buildrel.sh writes it once the 4.1 names are pinned)
+    if os.path.exists(os.path.join(data_dir, 'KCOL.DAT')):       # (4.3 KC50 kcol.py: the new kit colours' table, codes
+        names = sorted(set(names) | {'KCOL.DAT'})                  # 12..; shipped with the team files that use them)
     if os.path.exists(os.path.join(data_dir, 'FRSS.DAT')):       # (4.2 frstr.py: the friendlies' strength tables, every
         names = sorted(set(names) | {'FRSS.DAT'})                  # world; patch_exe writes it, buildrel.sh asserts it)
     mkt = [n for n in ('MARKET.BIN', 'PIDMAP.W5', 'NAMES.W5', 'SMW5.DAT') if os.path.exists(os.path.join(data_dir, n))]

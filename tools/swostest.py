@@ -29696,11 +29696,11 @@ def lineup_roles():
     return (not errs), msg + ('' if not errs else '; ' + ' | '.join(errs)[:900])
 
 
-def market_buy(s, mode, market, errs, info):
+def market_buy(s, mode, market, errs, info, shot=None):
     """(foreign_buy's steps, shared with mkt_rel_buy) TRASFERIMENTI > ACQUISTA GIOCATORE > VISUAL. MERCATO <market> >
     ELENCA, the first listed player (FOREIGNBUY_ROW), FAI UN'OFFERTA > CONFERMA OFFERTA (OFFRI DI PIU' until accepted),
-    back to the career menu. -> {'offer': the offer screen's entries, 'seller': its club}, or {'fail': (False, msg)} when
-    the game exited at the pick"""
+    back to the career menu (shot: s.shot(shot) on the answer screen first - the tour, Shaved 30/11). -> {'offer': the
+    offer screen's entries, 'seller': its club}, or {'fail': (False, msg)} when the game exited at the pick"""
     import re as _re
     walk(s, 'TRASFERIMENTI', 3)
     walk(s, 2, 3)                              # ACQUISTA GIOCATORE
@@ -29745,6 +29745,8 @@ def market_buy(s, mode, market, errs, info):
         break
     ans = s.screen().texts()
     info.append(f'{mode}: answer {ans[:6]}')
+    if shot:
+        s.shot(shot)
     said = next((_re.search(r"IL CLUB (.+) E' LIETO", x) for x in ans if "E' LIETO" in x), None)
     if said and seller:
         check(said.group(1) == seller, f'{mode}: the offer was to {seller}, the answer comes from {said.group(1)}', errs)
@@ -47135,6 +47137,72 @@ def mkt_box_restart():
 
 
 @scenario
+def mkt_box_langs():
+    """4.3 tour row 38 (Shaved 30/11): the load half's box (mkthook.BOX: CPU market data missing, restarts at the season
+    end) on screen in the 4 languages, an IT MKT_TEST build (mkt_build without MKT_BUILD: mkt_msg in its syms). A new
+    World 2026-27 career (REALISTICO) saved; that .CAR alone (no NAME.MKT) loaded once per language, mkt_msg poked with
+    BOX[lang] before the load (the font is the exe's small one in all four, as mkt_wait_line's texts): the box shown
+    with that text (its screen's texts), shot msg_mkt_missing_<lang> on it; then the career menu, the market off
+    (mkt_load_rc -21, MKT0.on 2 = never half applied: mkt_load_pair's missing case). IT only (the career's menus)."""
+    x = it_only('mkt_box_langs')
+    if x:
+        return x
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkthook
+    errs, info = [], []
+    b = mkt_build()
+    sy = mkt_syms(b)
+    if 'mkt_msg' not in sy:
+        return True, f'SKIP: {b} has no mkt_msg symbol (a release exe without syms): run without MKT_BUILD'
+    files = mkt_files(b)
+    got = mkt_career('mkt_boxl', b, files, 0, None, errs, info)
+    if not got:
+        return False, '; '.join(errs) or 'no career saved'
+    car = os.path.join(RUNS, 'mkt_box_langs_MISS.CAR')
+    shutil.copy(got[1], car)                    # (the .CAR alone: its NAME.MKT not copied - the missing case)
+    with Session('mkt_box_langs', b, dict(files, **{'MKTMISS.CAR': car}), 'dump:3', 900) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'no first pause ({s.result})'
+        for lang in ('it', 'en', 'fr', 'de'):
+            t = mkthook.BOX[lang]
+            s.poke(s.result.lin(sy['mkt_msg']), t.encode('latin1') + b'\0')
+            press(s, s.screen(), 'CARICA VECCHIA COMPETIZIONE', wait=3)
+            for _ in range(40):
+                sc = s.screen()
+                i = sc.find('MKTMISS', exact=True)
+                if i is None and sc.find('CONTINUA', exact=True) is not None:
+                    press(s, sc, 'CONTINUA', wait=3)
+                    continue
+                if i is None:
+                    raise AssertionError(f'MKTMISS not in the load list: {sc}')
+                if sc.selected == i:
+                    break
+                s.send(sc.path(i)[0] + ' dump:0.5')
+            s.send('fire dump:3')
+            seen = False
+            for _ in range(10):
+                sc = s.screen()
+                if 'TRASFERIMENTI' in sc.texts():
+                    break
+                if t in sc.texts():
+                    seen = True
+                    s.shot(f'msg_mkt_missing_{lang}')
+                if press(s, sc, 'CONTINUA') is None:
+                    s.send('dump:2')
+            rd = lambda k, n: s.result.read(s.result.lin(sy[k]), n)
+            rc, on = struct.unpack('<i', rd('mkt_load_rc', 4))[0], rd('mkt_item', 8)[5]
+            check(seen and 'TRASFERIMENTI' in s.screen().texts() and (rc, on) == (-21, 2),
+                  f'{lang}: box {t!r} seen {seen}, career menu {"TRASFERIMENTI" in s.screen().texts()}, rc {rc}, '
+                  f'MKT0.on {on} (want -21, 2: mkt_load_pair\'s missing case)', errs)
+            info.append(f'{lang}: box shown, shot msg_mkt_missing_{lang}, market off (rc {rc})')
+            for _ in range(6):                  # (back to the main menu for the next load)
+                if s.screen().find('CARICA VECCHIA COMPETIZIONE', exact=True) is not None:
+                    break
+                press(s, s.screen(), 'ESCI', 3) or s.send('esc dump:2')
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
 def mkt_oldcar():
     """4.3 old careers (MC 15/11, the ageing row's condition: old careers = NO): a World 2026-27 career (Serie A's first
     club) started and saved at its first career menu on the 4.1.1 release exe (MKT_OLD41, default c/REL411/SWOS) and
@@ -47854,7 +47922,9 @@ def mkt_win_closed():
     World 2026-27 career (MKT_TEAM): the current calendar entry's week byte (mkt_week) poked to a week outside / inside
     Italy's windows in the build's world data (mkt_win_weeks), restored after. REALISTICO: closed -> the buy menu opens
     with PRIMAVERA, a NATIONAL purchase answered by WIN_MSG, careerNumPlayers unchanged; open -> the same purchase
-    accepted, + 1. Red twin, DISATTIVATO: closed -> accepted (no windows without the market). The offers' filter and the switch are host twins (test_mktmoves_windows). Nothing saved."""
+    accepted, + 1 (shots win_closed_msg / win_open_buy on the answer screens: the tour, Shaved 30/11; a test build
+    with syms as MKT_BUILD: also EN / FR / DE's message poked, win_closed_msg_<lang>). Red twin,
+    DISATTIVATO: closed -> accepted (no windows without the market). The offers' filter and the switch are host twins (test_mktmoves_windows). Nothing saved."""
     x = it_only('mkt_win_closed')
     if x:
         return x
@@ -47873,9 +47943,9 @@ def mkt_win_closed():
     w2 = lambda s, o: struct.unpack('<H', bytes(s.result.obj2(o, 2)))[0]
     week = lambda s, v=None: mkt_week(s, ws, v)
 
-    def buy(s, tag):
+    def buy(s, tag, shot=None):
         n0, k = w2(s, cnp), len(info)
-        x_ = market_buy(s, tag, 'NAZIONALE', errs, info)
+        x_ = market_buy(s, tag, 'NAZIONALE', errs, info, shot)
         if 'fail' in x_:
             errs.append(x_['fail'][1])
         said = ' '.join(info[k:])
@@ -47896,10 +47966,21 @@ def mkt_win_closed():
         check(any('VISUAL. MERCATO' in t for t in tx) and any('PRIMAVERA' in t for t in tx),
               f'REALISTICO week {wshut}: the buy menu / PRIMAVERA not there: {tx[:8]}', errs)
         back(s)
-        d, said = buy(s, f'REALISTICO week {wshut}')
+        d, said = buy(s, f'REALISTICO week {wshut}', 'win_closed_msg')
         check(d == 0 and said, f'REALISTICO week {wshut} (closed): careerNumPlayers {d:+d}, window message {said}', errs)
+        sy = mkt_syms(b) if rel_syms(b, 'ITALIAN')[0] else {}   # (a build with syms: EN / FR / DE's WIN_MSG poked into mkt_win_s, the
+        if 'mkt_win_s' in sy:                   #  same closed purchase, shot win_closed_msg_<lang>; the tour, Shaved 30/11)
+            put = lambda m: s.poke(s.result.lin(sy['mkt_win_s']), b''.join(t.encode('ascii').ljust(52, b'\0') for t in m))
+            for lang in ('en', 'fr', 'de'):
+                put(mkthook.WIN_MSG[lang])
+                k = len(info)
+                d, _ = buy(s, f'REALISTICO week {wshut} {lang}', f'win_closed_msg_{lang}')
+                said = mkthook.WIN_MSG[lang][1] in ' '.join(info[k:])
+                check(d == 0 and said, f'{lang} week {wshut} (closed): careerNumPlayers {d:+d}, its window message {said}',
+                      errs)
+            put(msg)
         week(s, wopen)
-        d, said = buy(s, f'REALISTICO week {wopen}')
+        d, said = buy(s, f'REALISTICO week {wopen}', 'win_open_buy')
         week(s, w0)
         check(d == 1 and not said, f'REALISTICO week {wopen} (open): careerNumPlayers {d:+d}, window message {said}',
               errs)

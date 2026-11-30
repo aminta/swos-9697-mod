@@ -3261,6 +3261,8 @@ u32 (*GP_PROW)(const u8 *) GP_DATA_SECTION;                     /* gp_scrow_c's 
                                                                    slot-4 row keeps the friendly's short name, 0 = not one */
 #endif
 #endif
+GP_X3S int usc_live(void);
+static void usc_wk(void);
 void gp_rec_c(void) {
     struct gp_ko *k = &GP_ST.ko[GP_K];
     int a = kidx(k, GP_A), b = kidx(k, GP_B), g = k->gcur;
@@ -3278,7 +3280,12 @@ void gp_rec_c(void) {
         }
     resolve(k);
     if (k->kind == K_CUPD) { cd_done(k); return; }
-    if (k->kind == K_SC) { SC_DONE(k->tw[0] != NOC ? k->team[k->tw[0]] : 0); return; }   /* (4.0.5 supercup: a final four's semi -> its final) */
+    if (k->kind == K_SC) {
+        int u = usc_live();
+        SC_DONE(k->tw[0] != NOC ? k->team[k->tw[0]] : 0);   /* (4.0.5 supercup: a final four's semi -> its final) */
+        if (u) usc_wk();                /* (4.3 real dates: the week it was played, for gp_scrow_c) */
+        return;
+    }
     if (k->kind == K_GF) { gf_done(k); return; }   /* (4.0.5 NZ: the Grand Final) */
 #if GP_PORT
     if (k->kind == K_PORT) { if (GP_PDONE) GP_PDONE(); return; }   /* (K_PORT: the fixture port's tie, fpad.c) */
@@ -4982,10 +4989,17 @@ u32 gp_scrow_c(const u8 *row) {        /* 4.2 supercups-s1 (MC 15/11): the fixtu
                                                                moves on to the supercup) */
 #endif
     const u8 *e = usc_entry();
-    if (!e || !row || row[0] != 4 || row[1] != e[3]) return 0;
+    if (!e || !row || row[0] != 4 || row[1] != e[3] + (SC_U[2] >> 1)) return 0;   /* (4.3: + the weeks it was
+                                           held past its date - usc_wk) */
     if (SC_U[0] != GP_SEAS || SC_U[1] != 3 || !(SC_U[4] | SC_U[5])) return 0;
     GP_SCROW = (u32)row[1] << 16 | ((GP_SCROW + 1) & 0xFFFF);   /* (the harness: the row's week, draws relabelled) */
     return (u32)(e[24] | e[25] << 8 | e[26] << 16 | (u32)e[27] << 24);
+}
+static void usc_wk(void) {              /* 4.3 real dates: SC_U +2 bits 1-7 = the weeks the played UEFA Super Cup came
+                                           after its entry week (FR_OPEN holds slot 4 until friendly 4: 58 -> 59); bit 0 =
+                                           won. Old saves: 0 / 1 = delta 0 */
+    const u8 *e = usc_entry();
+    if (e) SC_U[2] = (u8)(SC_U[2] | (GP_WK + 192 - e[3]) % 96 << 1);   /* (% 96: GP_WK may carry the season's +96) */
 }
 static int usc_step(void) {             /* 4.0.6 the UEFA Super Cup at the advance: 1 = the career club's tie built,
                                            -1 = its tie pending (slot 4 held), 0 = nothing (the national one next) */
@@ -5113,5 +5127,5 @@ static u32 sc_rline(void) {             /* the career club's supercup won this s
 }
 static u32 usc_rline(void) {            /* 4.0.6: the UEFA Super Cup won this season: its record name, else 0 */
     const u8 *e = usc_entry();
-    return e && SC_U[0] == GP_SEAS && SC_U[1] == 3 && SC_U[2] == 1 ? *(const u32 *)(e + 32) : 0;
+    return e && SC_U[0] == GP_SEAS && SC_U[1] == 3 && (SC_U[2] & 1) ? *(const u32 *)(e + 32) : 0;
 }

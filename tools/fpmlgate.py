@@ -34,7 +34,17 @@ LABEL = 'SUPERCOPPA C'                      # (the fixture list's row: lane 2's 
 TEAM = os.environ.get('FPML_TEAM') or 'EUROPA,ITALIA,SERIE C GIRONE B,CAMPOBASSO'
 ME = int(os.environ.get('FPML_ME') or 1)    # (the career club's index in fp_ml.club[]: the entrants in FP_MLT.ent order,
 #   divisions 2, 3, 4 = groups A, B, C; CAMPOBASSO = group B)
-L_UNIT, OFF = 128, (1, 2, 3)                # (the league's last unit; the row's "units": 129, 130, 131)
+OFF = (1, 2, 3)                             # (the row's units: L + 1, 2, 3; L = l_unit(): 128 on the template, row 23's
+#   real Serie A last day 30/05 = 135 with the pack's 'dates')
+
+
+def l_unit(src=None):
+    """4.3 row 23 (Nazionali 29/11): L = Italy's league last unit from the data's pack (fport.last_unit: its 'dates', else
+    the original struct of dates_from) - never a literal"""
+    sys.path.insert(0, HERE)
+    import fport
+    pk = json.load(open(os.path.join(src or data(), 'ita', 'pack.json')))
+    return fport.last_unit(fport._league(pk))
 PTS = (3, 1, 0)
 ML_SIZE, ML_N, ML_AT = 56, 2, 36            # (struct fp_ml; FP_ML_N; the ML block's offset in the FP item)
 ST_SIZE, MAGIC, FP_ARM = 420, 0x50504631, 0x4D524146            # (fpad.ST_SIZE; FP_MAGIC)
@@ -386,35 +396,27 @@ def cup_units(country=8):
     """(first, last) week of the original cup struct of `country` (mkseason's 'national' cups take both: h[3], h[4])"""
     sys.path.insert(0, HERE)
     import fport
-    fport.league_header_weeks(country)                  # (loads the original exe once: fport._HDR)
-    p, comp = next(iter(fport._HDR.values()))
-    gobj, gtab = p.target(2, comp + 4 * country)
-    gd = p.le.obj_bytes(gobj)
-    k = 8
-    while struct.unpack_from('<i', gd, gtab + k - 4)[0] != -2:
-        k += 4
-    cobj, gcup = p.target(gobj, gtab + k)
-    gc = p.le.obj_bytes(cobj)[gcup:gcup + 5]
-    return gc[3], gc[4]
+    return fport.cup_header_weeks(country)
 
 
 def host_cal():
-    """the calendar slot, from the original exe and the pack (no DOSBox): Italy's league ends at unit 128 (header 56 ..
-    32 + 96), so the row's units are 129, 130, 131; the Coppa Italia Serie C (pack competition 'league_cup', id 83,
+    """the calendar slot, from the original exe and the pack (no DOSBox): Italy's league ends at unit L (l_unit: 128 =
+    header 56 .. 32 + 96 on the template; 135 with row 23's real dates), so the row's units are L + 1, 2, 3; the Coppa Italia Serie C (pack competition 'league_cup', id 83,
     dates_from 8: a 'national' cup takes the original Italian cup struct's first / last weeks) lies in [96, 128]: its
     final's second leg at 128 = the league's last unit, nothing at 129..131"""
     sys.path.insert(0, HERE)
     import fport
     try:
-        lf, ll = fport.league_header_weeks(8)
+        pk = json.load(open(os.path.join(data(), 'ita', 'pack.json')))
+        lf, ll = fport.league_span(fport._league(pk))
         cf, cl = cup_units(8)
     except (OSError, AssertionError) as e:
-        return True, f'SKIP: the original exe is not readable ({e})'
+        return True, f'SKIP: the original exe or the data is not readable ({e})'
     last = ll + 96 if ll < lf else ll
     cl2 = cl + 96 if cl < cf else cl
     days = fport.day_weeks(cf, cl, 7)                   # (3 single rounds + 2 two-leg rounds, IF spread as the league's)
     units = [last + o for o in OFF]
-    ok = last == L_UNIT and cl2 <= L_UNIT and not set(range(cf, cl2 + 1)) & set(units)
+    ok = last == l_unit() and cl2 <= last and not set(range(cf, cl2 + 1)) & set(units)
     return ok, f'league {lf}..{last}; Coppa Italia Serie C (and Coppa Italia) {cf}..{cl2}, 7 match days if linear {days} ' \
         f'(final {days[-2]} / {days[-1]}); the stage {units}: ' + ('no clash' if ok else 'CLASH')
 
@@ -599,6 +601,7 @@ def check_stage(o, errs, seed=None, force=None, me=None, played=None, fresh=True
     else:
         T.check(codes.count('MLDONE') == 1 and (codes.count('MLOPEN') == 1 or not fresh),
                 f"log: MLOPEN x{codes.count('MLOPEN')}, MLDONE x{codes.count('MLDONE')} (want 1 each) in {codes}", errs)
+    L_UNIT = l_unit()
     lates = sorted({(e[0], e[1]) for c in o['cals'] for e in c if e[1] > L_UNIT})
     inst = [e for e in log if e[0] == 'INST']
     if me is None:

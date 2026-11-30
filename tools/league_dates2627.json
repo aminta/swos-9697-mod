@@ -1,0 +1,44 @@
+{
+ "_doc": "Real 2026-27 league dates (row 23 stage 1, MC 29/11): the generator (internal/world2526/mkworld_tm.py) writes each entry as the league competition's 'dates' field, right after 'dates_from'. first / last = the first and last matchday (dd/mm, '+1' = the next calendar year); src = the official sources; acc = exact | estimate. Read by mkseason (week spread), supercup.table(), fpmlgate.",
+ "ENG": {
+  "first": "21/08",
+  "last": "30/05+1",
+  "src": [
+   "https://www.premierleague.com/en/news/4468487/dates-for-202627-premier-league-season-confirmed"
+  ],
+  "acc": "exact"
+ },
+ "ESP": {
+  "first": "15/08",
+  "last": "30/05+1",
+  "src": [
+   "https://www.laliga.com/noticias/ya-se-conoce-el-calendario-al-completo-de-laliga-ea-sports-2026-27"
+  ],
+  "acc": "exact"
+ },
+ "FRA": {
+  "first": "21/08",
+  "last": "29/05+1",
+  "src": [
+   "https://ligue1.com/fr/articles/l1_article_5284-ligue-1-mc-donald-s-le-calendrier-de-la-saison-26-27"
+  ],
+  "acc": "exact"
+ },
+ "GER": {
+  "first": "28/08",
+  "last": "22/05+1",
+  "src": [
+   "https://www.bundesliga.com/de/bundesliga/news/rahmenterminkalender-saison-start-termine-daten-spieltage-winterpause-22043",
+   "https://www.bundesliga.com/en/bundesliga/news/calendar-for-2026-27-season-world-cup-34676"
+  ],
+  "acc": "exact"
+ },
+ "ITA": {
+  "first": "22/08",
+  "last": "30/05+1",
+  "src": [
+   "https://www.legaseriea.it/serie-a/calendario-risultati"
+  ],
+  "acc": "exact"
+ }
+}

@@ -26026,7 +26026,10 @@ def world_dplay_c():
     season log: kind 3, the 28 clubs in place order, the winner moved up). rc4 gate (Regia 21/11): GPLAY_FORCE=5 too -
     with the release data the club's natural place put it in gplay's group play-out (TRENTO, suite-42rc1-L2), played
     before dplay, so the play-off was never reached; forced out of it, the K_FR friendly skip in gp_lend showed"""
-    return dplay_case('105', 'EUROPA,ITALIA,SERIE C GIRONE A,*', fill=True, gforce='5')
+    return dplay_case('105', 'EUROPA,ITALIA,SERIE C GIRONE A,*', fill=True, gforce='5', cupw='11')   # (4.3 row 23:
+    # the cup winner forced - group A's 11th takes the cup place itself (index 24 = place 10, group A, no scroll; C.U.
+    # 209/A, cuprule.c): with the real-dates calendar the free Coppa Italia Serie C gave another winner and finalist (a
+    # precluded winner, the finalist group B's 4th: group B scrolled), and the bracket this test pins moved with it)
 
 
 
@@ -30083,7 +30086,8 @@ def sc_rules_uefa():
     tie is pending, the UEFA one decided (won: state 3, record line), then the national one built; (c) one club holds
     both -> the Conference League holder; (d) ... and no Conference holder -> no edition (92h); (e) the career club not
     a holder: nothing built (94h), its national one built at the same advance; (f) the world's first season: skipped
-    (91h); (g) lost -> no record line, another season -> none; (h) the reload's names follow the pending UEFA tie; (i) a snapshot of an older season (an older save) -> none."""
+    (91h); (g) lost -> no record line, another season -> none; (h) the reload's names follow the pending UEFA tie; (i) a snapshot of an older season (an older save) -> none; (k) 4.3 real dates: held a week (FR_OPEN, 58 -> 59), the
+    played week's row is the one relabelled (SC_U +2 bits 1-7 the delta, bit 0 won), an old save's 0 / 1 its own week."""
     import tempfile
     src = os.path.join(ROOT, 'tools', 'gplay.c')
     main = r"""#include <stdio.h>
@@ -30136,6 +30140,12 @@ int main(void) {
     setup(0, psg, villa, x); SC_U[3] = 125; GP_MGR = psg; out("i", sc_step_c());
     setup(0, psg, villa, x); GP_MGR = psg; sc_step_c();
     printf("h %%d %%d\n", usc_entry() == tab + 1, usc_live());
+    static const u8 r58[2] = {4, 58}, r59[2] = {4, 59}, r60[2] = {4, 60};
+    setup(0, psg, villa, x); tab[1 + 24] = 0x11; GP_MGR = psg; sc_step_c(); GP_WK = 59; decide(1); usc_wk();
+    printf("k %%d %%x %%x %%x %%x\n", SC_U[2], usc_rline(), gp_scrow_c(r58), gp_scrow_c(r59), gp_scrow_c(r60));
+    setup(0, psg, villa, x); tab[1 + 24] = 0x11; GP_MGR = psg; sc_step_c(); GP_WK = 58 + 96; decide(0); usc_wk();
+    printf("k2 %%d %%x %%x %%x\n", SC_U[2], usc_rline(), gp_scrow_c(r58), gp_scrow_c(r59));
+    SC_U[2] = 1; printf("k3 %%x %%x %%x\n", usc_rline(), gp_scrow_c(r58), gp_scrow_c(r59));
     return 0;
 }
 """ % src
@@ -30156,11 +30166,13 @@ int main(void) {
     want = {'a': ['1', '11', '130', '240', '10'], 'a2': ['1', '1', '58', '0'], 'b': ['1', '11', '130', '240', '10'],
             'b1': ['0'], 'b2': ['3', '1', '240', '5678', '0'], 'b3': ['1', '1', '240', '340', '10'],
             'c': ['1', '11', '130', '731', '10'], 'd': ['0', '92'], 'e': ['1', '1', '240', '340', '10'],
-            'f': ['0', '81'], 'g': ['0', '3'], 'g2': ['0'], 'h': ['1', '1'], 'i': ['0', '92']}
+            'f': ['0', '81'], 'g': ['0', '3'], 'g2': ['0'], 'h': ['1', '1'], 'i': ['0', '92'],
+            'k': ['3', '5678', '0', '11', '0'], 'k2': ['0', '0', '11', '0'], 'k3': ['5678', '11', '0']}
     errs = [f'{k}: got {got.get(k)}, want {w}' for k, w in want.items() if (got.get(k) or [])[:len(w)] != w]
     return not errs, '; '.join(errs) or 'a CL holder v EL holder built early, b the national one after it, the record ' \
         'line, c double -> UECL holder, d no UECL -> none, e not a holder -> its national one, f season 1 skipped, ' \
-        'g lost / next season no line, h reload names: all as expected'
+        'g lost / next season no line, h reload names, k (4.3 real dates) played a week late -> that week\'s row ' \
+        'relabelled (usc_wk; won bit kept), k2 played on its week in season 2, k3 an old save (1) = its own week: all as expected'
 
 
 @scenario
@@ -31774,17 +31786,19 @@ def sc_s1(team, plays, absent=(), tag='s1'):
 @scenario
 def world_sc_uefa_s1():
     """4.2 supercups-s1 (Davide 15/11, backlog-42 row 33): a PARIS-SG career, season 1 - the SUPERCOPPA UEFA FINALE v
-    ASTON VILLA (the real 2026 edition, week 58), THEN the TROPHEE DES CHAMPIONS FINALE v LENS (week 59), each once;
+    ASTON VILLA (the real 2026 edition, week 58), THEN the TROPHEE DES CHAMPIONS FINALE v LENS (week 59), each once (row 23 real dates, option C: 58 / 59 too, rd_sc_weeks);
     every slot-4 row of the fixture list with its own name (the played UEFA row keeps SUPERC. UEFA after slot 4 holds
     the Trophee: gp_scrow); the season ends"""
-    return sc_s1('EUROPA,FRANCIA,LIGUE 1,PARIS-SG', [('uefa', 58, 'ASTON VILLA'), ('fra', 59, 'LENS')])
+    u, n = rd_sc_weeks('fra')                   # (row 23 option C: 58 / 59, real dates or the template)
+    return sc_s1('EUROPA,FRANCIA,LIGUE 1,PARIS-SG', [('uefa', u, 'ASTON VILLA'), ('fra', n, 'LENS')])
 
 
 @scenario
 def world_sc_villa_s1():
     """4.2 supercups-s1, the control: an ASTON VILLA career, season 1 - the SUPERCOPPA UEFA FINALE v PARIS-SG (week 58)
     once, no FA COMMUNITY SHIELD (Villa is not in it: ARSENAL v MANCHESTER CITY); slot-4 rows SUPERC. UEFA only"""
-    return sc_s1('EUROPA,INGHILTERRA,PREMIER LEAGUE,ASTON VILLA', [('uefa', 58, 'PARIS-SG')], absent=('eng',))
+    return sc_s1('EUROPA,INGHILTERRA,PREMIER LEAGUE,ASTON VILLA', [('uefa', rd_sc_weeks('eng')[0], 'PARIS-SG')],
+                 absent=('eng',))
 
 
 @probe.red_twin(env={'SC_FR_TWIN': '1'}, why='fixture: the friendly turns not recognised (the pre-4.2 expectation: '
@@ -31794,6 +31808,272 @@ def world_sc_ger_s1():
     """4.2 supercups-s1: a BAYERN career, season 1 - the German supercup FINALE v DORTMUND (the real 2026 edition,
     week 61) once, no SUPERCOPPA UEFA (Bayern is not in it); slot-4 rows its own label only"""
     return sc_s1('EUROPA,GERMANIA,BUNDESLIGA,BAYERN', [('ger', 61, 'DORTMUND')], absent=('uefa',))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# 4.3 row 23 stage 1 (real 2026-27 match dates, MC 28-29/11; design internal/handoff/realdates43/design-stage1.md)
+RD_CLUBS = {'ita': 'EUROPA,ITALIA,SERIE A,INTER', 'eng': 'EUROPA,INGHILTERRA,PREMIER LEAGUE,ARSENAL',
+            'ger': 'EUROPA,GERMANIA,BUNDESLIGA,BAYERN', 'fra': 'EUROPA,FRANCIA,LIGUE 1,PARIS-SG',
+            'esp': 'EUROPA,SPAGNA,LALIGA,BARCELONA', 'sco': 'EUROPA,SCOZIA,SCOTTISH PREMIERSHIP,RANGERS'}
+RD_TABLE = {'eng': (61, 135), 'ger': (62, 133), 'fra': (61, 135), 'ita': (61, 135), 'esp': (59, 135)}   # (design s. 2)
+
+
+def rd_build():
+    """the World 2026-27 build for row 23: REALDATES_BUILD (a release dir), else a scenario build of world_data()"""
+    src = world_data()
+    if not os.path.isdir(src):
+        return None, src
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    return os.environ.get('REALDATES_BUILD') or build('world_realdates', env={
+        'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order])}, lang=UI), src
+
+
+def rd_want(src, cc):
+    """(MD1 unit, L) of country cc's league in the data (fport.league_span: 'dates', else the template)"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import fport
+    pk = json.load(open(os.path.join(src, cc, 'pack.json')))
+    lg = fport._league(pk)
+    return fport.league_span(lg)[0], fport.last_unit(lg)
+
+
+def rd_cal(exe, team):
+    """the career calendar drawn at the start of a World 2026-27 career at team: cal_entries, or (None, message)"""
+    keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_START')
+    keep = {k: os.environ.get(k) for k in keys}
+    os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM=team, W8485_WNUM='5', W8485_K='108+',
+                      W8485_NOSACK='1', W8485_START='cal')
+    try:
+        ok, msg = world8485()
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    if not ok or not msg.startswith('calendar '):
+        return None, msg[:200]
+    return cal_entries(bytes.fromhex(msg.split()[1])), ''
+
+
+def rd_pairs(ents):
+    """the units holding a played league day (slot 0, byte 6 > 0) and an entry of another slot: {week: [slots]}"""
+    lw = {e[1] for e in ents if e[0] == 0 and e[2]}
+    out = {}
+    for e in ents:
+        if e[0] and e[1] in lw:
+            out.setdefault(e[1], []).append(e[0])
+    return out
+
+
+def rd_sc_weeks(cc):
+    """row 23 (MC 29/11 option C, frnd.c FR_USCW): (UEFA Super Cup week, the national supercup's week) as a holder of
+    country cc plays them in season 1. In World 2026-27 the UEFA SC's week blocks the friendlies' window as an entry:
+    E = MD1 & ~1, and when the week is in [E-8, E-1], E = week & ~1 - the four friendlies end before it, the UEFA SC is
+    played at its own week (58); the national supercup the week after it when it would fall on it. Template data (MD1
+    56): (58, 59)"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import split
+    d = json.load(open(os.path.join(ROOT, 'tools', 'supercups2627.json')))
+    u = split.week_of(d['uefa']['date'])
+    n = split.week_of(d[cc]['date']) if cc in d else None
+    if n is not None and n <= u:
+        n = u + 1
+    return u, n
+
+
+@scenario
+def world_realdates_md1():
+    """4.3 row 23 stage 1 (MC 28/11): a World 2026-27 career started at a division-0 club of ITA ENG GER FRA ESP (+ SCO,
+    kept on the template in stage 1: the control) - the drawn calendar's first league day = the league's
+    real MD1 unit and its last = L (the data's fport.league_span; with 'dates' also the design table: ITA / ENG / FRA
+    61 / 135, GER 62 / 133, ESP 59 / 135; SCO, a league without 'dates' in stage 1: the template 56 / 128). Reported:
+    each club's same-unit pairs (league day + another slot) in the drawn calendar"""
+    exe, src = rd_build()
+    if exe is None:
+        return True, f'SKIP: private data {src} missing'
+    errs, info = [], []
+    for cc, team in RD_CLUBS.items():
+        want = rd_want(src, cc)
+        if cc in RD_TABLE and want != (56, 128):
+            check(want == RD_TABLE[cc], f'{cc}: data {want} != the design table {RD_TABLE[cc]}', errs)
+        ents, msg = rd_cal(exe, team)
+        if ents is None:
+            errs.append(f'{cc}: {msg}')
+            continue
+        lg = [e[1] for e in ents if e[0] == 0]
+        got = (lg[0], lg[-1]) if lg else None
+        check(got == want, f'{cc} {team.split(",")[-1]}: league days {got}, want {want}', errs)
+        pr = rd_pairs(ents)
+        info.append(f'{cc} {got} pairs {sorted(pr.items())}')
+    return not errs, '; '.join(errs + info)
+
+
+def rd_trace(lines):
+    """the career calendar as GP_CALTRACE shows it at every career menu: {(slot, week): [(b5, b6), ...]} in step order
+    (b5 = the career club plays this entry, b6 = still to be played: 1 -> 0 once played)"""
+    out = {}
+    for ln in lines:
+        m = re.match(r'\[calt\] \d+ cur \w+ (.*)$', ln)
+        if m:
+            for e in m.group(1).split():
+                s_, w, _, b5, b6 = (int(x) for x in e.split('/'))
+                out.setdefault((s_, w), []).append((b5, b6))
+    return out
+
+
+def rd_played(lines):
+    """{week: [result-screen titles]} of a session log run with GP_CALTRACE: each step's [calt] line gives the club's
+    next fixture (the first entry from the cursor with b5 = 1, b6 = 1: the cursor may stand on a contest the club is
+    not in); a result screen belongs to the week of the fixture the step before it named"""
+    out, wk = {}, None
+    for ln in lines:
+        m = re.match(r'\[calt\] \d+ cur \w+ (.*)$', ln)
+        if m:
+            nxt = [int(e.split('/')[1]) for e in m.group(1).split() if e.split('/')[3:5] == ['1', '1']]
+            wk = nxt[0] if nxt else None
+            continue
+        if wk is not None and ln.startswith('[') and '- PARTITA -' in ln and '>- RISULTATO -' in ln:
+            t = re.sub(r'^\[\d+\] ', '', ln.split('|')[0]).strip()
+            if t not in out.setdefault(wk, []):
+                out[wk].append(t)
+    return out
+
+
+def rd_pairs_run(cc, team, need=(), absent=()):
+    """row 23 (b) PLAYED (MC 29/11): season 1 of a World 2026-27 career at team on the row-23 build, every simulated
+    result forced to the stronger side (simdraw, rule 15: the club stays in its cups longer). The club's own fixtures
+    = the calendar entries GP_CALTRACE shows with b5 = 1 (drawn in); a same-unit pair = a unit with the club's league
+    day and another of its fixtures. Every such entry must be played (b6 1 -> 0) and the unit must show a result screen
+    per entry. need: units that must be such pairs (the listed new pairs the club takes part in); absent: units that
+    must not. Reported: the drawn calendar's pairs at the season start (CALD) and the ones the club played"""
+    exe, src = rd_build()
+    if exe is None:
+        return True, f'SKIP: private data {src} missing'
+    import simdraw
+    from le import LE
+    at = LE(open(os.path.join(exe, 'ITALIAN.EXE'), 'rb').read()).obj_bytes(2).find(simdraw.table())
+    if at < 0:
+        return False, 'simdraw table not found in obj2 (rule 15 needs the forced results)'
+    keep = {k: os.environ.get(k) for k in ('W8485_CALDUMP', 'GP_CALTRACE', 'W8485_FILL')}
+    os.environ.update(W8485_CALDUMP='1', GP_CALTRACE='1', W8485_FILL=f'{at:x}:30:3072')
+    try:
+        ok, msg, lines = sc_season(team, dict(W8485_BUILD=exe))
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    errs = []
+    check(ok, f'season 1: {msg[:200]}', errs)
+    cald = [ln for ln in lines if ln.startswith('CALD ')]
+    drawn = rd_pairs(cal_entries(bytes.fromhex(cald[0].split()[2]))) if cald else {}
+    tr = rd_trace(lines)
+    mine = {k for k, v in tr.items() if any(b5 for b5, _ in v)}
+    lw = {w for s_, w in mine if s_ == 0}
+    pr = {}
+    for s_, w in sorted(mine):
+        if s_ and w in lw:
+            pr.setdefault(w, []).append(s_)
+    played = rd_played(lines)
+    for w, slots in sorted(pr.items()):
+        for s_ in [0] + slots:
+            v = tr[(s_, w)]
+            check(v[-1][1] == 0, f'{cc} unit {w} slot {s_}: not played (b5/b6 {v[-3:]})', errs)
+        got = played.get(w, [])
+        check(len(got) >= 1 + len(slots), f'{cc} unit {w} (slots 0 + {slots}): results {got}', errs)
+    for w in need:
+        check(w in pr, f'{cc}: unit {w} not a pair the club played (played pairs {sorted(pr)}; drawn {sorted(drawn)})', errs)
+    for w in absent:
+        check(w not in pr and w not in drawn, f'{cc}: unit {w} is a same-unit pair', errs)
+    return not errs, '; '.join(errs) or f'{cc} {team.split(",")[-1]}: {len(pr)} pairs played, each with both ' \
+        'results: ' + ', '.join(f'{w}: {played.get(w)}' for w in sorted(pr)) + f'; drawn at the start {sorted(drawn)}; {msg[:60]}'
+
+
+@scenario
+def world_realdates_oldsave():
+    """row 23 (MC 28/11 point 3): a pre-row-23 mid-season save finishes its season - an INTER career on the 43-int exe
+    built on the same world data without 'dates' (RDOLD_BUILD, default c/REL43rv-b/SWOS: Serie A on the template
+    56..128), saved on league day 10 (DIY + 1C1h), loaded by the row-23 build (REALDATES_BUILD) and played to the
+    season end: no hang, the season ends (its drawn calendar is the save's)"""
+    exe, src = rd_build()
+    if exe is None:
+        return True, f'SKIP: private data {src} missing'
+    old = os.environ.get('RDOLD_BUILD') or os.path.join(MAIN, 'c', 'REL43rv-b', 'SWOS')
+    if not os.path.isdir(old):
+        raise Skipped(f'old build {old} missing (RDOLD_BUILD)')
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import split
+    import lepatch
+    day = split.sites(lepatch.LEPatch(os.path.join(MAIN, 'orig', UI_ORIG)))['DIY'] + 0x1C1
+    names = ('W8485_BUILD', 'W8485_WORLD', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_TEAM', 'W8485_ONE',
+             'W8485_MIDSAVE', 'W8485_FROM')
+    keep = {x: os.environ.get(x) for x in names}
+    errs = []
+    try:
+        for x in names:
+            os.environ.pop(x, None)
+        os.environ.update(W8485_BUILD=old, W8485_WORLD='MONDO 2026-27', W8485_WNUM='5', W8485_K='108+',
+                          W8485_NOSACK='1', W8485_TEAM=RD_CLUBS['ita'], W8485_ONE='1', W8485_MIDSAVE=f'{day:x}:10:2')
+        ok, msg = world8485()
+        car = os.path.join(RUNS, w84_tag() + '_1', 'SWOS', 'W84A.CAR')
+        check(ok and os.path.exists(car), f'old exe, mid-season save: {msg[:200]}', errs)
+        if errs:
+            return False, '; '.join(errs)
+        keep_car = os.path.join(RUNS, 'realdates_oldsave_W84A.CAR')
+        shutil.copy(car, keep_car)
+        os.environ.pop('W8485_MIDSAVE')
+        os.environ.update(W8485_BUILD=exe, W8485_FROM=keep_car)
+        ok, msg = world8485()
+        check(ok, f'row-23 build, the loaded season: {msg[:200]}', errs)
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    return not errs, '; '.join(errs) or f'saved on league day 10 by {os.path.basename(os.path.dirname(old))}, ' \
+        f'finished on the row-23 build: {msg[:120]}'
+
+
+@scenario
+def world_realdates_pairs_ita():
+    """row 23 (b): INTER, season 1 - every same-unit pair played (rd_pairs_run); the Supercoppa Italiana moved 93 -> 94
+    (no pair at 93)"""
+    return rd_pairs_run('ita', RD_CLUBS['ita'], absent=(93,))
+
+
+@scenario
+def world_realdates_pairs_eng():
+    """row 23 (b): ARSENAL, season 1 - every same-unit pair played (rd_pairs_run)"""
+    return rd_pairs_run('eng', RD_CLUBS['eng'])
+
+
+@scenario
+def world_realdates_pairs_ger():
+    """row 23 (b): BAYERN, season 1 - every same-unit pair played (rd_pairs_run)"""
+    return rd_pairs_run('ger', RD_CLUBS['ger'])
+
+
+@scenario
+def world_realdates_pairs_fra():
+    """row 23 (b): PARIS-SG, season 1 - every same-unit pair played (rd_pairs_run)"""
+    return rd_pairs_run('fra', RD_CLUBS['fra'])
+
+
+@scenario
+def world_realdates_pairs_esp():
+    """row 23 (b): BARCELONA, season 1 - every same-unit pair played (rd_pairs_run)"""
+    return rd_pairs_run('esp', RD_CLUBS['esp'])
+
+
+@scenario
+def world_realdates_ligue2():
+    """row 23 (b), MC 29/11: the listed FRA exception - a Ligue 2 club in the Coupe de France's first round (ANNECY v
+    PAU, ties.csv), season 1: that round at unit 96 on a Ligue 2 league day (the one new pair over the template) - both
+    played, both results"""
+    return rd_pairs_run('fra', 'EUROPA,FRANCIA,LIGUE 2,ANNECY', need=(96,))
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -32637,8 +32917,13 @@ def world_friendlies():
         check(not miss, f'friendly rows drawn after the close but not relabelled by fr_row: weeks {miss} '
               f'(FR_ROWC {rowc:02x})', errs)
     sc_own = sorted(set(scw) - set(fw))
-    check(sc_own == [93] and all(lb == scs for _, w, _, lb, _ in rows if w == 93),
-          f'{scs} row weeks {sc_own} (want its own week 93 only, still {scs})', errs)
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import supercup                     # (4.3 row 23: the Supercoppa's week from the data - 93, or 94 with real Serie A
+    scw0 = supercup.weeks(              #  dates, supercup.weeks' move off the league day; was the literal 93)
+        json.load(open(os.path.join(ROOT, 'tools', 'supercups2627.json')))['ita'],
+        supercup.lweeks(json.load(open(os.path.join(src, 'ita', 'pack.json')))))[0]
+    check(sc_own == [scw0] and all(lb == scs for _, w, _, lb, _ in rows if w == scw0),
+          f'{scs} row weeks {sc_own} (want its own week {scw0} only, still {scs})', errs)
     # (b) the friendlies played: the match screens, their result screens, the first at the first menu
     title = lambda ln: ln.split('|')[0]
     # (Davide 17/11) the friendly's match title is the label alone - no round name ('AMICHEVOLE', not 'AMICHEVOLE
@@ -33455,7 +33740,12 @@ def world_sc_early():
     mid = os.path.join(RUNS, 'sc_early_mid.CAR')
     shutil.copy(msg.split(': ', 1)[1], mid)
     errs, got = [], []
-    check(steps and max(steps) <= 12, f'the tie built at step {max(steps) if steps else None} (early: within the first steps)', errs)
+    lg = [int(ln[1:ln.index(']')]) for ln in l1 if ln.startswith('[') and ']' in ln and ln[1:ln.index(']')].isdigit()
+          and '- PARTITA -' in ln and 'SERIE A' in ln.split(' | ')[0]]       # (4.3 row 23: was 'step <= 12' - stale since
+    #   the 4.2 friendlies: FR_OPEN holds slot 4 until friendly 4, so the build comes at step 17 on 43-int too; early =
+    #   before the career club's first league day)
+    check(steps and (not lg or max(steps) < min(lg)), f'the tie built at step {max(steps) if steps else None}, first league '
+          f'match at step {min(lg) if lg else None} (early: before the first league day)', errs)
     with Session('world_sc_early', exe, {'W84A.CAR': mid}, 'dump:2', 300) as s:
         s.wait()
         s.send(LOAD1 + ' dump:3')

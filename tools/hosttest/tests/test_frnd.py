@@ -72,6 +72,55 @@ def test_frnd_turns():
                  '56-62, UEFA Q1 odd legs kept between, slot 3 on a turn moves E, chained blocks, turns < 0 dropped'
 
 
+_SCW = {}
+
+
+def scw_lib():
+    """frnd.c built as frnd.py builds it for World 2026-27 (-DFR_USCW=58 -DFR_W2627=5) + a stub FR_CWB (the world byte)"""
+    if not _SCW:
+        d = tempfile.mkdtemp(prefix='frscw')
+        stub = os.path.join(d, 'cwb.c')
+        open(stub, 'w').write('#include <stdint.h>\nuint8_t FR_CWB = 5;\n')
+        for opt in ('-O0', '-Oz'):
+            so = os.path.join(d, f'frnd{opt}.dylib')
+            subprocess.run(['clang', '-shared', opt, '-Wall', '-Werror', '-DFR_USCW=58', '-DFR_W2627=5', '-I', TOOLS, '-o',
+                            so, SRC, stub], check=True)
+            L = ctypes.CDLL(so)
+            L.fr_turns.restype = ctypes.c_uint32
+            _SCW[opt] = L
+    return _SCW
+
+
+def test_frnd_scw():
+    """4.3 row 23 (MC 29/11 (d)): in a World 2026-27 career (world byte FR_W2627) the UEFA Super Cup week FR_USCW (58)
+    blocks the window as an entry does; another world: the plain rule, byte for byte the old turns"""
+    cases = (
+        ('F 61 (ENG/FRA/ITA), another world', 61, 4, [], (4, [52, 54, 56, 58])),
+        ('F 61, World 2026-27 -> ends before 58', 61, 5, [], (4, [50, 52, 54, 56])),
+        ('F 62 (GER)', 62, 5, [], (4, [50, 52, 54, 56])),
+        ('F 66: E 66, window 58..65 holds it', 66, 5, [], (4, [50, 52, 54, 56])),
+        ('F 59 (ESP): outside [50, 57]', 59, 5, [], (4, [50, 52, 54, 56])),
+        ('F 56 (template): outside [48, 55]', 56, 5, [], (4, [48, 50, 52, 54])),
+        ('F 61 + a cup at 50: chained', 61, 5, [(1, 50, 2)], (4, [42, 44, 46, 48])),
+        ('F 61 + a cup at 55: the earlier blocks', 61, 5, [(1, 55, 2)], (4, [46, 48, 50, 52])),
+        ('F 61 + a cup at 59: the week first, then nothing in 50..57', 61, 5, [(1, 59, 2)], (4, [50, 52, 54, 56])),
+    )
+    for opt, L in scw_lib().items():
+        cwb = ctypes.c_uint8.in_dll(L, 'FR_CWB')
+        for name, f, w, extra, want in cases:
+            cwb.value = w
+            got = turns(L, extra + league(f))
+            if got != (want[0], list(want[1])):
+                return False, f'{opt} {name}: {got}, want {want}'
+        cwb.value = 5
+        for name, ent, want in (('plain F 56', league(56), [48, 50, 52, 54]), ('San Marino', [(1, 64, 4), (2, 64, 2)] +
+                                league(72), [56, 58, 60, 62])):
+            if turns(L, ent) != (4, want) or turns(libs()[opt], ent) != (4, want):
+                return False, f'{opt} {name}: {turns(L, ent)} / {turns(libs()[opt], ent)}'
+    return True, f'{len(cases)} calendars x -O0 / -Oz: 58 ends the friendlies at 56 for F 61 / 62 / 66, no effect for ' \
+                 'F 56 / 59 or another world; chains with entries; the template cases unchanged'
+
+
 def test_frnd_fee():
     pct = {STRONGER: (100, 40), SIMILAR: (50, 20), WEAKER: (30, 10), FAR_UP: (120, 50), FAR_DOWN: (20, 5)}
     n = 0

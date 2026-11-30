@@ -189,6 +189,49 @@ LEVEL = {'pens': 3, 'et_pens': 1}                                        # (gpla
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'supercups2627.json')
 
 
+def weeks(d, lw=None, real=False):
+    """4.3 row 23 / 87 (MC 28-29/11): an entry's (w1, w2) weeks (split.week_of of date / final_date; w2 = w1 for a
+    single tie). lw = the country's division-0 league units when its pack has real 'dates' (fport.league_dates), else
+    None (the template: the data's weeks as they are). With lw:
+    - 'before_md1' (a summer supercup): assert w1 (and w2) < the first league unit (row 87: it opens the season);
+    - a mid-season entry on a league unit is moved to the nearest unit within +-2 that is neither a league unit nor
+      the tie's other week, in the order +1, -1, +2, -2 (MC 29/11: Supercoppa Italiana 22/12 = 93, a real-dates league
+      day, -> 94); none free: kept on the league unit (a same-unit pair, listed by pairs()).
+    real: the data's weeks unmoved (pairs())"""
+    import split
+    w1 = split.week_of(d['date'])
+    w2 = split.week_of(d['final_date']) if d.get('final_date') else w1
+    if lw is None or real:
+        return w1, w2
+    if d.get('before_md1'):
+        assert max(w1, w2) < lw[0], f"supercup {d.get('key')}: week {w1}/{w2} not before matchday 1 ({lw[0]}) - row 87"
+        return w1, w2
+    lu = set(lw)
+
+    def move(w, other):
+        if w not in lu:
+            return w
+        for o in (1, -1, 2, -2):
+            if w + o not in lu and w + o != other:
+                return w + o
+        return w
+    w1 = move(w1, w2 if w2 != w1 else None)
+    w2 = move(w2, w1) if w2 != split.week_of(d['date']) else w1
+    assert w1 <= w2, (d.get('key'), w1, w2)
+    return w1, w2
+
+
+def lweeks(pk):
+    """the division-0 league units of a pack (its competition dict + divisions) when it has real 'dates', else None"""
+    import fport
+    lg = fport._league(pk) if 'competitions' in pk else pk
+    if not lg or not fport.league_dates(lg):
+        return None
+    divs = lg.get('divisions')
+    assert divs, f"{lg.get('key')}: real 'dates' need the league's divisions (club counts) for its units"
+    return fport.league_weeks(lg, divs, 0)
+
+
 def table(lang, name_off):
     """gplay.c GP_SCT's bytes (db count; per country SC_E = 36 bytes) for the World 2026-27 packs of the build, or
     None when the build has none of them. name_off(text) -> the name's offset (gplay: _sadd - STR_BASE)."""
@@ -197,6 +240,7 @@ def table(lang, name_off):
     import split
     spec = {k: v for k, v in json.load(open(DATA)).items() if not k.startswith('_')}
     out = []
+    md1 = {}                                         # (row 87: country -> matchday 1's unit, real dates only)
     where = {}                                       # (4.0.6: pack suffix -> club key -> team word, the UEFA entry's)
     for pk in mkseason.packs():
         pid = str(pk.meta.get('id', ''))
@@ -225,8 +269,12 @@ def table(lang, name_off):
         fb = fb if isinstance(fb, list) else [None] + [fb] * (n - 1)
         rules = [RULE[r] | (RULE[f] << 4 if f else 0) for r, f in zip(d['rule'], fb)] + [0] * (4 - n)
         ents = [word(k) for k in d['first_entrants']] + [0] * (4 - n)
-        w1 = split.week_of(d['date'])
-        w2 = split.week_of(d['final_date']) if n == 4 else w1
+        lw = lweeks(pk.league)
+        if lw is None and d.get('before_md1'):
+            print(f'supercup {c}: before_md1 not checked - the league has no real dates (row 23)')
+        w1, w2 = weeks(dict(d, key=c), lw)
+        w2 = w2 if n == 4 else w1
+        md1[c] = lw[0] if lw else None
         bn = pk.meta.get('button_names') or {}
         country = (bn.get(lang) or pk.meta.get('button') or '').upper()
         out.append(_entry(d, c, lang, name_off, lf, int(cup['id'], 16) if cup else 0, rules, ents, w1, w2, n, tix, country))
@@ -239,6 +287,8 @@ def table(lang, name_off):
         rules = [RULE[d['rule'][0]], RULE[d['rule'][1]] | RULE[d['if_double']] << 4, 0, 0]
         ents = [where[k.split(':')[0]][k.split(':')[1]] for k in d['first_entrants']] + [0, 0]
         w1 = split.week_of(d['date'])
+        late = {c: m for c, m in md1.items() if m is not None and d.get('before_md1') and w1 >= m}
+        assert not late, f'UEFA Super Cup week {w1} not before matchday 1 of {late} (row 87)'
         out.append(_entry(d, 'uefa', lang, name_off, UEFA_FILE, 0, rules, ents, w1, w1, 2, [0, 0]))
     assert len(out) <= 32
     return list(bytes([len(out)]) + b''.join(out))

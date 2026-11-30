@@ -330,3 +330,14 @@ with Fable and, where it helps, hand the work to Fable.
     (modver.is_test(): TEST_VARS / *_FORCE), checked by patch.lt3_floor() + host test_obj3_floor. The IT release sits AT
     256 B (EN 496, FR 288, DE 320), so new release bytes in the obj3 low chain need MC's ruling first. A test-only
     stub (bplace.force, 131 B) may use the gap between 256 and 64, never a release path.
+
+34. **Real league dates: one field, one reader, the same-unit pair budget** (MC 28-29/11, 4.3 row 23): a league's real
+    first / last matchday is the pack's `dates` field (`first`, `last` dd/mm(+1), `src` official URLs, `acc` exact /
+    within + `n`), read ONLY by fport.league_dates; every reader goes through league_span / last_unit (no 56 / 128
+    literal: test_realdates_no_literals). No field = the dates_from template, byte for byte. Build assert
+    (fport.order_check, mkseason.packs): cup finals inside the season, season-end phases from L, friendlies before MD1
+    and the summer supercup. Same-unit pairs (a league day + another contest of the club), counted over ALL divisions
+    per country: new <= template, or at most +1 with an early-round pair only, listed in the commit and the README; no
+    new pair may put a final or a 2nd leg on a league day unless the template already does in that country; every
+    pair played in the harness (world_realdates_pairs_*). A mid-season supercup on a league day moves to the nearest
+    free unit within +-2 (+1, -1, +2, -2: supercup.weeks).

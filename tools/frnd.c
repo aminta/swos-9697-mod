@@ -26,6 +26,15 @@ static int fr_blocks(const uint8_t *e, int lo) {
     return e[0] != 3 || !((w - lo) & 1);
 }
 
+/* 4.3 row 23 (MC 29/11): FR_USCW = the UEFA Super Cup's week, FR_W2627 = World 2026-27's world byte (frnd.py uscw,
+   supercups2627.json 'uefa'): in its careers that week blocks the window as an entry does - the friendlies end before
+   it, the UEFA Super Cup is played at its real week (58) before a real-dates MD1 (59..62). Applied once, before the
+   entries: they only move E lower, so the week never re-enters the window (frnd.py asserts every World 2026-27 MD1
+   F <= week + 8, the window that can hold it). */
+#ifdef FR_USCW
+extern const uint8_t FR_CWB;
+#endif
+
 uint32_t fr_turns(const uint8_t *cal, uint8_t out[4]) {
     uint32_t n = *(const uint16_t *)(cal - 4);
     int f = -1;
@@ -39,6 +48,9 @@ uint32_t fr_turns(const uint8_t *cal, uint8_t out[4]) {
     for (int k = 0; k < 4; k++) out[k] = 0xFF;
     if (f < 0) return 0;
     int E = f & ~1;
+#ifdef FR_USCW
+    if (FR_CWB == FR_W2627 && E > FR_USCW && E - 8 <= FR_USCW) E = FR_USCW & ~1;
+#endif
     for (;;) {
         int lo = E - 8, low = -1;
         e = cal;

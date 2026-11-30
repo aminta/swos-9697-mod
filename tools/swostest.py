@@ -48068,6 +48068,97 @@ def mkt_age_tour():
 
 
 @scenario
+def mkt_age_list():
+    """4.3 the age in the market list (F1, tour-43 row 8: EN "NICOLO CALABRESE(HELLAS VERONA) 22" ran into the club):
+    a new World 2026-27 career (mkt_career, MKT_TEAM) -> TRASFERIMENTI > ACQUISTA GIOCATORE > VISUAL. MERCATO NAZIONALE
+    > ELENCA. Every row with "(CLUB) nn": the name's drawn width - 1 <= namefit's room (the club entry's right edge -
+    the name's x - 6 - width("(CLUB) nn")). Then the last drawn row's player (namefit's nf_name) renamed to a name
+    of exactly the game's character limit for its club (29 - length(club), at most 21: byte 25 holds the age), real
+    letters (NICOLO CALABRESE ...) wider than the row's room uncut - a name the game keeps whole - and the list opened again: that row cut to fit, every row inside its room. Shots list0 / list1."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import namefit
+    errs, info = [], []
+    b = mkt_build()
+    files = mkt_files(b)
+
+    def market_open(s):
+        walk(s, 'TRASFERIMENTI', 3)
+        walk(s, 2, 3)                              # ACQUISTA GIOCATORE
+        scr = s.screen()
+        walk(s, next(e[0] for e in scr.entries if e[1] and 'VISUAL. MERCATO NAZIONALE' in e[1]), 3)
+        walk(s, 7, 3)                              # ELENCA
+        s.send('dump:1')
+
+    def home(s):
+        for _ in range(8):
+            if 'TRASFERIMENTI' in s.screen().texts():
+                return True
+            press(s, s.screen(), 'ESCI', 3) or s.send('escape dump:2')
+        return False
+
+    def rows(s, tag):
+        r, scr = s.result, s.screen()
+        W = nf_width(r)
+        out = []
+        for i in range(len(scr.raw) - 1):
+            club, name = scr.raw[i + 1].decode('latin-1'), scr.raw[i].decode('latin-1')
+            m = re.fullmatch(r'\((.+)\) (\d\d)', club)
+            if not name or not m or scr.geom[i][1] < 40:
+                continue
+            room = scr.geom[i + 1][0] + scr.geom[i + 1][2] - scr.geom[i][0] - 6 - W(club)
+            out.append((i, name, m.group(1), W(name) - 1, room))
+            check(W(name) - 1 <= room, f'{tag}: row {i} {name!r} {W(name) - 1} px > room {room} ({club!r})', errs)
+        check(out, f'{tag}: no "(CLUB) nn" rows on {scr.texts()[:12]}', errs)
+        if out:
+            info.append(f'{tag}: {len(out)} rows, least margin {min(x[4] - x[3] for x in out)} px')
+        return out
+
+    def run(s):
+        market_open(s)
+        s.shot('list0')
+        got = rows(s, 'list0')
+        r = s.result
+        p = struct.unpack('<I', r.read(r.base4 + namefit.ring_off('nf_name'), 4))[0]
+        old = r.read(p, 23).split(b'\0')[0].decode('latin-1')
+        last = next((x for x in got if x[1] == old or old.endswith(x[1].rstrip('.').split(' ')[-1])), got[-1] if got else None)
+        if last is None:
+            raise _AgeTourDone
+        L = min(21, 29 - len(last[2]))          # (21: byte 25 of the record holds the age - mkth3 MKT_AGEB)
+        W = nf_width(r)                         # (a name at the limit wider than the row's room: kept whole by the
+        new = None                              #  game, so only the D0 - 3 makes namefit measure it)
+        for c in ('NICOLO CALABRESE DIMARCO', 'MAXWELL MWEPU WAMANGITUKA', 'WOJCIECH MAMMANA SZCZESNY', 'MW' * 11):
+            t = c[:L].rstrip(' ')
+            if len(t) == L and W(t) - 1 > last[4]:
+                new = t
+                break
+        check(new, f'no forced name of {L} characters wider than the room {last[4]} px', errs)
+        if not new:
+            raise _AgeTourDone
+        info.append(f'forced {new!r}: {W(new) - 1} px uncut > room {last[4]}')
+        check(29 - len(last[2]) <= 21, f'the last row\'s club {last[2]!r}: the game\'s limit {29 - len(last[2])} past 21 '
+              f'(the forced case is not sharp: a longer club needed)', errs)
+        s.poke(p, new.encode() + b'\0')
+        s.poke(r.base4 + namefit.ring_off(), bytes(namefit.RING * namefit.BUF))
+        info.append(f'{old!r} ({last[2]}) renamed {new!r} ({L} = the game\'s limit)')
+        home(s)
+        market_open(s)
+        s.shot('list1')
+        got = rows(s, 'list1')
+        hit = [x for x in got if x[1][:3] == new[:3] or x[1][:2] == new[:1] + '.' or new.endswith(x[1])
+               or new.split(' ')[-1].startswith(x[1].rstrip('.'))]
+        check(hit, f'list1: the renamed row not found ({[x[1] for x in got]})', errs)
+        for x in hit:
+            info.append(f'list1: {new!r} -> {x[1]!r} ({x[3]} px of {x[4]})')
+        raise _AgeTourDone
+
+    try:
+        mkt_career('mkt_age_list', b, files, 0, None, errs, info, timeout=900, started=run)
+    except _AgeTourDone:
+        pass
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
 def spp_new_career():
     """4.3 harness (MC 15/11, backlog-43): new_career under SWOS++ 1.9.2.2 with the no-latch feed (SWOSTEST_SPP_NOLATCH,
     keys held SPP_HOLD ticks, taps one at a time = WALK_SPP): CAREER > PICK TEAM > EUROPE > ITALY > SERIE A > INTER >

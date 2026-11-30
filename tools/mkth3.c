@@ -1939,7 +1939,9 @@ __asm__(".globl mkt_offp\nmkt_offp:\n\tcall MKT_OFFP_PREV\n\tjnz 1f\n\tpushal\n\
    A6 + 4Ch its record (A6 != 0 there), A4 the club's name or 0 (no club column: VIS. SQUADRA's own club).
    1. mkt_age_nf = namefit's market site (cseg_54116's `call ExtractSurname` -> nf_mk, chained: MKT_NF_PREV): with an
       age, A4 -> "CLUB nn" (no club: "nn") for that call only (the game pushes / pops A4 around it), so nf_mk's room
-      (the club entry's right edge - the name's x - 6 - width(A4) - width("()")) leaves the age its 15 px;
+      (the club entry's right edge - the name's x - 6 - width(A4) - width("()")) leaves the age its 15 px; and D0 (the
+      game's character limit, 13 + the club's room) 3 less for the " nn": a name the game would keep whole (NICOLO
+      CALABRESE, HELLAS VERONA: 16 = its limit) is cut and namefit measures it, else it runs into "(CLUB) nn" (tour-43 8);
    2. mkt_age_f1 = the club builder's `cmp A4, 0` (7 B, its fixup removed): with an age, the club entry (A0, hidden by
       the game just before) gets "(CLUB) nn" / "nn" in its own 70-B STDMENUTEXT buffer and is shown, ZF = 1 (the
       game's builder skipped: A1 / A2 are dead after it); no age: the game's compare, its builder as before. */
@@ -1972,8 +1974,10 @@ void mkt_age_nf_c(void)
 {
     int32_t a = mkt_age_row();
     if (a >= 0) {
+        uint32_t d0 = MKT_REGS[0] & 0xFFFF;
         mkt_age_txt(mkt_age_nfb, (const uint8_t *)(uintptr_t)MKT_REGS[12], 0, a);
         MKT_REGS[12] = (uint32_t)(uintptr_t)mkt_age_nfb;
+        MKT_REGS[0] = (MKT_REGS[0] & ~0xFFFFu) | (d0 > 4 ? d0 - 3 : 1);   /* (" nn": the game's limit 3 less) */
     }
 }
 

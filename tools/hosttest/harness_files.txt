@@ -9,3 +9,4 @@ tools/probe.py
 tools/swostest_index.py
 tools/fpgate.py
 tools/xfersweep.py
+tools/swostest_lang.json

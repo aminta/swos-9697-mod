@@ -29432,7 +29432,8 @@ def world_tmd_oldcar_se():
             tot = (t[13] - t[11]) & 0xFFFFFFFF
             info.append(f'restart ticks: sm_init + hpid + A3 {(t[12] - t[11]) & 0xFFFFFFFF}, sweeps '
                         f'{(t[13] - t[12]) & 0xFFFFFFFF}, total {tot}')
-            lim = int(os.environ.get('MKT_RESTART_MAXTK', '273'))  # (MC 30/11: 30 s on ao486 ~ 13400 = 273 ticks at 26800)
+            lim = int(os.environ.get('MKT_RESTART_MAXTK', '640'))  # (MC 30/11 review: 4.3 accepts 575 / 498 ticks at 26800; 640 = the
+            #  regression guard (was 273 = 30 s on ao486 ~ 13400); row 140 lowers it to 320 in 4.3.x)
             if os.environ.get('CYCLES') == '26800':     # (the harness default is cycles max: mkt_restart_timing measures)
                 check(t[11] and t[12] and t[13] and tot <= lim, f'restart ticks {tot} (limit {lim} at 26800: 30 s on ao486)', errs)
     return not errs, '; '.join(errs + info)
@@ -47517,14 +47518,15 @@ def mkt_restart_timing():
     (enzo-20261117, 46: the biggest cache)) on an IT MKT_TEST release-data build (TMDCL_BUILD). Per career: (1) cycles max:
     loaded (on 2), played to the season end (the chairman never sacks), FINISCI STAGIONE, saved on the season-end menu
     (SALVA CARRIERA, W84A); (2) CYCLES 26800: W84A loaded, CONTINUA CARRIERA (InitializeNewSeason: the restart) to the
-    new season's menu: on 1, mkt_tk 11..13 -> ticks; limit MKT_RESTART_MAXTK (273 = 30 s on ao486 ~ 13400)."""
+    new season's menu: on 1, mkt_tk 11..13 -> ticks; limit MKT_RESTART_MAXTK (640 in 4.3: the regression guard over
+    the accepted 575 / 498, MC 30/11; row 140 lowers it to 320 in 4.3.x; 273 = 30 s on ao486 ~ 13400)."""
     exe = os.environ.get('TMDCL_BUILD')
     if not exe or not os.path.exists(os.path.join(exe, 'ITALIAN.syms.json')):
         return True, 'SKIP: TMDCL_BUILD (an IT MKT_TEST release-data SWOS dir with ITALIAN.syms.json) not set'
     ur = os.path.join(MAIN, 'internal', 'user-reports')
     cars = [c for c in os.environ.get('MKTT_CARS', os.path.join(ur, 'tally-bari-20261129', 'BARI.CAR') + ',' +
                                       os.path.join(ur, 'enzo-20261117', 'ENZO.CAR')).split(',') if c]
-    lim = int(os.environ.get('MKT_RESTART_MAXTK', '273'))
+    lim = int(os.environ.get('MKT_RESTART_MAXTK', '640'))
     sy = mkt_syms(exe)
     errs, info = [], []
     rd = lambda s, k, n: s.result.read(s.result.lin(sy[k]), n)

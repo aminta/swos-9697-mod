@@ -1231,8 +1231,7 @@ def check_pages(p):
     import modver
     import swreg
     import obj4check
-    import engine
-    assert not engine.LATE, ('engine: late callback dwords never bound (engine.bind)', engine.LATE)
+    #  (engine.LATE empty: patch_exe's own assert, just before this call - MC 30/11)
     if not on() or modver.is_test():
         return
     hi = p.hi.get(4, 0)

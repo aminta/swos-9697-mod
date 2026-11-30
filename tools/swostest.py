@@ -4203,6 +4203,30 @@ def w84_lowprice():
         return True, 'Volsungur career: ' + ' > '.join(seen)
 
 
+def mkt_box_close(s):
+    """4.3 the load half's fallback box (mkthook.BOX: DATI MERCATO CPU ASSENTI ..., any of the 4 languages) after a
+    career load: noted in the log ('[mktbox] <text>') and closed with CONTINUA (MC 29/11, supc walk: a .CAR copied
+    without its NAME.MKT - fpmlgate's / fpgate's mid saves, W8485_FROM - loads with the box on screen, and a walk that
+    expects the career menu stopped there). W8485_BOXPRESS=0: the red twin, the box left on screen. Returns the box's
+    text or None (no box: nothing pressed, nothing waited)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkthook
+    for _ in range(3):
+        sc = s.screen()
+        t = sc.texts()
+        box = next((b for b in mkthook.BOX.values() if b in t), None)
+        if box is None:
+            return None
+        s.log.append(f'[mktbox] {box}')
+        if os.environ.get('W8485_BOXPRESS') == '0':
+            return box
+        if press(s, sc, 'CONTINUA', wait=3) is None:    # (the screen's names are read back in Italian: CONTINUE /
+            s.send('fire dump:3')                       #  CONTINUER / WEITER -> CONTINUA; the box's one entry anyway)
+        if not any(b in s.screen().texts() for b in mkthook.BOX.values()):
+            return box
+    raise AssertionError(f'the market box still on screen after CONTINUA: {s.screen()}'[:400])
+
+
 def w84_tag():
     """Run dir prefix of world8485()'s two seasons: 'world8485', or '<scenario>_w84' when another scenario runs it, so
     world8485 and world2526 (... which call world8485()) never share run dirs in one suite (-j2: one overwrote the
@@ -5171,6 +5195,7 @@ def world8485():
                 if W84_HOOK is not None and getattr(W84_HOOK, 'pre_load', False):   # (tools/hosttest: breakpoints
                     W84_HOOK(s, season, s.screen())                                     #  in the load itself)
                 s.send('fire dump:3')
+                mkt_box_close(s)                       # (4.3: a .CAR copied without its NAME.MKT - the supc mid saves)
                 if W84_HOOK is not None and getattr(W84_HOOK, 'at_load', False):   # (the loaded career's first
                     W84_HOOK(s, season, s.screen())                                    #  menu, before advance)
             seen, errs = {}, []

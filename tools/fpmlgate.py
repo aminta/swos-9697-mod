@@ -645,6 +645,7 @@ def check_pages(exe, car, tag, fin, o, errs, entrant):
     with T.Session('supc_winners_' + tag, exe, {'W84A.CAR': car}, 'dump:2', 300) as s:
         s.wait()
         s.send(T.LOAD1 + ' dump:3')
+        T.mkt_box_close(s)                              # (4.3: the .CAR copied without its NAME.MKT - MC 29/11)
         more = []
         _e, _title, lines = T.winners_page(s, more)
     blocks = {}
@@ -717,6 +718,7 @@ def run_view():
     with T.Session('supc_view', exe, {'W84A.CAR': car}, 'dump:2', 300) as s:
         s.wait()
         s.send(T.LOAD1 + ' dump:3')
+        T.mkt_box_close(s)                              # (4.3: the .CAR copied without its NAME.MKT - MC 29/11)
         T.walk(s, s.screen().find('VISUAL. COMPETIZ.', exact=True), 3)
         T.walk(s, 1, 3)                                 # the career league's table
         lg = s.screen()

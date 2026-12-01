@@ -5,9 +5,9 @@ DrawSubstitutesMenuEntry prints a row as: face icon (x .. x+8), the shirt number
 row's left edge + 9 with individual faces, which the game always uses here). A one-digit number (6 px; '1' is 2 px)
 fits between the two; a two-digit one (up to 12 px: 107..119) runs into the face and the name - the game only ever had
 12..16 there. Now:
-- the number is right-aligned to end at x+22 (sn_print replaces the number's `call PrintCenteredStringInColor`:
-  centre += 9 - width/2, widths of the small font: '1' 2 px, other digits 6), so every number ends in one column and
-  '99' (12 px) starts a pixel after the face;
+- the number is CENTRED in the column x+10..x+22 (sn_print replaces the number's `call PrintCenteredStringInColor`:
+  centre = x+16, i.e. +3; 4.0.2 right-aligned it, centre += 9 - width/2, which put 1-digit numbers hard against the
+  name - Marco 01/12: centred, like the original squad screen), so '99' (12 px) still starts a pixel after the face;
 - the name starts at x+24 (the first of name setup's two `add word [D1], 9` becomes 15): +6 px for every row. The
   longest short name (14 characters, at most 84 px) ends at x+108, before the position column (centred at x+116,
   2 letters: from x+110).
@@ -20,30 +20,7 @@ import nasmcave
 
 ASM = r"""
 sn_print:                               ; replaces the number's `call PrintCenteredStringInColor`
-    push eax
-    push ecx
-    push esi
-    mov esi, NUMSTR
-    xor ecx, ecx
-.w:
-    mov al, [esi]
-    test al, al
-    jz .d
-    add ecx, 6
-    cmp al, '1'
-    jne .n
-    sub ecx, 4
-.n:
-    inc esi
-    jmp .w
-.d:
-    shr ecx, 1
-    mov ax, 9
-    sub ax, cx
-    add [D1], ax                        ; right edge at the old centre + 9
-    pop esi
-    pop ecx
-    pop eax
+    add word [D1], 3                    ; centred in the number column x+10..x+22 (centre x+16): 43-benchnum, Marco 01/12
     jmp PRINTC
 """
 

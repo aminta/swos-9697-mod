@@ -341,3 +341,13 @@ with Fable and, where it helps, hand the work to Fable.
     new pair may put a final or a 2nd leg on a league day unless the template already does in that country; every
     pair played in the harness (world_realdates_pairs_*). A mid-season supercup on a league day moves to the nearest
     free unit within +-2 (+1, -1, +2, -2: supercup.weeks).
+
+35. **Season-start work goes through engine.after_season** (MC 29-30/11, Mercato 43-tmdc 4645603): code that must run once at
+    the start of each career season registers a callback with engine.after_season(name) (pushad / call / popad, emitted
+    like after_new) and never patches sacups' init_sa by hand. Site: sacups' DONE, the common end of init_sa, .found and
+    euro_found (InitializeNewSeason, careers only): after new_career_defaults and the euro cups, before the season-end
+    save, never on a load. With no callback registered sacups' bytes are unchanged. A callback's glue lives in its own
+    module's band (mkt_restart: MKTLOAD), and anything slow runs behind a wait line and quotes its CYCLES 26800 ticks.
+36. **MKTAGE (obj4, mkth3) is CLOSED for growth after row 140 step 1'** (MC 30/11, 4.3.x): release room 286 B over the
+    256 B floor; a new byte there needs MC's ruling, like SWST, NTPORT and the obj3 low chain (rule 33). Test-only switches
+    that compile out probe code (MKT_NOJT, DIFF_PINSWAP) are refused in release and RC builds.

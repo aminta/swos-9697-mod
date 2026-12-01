@@ -62,6 +62,9 @@ def squad(s):
     blk = s.result.obj2(ct + 76, 32 * 38)
     names = [blk[38 * k + 3:38 * k + 26].split(b'\0')[0].decode('latin1') for k in o if k < 32]
     return n, o, names
+def blk_name(s, k):
+    b = s.result.obj2(ct + 76 + 38 * k, 38)
+    return b[3:26].split(b'\0')[0].decode('latin1')
 def bank(s):
     W(s, 'TRASFERIMENTI'); scr = s.screen(); b = next((x for x in scr.texts() if x.startswith(BANK)), None)
     if b is None:   # 4.1 RC3 euro: World 2026-27's money has the euro sign 9Ch, a byte Screen drops the whole text for
@@ -80,6 +83,7 @@ with T.Session('sweep2', exe, {}, 'dump:2', 600) as s:
         if all(P(s, x) is None for x in t.split('|')): print('RESULT MISSING', t); raise SystemExit
     s.send('fire dump:3')
     n0, o0, names0 = squad(s); b0 = bank(s)
+    byidx0 = {k: blk_name(s, k) for k in o0 if k < 32}
     pl = 5
     if os.environ.get('LIST_ROW'):                       # our player on the transfer list first, then his offer
         W(s, 'TRASFERIMENTI'); W(s, 'AGG. GIOCATORE AL CALCIOMERC.')
@@ -93,7 +97,9 @@ with T.Session('sweep2', exe, {}, 'dump:2', 600) as s:
     s.poke(s.result.base2 + rec, struct.pack('<HBBBBHHHBB', int(buyer, 0), pl, 0xFF, 0xFF, 0xFF, 1300, 0, 0, 10, 0))
     s.poke(s.result.base2 + nof, struct.pack('<H', 1)); s.send('dump:0.5')
     for st in ('TRASFERIMENTI', 'VISUAL. OFFERTE', 2): W(s, st)
-    sold = next((x for x in s.screen().texts() if x in names0), '?')
+    # the sold player = the offer record's player byte: his name in the squad block read before the deal (the offer screen
+    # shows a short form of it, which never matched names0: the old 'sold ?')
+    sold = byidx0.get(pl, '?') if not os.environ.get('XFER_SOLD_TWIN') else '?'   # (red twin: the name not read)
     r = pick(s, LBL[action])
     if r.outcome == 'dump' and action == 'more' and 'OFFERTA TERZE PARTI' in s.screen().texts():
         r = pick(s, 'ACCETTA OFFERTA')
@@ -106,7 +112,7 @@ with T.Session('sweep2', exe, {}, 'dump:2', 600) as s:
     W(s, 'ESCI')                                        # career menu -> main menu -> SALVA CARRIERA
     W(s, 'SALVA CARRIERA', 2); s.send(T.name_entry('SWP') + ' dump:3')
     saved = os.path.join(run, 'SWOS', 'SWP.CAR')
-print('LISTED_AFTER', struct.unpack('<H', open(saved,'rb').read()[:0] or b'\0\0')[0] if False else '', end=''); print('DEAL', action, 'sold', sold, 'players', n0, '->', n1, 'bank', b0, '->', b1, 'gone', sold not in names1,
+print('LISTED_AFTER', struct.unpack('<H', open(saved,'rb').read()[:0] or b'\0\0')[0] if False else '', end=''); print('DEAL', action, 'sold', sold, 'fee', 1300, 'players', n0, '->', n1, 'bank', b0, '->', b1, 'gone', sold not in names1,
       'new', sorted(set(names1) - set(names0)), 'removed', sorted(set(names0) - set(names1)), 'names0', names0, 'order_ok', len(set(o1)) == n1, flush=True)
 if os.path.exists(saved):
     with T.Session('sweep2_reload', exe, T.car_pair('W84A', saved), 'dump:2', 300) as s:   # (+ SWP.MKT: 4.3)

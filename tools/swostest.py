@@ -1984,6 +1984,8 @@ def swap_in(s, slot, rows, reserve, ry, want, tries=40):
     and went back to row 17 while the cursor scrolled the window: row 17 showed another player and he went in;
     world_full_eng 30/10: a reserve keeper 'in' x384, 3 h.) True if done."""
     ent = [r[0] if isinstance(r, tuple) else r for r in rows]
+    if slot >= len(ent):                        # (Panchina 30/11, Shaved's world8485 s2 on g43: a squad screen with fewer rows than the place asked: IndexError ent[slot], the third site after swap_rows / keeper_in)
+        return False
     if slot < 11:
         return press(s, s.screen(), reserve, wait=1) is not None and \
             to_entry(s, ent[slot]) and s.send(f'{PRESS_FIRE} dump:1').outcome == 'dump'

@@ -30025,7 +30025,7 @@ def tmdcl_list(s, exe, car):
         out.append((r[0] if r else (e[0], 0xFF, e[2]) if d else e) + (e[0] in t,))
     return got, out
 
-@probe.red_twin(env={'TMDCL_BUILD': probe.rel('REL43g42N', 'SWOS')}, why="this tree with -DMKT_RED_NOC,NOSEASON (MKT_RED, "
+@probe.red_twin(env={'TMDCL_BUILD': probe.rel('REL43g45N', 'SWOS')}, why="this tree with -DMKT_RED_NOC,NOSEASON (MKT_RED, "
                 "MC 30/11): a World 2026-27 .CAR from before 4.3 loads with the market off for good (M-c, on 0) - it "
                 "never starts at the season end",
                 expect=r"after the season end: MKT0 on 0")
@@ -47071,7 +47071,7 @@ def mkt_load_pair():
     return not errs, '; '.join(errs + info)
 
 
-@probe.red_twin(env={'MKT_BUILD': probe.rel('REL43g42N', 'SWOS')}, why="43-tmdc 8a5b76a (before 30/11): mkt_restart had "
+@probe.red_twin(env={'MKT_BUILD': probe.rel('REL43g45N', 'SWOS')}, why="43-tmdc 8a5b76a (before 30/11): mkt_restart had "
                 "no caller in the exe - a refused NAME.MKT left the market off (on 2) for good",
                 expect=r"after the season end: MKT0 on 2")
 @scenario

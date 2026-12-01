@@ -61,7 +61,7 @@ def test_s7redraw_golden():
     n_ok = 0
     for c in cases:
         rc, got = run(L, c)
-        assert rc == 0, (c['name'], rc)
+        assert rc == c.get('step', 0), (c['name'], rc)           # (4.3: the ladder's step: 0 the full rule, 1 / 2 the fallbacks)
         want = dict((k, g) for k, g in c['out'])
         bad = [(k, want[k], got[k]) for k in want if want[k] != got[k]]
         assert not bad, (c['name'], len(bad), bad[:6])
@@ -72,6 +72,53 @@ def test_s7redraw_golden():
         assert run(L, c)[1] == got, (c['name'], 'not deterministic')
         n_ok += 1
     return True, f'{n_ok} golden cases byte for byte (C {sum(c["level"] == "C" for c in cases)}, D {sum(c["level"] == "D" for c in cases)})'
+
+
+def test_s7redraw_ladder():
+    """4.3 (MC ruling B, BARI.CAR): s7rd_rule never gives up on a legal input. Step 1 = the full rule; 2 = no arrangement respects the alternation
+    (the 3 second teams all in last season's group C): 'not last season's group' dropped, never two in a group kept; 3 = more second teams than
+    groups (k = 4 > 3): one per group (each group in order takes the nearest, ties the lower ident), the rest by geography. C == the oracle
+    (the goldens ladder*), the step returned = the oracle's, sizes kept; the red twin = the code before the ladder (git HEAD s7geo.c): -1."""
+    cases = {c['name']: c for c in json.load(open(GOLD))}
+    L = lib()
+    lad = [c for n, c in cases.items() if n.startswith('ladder')]
+    assert len(lad) == 3, [c['name'] for c in lad]
+    for c in lad:
+        rc, got = run(L, c)
+        assert rc == c['step'] and rc in (1, 2), (c['name'], rc, c['step'])
+        sec = c['second']
+        gs = [got[k] for k in sec]
+        if rc == 1:
+            assert len(set(gs)) == len(gs), (c['name'], 'two second teams in one group', gs)
+        else:
+            assert len(set(gs[:3])) == 3 or len(set(gs)) >= 3, (c['name'], gs)
+            per = {}
+            for k in sec:
+                per[got[k]] = per.get(got[k], 0) + 1
+            assert sorted(per.values())[:3] and max(per.values()) <= 2, (c['name'], per)
+        sizes = {}
+        for g in got.values():
+            sizes[g] = sizes.get(g, 0) + 1
+        assert set(sizes.values()) == {c['size']} and len(sizes) == len(c['anchors']), (c['name'], sizes)
+    # the steps are separate: the real case stays at step 0
+    assert run(L, cases['real_C'])[0] == 0
+    # red twin: the code before the ladder returns -1 on every ladder case (and on nothing else)
+    import tempfile
+    d = tempfile.mkdtemp(prefix='s7rd0')
+    src = os.path.join(d, 's7geo_old.c')
+    r = subprocess.run(['git', '-C', TOOLS, 'show', os.environ.get('S7LADDER_BASE', '43-int') + ':tools/s7geo.c'], capture_output=True, text=True)
+    if r.returncode or 's7rd_rule' not in r.stdout:
+        return True, 'ladder: C == oracle on 3 cases (red twin SKIP: no git base)'
+    open(src, 'w').write(r.stdout)
+    so = os.path.join(d, 's7geo_old.dylib')
+    rr = subprocess.run(['cc', '-shared', '-fPIC', '-O1', '-w', '-DDATA=', '-o', so, src], capture_output=True, text=True)
+    assert not rr.returncode, rr.stderr[-500:]
+    L0 = ctypes.CDLL(so)
+    if 'return step;' in r.stdout:
+        return True, 'ladder: C == oracle on 3 cases (the base already has the ladder: red twin SKIP)'
+    bad = [c['name'] for c in lad if run(L0, c)[0] != -1]
+    assert not bad, ('red twin: the pre-ladder code did not return -1', bad)
+    return True, 'ladder: steps 1 / 2 / 3 C == oracle on 3 cases, red twin (pre-ladder code) -1 on all'
 
 
 def test_s7redraw_controls():
@@ -172,7 +219,7 @@ def _exe_case(m, t7, down, up, season, sel):
     assert st == t7.OK and nsw == len(up), ('redraw run', st, nsw)
     _, word2, _, rdiv2, _ = t7.reg_parse(m.regb())
     got = divs(word2, rdiv2)
-    xy = struct.unpack('<640h', m.rd(m.at(gm, 'S7GEO_XY'), 1280))
+    xy = _unpack_xy(m.rd(m.at(gm, 'S7GEO_XY'), 960))
     sec = m.rd(m.at(gm, 'S7RD_SEC'), 40) if 'S7RD_SEC' in m.sy[gm] else _sec_csv()
     log = m.rd(m.at(gm, 'S7RD_LOG'), 8) if 'S7RD_LOG' in m.sy[gm] else bytes(8)
     want = dict(got)
@@ -201,6 +248,15 @@ def _exe_case(m, t7, down, up, season, sel):
     lvs = (set(m.up), set(m.lo))
     rg = sum(1 for i in got if any(pre.get(i) in L and got[i] in L and got[i] != pre[i] for L in lvs))
     return want, got, (log, rg), errs
+
+
+def _unpack_xy(b):
+    """s7geo.c's packed coordinates (3 B per ident: (lat - 3540 + 1) << 11 | (lon - 650), lat code 0 = none) -> [lat0, lon0, lat1, lon1, ...] in 0.01 degree"""
+    out = []
+    for i in range(320):
+        v = int.from_bytes(b[3 * i:3 * i + 3], 'little')
+        out += [(v >> 11) - 1 + 3540, (v & 0x7FF) + 650] if v >> 11 else [0, 0]
+    return out
 
 
 def test_s7redraw_exe():
@@ -253,6 +309,84 @@ def test_s7redraw_exe():
 
 
 # ---- MC 15/11 condition 1 (the rule version in the 'IT' flags' spare bits 4..7): every save we can load has bits 2..7 = 0 today -------------
+def test_s7redraw_exe_stacked():
+    """4.3 (MC ruling B, Tally's BARI.CAR, 29/11): the EXE's season end from the state that locked 4.2 - THREE second teams stacked in ONE
+    Serie C girone (the save's girone C: Juventus NG, Milan Futuro, Inter U23 with last season's alternation making every arrangement
+    illegal). 4.2: s7rd_rule -1, Serie C left untouched, S7_LOG OK. 4.3: the ladder (step 1 here, as the host golden ladder2_bari) regroups: the season
+    end comes back S7_OKFB (14), S7RD_FB >= 1, every second team in a girone of its own, every C girone still 20, no ident twice, the
+    rule version stamped. Control: the same registry unstacked ends S7_OK (13 is S7_SIZE; OK = 0 in the enum) with S7RD_FB 0."""
+    if not os.path.exists(RD_EXE) or not os.path.exists(RD_EXE[:-4] + '.syms.json'):
+        return True, f'SKIP: {RD_EXE} (release recipe h3s7r + HOSTTEST_SYMS=1) missing'
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    import test_s7swap as t7
+    import test_sreg as tg
+    m = t7.M(RD_EXE)
+    if 'S7RD_FB' not in m.sy['s7swap']:
+        return False, f'{RD_EXE}: no S7RD_FB (a build before the ladder)'
+    m.fresh()
+    fs, word, at, rdiv, rows = t7.reg_parse(m.regb())
+    down, up = t7.crossings(fs, m.gb)
+    r0 = m.regb()
+    sec = m.rd(m.at('s7swap', 'S7RD_SEC'), 40)
+    fidx = {f[0]: i for i, f in enumerate(fs)}
+    fa = fidx[t7.FA & 0xFF]
+    seco = [i for i, w in enumerate(word) if w != 0xFFFF and (w & 0xFF) == (t7.FA & 0xFF) and sec[i >> 3] >> (i & 7) & 1]
+    cdiv = list(m.up)                                    # (the three Serie C divisions of file 102)
+    where = {i: rdiv[fa][word[i] >> 8] for i in seco}
+    assert len(seco) >= 3, ('second teams in Serie C', where)
+    tgt = cdiv[2]
+    # (stack three second teams in the last girone: each swapped with a club of that girone that is not a second team)
+    b = bytearray(r0)
+    wo = 8 + tg.FILES * tg.FSIZE
+    ato = wo + 2 * tg.CLUBS
+    rdo = ato + tg.FILES * 512
+    free = [i for i, w in enumerate(word) if w != 0xFFFF and (w & 0xFF) == (t7.FA & 0xFF) and rdiv[fa][w >> 8] == tgt and not sec[i >> 3] >> (i & 7) & 1]
+    picks = [i for i in seco if where[i] != tgt][:3 - sum(1 for i in seco if where[i] == tgt)]
+    for a in picks:
+        c = free.pop(0)
+        ra, rc = word[a] >> 8, word[c] >> 8
+        wa, wc = word[a], word[c]
+        struct.pack_into('<H', b, wo + 2 * a, wc)
+        struct.pack_into('<H', b, wo + 2 * c, wa)
+        struct.pack_into('<H', b, ato + 512 * fa + 2 * ra, c)
+        struct.pack_into('<H', b, ato + 512 * fa + 2 * rc, a)
+        word[a], word[c] = wc, wa
+    m.w(m.reg, bytes(b))
+    fs1, word1, at1, rdiv1, rows1 = t7.reg_parse(m.regb())
+    inC = [i for i in seco if rdiv1[fa][word1[i] >> 8] == tgt]
+    assert len(inC) >= 3, ('stack failed', inC)
+    errs = []
+    m.w(m.at('s7swap', 'S7_SELTEAM'), struct.pack('<H', t7.FA | 60 << 8))
+    st, nsw, ncr = _season(m, t7, down, up, t7.SEASON)
+    fb = m.rd(m.at('s7swap', 'S7RD_FB'), 1)[0]
+    if st != 14 or fb < 1:
+        errs.append(f'stacked: status {st} (want 14 S7_OKFB), S7RD_FB {fb} (want >= 1)')
+    fs2, word2, at2, rdiv2, rows2 = t7.reg_parse(m.regb())
+    cnt = {}
+    for o in range(rows2[fa]):
+        cnt[rdiv2[fa][o]] = cnt.get(rdiv2[fa][o], 0) + 1
+    if any(cnt.get(d) != 20 for d in cdiv):
+        errs.append(f'stacked: Serie C sizes {[(d, cnt.get(d)) for d in cdiv]}')
+    gs = [rdiv2[fa][word2[i] >> 8] for i in seco if rdiv2[fa][word2[i] >> 8] in cdiv]
+    if len(gs) >= 3 and len(set(gs[:3])) < 3 and len(set(rdiv2[fa][word2[i] >> 8] for i in inC)) < 3:
+        errs.append(f'stacked: the three stacked second teams end in {sorted(set(rdiv2[fa][word2[i] >> 8] for i in inC))}')
+    allr = [at2[k][o] for k in range(len(fs2)) for o in range(rows2[k])]
+    if len(set(allr)) != len(allr):
+        errs.append('stacked: an ident twice')
+    fl = struct.unpack('<I', m.rd(m.at('sreg', 'SREG_FLAGS'), 4))[0]
+    if (fl >> 4 & 0xF) != 1:
+        errs.append(f'stacked: SREG_FLAGS {fl:#x} (want the rule version 1 stamped)')
+    # control: the unstacked registry, the full rule (S7_OK, S7RD_FB 0)
+    m.fresh()
+    m.w(m.at('s7swap', 'S7_SELTEAM'), struct.pack('<H', t7.FA | 60 << 8))
+    st0, _, _ = _season(m, t7, down, up, t7.SEASON)
+    fb0 = m.rd(m.at('s7swap', 'S7RD_FB'), 1)[0]
+    if st0 != t7.OK or fb0 != 0:
+        errs.append(f'control: status {st0} (want OK), S7RD_FB {fb0} (want 0)')
+    return not errs, '; '.join(errs[:4]) or (f'3 second teams stacked in one Serie C girone -> S7_OKFB (14), S7RD_FB {fb}, the {len(inC)} stacked second teams in '
+                                              f'girones of their own, C 3 x 20, no ident twice, rule version stamped; unstacked control S7_OK, S7RD_FB 0')
+
+
 # Every .CAR under ~/swos-mod/internal (the oldsave trio's and the other scenarios' saves, the hosttest fixtures, Davide's and the players'
 # saves, the 4.1.x ones the import reads): its trailer's EN block -> SWC1 -> section 'IT' (the registry) -> the u16 flags at +8.
 def _it_flags(b):

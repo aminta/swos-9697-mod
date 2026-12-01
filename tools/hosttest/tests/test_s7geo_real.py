@@ -36,7 +36,7 @@ def _lib():
                 f'#include "{TOOLS}/s7geo.c"\n'
                 'static uint32_t ident(uint32_t w) { return w; }\n'
                 'void g_init(void) { S7GEO_IDENT = ident; S7GEO_HAVE = 1; }\n'
-                'void g_xy(int32_t id, int32_t la, int32_t lo) { S7GEO_XY[id][0] = (int16_t)la; S7GEO_XY[id][1] = (int16_t)lo; }\n')
+                'void g_xy(int32_t id, int32_t la, int32_t lo) { s7geo_set((uint32_t)id, la, lo); }\n')
     lib = os.path.join(d, 'g.dylib')
     r = subprocess.run(['cc', '-shared', '-fPIC', '-O1', '-Wall', '-Werror', '-o', lib, src], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr[-400:]

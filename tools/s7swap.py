@@ -236,6 +236,18 @@ def geo_table(meta, ngroups):
 GEO_BOX = (35.4, 47.2, 6.5, 18.6)         # (Italy's bounding box: lat min / max, lon min / max, with Sicily, Sardinia and Lampedusa)
 
 
+def geo_pack(la, lo):
+    """s7geo.c's 3-byte lossless code of one coordinate (0.01 degree; (0, 0) = none): (la - 3540 + 1) << 11 | (lo - 650); the round trip is asserted"""
+    if not la:
+        return bytes(3)
+    assert 3540 <= la < 3540 + 2047 and 650 <= lo < 650 + 2048, ('s7swap: coordinate outside the packed box', la, lo)
+    v = (la - 3540 + 1) << 11 | (lo - 650)
+    b = v.to_bytes(3, 'little')
+    w = int.from_bytes(b, 'little')
+    assert (w >> 11) - 1 + 3540 == la and (w & 0x7FF) + 650 == lo, ('s7swap: geo_pack round trip', la, lo)
+    return b
+
+
 def geo_coords(pk):
     """4.2 Serie D geography, town coordinates (MC / Davide 14/11): clubs.csv 'lat' / 'lon' (decimal degrees of the club's town) ->
     [(lat, lon) in 0.01 degree, (0, 0) = none] per ident. No such columns: REFUSED (MC 14/11), except under the test switch S7_GEO_NOCOORD (None: the movers stay the lowest row).
@@ -401,7 +413,7 @@ def patch(p, ssyms, rsyms, gsyms, pgsyms, fsyms, risyms):
     p.put(*gsy['S7GEO_BASE'], struct.pack('<i', gb[1][0]))
     if xy is not None:
         assert len(xy) <= NID, ('s7swap: coordinates past S7_NID', len(xy))
-        p.put(*gsy['S7GEO_XY'], b''.join(struct.pack('<hh', *v) for v in xy))
+        p.put(*gsy['S7GEO_XY'], b''.join(geo_pack(*v) for v in xy))
         p.put(*gsy['S7GEO_HAVE'], b'\x01')
     # 4.2 S7 redraw (s7-redraw.md; Davide 15/11): the second teams per ident (clubs.csv second_of), the rule's pointer. Off only under
     # the test switch S7_REDRAW_OFF (the crossers' place() groups, the pre-redraw control) and in a pack without coordinates.

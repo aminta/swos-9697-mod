@@ -1007,7 +1007,7 @@ def test_sreg_import_near():
                 f'#include "{TOOLS}/sreg_import.c"\n'
                 'uint32_t imp_work_size(void) { return sizeof(sreg_imp_work); }\n'
                 'uint32_t imp_res_size(void) { return sizeof(sreg_imp_res); }\n'
-                'void imp_xy(int32_t id, int32_t la, int32_t lo) { S7GEO_XY[id][0] = (int16_t)la; S7GEO_XY[id][1] = (int16_t)lo; }\n'
+                'void imp_xy(int32_t id, int32_t la, int32_t lo) { s7geo_set((uint32_t)id, la, lo); }\n'
                 'void imp_have(int32_t v) { S7GEO_HAVE = (uint8_t)v; }\n')
     lib = os.path.join(d, 'n.dylib')
     r = subprocess.run(['cc', '-shared', '-fPIC', '-O1', '-Wall', '-Werror', '-I', os.path.join(TOOLS, 'swce'), '-o', lib, src],

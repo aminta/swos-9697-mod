@@ -19,7 +19,8 @@ OWN = {('careerworld', 'w_gt'), ('split', '.clean')}   # w_gt itself; split's le
 C = {('gplay', 'gp_notin'), ('gplay', 'cf_a6'), ('gplay', 'cf_mem'), ('gplay', 'gp_cdmem'),   # (S6a: the career
      # club's rules - CAREERTEAM / SEASONPLAYING: rule 11, the later seasons' fixed list, Coppa D membership)
      ('gplay', 'gp_mgr'), ('gplay', 'gp_hum'),   # (S6a (c): a career's CAREERTEAM, else the SEASON's human clubs)
-     ('benchx', '.car'), ('benchx', 'bx_xnamed'), ('careerworld', 'w_ntw'), ('careerworld', 'w_nc'),
+     ('careerworld', 'w_ntw'),   # (43-bxfix 1/12: ('benchx', '.car') / ('benchx', 'bx_xnamed') dropped - row 107's rewrite (c1c83d7) replaced their `cmp word [GAMETYPE], 4` by a gameType-3 + world test (benchx: SEASON takes the real bench))
+     ('careerworld', 'w_nc'),
      ('careerworld', 'w_dok'), ('careerworld', 'w_se'), ('gplay', 'gp_mrec'), ('gplay', 'gp_sack'), ('gplay', '.e'),
      ('gplay', 'gp_sc'), ('gplay', 'gp_scgl'), ('gplay', 'vc5_lay'), ('gplay', '.e8'), ('kitcolors', 'km_mode'),
      ('kitcolors', 'km_keep'), ('kits', 'kk_club'), ('kits', 'kk_rec'), ('kits', 'kk_human'),   # (4.3 kk_human: a career's kept keeper kit goes to the human side only)

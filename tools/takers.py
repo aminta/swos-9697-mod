@@ -775,8 +775,8 @@ tp_fill:
     pop eax
 .d1:add dl, '0'
     mov [ebx], dl
-    mov byte [ebx + 1], ' '
-    add ebx, 2
+    mov word [ebx + 1], '  '            ; (two spaces: the small font's space is 3 px - Davide's MiSTer photo: "10 L." cramped)
+    add ebx, 3
     call tp_short
 .nx:imul edx, ecx, TP_LBN               ; (cut to the box: TP_MAXW px, the small font's widths)
     lea ebx, [ebp + TP_LB - TKB + edx]
@@ -869,7 +869,7 @@ tp_ensure:
     ret
 
 ; ---- the 9 pick entries (4 + slot): fire = the next starter of the lineup (places 1..10, never the keeper - (A)
-;      takes ordinals 2..11 only, MC 26/11; not one already in this role's list), after place 10 none ('-': the original slot), then from the top
+;      takes ordinals 2..11 only, MC 26/11; not one already in this role's list), after place 10 the top again (43-takersfix: no '-' step)
 %assign i 0
 %rep 9
 tp_p %+ i: mov al, i
@@ -903,7 +903,8 @@ tp_pick:
     jb .q1
     xor edx, edx
 .q1:cmp edx, 11
-    je .none
+    je .qn                              ; (43-takersfix, Davide 1/12: place 11 = none is no longer a step of the cycle: a slot never lands on '-', after the last
+                                        ;  starter the cycle wraps to the top; AUTOMATICO still refills every slot)
     test edx, edx                       ; (the keeper: never - (A) takes ordinals 2..11 only; MC 26/11)
     jz .qn
     movzx eax, byte [esi + 60 + edx]
@@ -1480,8 +1481,8 @@ TP_TEXTS = {        # the TIRATORI page (Davide's mockup A2), per exe language
                info='LE PREMIER SUR LE TERRAIN TIRE', auto='AUTOMATIQUE (MEILLEUR TIR)', back='RETOUR'),
     'de': dict(title='SCHUETZEN - ', fk='FREISTOESSE', pen='ELFMETER', cor='ECKEN', info='DER ERSTE AUF DEM PLATZ SCHIESST',
                auto='AUTOMATISCH (BESTER SCHUSS)', back='ZURUECK')}
-TP_LBN = 28             # a pick label: "k. NN " + short name (20) + 0
-TP_COL = ((8, 96), (112, 96), (216, 96))       # the three columns: screen x, width
+TP_LBN = 30             # a pick label: "k. NN  " (two spaces after the number, 43-takersfix) + short name (20) + 0
+TP_COL = ((8, 96), (112, 96), (216, 96))       # the three columns: screen x, width (8 px margins = the original menus' rows at x 8, w 304 and the A2 mockup)
 TP_C = dict(title=0x0A, head=0x0B, pick=0x0E, info=0x0D, auto=0x0C, back=0x0E)
 
 

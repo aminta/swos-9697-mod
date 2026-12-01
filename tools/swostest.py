@@ -11822,7 +11822,7 @@ def r17_px(s, tag, box):
                if im.getpixel((x, y))[0] > 200 and im.getpixel((x, y))[1] > 200 and im.getpixel((x, y))[2] < 100)
 
 
-R17_BOX = {'pm': (166, 154, 186, 170), 'sq': (150, 188, 176, 200), 'et': (118, 162, 138, 176)}     # (where r17.py draws "+N")
+R17_BOX = {'pm': (164, 154, 186, 170), 'sq': (150, 188, 176, 200), 'et': (118, 162, 138, 176)}     # (where r17.py draws "+N")
 
 
 def r17_check(s, tag, which, want, errs):

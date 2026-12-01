@@ -307,6 +307,9 @@ in 4.2 the stick's directions did nothing while typing a name with a real joysti
 #### SEASON mode: the extra cup (World 2026-27)
 In SEASON mode of the World 2026-27 the calendar and VISUAL. COMPETIZ. still list the mod's extra national cup (for example the Coppa Serie C) for every club of the country, also for a club that cannot enter it (a Serie A club). The game simulates it and it does not touch your club. Hiding it is planned for 4.3.x. (The original 1996-97 SEASON is unchanged.)
 
+#### Shirt numbers centred in the bench list
+In the list of substitutes during a match, the shirt numbers are now centred in their column (before, a one-digit number sat right against the name). Two-digit numbers look as they did.
+
 
 ## Italiano
 
@@ -514,3 +517,6 @@ nella 4.2 le direzioni dello stick non facevano nulla mentre si scriveva un nome
 
 #### Modalità STAGIONE: la coppa in più (Mondo 2026-27)
 Nella modalità STAGIONE del Mondo 2026-27 il calendario e VISUAL. COMPETIZ. elencano ancora la coppa nazionale in più della mod (ad esempio la Coppa Serie C) per ogni club del paese, anche per un club che non può parteciparvi (una squadra di Serie A). Il gioco la simula e non riguarda la tua squadra. Nasconderla è previsto per la 4.3.x. (La STAGIONE originale 1996-97 non cambia.)
+
+#### Numeri di maglia centrati nella lista dei sostituti
+Nella lista dei sostituti durante una partita i numeri di maglia ora sono centrati nella loro colonna (prima un numero a una cifra stava attaccato al nome). I numeri a due cifre non cambiano.

@@ -10469,8 +10469,9 @@ def fw_check(vga, where, errs, info):
 def subs_numbers():
     """4.0.2 subsnum (Davide's MiSTer b5: '99M. SVILAR' in the in-match bench list): friendly, human HAMBURG numbered
     99 43 5 3 20 18 86 61 17 14 9 ..., the bench called (PgUp / PgDn at the kick-off) and its list opened: in every
-    player row the number is right-aligned (one last column), apart from the face icon, and the name starts in one
-    column for all rows, 2+ px after the number. FAILs on the 4.0.2 betas (two-digit numbers touch both)."""
+    player row the number is CENTRED in one column (43-benchnum, Marco 01/12: was right-aligned in 4.0.2 - the centres of
+    the 1- and 2-digit numbers agree within 1 px), apart from the face icon, and the name starts in one column for all
+    rows, 2+ px after the number. FAILs on the 4.0.2 betas (two-digit numbers touch both)."""
     return subs_list_run('subs_numbers')
 
 
@@ -10535,8 +10536,9 @@ def subs_list_run(tag, names=None):
             face = [x[3][0] for x in rows]
             num = [x[3][1] for x in rows]
             name = [x[3][2] for x in rows]
-            info.append(f'{len(rows)} rows: number ends {sorted({n[1] for n in num})}, names from {sorted({n[0] for n in name})}')
-            check(len({n[1] for n in num}) == 1, f'numbers not right-aligned: {num}', errs)
+            cen = [(n[0] + n[1]) / 2 for n in num]
+            info.append(f'{len(rows)} rows: number centres {sorted(set(cen))}, names from {sorted({n[0] for n in name})}')
+            check(max(cen) - min(cen) <= 1.5, f'numbers not centred in one column (centres {cen}): {num}', errs)
             check(len({n[0] for n in name}) == 1, f'names not in one column: {name}', errs)
             check(all(n[0] > f[1] + 1 for n, f in zip(num, face)), f'a number touches the face: {list(zip(face, num))}', errs)
             check(all(m[0] - n[1] >= 2 for n, m in zip(num, name)), f'a number touches the name: {list(zip(num, name))}', errs)

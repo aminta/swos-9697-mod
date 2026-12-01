@@ -13436,9 +13436,14 @@ def bench_season(world=0, path=('STAGIONE', 'EUROPA', 'ITALIA', 'SERIE A'), want
     the 1996-97 world (SEASON_W=1, SEASON_WANT, default '5:3' = the game's rule: red twin, unchanged). BENCH_BUILD = a World 2026-27 build."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import lepatch
+    world = int(os.environ.get('SEASON_W', world))
+    if world == 0 and not os.environ.get('BENCH_BUILD'):
+        # (g47 red (2), Panchina 1/12: the row107_season SCENARIO build has no World 2026-27 SEASON worlds - STAGIONE > EUROPA > ITALIA plays the 1996-97
+        #  clubs there, ASCOLI-INTER, 5:3, whatever the picker; the same on the commit before BENCHX; world_season_sea FAILs on it too. On the release dir
+        #  REL43g47 the case PASSes: UDINESE-INTER 15:5. A World 2026-27 SEASON needs a release build: BENCH_BUILD=c/RELxx/SWOS.)
+        return True, 'SKIP: the World 2026-27 SEASON needs a release build (BENCH_BUILD=c/RELxx/SWOS): the scenario build has no SEASON worlds'
     b = os.environ.get('BENCH_BUILD') or row107_build('season') or builds()['it']
     b = ui_dir(b)
-    world = int(os.environ.get('SEASON_W', world))
     want = os.environ.get('SEASON_WANT', want if world == 0 else '5:3')
     if os.environ.get('SEASON_PATH'):
         path = tuple(os.environ['SEASON_PATH'].split(','))

@@ -448,6 +448,8 @@ def patch_exe(src, dst, remap, lang='it'):
     import gameplay
     if gameplay.on() and gameplay.roles():             # 4.3 GAMEPLAY page 2 + the pages' strings: the GPX band (MC 26/11)
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.GPX_END // 0x1000))
+    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.BENCHX_END // 0x1000))   # 4.3 (Panchina 1/12, g47 red: test_difftrace_*): benchx links its BENCHX band
+    #   (obj4+0x34B00..0x35000, bx_info / bx_frcar / FR_TAB) in EVERY build; a test build with the 4.3 release switches cleared ended obj4 before it (p.get TypeError)
     import styles
     if styles.on():                                    # 4.3 CPU playing styles (STYLE=1): the STYLE band (MC 23/11)
         swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.STYLE_END // 0x1000))

@@ -31350,20 +31350,25 @@ def xfer_sweep(env_extra, buyer, tag):
                         'SUDAMERICA,BRASILE,BRASILEIRAO SERIE A,SAO PAULO', buyer, 'accept'], capture_output=True, text=True,
                        env=dict(os.environ, SWOSTEST_RUNS=os.path.join(RUNS, 'xfer_' + tag), **env_extra), timeout=1500)
     out = r.stdout
-    deal = re.search(r"DEAL accept sold (.+?) players (\d+) -> (\d+) bank (BANCA +(?:L[\d,]+M|EUR[\d,.]+)) -> (BANCA +(?:L[\d,]+M|EUR[\d,.]+)) gone (\w+) .*? order_ok (\w+)", out)
+    deal = re.search(r"DEAL accept sold (.+?) fee (\d+) players (\d+) -> (\d+) bank (BANCA +(?:L[\d,]+M|EUR[\d,.]+)) -> (BANCA +(?:L[\d,]+M|EUR[\d,.]+)) gone (\w+) new \[.*?\] removed (\[.*?\]) .*? order_ok (\w+)", out)
     rel = re.search(r"RELOAD players (\d+) same_names (\w+) bank (BANCA +(?:L[\d,]+M|EUR[\d,.]+)) order_ok (\w+)", out)
     if not deal or not rel:                             # (the DEAL line's head: its bank fields)
         dl = next((x for x in out.splitlines() if x.startswith('DEAL')), '')
         return False, f'{tag}: no DEAL / RELOAD line: {dl[:160]!r} ... {(out + r.stderr)[-300:]!r}'
     errs = []
-    sold, n0, n1, b0, b1, gone, ok1 = deal.groups()
+    sold, fee, n0, n1, b0, b1, gone, removed, ok1 = deal.groups()
     check(int(n1) == int(n0) - 1 and gone == 'True' and ok1 == 'True', f'{tag}: deal {deal.group(0)[:200]}', errs)
+    # the sold player's name (the offer record's player byte -> the squad block): read, and the one player the squad lost
+    check(sold != '?' and removed == repr([sold]), f'{tag}: sold player name missing or wrong: sold {sold!r}, removed {removed}', errs)
+    gain = int(re.sub(r'\D', '', b1)) - int(re.sub(r'\D', '', b0))
+    check(gain > 0, f'{tag}: bank did not gain: {b0} -> {b1}', errs)
     n2, same, b2, ok2 = rel.groups()
     check(int(n2) == int(n1) and same == 'True' and b2 == b1 and ok2 == 'True', f'{tag}: reload {rel.group(0)}', errs)
-    return not errs, '; '.join(errs) or f'{tag}: sold {sold}, squad {n0} -> {n1}, bank {b0} -> {b1}; reload squad {n2}, same names, bank {b2}'
+    return not errs, '; '.join(errs) or f'{tag}: sold {sold} (fee {fee}, bank +{gain:,}), squad {n0} -> {n1}, bank {b0} -> {b1}; reload squad {n2}, same names, bank {b2}'
 
 
 @scenario
+@probe.red_twin(env={'XFER_SOLD_TWIN': '1'}, why="fixture: the sold player's name not read (the old 'sold ?')", expect=r'sold player name missing')
 def world_transfer_offer():
     """A third-party offer (poked into the offer table as cseg_5AB36 writes it) for a SAO PAULO player, accepted, on the
     suite's release dir: the squad / bank / order after the deal and after a save + reload (the 4.0 'ACCETTA OFFERTA'
@@ -31372,6 +31377,7 @@ def world_transfer_offer():
 
 
 @scenario
+@probe.red_twin(env={'XFER_SOLD_TWIN': '1'}, why="fixture: the sold player's name not read (the old 'sold ?')", expect=r'sold player name missing')
 def world_transfer_sale():
     """A sale: the 6th squad row listed on the transfer market (AGG. GIOCATORE AL CALCIOMERC.), then a third-party offer for
     him accepted, on the suite's release dir: squad / bank / order, save + reload."""

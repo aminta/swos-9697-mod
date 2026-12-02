@@ -53919,6 +53919,83 @@ def trial_shirt_free():
     return not errs, '; '.join(errs + info)
 
 @scenario
+def trial_shirt_car():
+    """4.3 shirt-16 (David Foster's own save, Regia 02/12): TRIAL_SHIRT_CAR (default his LICATA.CAR in internal/user-reports,
+    World 2026-27, numbers edited: PIN_BIT, real numbers up to 99, no #16) loaded on the build under test (a release exe:
+    the trial roll is forced by a poke of tr_roll's `cmp word [D0], 25` to 0FFh, as TRIAL_FORCE builds it). Weeks played
+    until TRIAL_SHIRT_N (1: the squad is then 30, no more trials) joined: each gets the lowest number free when he joins (benchnum
+    bn_new: the game's 16 is a placeholder, never kept), none is 16 while 16 is not the lowest free, no number twice.
+    Red twins: REL43g51 (4.3 rc) and REL42 (4.2): ALEX BOSEGGIA joins with #16, the lowest free is 6."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import xtra
+    exe = os.environ.get('TRIAL_BUILD') or builds()['it']
+    car = os.environ.get('TRIAL_SHIRT_CAR') or os.path.join(MAIN, 'internal', 'user-reports', 'foster-20261129', 'LICATA.CAR')
+    if not os.path.exists(car):
+        return True, f'SKIP: no {car}'
+    want = int(os.environ.get('TRIAL_SHIRT_N', '1'))     # (LICATA: 29 players, trials stop at 30)
+    le = lepatch.LEPatch(os.path.join(exe, 'ITALIAN.EXE'))
+    _, cnp, ct, cmp, sel = xtra.sites(le)
+    site = [(1, m.start() + 7) for m in re.finditer(rb'\x66\x83\x3d.{4}[\x19\xff]\x73.\xe8', bytes(le.le.obj_bytes(1)), re.S)]
+    if not site and len(le.le.objs) >= 4:
+        site = [(4, m.start() + 12) for m in re.finditer(rb'\x3c\x09\x58\x74\x08\x66\x83\x3d.{4}[\x19\xff]\xc3',
+                                                         bytes(le.le.obj_bytes(4)), re.S)]
+    if len(site) != 1:
+        return False, f'trial roll: {len(site)} sites'
+    errs, info = [], []
+
+    def squad(r):                                       # {slot: (name, shirt, position)} of the career club
+        n = struct.unpack('<H', bytes(r.obj2(cnp, 2)))[0]
+        out = {}
+        for k in list(r.obj2(cmp, n)):
+            b = bytes(r.obj2(ct + 76 + k * 38, 38))
+            out[k] = (b[3:25].split(b'\0')[0].decode('latin1'), b[2], b[26] >> 5)
+        return out
+
+    def low_free(q, pos):
+        used = {v[1] for v in q.values()}
+        return next(n for n in range(1 if pos == 0 else 2, 100) if n not in used)
+
+    with Session('trial_shirt_car', exe, {'LICATA.CAR': car}, 'dump:2', 900) as s:
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        for _ in range(10):
+            if 'PROSS. PARTITA' in s.screen().texts():
+                break
+            press(s, s.screen(), 'CONTINUA', 3) or press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+        q = squad(s.result)
+        pin = s.result.obj2(ct + 23, 1)[0]
+        info.append(f'{os.path.basename(car)}: {len(q)} players, pin {pin:#x}, numbers {sorted(v[1] for v in q.values())}')
+        check(len(q) >= 16, 'save not loaded', errs)
+        base = s.result.base1 if site[0][0] == 1 else s.result.base4
+        s.poke(base + site[0][1], b'\xff')
+        joined = []
+        for step in range(want * 3):
+            if len(joined) >= want or errs:
+                break
+            ok, msg = advance(s, lambda scr: len(squad(s.result)) > len(q), 200)
+            q2 = squad(s.result)
+            for k in sorted(set(q2) - set(q)):
+                nm, num, pos = q2[k]
+                lf = low_free({j: v for j, v in q2.items() if j != k}, pos)
+                joined.append(f'{nm} #{num} (lowest free {lf})')
+                check(num == lf, f'{nm} joined with #{num}, the lowest free is {lf}', errs)
+            if not ok and len(q2) == len(q):
+                errs.append(f'advance: {msg[:80]}')
+            q = q2
+            for _ in range(4):
+                if 'PROSS. PARTITA' in s.screen().texts():
+                    break
+                press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+        c = collections.Counter(v[1] for v in q.values())
+        check(not [n for n in c if c[n] > 1], f'numbers twice: {[n for n in c if c[n] > 1]}', errs)
+        check(len(joined) >= want, f'{len(joined)} joined, want {want}', errs)
+        info.append('joined: ' + ', '.join(joined))
+        s.shot('trial_shirt_car')
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
 def trial_none():
     """4.3 TRIAL NONE (trial.py tr_roll, Regia 24/11 GO, Davide "si, aggiungi a 4.3") on TRIAL_BUILD (a TRIAL_FORCE build of
     the release recipe: a trial player every week while the squad is under 30; any other build is a SKIP, as trial_role).

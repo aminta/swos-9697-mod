@@ -37592,7 +37592,13 @@ def spp_load_car(s, exe):
     s.log.append(f'[sppl] save list open after {i} fire(s)')
     if spp_go(s, 'W84A', 4) is None:
         return f'W84A not reached ({s.screen()})'
-    return None
+    for k in range(60):                     # (02/12, Mercato CPU: the load runs on after the fire - a market career's
+        sc = s.screen()                     #  .MKT under its LOADING line; the main menu stays on screen meanwhile.
+        if sc.find('TRASFERIMENTI', exact=True) is not None or sc.find('CONTINUA', exact=True) is not None:
+            s.log.append(f'[sppl] career up after {k} wait(s)')   # bench_world poked careerTeam before the load had
+            return None                     #  written it: the poke lost, 'the bench list never seen', 4 of 7 on
+        s.send('dump:0.5')                  #  e9b98f3. Wait for the career menu (or its first note), bounded)
+    return f'W84A: the career did not come up ({s.screen()})'
 
 
 def spp_conti_load(s, exe):

@@ -8995,7 +8995,8 @@ def shirt_marco():
     bit) keeps them in a FRIENDLY: the team screen shows starters 1 2 13 6 5 7 16 14 18 11 9 and the bench 22 17 3 4 10
     (benchnum bn_big: a player above 16 = real squad numbers, SetBenchPlayersNumbers skipped; before: 12..16), and the
     first number edit (Nesta's row: LEFT, UP, ENTER - shirtedit se_unique runs at LEFT; it walked the file's record
-    order and gave Nesta 3, Fuser 4, Protti 8) changes Nesta's number only, the team pinned"""
+    order and gave Nesta 3, Fuser 4, Protti 8) gives Nesta 14 and its holder 13 (4.2 B1: UP steps through taken numbers,
+    ENTER swaps; the rest unchanged), the team pinned"""
     b = builds()['it']
     src = os.path.join(b, 'DATA', 'TEAM.020')
     d = bytearray(open(src, 'rb').read())
@@ -9041,8 +9042,14 @@ def shirt_marco():
         s.send('enter dump:1')
         l1, p1 = lineup()
         s.shot('after_edit')
-        check(l1[:2] + l1[3:] == want[:2] + want[3:] and l1[2] not in want and p1 & 0x80,
-              f'after the first edit (Nesta UP): {l1}, pin {p1:#x}', errs)
+        # (4.2 row 32 B1, Davide 15/11: UP steps to the next number taken or not - 13 -> 14 -, ENTER confirms and the
+        #  holder of 14 gets 13: a swap, numbers unique; before B1 UP skipped to the next free one, Nesta's change only)
+        exp = list(want)
+        exp[2] = want[2] + 1
+        if exp[2] in want:
+            exp[want.index(exp[2])] = want[2]
+        check(l1 == exp and len(set(l1)) == 16 and p1 & 0x80,
+              f'after the first edit (Nesta UP + ENTER): {l1} (want {exp}), pin {p1:#x}', errs)
         notes.append(f'{l0} -> {l1}, pin {p0:#x} -> {p1:#x}')
     return not errs, '; '.join(errs + notes)
 
@@ -53925,7 +53932,10 @@ def trial_shirt_car():
     the trial roll is forced by a poke of tr_roll's `cmp word [D0], 25` to 0FFh, as TRIAL_FORCE builds it). Weeks played
     until TRIAL_SHIRT_N (1: the squad is then 30, no more trials) joined: each gets the lowest number free when he joins (benchnum
     bn_new: the game's 16 is a placeholder, never kept), none is 16 while 16 is not the lowest free, no number twice.
-    Red twins: REL43g51 (4.3 rc) and REL42 (4.2): ALEX BOSEGGIA joins with #16, the lowest free is 6."""
+    Then (another load, TRIAL_SHIRT_YOUTH not 0) the youth team: TRASFERIMENTI > ACQUISTA GIOCATORE > PRIMAVERA, the
+    first boy signed (t3_sign): he gets the lowest free number too.
+    Red twins: REL43g51 (4.3 rc) and REL42 (4.2): ALEX BOSEGGIA joins with #16, the lowest free is 6; f95ea78 (REL43s16):
+    the trial player #6, the youth team boy #16 (t3_sign wrote 16 and never reached bn_new)."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import lepatch
     import xtra
@@ -53992,6 +54002,103 @@ def trial_shirt_car():
         check(len(joined) >= want, f'{len(joined)} joined, want {want}', errs)
         info.append('joined: ' + ', '.join(joined))
         s.shot('trial_shirt_car')
+    if os.environ.get('TRIAL_SHIRT_YOUTH', '1') != '0':   # the youth team (t3 PRIMAVERA, t3_sign): a boy signed, another
+        with Session('trial_shirt_car_youth', exe, {'LICATA.CAR': car}, 'dump:2', 600) as s:   #  load (29 + 1 = 30)
+            s.wait()
+            s.send(LOAD1 + ' dump:3')
+            for _ in range(10):
+                if 'PROSS. PARTITA' in s.screen().texts():
+                    break
+                press(s, s.screen(), 'CONTINUA', 3) or press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+            q = squad(s.result)
+            def tr_open(scr):                           # (4.3 transfer windows: TRASFERIMENTI greyed - entry flag - when shut)
+                return any(e[1] == 'TRASFERIMENTI' and not e[3] for e in scr.entries)
+            if not tr_open(s.screen()):                 # (LICATA.CAR was saved with the window shut: weeks played)
+                ok, msg = advance(s, lambda scr: tr_open(scr) and 'PROSS. PARTITA' in scr.texts(), 400)
+                info.append(f'youth: window {"open" if ok else "still shut: " + msg[:60]}')
+            if not gkv_home(s) or not tr_open(s.screen()):
+                return False, '; '.join(errs + info + [f'youth: no career menu / window shut ({s.screen().texts()[:8]})'])
+            q = squad(s.result)
+            walk(s, 'TRASFERIMENTI', 3)
+            walk(s, 2, 3)                               # ACQUISTA GIOCATORE
+            walk(s, 11, 3)                              # PRIMAVERA (t3.py's button)
+            walk(s, 2, 3)                               # the first boy
+            q2 = squad(s.result)
+            new = sorted(set(q2) - set(q))
+            check(len(new) == 1, f'youth: {len(new)} signed ({s.screen().texts()[:6]})', errs)
+            for k in new:
+                nm, num, pos = q2[k]
+                lf = low_free({j: v for j, v in q2.items() if j != k}, pos)
+                info.append(f'youth: {nm} #{num} (lowest free {lf})')
+                check(num == lf, f'youth: {nm} signed with #{num}, the lowest free is {lf}', errs)
+            s.shot('trial_shirt_car_youth')
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+def buy_shirt_big():
+    """4.3 (Regia 02/12, after shirt-16): a purchase into a club with real squad numbers but no pin outside the squad-number
+    worlds (benchnum bn_big: Marco's LAZIO, numbered in an external editor - shirt_marco's TEAM.020) must not leave a number
+    twice. A 1996-97 career at that LAZIO (numbers 1..22, pin 0), market_buy (BUYBIG_MKT, default STRANIERO; the first
+    listed player): the bought player keeps his old club's number if nobody has it, else the lowest free of 2..99 (1 too
+    for a keeper) - bn_buy as for a pinned team; no number twice in the squad.
+    Red twin: f95ea78's exes (REL43s16): bn_buy freed only in a squad-number world or a pinned team, the buy kept his
+    old number next to the LAZIO player who has it."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import xtra
+    b = builds()['it']
+    src = os.path.join(b, 'DATA', 'TEAM.020')
+    d = bytearray(open(src, 'rb').read())
+    for t in range(struct.unpack('>H', d[:2])[0]):
+        o = 2 + t * 684
+        if d[o + 5:o + 22].split(b'\0')[0] == b'LAZIO':
+            for k in range(16):
+                nm = d[o + 76 + k * 38 + 3:o + 76 + k * 38 + 26].split(b'\0')[0].decode('latin1').split()[-1]
+                d[o + 76 + k * 38 + 2] = MARCO_LAZIO[nm]
+    team = os.path.join(WORK, 'saves', 'TEAM020_MARCO.BIN')
+    os.makedirs(os.path.dirname(team), exist_ok=True)
+    open(team, 'wb').write(d)
+    _, cnp, ct, cmp, sel = xtra.sites(lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE')))
+    errs, info = [], []
+
+    def squad(r):
+        n = struct.unpack('<H', bytes(r.obj2(cnp, 2)))[0]
+        out = {}
+        for k in list(r.obj2(cmp, n)):
+            rec = bytes(r.obj2(ct + 76 + k * 38, 38))
+            out[k] = (rec[3:25].split(b'\0')[0].decode('latin1'), rec[2])
+        return out
+    with Session('buy_shirt_big', b, {'DATA/TEAM.020': team}, 'dump:2', 600) as s:
+        s.wait()
+        walk0 = walk
+
+        def walk9(s_, t, w=3, *a, **k):                # (the main menu's CARRIERA = entry 9, as foreign_buy '9697')
+            return walk0(s_, 9 if t == 'CARRIERA' else t, w, *a, **k)
+        globals()['walk'] = walk9
+        try:
+            new_career(s, 'ITALIA', 'SERIE A', 'LAZIO')
+        finally:
+            globals()['walk'] = walk0
+        for _ in range(10):
+            if 'PROSS. PARTITA' in s.screen().texts():
+                break
+            press(s, s.screen(), 'CONTINUA', 3) or press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+        q0 = squad(s.result)
+        pin = s.result.obj2(ct + 23, 1)[0]
+        info.append(f'LAZIO: {len(q0)} players, pin {pin:#x}, numbers {sorted(v[1] for v in q0.values())}')
+        check(not pin & 0x80 and any(16 < v[1] < 100 for v in q0.values()), 'not a real-numbers team without the pin', errs)
+        x = market_buy(s, '9697', os.environ.get('BUYBIG_MKT', 'STRANIERO'), errs, info)
+        if 'fail' in x:
+            return x['fail']
+        q = squad(s.result)
+        new = {k: v for k, v in q.items() if k not in q0}
+        info.append('bought: ' + ', '.join(f'{v[0]} #{v[1]}' for v in new.values()))
+        check(len(new) == 1, f'{len(new)} new players', errs)
+        c = collections.Counter(v[1] for v in q.values())
+        twice = {n: [v[0] for v in q.values() if v[1] == n] for n in c if c[n] > 1}
+        check(not twice, f'numbers twice after the buy: {twice}', errs)
+        s.shot('buy_shirt_big')
     return not errs, '; '.join(errs + info)
 
 
@@ -54315,9 +54422,14 @@ def giovani_t3():
         check(n1 == n0 + 1 and len(new) == 1, f'signing: careerNumPlayers {n0} -> {n1}, new slots {new}', errs)
         if new:
             got = rd(r, d['CT'] + 76 + 38 * new[0], 38)
-            check(got[:0x21] == b['rec'][k][:0x21] and got[0x25] == 0 and got[0x1A] & 4, f'signing: record '
-                  f'{got.hex()} != shown {b["rec"][k].hex()}', errs)
-            info.append(f'signed {cstr(got[3:25])} slot {new[0]} pos {got[0x1A] >> 5} price {got[0x20]}')
+            check(got[:2] + got[3:0x21] == b['rec'][k][:2] + b['rec'][k][3:0x21] and got[0x25] == 0 and got[0x1A] & 4,
+                  f'signing: record {got.hex()} != shown {b["rec"][k].hex()} (the shirt number byte aside)', errs)
+            # (4.3 shirt-16: the shown record's 16 is the game's placeholder; in the World 2026-27 (a squad-number world)
+            #  the signed boy gets the lowest free number - benchnum bn_new, as the game's trial players)
+            used = {rd(r, d['CT'] + 76 + 38 * x + 2, 1)[0] for x in rd(r, d['CMP'], n1) if x != new[0]}
+            lf = next(v for v in range(1 if got[0x1A] >> 5 == 0 else 2, 100) if v not in used)
+            check(got[2] == lf, f'signing: shirt #{got[2]}, the lowest free is {lf}', errs)
+            info.append(f'signed {cstr(got[3:25])} slot {new[0]} pos {got[0x1A] >> 5} price {got[0x20]} #{got[2]}')
         check(u8(r, d['ITEM']) == b['code'] and u32(r, d['STATE']) == 1 and u32(r, d['SIGNED']) == 1,
               f'signing: item {u8(r, d["ITEM"])} (code {b["code"]}), state {u32(r, d["STATE"])}, signed '
               f'{u32(r, d["SIGNED"])}', errs)

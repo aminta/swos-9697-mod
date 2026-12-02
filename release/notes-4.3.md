@@ -225,6 +225,9 @@ With ROLES YES a right back fielded as right winger, or a left back as left wing
 #### A CPU club that buys your player drops a reserve, not a starter (asked by Marco)
 When a CPU club buys one of your players, the player it loses to make room is now its least valuable reserve (the bench of its line-up), never a starter. Before, the player taken out could be one of the club's first eleven, and your player took his shirt. A club's reserve goalkeeper stays unless your player is a goalkeeper or the club has three. With the CPU market on, the buyer's squad keeps the change after saving and loading, in the club's league squad and in its cup squad.
 
+#### Shirt 16 for new players (reported by David)
+Young players on trial, and the reserves that fill a squad, no longer all get shirt 16: they get the lowest free number. A player you buy into a team whose shirt numbers were set with an external editor no longer takes a number another player of your squad already has: he keeps his own if it is free, otherwise he gets the lowest free one.
+
 #### Contrasts
 the 4.2 notes said that CPU defenders tackling more often would come in 4.3. That promise is withdrawn: the defenders keep pressing as in 4.2.
 
@@ -440,6 +443,9 @@ Con RUOLI SI un terzino destro schierato da ala destra, o un terzino sinistro da
 
 #### Un club CPU che compra un tuo giocatore toglie una riserva, non un titolare (chiesto da Marco)
 Quando un club CPU compra un tuo giocatore, il giocatore che esce per fargli posto è ora la riserva di minor valore (la panchina della sua formazione), mai un titolare. Prima poteva uscire uno dei primi undici del club, e il tuo giocatore ne prendeva la maglia. Il portiere di riserva del club resta, a meno che il tuo giocatore sia un portiere o il club ne abbia tre. Con il mercato CPU acceso, la rosa dell'acquirente conserva la modifica dopo il salvataggio e il caricamento, sia nella rosa di campionato sia in quella di coppa.
+
+#### Maglia 16 per i nuovi giocatori (segnalato da David)
+I giovani in prova, e le riserve che completano una rosa, non prendono più tutti la maglia 16: prendono il numero libero più basso. Un giocatore che compri per una squadra con i numeri di maglia impostati con un editor esterno non prende più un numero che ha già un altro giocatore della tua rosa: tiene il suo se è libero, altrimenti prende il più basso libero.
 
 #### Contrasti
 le note della 4.2 dicevano che i difensori CPU sarebbero entrati in contrasto più spesso con la 4.3. La promessa è ritirata: i difensori continuano a pressare come nella 4.2.

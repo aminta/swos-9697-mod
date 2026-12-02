@@ -8,7 +8,7 @@ The game binds numbers to line-up places and writes them INTO the player records
     him; the same block twice in cseg_52EA6, when a generated filler is removed.
 A real 23 put on the bench became 14 for good. In a career of a squad-number world (game type 4 and the save's world
 byte, someLeaguesTable[careerworld.WORLD_BYTE], in the table) all of them are skipped, also for the computer's side.
-New players of the managed club get a free number there: a purchase (cseg_56379) keeps his old club's number if no
+New players of the managed club get a free number there (and in a pinned team or one with real numbers, bn_big): a purchase (cseg_56379) keeps his old club's number if no
 one in the squad has it, else the lowest free of 2..99 (1 too for a keeper); the game's reserves / trial players
 (cseg_64B80) and generated fillers (cseg_52956), which the game numbers 16, get the lowest free (4.3 shirt-16, David
 Foster: the game's 16 is a placeholder, not the player's own number - each trial / youth player kept a free 16 before),
@@ -59,6 +59,11 @@ bn_buy:                                 ; replaces `add word [careerNumPlayers],
     call bn_world
     jnz .free
     test byte [CT + PIN_AT], PIN_BIT
+    jnz .free
+    push ebx                            ; 4.3 (after shirt-16): real squad numbers without the pin (bn_big), as
+    mov ebx, CT                         ; bn_new / bn_bench - else a bought #13 sat next to the club's #13
+    call bn_big
+    pop ebx
     jz .r
 .free:
     pushad

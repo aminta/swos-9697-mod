@@ -204,7 +204,11 @@ def patch(p, lang, cr):
            'DREG': (2, s['D0']), 'C52B6A': (1, s['b6a']), 'C63919': (1, s['c63919']), 'SETBENCH': (1, s['setbench']),
            'WAGE': (1, s['wage']), 'CALC': (1, xb['calc'])}
     ext.update(sym_s)
-    obj = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 't3.c'), ['-Oz'])
+    import benchnum                                     # (4.3 shirt-16: a signed boy numbered by bn_new, when benchnum is in)
+    bnnew = benchnum.LABELS.get('bn_new')
+    if bnnew:
+        ext['BNNEW'] = bnnew
+    obj = cobj.compile_c(os.path.join(os.path.dirname(os.path.abspath(__file__)), 't3.c'), ['-Oz'] + (['-DT3_BNNEW'] if bnnew else []))
     syms, c_end, bss = cobj.link(p, obj, at0, (4, at0 + BSS_AT), externs=ext, limit=at0 + STR_AT, text_obj=4)
     assert BSS_AT + bss <= swreg.T3_END - at0, ('t3.c .bss past its page', bss)
     # the glue: the menu (rows: entries 2..7, ESCI 8) after the C code

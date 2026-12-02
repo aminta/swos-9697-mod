@@ -310,6 +310,9 @@ In SEASON mode of the World 2026-27 the calendar and VISUAL. COMPETIZ. still lis
 #### Shirt numbers centred in the bench list
 In the list of substitutes during a match, the shirt numbers are now centred in their column (before, a one-digit number sat right against the name). Two-digit numbers look as they did.
 
+#### Kits that look alike (known limit)
+The automatic kit choice accepts a pair of kits when they only share one colour, so a few matches still come out with two similar shirts: for example Inter (blue and black stripes) against Udinese in their plain blue second kit. The kit data is right (Udinese's real second kit is plain blue); the choice rule is the game's own. A better rule is planned for 4.3.x; until then you can change the kits by hand in SELECT KITS before the match.
+
 
 ## Italiano
 
@@ -520,3 +523,6 @@ Nella modalità STAGIONE del Mondo 2026-27 il calendario e VISUAL. COMPETIZ. ele
 
 #### Numeri di maglia centrati nella lista dei sostituti
 Nella lista dei sostituti durante una partita i numeri di maglia ora sono centrati nella loro colonna (prima un numero a una cifra stava attaccato al nome). I numeri a due cifre non cambiano.
+
+#### Maglie che si assomigliano (limite noto)
+La scelta automatica delle maglie accetta due maglie che hanno in comune un solo colore, quindi qualche partita esce ancora con due maglie simili: per esempio l'Inter (strisce nere e azzurre) contro l'Udinese con la seconda maglia tutta blu. I dati delle maglie sono giusti (la seconda maglia vera dell'Udinese è tutta blu); la regola di scelta è quella del gioco. Una regola migliore è prevista per la 4.3.x; nel frattempo puoi cambiare le maglie a mano in SELEZIONA MAGLIE prima della partita.

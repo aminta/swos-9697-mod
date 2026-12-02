@@ -2,7 +2,7 @@ key,name,coach,country,file,division,tactic,kit1,kit2,lineup,source
 athleticbilbao,ATHLETIC BILBAO,Javier Clemente,ESP,league,0,4,2 5 6 5 5,0 7 7 7 7,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Athletic Club de Bilbao
 realmadrid,REAL MADRID,Amancio Amaro,ESP,league,0,5,0 1 1 1 1,0 10 10 5 10,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Real Madrid C.F.
 barcelona,BARCELONA,Terry Venables,ESP,league,0,4,2 5 6 5 5,0 9 9 5 5,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,F.C. Barcelona
-atleticomadrid,ATLETICO MADRID,Luis Aragonés,ESP,league,0,0,2 4 1 2 2,0 5 5 5 5,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,C. Atlético de Madrid
+atleticomadrid,ATLETICO MADRID,Luis Aragonés,ESP,league,0,0,2 4 1 5 4,0 4 4 4 4,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,C. Atlético de Madrid
 betis,BETIS,José Alzate,ESP,league,0,8,2 8 1 1 8,0 8 8 8 8,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Real Betis Balompié
 realsociedad,REAL SOCIEDAD,Alberto Ormaetxea,ESP,league,0,0,2 5 1 1 5,0 1 1 1 5,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Real Sociedad C.F.
 zaragoza,ZARAGOZA,Enzo Ferrari,ESP,league,0,0,0 1 1 5 1,0 4 4 5 4,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Real Zaragoza C.D.

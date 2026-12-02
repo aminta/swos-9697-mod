@@ -2,7 +2,7 @@ key,name,coach,country,file,division,tactic,kit1,kit2,lineup,source
 bordeaux,BORDEAUX,Aimé Jacquet,FRA,league,0,0,0 5 5 1 5,0 1 1 5 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,FC Girondins de Bordeaux
 monaco,MONACO,,FRA,league,0,0,1 4 1 4 4,0 7 7 7 7,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,AS Monaco
 auxerre,AUXERRE,,FRA,league,0,5,0 1 1 1 1,0 5 5 5 5,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,AJ Auxerre
-parissg,PARIS SG,,FRA,league,0,0,0 9 9 5 5,0 1 1 1 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Paris Saint-Germain FC
+parissg,PARIS SG,,FRA,league,0,0,0 1 1 1 1,0 5 5 4 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Paris Saint-Germain FC
 toulouse,TOULOUSE,,FRA,league,0,0,0 1 1 1 1,0 6 6 1 6,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,Toulouse FC
 nantes,NANTES,,FRA,league,0,8,2 9 8 9 9,0 1 1 1 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,FC Nantes Atlantique
 sochaux,SOCHAUX,,FRA,league,0,0,0 9 9 5 5,2 1 1 1 1,0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15,FC Sochaux-Montbéliard

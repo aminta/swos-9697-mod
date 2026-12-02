@@ -38,7 +38,13 @@ def pairs():
 
 
 PLAN_B = [('ita', 'acmilan', ('2 4 2 1 2', '0 1 1 1 1')), ('ita', 'juventus', ('2 1 2 1 1', '1 5 9 5 9')), ('ita', 'internazionale', ('2 2 5 2 2', '0 1 1 1 1')),
-          ('esp', 'realmadrid', ('0 1 1 1 1', '0 10 10 5 10')), ('esp', 'barcelona', ('2 5 6 5 5', '0 9 9 5 5')), ('frg', 'bayernmunchen', ('0 4 4 4 4', '0 1 1 1 1'))]
+          ('esp', 'realmadrid', ('0 1 1 1 1', '0 10 10 5 10')), ('esp', 'barcelona', ('2 5 6 5 5', '0 9 9 5 5')), ('frg', 'bayernmunchen', ('0 4 4 4 4', '0 1 1 1 1')),
+          # plan B (a), 27/11: the 1984-85 season article kit boxes of 12 more clubs (notes/world-1984-85-kits.md)
+          ('eng', 'liverpool', ('0 4 4 4 4', '0 9 9 9 9')), ('eng', 'arsenal', ('1 4 1 1 4', '0 9 9 1 1')), ('eng', 'everton', ('0 5 5 1 1', '2 3 2 2 3')),
+          ('eng', 'nottinghamf', ('0 4 4 4 4', '0 9 9 9 9')), ('eng', 'manchesterutd', ('0 4 4 1 2', '0 1 1 2 1')),
+          ('esp', 'atleticomadrid', ('2 4 1 5 4', '0 4 4 4 4')), ('fra', 'parissg', ('0 1 1 1 1', '0 5 5 4 1')), ('ita', 'roma', ('0 6 6 4 6', '0 1 1 1 1')),
+          ('ita', 'torino', ('0 6 6 1 6', '0 1 1 6 1')), ('ita', 'sampdoria', ('0 5 5 1 5', '0 1 1 1 5')), ('ita', 'verona', ('0 5 5 5 5', '0 9 9 9 9')),
+          ('ita', 'napoli', ('0 7 7 1 7', '0 1 1 1 1'))]
 
 
 def bad(have, rec):

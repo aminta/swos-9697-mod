@@ -34356,7 +34356,7 @@ def _frv_view(tag, exe, car, zero_fg=False):
         if press(s, s.screen(), 'VISUAL. COMPETIZ.', 2) is None:
             return f'no VISUAL. COMPETIZ. ({s.screen().texts()[:8]})'
         scr = s.screen()
-        k = next((i for i, e in enumerate(scr.entries) if lab in e[1]), None)
+        k = next((i for i, e in enumerate(scr.entries) if lab in e[1] or (UI == 'en' and 'AMICHEVOLE' in e[1])), None)   # (EN: the decoder shows the Italian canonical word for FRIENDLY)
         if k is None:
             return f'no {lab} entry ({scr.texts()[:12]})'
         walk(s, k, 2)
@@ -34379,9 +34379,9 @@ def frv_rows(view, club='TORINO'):
     or '-' (played) - DIY_cupMenu's 8 entries a row (cseg_46589): separator, name, hidden, name, hidden, the two scores
     (number entries, no text), the green line."""
     rows = []
-    for i in range(1, len(view) - 1):
-        if view[i] in ('V', 'C', '-') and i + 1 < len(view) and club in (view[i + 1], view[i + 3] if i + 3 < len(view) else ''):
-            rows.append((view[i + 1], 'V' if view[i] == 'C' else view[i], view[i + 3]))
+    for i in range(1, len(view) - 1):          # (43-frtitle: the not-played separator is each exe's own 'versus' word: C IT, CON FR, G DE, V EN; '-' = played)
+        if view[i] in ('V', 'C', 'CON', 'G', 'GEG', '-') and i + 1 < len(view) and club in (view[i + 1], view[i + 3] if i + 3 < len(view) else ''):
+            rows.append((view[i + 1], view[i] if view[i] == '-' else 'V', view[i + 3]))
     return rows
 
 
@@ -34469,7 +34469,7 @@ def _frv_after(tag, exe, car, at):
         if press(s, s.screen(), 'VISUAL. COMPETIZ.', 2) is None:
             return f'no VISUAL. COMPETIZ. ({s.screen().texts()[:8]})'
         scr = s.screen()
-        k = next((i for i, e in enumerate(scr.entries) if lab in e[1]), None)
+        k = next((i for i, e in enumerate(scr.entries) if lab in e[1] or (UI == 'en' and 'AMICHEVOLE' in e[1])), None)   # (EN: the decoder shows the Italian canonical word for FRIENDLY)
         if k is None:
             return f'no {lab} entry ({scr.texts()[:12]})'
         walk(s, k, 2)

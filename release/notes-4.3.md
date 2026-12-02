@@ -313,6 +313,9 @@ In the list of substitutes during a match, the shirt numbers are now centred in 
 #### Kits that look alike (known limit)
 The automatic kit choice accepts a pair of kits when they only share one colour, so a few matches still come out with two similar shirts: for example Inter (blue and black stripes) against Udinese in their plain blue second kit. The kit data is right (Udinese's real second kit is plain blue); the choice rule is the game's own. A better rule is planned for 4.3.x; until then you can change the kits by hand in SELECT KITS before the match.
 
+#### Preseason friendlies: what the calendar shows (correction to the 4.2 notes)
+The 4.2 notes said that the friendlies "are in the calendar". More exactly: the page PRESEASON FRIENDLIES lists all four opponents from the start. In the calendar a friendly appears only after the previous one has been played, one at a time, so at the start of the summer you see just the first.
+
 
 ## Italiano
 
@@ -526,3 +529,6 @@ Nella lista dei sostituti durante una partita i numeri di maglia ora sono centra
 
 #### Maglie che si assomigliano (limite noto)
 La scelta automatica delle maglie accetta due maglie che hanno in comune un solo colore, quindi qualche partita esce ancora con due maglie simili: per esempio l'Inter (strisce nere e azzurre) contro l'Udinese con la seconda maglia tutta blu. I dati delle maglie sono giusti (la seconda maglia vera dell'Udinese è tutta blu); la regola di scelta è quella del gioco. Una regola migliore è prevista per la 4.3.x; nel frattempo puoi cambiare le maglie a mano in SELEZIONA MAGLIE prima della partita.
+
+#### Amichevoli estive: che cosa mostra il calendario (correzione alle note 4.2)
+Le note 4.2 dicevano che le amichevoli "sono nel calendario". Più esattamente: la pagina AMICHEVOLI ESTIVE elenca subito tutte e quattro le avversarie. Nel calendario un'amichevole compare solo dopo che è stata giocata la precedente, una alla volta, quindi all'inizio dell'estate vedi solo la prima.

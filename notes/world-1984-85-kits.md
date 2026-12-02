@@ -79,3 +79,49 @@ Gate: `tools/hosttest/tests/test_kits8485.py` PLAN_B now lists 18 clubs.
 ## 4.3 closing (Davide 27/11: option A)
 
 The row closes at the 18 clubs of plan B + plan B (a), each with a dated source (revision ids above). Every other club of the world (1074 rows of `packs/europe-1984-85`) keeps its plan-A kit and is listed in `notes/world-1984-85-kits-nosource.txt` (country, pack key, name). The ~80 top-division clubs of the five big leagues that have a sourced kit box are a 5.0 (or 5.0.x) data-only item (backlog-50).
+
+## Pattern images: authors and licences
+
+The Wikimedia Commons `Kit body` images of plan B (a) were downloaded only to read a shirt colour or pattern (they are NOT in the repo nor in any release; the kits are game colour numbers). Attribution with every author, licence and link; CC0 / public-domain ones listed too. Metadata: Commons API extmetadata, 02/12/2026.
+
+| image | author | licence | link |
+|---|---|---|---|
+| Kit body 2blueshoulderstripes.png | Ilikeeatingwaffles (derivative of Bruno-ban's work) | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_2blueshoulderstripes.png |
+| Kit body 2yellowshoulderstripes.png | Ilikeeatingwaffles (derivative of Bruno-ban's work) | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_2yellowshoulderstripes.png |
+| Kit body 3 stripes vneck white.png | VEO15 | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_3_stripes_vneck_white.png |
+| Kit body adidasonwhite.png | Luxusfrosch | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_adidasonwhite.png |
+| Kit body adidaswhite.png | Luxusfrosch | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_adidaswhite.png |
+| Kit body arsenal8384a.png | Eduzs | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Kit_body_arsenal8384a.png |
+| Kit body arsenal8485h.png | Eduzs | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Kit_body_arsenal8485h.png |
+| Kit body asroma8485a.png | Luca M | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Kit_body_asroma8485a.png |
+| Kit body asroma8485h.png | Luca M | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Kit_body_asroma8485h.png |
+| Kit body atm8394a.png | Fortin154 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Kit_body_atm8394a.png |
+| Kit body atm8394h.png | Fortin154 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Kit_body_atm8394h.png |
+| Kit body atm8394t.png | KoreanDragon | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Kit_body_atm8394t.png |
+| Kit body barcelona8089h.png | Zotteteen1 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Kit_body_barcelona8089h.png |
+| Kit body barcelona80a.png | Zotteteen1 | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_barcelona80a.png |
+| Kit body collar.png | VEO15 | Public domain | https://commons.wikimedia.org/wiki/File:Kit_body_collar.png |
+| Kit body everton0910h.png | Bruno-ban | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_everton0910h.png |
+| Kit body independiente82h.png | Mateo sou | CC BY 4.0 | https://commons.wikimedia.org/wiki/File:Kit_body_independiente82h.png |
+| Kit body inter7677a.png | Luca M | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Kit_body_inter7677a.png |
+| Kit body inter8586h.png | Snake9090 | CC0 | https://commons.wikimedia.org/wiki/File:Kit_body_inter8586h.png |
+| Kit body juve197879h.png | FootKalos1597 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Kit_body_juve197879h.png |
+| Kit body juve198283h.png | Luca M | Public domain | https://commons.wikimedia.org/wiki/File:Kit_body_juve198283h.png |
+| Kit body juve8485a.png | Luca M | CC BY 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_juve8485a.png |
+| Kit body liverpool8184a.png | LCont5 | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Kit_body_liverpool8184a.png |
+| Kit body liverpool84.png | Zotteteen1 | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_liverpool84.png |
+| Kit body liverpool85.png | Zotteteen1 | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_liverpool85.png |
+| Kit body manutd38486.png | VEO15 | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_manutd38486.png |
+| Kit body manutda8486.png | VEO15 | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_manutda8486.png |
+| Kit body manutdh8486.png | VEO15 | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_manutdh8486.png |
+| Kit body milan8386h.png | Luca M | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_milan8386h.png |
+| Kit body milan8485a.png | Luca M | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_milan8485a.png |
+| Kit body napoli8081h.png | Luca M | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_napoli8081h.png |
+| Kit body napoli8485a.png | Luca M | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_napoli8485a.png |
+| Kit body redbluevertical PSG.png | Janick Sallé | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Kit_body_redbluevertical_PSG.png |
+| Kit body redwhitevertical PSG.png | Janick Sallé | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Kit_body_redwhitevertical_PSG.png |
+| Kit body RM1982A.png | Brgesto | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:Kit_body_RM1982A.png |
+| Kit body rmcf8586h.png | Brgesto | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_rmcf8586h.png |
+| Kit body samp8485a.png | Granata92 | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_samp8485a.png |
+| Kit body samp8485h.png | Granata92 | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Kit_body_samp8485h.png |
+| Kit body shoulder stripes blue stripes.png | Chandler | Public domain | https://commons.wikimedia.org/wiki/File:Kit_body_shoulder_stripes_blue_stripes.png |

@@ -34396,11 +34396,14 @@ def world_friendlies_view():
     A TORINO career (MONDO 2026-27) on a FRND=1 FRND_TEST=1 test build, saved with 2 friendlies played + 2 open and with
     all 4 played: (a) 2 + 2 -> 4 rows, 2 played ('-' and scores) and 2 'V'; (b) 4 played -> 4 rows, all played, their
     W / D / L (the view's scores, ours first) = FR_ST's (fr_result's own count); (c) the 4-played save with FR_FG zeroed
-    (an old save, 'FG' missing) -> 4 rows, all 'V', the menu back after ESCI (no crash). Any SWOSTEST_UI."""
+    (an old save, 'FG' missing) -> 4 rows, all 'V', the menu back after ESCI (no crash). 43-frtitle: the title bar reads the exe's
+    own plural (frtext.REC_NAME: AMICHEVOLI / FRIENDLIES / MAT. AMICAUX / TESTSPIELE), not the singular label; FRVIEW_NOPL_TWIN=1 = the
+    red twin (a build without the plural pointers: the singular). Any SWOSTEST_UI."""
     twin = bool(os.environ.get('FRVIEW_TWIN'))
     gtp0 = bool(os.environ.get('FRVGTP0_TWIN'))
-    exe = _frv_build('world_friendlies_view' + ('_twin' if twin else '_gtp0' if gtp0 else ''),
-                     {'FRVIEW_NOHOOK': '1'} if twin else {'FRVIEW_GTP0': '1'} if gtp0 else None)
+    nopl = bool(os.environ.get('FRVIEW_NOPL_TWIN'))      # (43-frtitle's red twin: a build with no plural pointers - the title stays singular)
+    exe = _frv_build('world_friendlies_view' + ('_twin' if twin else '_gtp0' if gtp0 else '_nopl' if nopl else ''),
+                     {'FRVIEW_NOHOOK': '1'} if twin else {'FRVIEW_GTP0': '1'} if gtp0 else {'FRVIEW_NOPL': '1'} if nopl else None)
     if exe is None:
         return True, 'SKIP: private data missing'
     saves = _frv_saves('frview', exe)
@@ -34429,6 +34432,10 @@ def world_friendlies_view():
             info.append(f'2: {nx} club(s) named through GetTeamPointer')
         rows = frv_rows(view)
         played = sum(1 for r in rows if r[1] == '-')
+        ft = __import__('frtext')                       # (43-frtitle, Davide 02/12: the title bar of the 4-friendlies view is the exe's own PLURAL, never the singular label)
+        want_t, other_t = (ft.LABEL[UI], ft.REC_NAME[UI]) if nopl else (ft.REC_NAME[UI], ft.LABEL[UI])
+        if not twin and not gtp0:                       # (the NOHOOK / GTP0 twins show the game's own view: their red is the rows, as before)
+            check(want_t in view and other_t not in view, f'{key}: title {want_t!r} not in the view / {other_t!r} is ({view[:6]})', errs)
         want = (4, 0) if zero else (4, int(key))
         pats = [re.compile('^' + re.escape(t).replace('%a', '(.+?)') + '$') for pr in __import__('bplace').TEXTS[UI]
                 for t in pr]

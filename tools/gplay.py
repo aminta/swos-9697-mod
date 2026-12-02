@@ -3664,6 +3664,8 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
         fl = frtext.LABEL[lang].encode('latin-1')
         LABELS['FR_NAMEB'] = struct.pack('<II', *(_sadd(area, fl) - sacups.STR_BASE for _ in range(2)))
         frnb = LABELS['FR_NAMEB']                            # (4.2.1: gp_fixload_c's K_FR names after a load, GP_FRNM)
+        pl = frtext.REC_NAME[lang].encode('latin-1')           # (43-frtitle: the 4-friendlies view's title = the exe's own plural, INLINE 16 B, frview.py FV_PL)
+        LABELS['FR_PLB'] = pl.ljust(16, b'\0')[:16]
     scrow_sites = []
     if sct:                                                   # (4.2 supercups-s1: CareerGameListCommon's two cup-row
         d1 = p.le.obj_bytes(1)                                #  `mov word [esi + 4], 0` after `add D3, 16; add D4, 8;

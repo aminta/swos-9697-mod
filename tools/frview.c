@@ -37,6 +37,7 @@ struct fvc {
     u32 d0r;                            /* (the glue's: the game's D0) */
     u16 *tloaded;                       /* teamsLoaded, lastLoadedExtNumber: GetTeamPointer's file load (LoadTeamFile) */
     u8 *lastext;
+    const u8 *pl;                       /* 43-frtitle: the PLURAL title of the 4-friendlies view, inline (16 B, 0-padded; first byte 0 = none) */
 };
 #define SV_TL 0x444                     /* (FR_BUF: their values at fv_prep, for fv_done) */
 #define SV_LE 0x446
@@ -128,6 +129,12 @@ u32 fv_prep(const struct fvc *c) {
     p16(d + 0x149, 0);
     p16(d + 0x14B, 1);
     p16(d + 0x32F, 0);
+    if (c->pl[0]) {                      /* (43-frtitle, Davide 02/12: the title bar of the 4-friendlies view reads AMICHEVOLI, the exe's own plural: the game draws the
+                                           title from the INLINE name at +4 of the competition (cseg_45D92: StringCopy of DIY_competitionStart + 4, then the round);
+                                           the copy and the work area get the plural, slot 4, the calendar label and the one-friendly native view keep the singular) */
+        copy(d + 4, c->pl, 16);
+        copy(c->work + 4, c->pl, 16);    /* (fv_done puts slot 4 back over the work area) */
+    }
     return (u32)d;
 }
 

@@ -63,8 +63,11 @@ fv_gtp:                                 ; cdecl u32 (u32 team word): GetTeamPoin
     popad
     ret
 align 4
-FV_CTX: dd SLOT4, WORK, SELPTR, NUMSEL, FR_ST, FR_FG, FR_BUF, GP_ST, GP_MGR, GP_SEAS, SEASONPLAYING, A0R, D0R, TLOADED, LASTEXT
+FV_CTX: dd SLOT4, WORK, SELPTR, NUMSEL, FR_ST, FR_FG, FR_BUF, GP_ST, GP_MGR, GP_SEAS, SEASONPLAYING, A0R, D0R, TLOADED, LASTEXT, FV_PL
 """
+
+# FV_PL (16 bytes of data, appended by patch(): the plural title, inline, gplay.LABELS['FR_PLB'])
+
 
 
 def ltf_vars(p):
@@ -130,20 +133,22 @@ def patch(p, at, end):
            'GP_SEAS': gl['GP_SEAS'], 'SEASONPLAYING': gl['SEASONPLAYING'],
            'A0R': (2, sacups.regs(p.le.obj_bytes(1))['A0']), 'D0R': (2, sacups.regs(p.le.obj_bytes(1))['A0'] - 32),
            'VC_VIEW': gl['VC_VIEW'], 'GTP': (1, frchoose.sites(p)['gtp']), **ltf_vars(p)}
+    plb = bytes(16) if os.environ.get('FRVIEW_NOPL') == '1' else bytes(gl.get('FR_PLB') or bytes(16))   # (FRVIEW_NOPL: the red twin, the singular title)
+    asm = ASM + 'align 4\nFV_PL: db ' + ', '.join(str(b) for b in plb) + '\n'
     dry = dict(sym, fv_prep=(1, at), fv_done=(1, at))
-    code0, _, _ = nasmcave.assemble_obj(ASM, at, dry, 1)
+    code0, _, _ = nasmcave.assemble_obj(asm, at, dry, 1)
     c_at = (at + len(code0) + 15) & ~15
-    gtp = nasmcave.labels(ASM, at, dry)['fv_gtp']       # (its place does not depend on the C's)
+    gtp = nasmcave.labels(asm, at, dry)['fv_gtp']       # (its place does not depend on the C's)
     syms, c_end, bss = cobj.link(p, obj, c_at, (1, 0), externs={'fv_gtp': (1, gtp)}, limit=end, text_obj=1)
     assert bss == 0, ('frview.c: no .bss', bss)
     sym.update(fv_prep=tuple(syms['fv_prep'][:2]), fv_done=tuple(syms['fv_done'][:2]))
-    code, fix, rel = nasmcave.assemble_obj(ASM, at, sym, 1)
+    code, fix, rel = nasmcave.assemble_obj(asm, at, sym, 1)
     assert len(code) == len(code0) and not rel, ('frview: glue', len(code), len(code0), rel)
-    lab = nasmcave.labels(ASM, at, sym)
+    lab = nasmcave.labels(asm, at, sym)
     p.put(1, at, code)
     for o, t_obj, t_off in fix:
         p.add_ptr(1, at + o, t_obj, t_off)
-    assert len(fix) == 19, ('frview: absolute references (FV_CTX 15 + its 4 loads)', len(fix))
+    assert len(fix) == 20, ('frview: absolute references (FV_CTX 16 + its 4 loads)', len(fix))
     p.add_ptr(1, gl['FV_GO'], 1, lab['fv_go'])   # (gplay glue labels: obj1 offsets)
     LABELS.clear()
     LABELS.update(fv_go=(1, lab['fv_go']), FV_CTX=(1, lab['FV_CTX']), fv_prep=sym['fv_prep'], fv_done=sym['fv_done'],

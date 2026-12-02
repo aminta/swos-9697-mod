@@ -47373,7 +47373,8 @@ def mkt_load_pair():
     - never half applied (MC 14/11 (1)): a missing .MKT, a .CAR whose FNV is not the .MKT's (MKT0's spare bytes), a
       .MKT cut by a byte: the box in the exe's language, the career menu reached, the market off (no block), MKT0.on 2;
       the missing one also saved (MKT0 on 2, no .MKT written) and loaded again: no box, still off, rc 2.
-    - a 4.2 .CAR (MKT0 unknown to the build: skipped; M-c, Davide 14/11): silently off, no box, rc 3, MKT0.on 0.
+    - a 4.2 .CAR (MKT0 unknown to the build: skipped): (c), Davide 29/11 "C si" (8a5b76a, as mkt_oldcar): silent, no
+      box, waiting for the next season end - rc 2, no block, MKT0.on 2, profile 0 (REALISTIC), AGEING NO.
     - the LOAD time (MC 14/11 (2)): FIRE on the name -> the next frame in BIOS ticks at CYCLES 26800 and 13400
       (MKT_TIMING_CYCLES), market on (the pair) vs off (the same .CAR with MKT0.on 2: nothing read). IT only."""
     x = it_only('mkt_load_pair')
@@ -47413,7 +47414,7 @@ def mkt_load_pair():
            'old42': {f'{nm}.CAR': mkt_car_edit(car, os.path.join(w, 'OLD42.CAR'), unknown=True)},
            'off': {f'{nm}.CAR': mkt_car_edit(car, os.path.join(w, 'OFF.CAR'), on=2), f'{nm}.MKT': mk}}
     hz = 1193182 / 65536
-    want = {'missing': -21, 'fnv': -23, 'cut': -22, 'old42': 3}
+    want = {'missing': -21, 'fnv': -23, 'cut': -22, 'old42': 2}
     split = {}
     old = os.environ.get('CYCLES')
     try:
@@ -47462,10 +47463,11 @@ def mkt_load_pair():
             _, box, st = mkt_load(s, nm, b, False)
             sy = mkt_syms(b)
             seed = struct.unpack('<IBxB', s.result.read(s.result.lin(sy['mkt_item']), 7))   # (seed, profile, ageing)
-            if tag == 'old42':                  # (M-c, Davide 14/11: a .CAR from before 4.3 loads silently off; ageing NO)
-                check(box is None and st['menu'] and (st['rc'], st['ctx'], st['on']) == (3, 0, 0) and seed == (0, 0, 0),
-                      f'old42: box {box}, {st}, MKT0 {seed} (want silent off: rc 3, on 0)', errs)
-                info.append('old42: silent off, rc 3, no box')
+            if tag == 'old42':                  # ((c), Davide 29/11 "C si", 8a5b76a: a .CAR from before 4.3 loads
+                check(box is None and st['menu'] and (st['rc'], st['ctx'], st['on']) == (2, 0, 2) and seed[1] == 0
+                      and not seed[2] & 1, f'old42: box {box}, {st}, MKT0 {seed} (want (c): silent, waiting - rc 2, '
+                      f'on 2, REALISTIC, AGEING NO)', errs)   # silently and waits for the season end, as mkt_oldcar)
+                info.append(f'old42: (c) waits silently, rc {st["rc"]}, on {st["on"]}, profile {seed[1]}, ageing {seed[2]:#x}')
                 continue
             check(box is not None and st['menu'] and (st['rc'], st['ctx'], st['on']) == (want[tag], 0, 2),
                   f'{tag}: box {box}, {st} (want rc {want[tag]}, off, on 2)', errs)

@@ -12791,6 +12791,14 @@ def bench_play(s, gmax, top, bot, wants, errs, info, mark, sub=None, icons=None,
             r = s.send('fire:1 dump:1.5')
             bench += 1
             rows = [x for x in subs_rows(s.box.dump(0xA0000, 64000)) if len(x[3]) >= 2]
+            for j in range(3 if SPP_STEP and len(rows) < min(11, g) and w16(s.result, bv['INSUBS']) == 30 else 0):
+                s.poke(s.result.base1 + s.info['holdn'], struct.pack('<H', 6 * (j + 1)))   # (03/12, Mercato CPU:
+                r = s.send('fire dump:1.5')             #  under SWOS++'s timer feed the fire is holdn ticks long
+                s.poke(s.result.base1 + s.info['holdn'], struct.pack('<H', HOLD))   # and can fall between the bench
+                rows = [x for x in subs_rows(s.box.dump(0xA0000, 64000)) if len(x[3]) >= 2]   # menu's key reads, as
+                mark(f'  SWOS++ bench fire again, hold {6 * (j + 1)}: {len(rows)} rows')   # spp_load_car's W84A;
+                if len(rows) >= min(11, g):             #  the list not drawn yet: again, a longer hold, bounded)
+                    break
             if len(rows) >= min(11, g):     # (4.0.5: a real bench of 9 lists 9: RANGERS)
                 lists += 1
                 if lists == 1:
@@ -37592,12 +37600,17 @@ def spp_load_car(s, exe):
     s.log.append(f'[sppl] save list open after {i} fire(s)')
     if spp_go(s, 'W84A', 4) is None:
         return f'W84A not reached ({s.screen()})'
-    for k in range(60):                     # (02/12, Mercato CPU: the load runs on after the fire - a market career's
-        sc = s.screen()                     #  .MKT under its LOADING line; the main menu stays on screen meanwhile.
-        if sc.find('TRASFERIMENTI', exact=True) is not None or sc.find('CONTINUA', exact=True) is not None:
-            s.log.append(f'[sppl] career up after {k} wait(s)')   # bench_world poked careerTeam before the load had
-            return None                     #  written it: the poke lost, 'the bench list never seen', 4 of 7 on
-        s.send('dump:0.5')                  #  e9b98f3. Wait for the career menu (or its first note), bounded)
+    up = lambda sc: sc.find('TRASFERIMENTI', exact=True) is not None or sc.find('CONTINUA', exact=True) is not None
+    for i in range(5):                      # (03/12, Mercato CPU: as CARICA's fire above, the W84A fire can fall between
+        for k in range(6):                  #  the save list's key reads - the list stays on screen (the menu reader
+            if up(s.screen()):              #  shows the main menu under it) and the career never comes up: sppseq 4/4
+                s.log.append(f'[sppl] career up after {i} extra fire(s), {k} wait(s)')   # on one save, both builds.
+                return None                 #  bench_world then poked careerTeam before the load: 'the bench list
+            s.send('dump:0.5')              #  never seen'. Again, each try a longer hold; bounded)
+        s.shot(f'sppl_w84a_retry{i}')
+        s.poke(s.result.base1 + s.info['holdn'], struct.pack('<H', 6 * (i + 1)))
+        s.send('fire dump:4')
+        s.poke(s.result.base1 + s.info['holdn'], struct.pack('<H', HOLD))
     return f'W84A: the career did not come up ({s.screen()})'
 
 

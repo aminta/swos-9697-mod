@@ -321,6 +321,9 @@ The automatic kit choice accepts a pair of kits when they only share one colour,
 #### Preseason friendlies: what the calendar shows (correction to the 4.2 notes)
 The 4.2 notes said that the friendlies "are in the calendar". More exactly: the page PRESEASON FRIENDLIES lists all four opponents from the start. In the calendar a friendly appears only after the previous one has been played, one at a time, so at the start of the summer you see just the first.
 
+#### Preseason friendlies: the list title in VIEW COMPETITIONS
+When you open the friendlies entry in VIEW COMPETITIONS, the screen shows all four preseason friendlies and its title is now the plural, as the game's own record names it: FRIENDLIES / AMICHEVOLI / MAT. AMICAUX / TESTSPIELE (in 4.2 it said the singular, as for a single friendly). A single friendly, and the calendar, keep the singular.
+
 
 ## Italiano
 
@@ -542,3 +545,6 @@ La scelta automatica delle maglie accetta due maglie che hanno in comune un solo
 
 #### Amichevoli estive: che cosa mostra il calendario (correzione alle note 4.2)
 Le note 4.2 dicevano che le amichevoli "sono nel calendario". Più esattamente: la pagina AMICHEVOLI ESTIVE elenca subito tutte e quattro le avversarie. Nel calendario un'amichevole compare solo dopo che è stata giocata la precedente, una alla volta, quindi all'inizio dell'estate vedi solo la prima.
+
+#### Amichevoli estive: il titolo della lista in VISUAL. COMPETIZ.
+Quando apri la voce delle amichevoli in VISUAL. COMPETIZ., la schermata mostra tutte e quattro le amichevoli estive e il titolo ora è al plurale, come lo chiama il registro del gioco: AMICHEVOLI (FRIENDLIES / MAT. AMICAUX / TESTSPIELE nelle altre lingue); nella 4.2 diceva il singolare, come per una sola amichevole. Una singola amichevole e il calendario restano al singolare.

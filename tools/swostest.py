@@ -2511,8 +2511,10 @@ NO_FIXTURE_ROWS = {'conti_ocl122_oldsave',
 # its weeks have an empty gameListArray on both builds, kc50_twin bra / kc50_time). Set by the scenario for that save
 # only (EXPECT_NO_FIXTURE_ROWS_NOW = the save's name): every menu read must be an EMPTY gameListArray (LABEL_STATS
 # 'empty' == 'menus'), else FAIL; any row read -> the normal label check (the flag never hides a row).
-EXPECT_NO_FIXTURE_ROWS = set()                  # (4.3.x row 142 (c'), MC 148: OS412_BRA_MID's rows are the game's generic
-                                                # league text, now checked by label_check - the BRA entries dropped)
+EXPECT_NO_FIXTURE_ROWS = {('kc50_twin', 'OS412_BRA_MID.CAR'), ('kc50_time', 'OS412_BRA_MID.CAR')}
+# (4.3.x row 142, MC 156: an ASSERTION, not an exception - a listed menu passes with 0 rows only if its gameListArray is
+#  EMPTY; a listed menu that reads rows has them checked like any other (the generic dseg_11392A ones included) and
+#  only a mismatch FAILs. Red twin: labels_car with LABELS_EXPECT_LISTED=1 + LABELS_GENERIC_RED=1 on OS412_BRA_MID.)
 EXPECT_NO_FIXTURE_ROWS_NOW = None
 
 
@@ -5596,6 +5598,10 @@ def labels_car():
     if not car or not os.path.isfile(car):
         return True, 'SKIP: LABELS_CAR not set'
     keep = {k: os.environ.get(k) for k in ('W8485_BUILD', 'W8485_FROM', 'W8485_NOCHECKW1')}
+    if os.environ.get('LABELS_EXPECT_LISTED'):          # (MC 156: this save listed in EXPECT_NO_FIXTURE_ROWS for this run -
+        global EXPECT_NO_FIXTURE_ROWS_NOW               #  its menus that draw rows must still have them checked)
+        EXPECT_NO_FIXTURE_ROWS.add(('labels_car', os.path.basename(car).upper()))
+        EXPECT_NO_FIXTURE_ROWS_NOW = os.path.basename(car).upper()
     try:
         os.environ.update(W8485_FROM=car, W8485_NOCHECKW1='1')
         if os.environ.get('LABELS_BUILD'):

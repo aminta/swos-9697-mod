@@ -5346,6 +5346,17 @@ def world8485():
                     for at, part in zip(rng_sites(os.path.join(exe, 'ITALIAN.EXE')), (v[:3], v[3:6])):
                         s.poke(s.result.base2 + at, part)
                     s.log.append(f'[rng load] {v.hex()}')
+                if os.environ.get('W8485_EUROB8') is not None:   # (MC 159: the loaded save's CWC / UEFA copies' byte 8 -
+                    cps = euro_copies(os.path.join(exe, 'ITALIAN.EXE'))   # 1 = the first round in list order, no
+                    s.log.append('[eurob8 load] ' + ' '.join(f'{k}={s.result.obj2(cps[k] + 8, 1)[0]}' for k in cps))
+                    d = s.result.obj2(SLOT, 0x443)                 # (the slot's round-1 ties as loaded: already drawn?)
+                    s.log.append(f'[slot load] c{d[0x2D]} r{struct.unpack_from("<H", d, 0x57)[0]} 4F={d[0x4F]} ' + ' '.join(
+                        '%04x-%04x' % tuple(struct.unpack_from('<H', d, 0x24D + 2 * d[0x2CD + 2 * k + j])[0]
+                                            for j in (0, 1)) for k in range(16)))
+                    if os.environ['W8485_EUROB8'] != '':          # draw, no de-derby; '0' pokes both to 0)
+                        for k in ('cwc', 'uefa'):
+                            s.poke(s.result.base2 + cps[k] + 8, bytes([int(os.environ['W8485_EUROB8'])]))
+                        s.log.append(f'[eurob8 poke] {os.environ["W8485_EUROB8"]}')
                 if W84_HOOK is not None and getattr(W84_HOOK, 'at_load', False):   # (the loaded career's first
                     W84_HOOK(s, season, s.screen())                                    #  menu, before advance)
             seen, errs = {}, []
@@ -5619,7 +5630,14 @@ def labels_car():
     finally:
         for k, v in keep.items():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-    return ok, f'{os.path.basename(car)}: {msg}'
+    row = KNOWN_ROWS.get(os.path.basename(car))
+    return ok, f'{os.path.basename(car)}: {msg}' + (f' [known: {row}]' if row and not ok else '')
+
+
+KNOWN_ROWS = {   # (MC 159: real saves kept red as a backlog row's test, out of the rc suite; the row in the verdict)
+    'FENER0910.CAR': 'backlog-43 4.3.x "OLD / LIBERO 1996-97 SAVE: UEFA/CWC R1 keeps list order" - R1 ties already '
+                     'in the save (list order, CWC/UEFA copies byte 8 = 1: its last season end ran without w_se)',
+}
 
 
 def nat_offsets(exe):
@@ -5642,6 +5660,18 @@ def nat_offsets(exe):
             'flags': t1[re.search(rb'\xf6\x05(.{4})\x80\x74.\x66\xa1.{4}\x66\xa3(.{4})\xf6\x05\1\x40\x0f\x84', d1, re.S).start(1)],
             'd6cd0': t1[re.search(rb'\xf6\x05(.{4})\x80\x74.\x66\xa1.{4}\x66\xa3(.{4})\xf6\x05\1\x40\x0f\x84', d1, re.S).start(2)],
             'csd': t1[re.search(rb'\x66\xa1.{4}\x66\x0b\xc0\x75.\x66\x83\x3d(.{4})\x03\x72', d1, re.S).start(1)]}                       # (bits) a European national team may offer a job
+
+
+def euro_copies(exe):
+    """obj2 offsets of the in-save CC / CWC / UEFA struct copies (careerContests 0-2: 79, 92, 92 B) in the exe."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    from le import LE
+    le = LE(open(exe, 'rb').read())
+    d2 = le.obj_bytes(2)
+    t2 = {f[1]: f[4] for f in le.fixups() if f[0] == 2 and f[3] == 2 and f[4] is not None}
+    cc = next(o for o in sorted(t2) if struct.unpack_from('<H', d2, o + 8)[0] == 79
+              and struct.unpack_from('<H', d2, o + 18)[0] == 92 and struct.unpack_from('<H', d2, o + 28)[0] == 92)
+    return {k: t2[cc + 10 * i + 4] for i, k in enumerate(('cc', 'cwc', 'uefa'))}
 
 
 def team_list(r, off):

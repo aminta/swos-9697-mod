@@ -131,11 +131,11 @@ CT_READS = {   # S6a (c), MC 15/11: GP_MGR / GP_IN.mgr and split's 'SH' block + 
     ('benchnum', 'BN_TEAMS'): (2, 'C'),
     # 4.3 shirt-16 (f95ea78 / 602a16c, MC item): bn_buy's and bn_new's `mov ebx, CT` = careerTeam's ADDRESS for bn_big
     # (the career club's 16 places: real squad numbers 17..99) - C. bn_buy runs after the career purchase only
-    # (cseg_56379); bn_new (scanned as t3's EXT.BNNEW: t3_sign's extern at the same address) frees only a record inside
+    # (cseg_56379); bn_new (MC 137: its own label - extern aliases EXT.* are skipped by the scan) frees only a record inside
     # careerTeam's 32 slots (the range / remainder guard), else leaves the game's 16; its callers: the career's trial
     # players (cseg_64B80), fillers (cseg_52956), t3_sign (the career's youth page). Proof: swostest trial_shirt_car
     # (trial + youth), buy_shirt_big, giovani_t3, bench_numbers.
-    ('benchnum', 'bn_buy'): (1, 'C'), ('t3', 'EXT.BNNEW'): (1, 'C'),
+    ('benchnum', 'bn_buy'): (1, 'C'), ('benchnum', 'bn_new'): (1, 'C'),   # (MC 137: class C accepted)
     # MC 20/11 (4.2 rc1, 900681f vs 014efe8): 49 -> 50 sites. ONE new site, obj4 0x1292d = s7swap.c run()'s career-club
     # crossing, put_slot(S7_CTEAM, ...) (careerTeam's ADDRESS: the record moved to its new row, option B, MC 13/11) - the
     # same source line as before, the redraw C build (-Oz) emits its tail twice; reached only from s7_season (a career
@@ -177,7 +177,7 @@ CT_READS = {   # S6a (c), MC 15/11: GP_MGR / GP_IN.mgr and split's 'SH' block + 
 }
 
 
-def careerteam_reads(build):
+def careerteam_reads(build, aliases=False):
     """Counter {(module, label): reads} of the mod's CAREERTEAM reads in build/ITALIAN.EXE (see CT_READS)"""
     import bisect
     import collections
@@ -197,6 +197,9 @@ def careerteam_reads(build):
     lab = {1: [], 3: [], 4: []}
     for m, d in sy.items():
         for nm, v in d.items():
+            if not aliases and (nm.startswith('EXT.') or 'EXT.' + nm in d):   # (MC 137: an extern alias - t3's
+                continue                        #  EXT.BNNEW / BNNEW = benchnum's bn_new - names another module's code; the
+                                                #  read belongs to the symbol that contains it)
             if isinstance(v, list) and len(v) == 2 and isinstance(v[1], int) and (v[0] or 1) in lab:
                 lab[v[0] or 1].append((v[1], m, nm))
     for k in lab:
@@ -222,4 +225,13 @@ def test_s6a_careerteam():
            f'W only with a proof (CT_READS)' for (m, lb), n in sorted(got.items()) if n > CT_READS.get((m, lb), (0,))[0]]
     assert not bad, bad
     w = sorted(f'{m}.{lb} ({c})' for (m, lb), (_, c) in CT_READS.items() if c != 'C' and (m, lb) in got)
-    return True, f'{sum(got.values())} CAREERTEAM reads in {len(got)} routines, all listed; W: {", ".join(w) or "none"}'
+    # (MC 137) every read on its containing symbol, never on an extern alias: none filed under EXT.*; red twin - the scan
+    # with the aliases kept files bn_new's read under t3's EXT.BNNEW (same address), so the rule is what moves it
+    ext = [k for k in got if k[1].startswith('EXT.') or k == ('t3', 'BNNEW')]
+    assert not ext, ('reads filed under extern aliases', ext)
+    red = careerteam_reads(build, aliases=True)
+    moved = sorted(k for k in red if k not in got)
+    if ('benchnum', 'bn_new') in got:
+        assert ('benchnum', 'bn_new') not in red and moved, ('red twin: the alias did not take the read', moved)
+    return True, (f'{sum(got.values())} CAREERTEAM reads in {len(got)} routines, all listed; W: {", ".join(w) or "none"}; '
+                  f'red twin (extern aliases kept): {moved or "none"}')

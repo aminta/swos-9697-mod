@@ -5660,7 +5660,8 @@ def labels_car():
 
 KNOWN_ROWS = {   # (MC 161: real saves whose first loaded season carries an older exe's state; the row in the verdict)
     'FENER0910.CAR': 'backlog-43 4.3.x "OLD / LIBERO 1996-97 SAVE: UEFA/CWC R1 keeps list order" - closed: drawn in '
-                     'the save by an older exe (list order, copies byte 8 = 1); first loaded season not checked',
+                     'the save by an older exe (list order, copies byte 8 = 1); first loaded season not checked; '
+                     'season-end trap obj1+0x22705 (pre-existing: REL42 4.2 too; MC 164 classification open)',
 }
 
 

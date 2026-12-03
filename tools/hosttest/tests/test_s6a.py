@@ -129,6 +129,13 @@ CT_READS = {   # S6a (c), MC 15/11: GP_MGR / GP_IN.mgr and split's 'SH' block + 
     # on SaveCareerFile (the canonical file: careerTeam - NEWSEL -> careerTeam - OLDSEL).
     ('careerworld', 'tails.w_save_tail'): (1, 'C'), ('careerworld', 'tails.w_loadcopy'): (2, 'C'),
     ('benchnum', 'BN_TEAMS'): (2, 'C'),
+    # 4.3 shirt-16 (f95ea78 / 602a16c, MC item): bn_buy's and bn_new's `mov ebx, CT` = careerTeam's ADDRESS for bn_big
+    # (the career club's 16 places: real squad numbers 17..99) - C. bn_buy runs after the career purchase only
+    # (cseg_56379); bn_new (scanned as t3's EXT.BNNEW: t3_sign's extern at the same address) frees only a record inside
+    # careerTeam's 32 slots (the range / remainder guard), else leaves the game's 16; its callers: the career's trial
+    # players (cseg_64B80), fillers (cseg_52956), t3_sign (the career's youth page). Proof: swostest trial_shirt_car
+    # (trial + youth), buy_shirt_big, giovani_t3, bench_numbers.
+    ('benchnum', 'bn_buy'): (1, 'C'), ('t3', 'EXT.BNNEW'): (1, 'C'),
     # MC 20/11 (4.2 rc1, 900681f vs 014efe8): 49 -> 50 sites. ONE new site, obj4 0x1292d = s7swap.c run()'s career-club
     # crossing, put_slot(S7_CTEAM, ...) (careerTeam's ADDRESS: the record moved to its new row, option B, MC 13/11) - the
     # same source line as before, the redraw C build (-Oz) emits its tail twice; reached only from s7_season (a career

@@ -5341,6 +5341,11 @@ def world8485():
                     W84_HOOK(s, season, s.screen())                                     #  in the load itself)
                 s.send('fire dump:3')
                 mkt_box_close(s)                       # (4.3: a .CAR copied without its NAME.MKT - the supc mid saves)
+                if os.environ.get('W8485_RNG_LOAD'):   # (MC 156: the generators pinned right after the load, so two
+                    v = bytes.fromhex(os.environ['W8485_RNG_LOAD'])   # exes draw the same save's next rounds alike)
+                    for at, part in zip(rng_sites(os.path.join(exe, 'ITALIAN.EXE')), (v[:3], v[3:6])):
+                        s.poke(s.result.base2 + at, part)
+                    s.log.append(f'[rng load] {v.hex()}')
                 if W84_HOOK is not None and getattr(W84_HOOK, 'at_load', False):   # (the loaded career's first
                     W84_HOOK(s, season, s.screen())                                    #  menu, before advance)
             seen, errs = {}, []
@@ -5490,6 +5495,10 @@ def world8485():
                 if cid <= 2 and k and k in title and (season, rnd) not in seen and any(a or b for a, b in ties):
                     n = struct.unpack_from('<H', s.result.obj2(SLOT + 0x31, 2))[0] >> (rnd + 1)
                     seen[season, rnd] = ties[:n]
+                    d = s.result.obj2(SLOT, 0x443)          # (the drawn pairs' full team ids, for comparing draws)
+                    s.log.append(f'TIES s{season} c{cid} r{rnd + 1} b8={d[8]} b9={d[9]} b4F={d[0x4F]} ' + ' '.join(
+                        '%04x-%04x' % tuple(struct.unpack_from('<H', d, 0x24D + 2 * d[0x2CD + 2 * k + j])[0]
+                                            for j in (0, 1)) for k in range(n)))
                     same = [ties[j] for j in range(n) if ties[j][0] == ties[j][1]]
                     check(not same, f'season {season} cup {cid} round {rnd + 1}: same-country ties {same}', errs)
                 return season_over(scr) or (r2only and (season, 1) in seen)

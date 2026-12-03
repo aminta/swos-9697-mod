@@ -87,14 +87,19 @@ bn_new:                                 ; replaces `mov esi, [A0] / mov byte [es
     jz .r
 .free:
     pushad
-    mov byte [esi + 4Eh], 0             ; 4.3 shirt-16: the game's 16 is a placeholder, never his own number -> the
-    lea eax, [esi + 4Ch]                ; lowest free (every trial / youth player kept a free 16 before)
+    lea eax, [esi + 4Ch]
     sub eax, CT + 76
+    cmp eax, 38 * 32                    ; (4.3 shirt-16: only a record of the career club's - careerTeam's 32 slots;
+    jae .out                            ;  unsigned: below it wraps above - else the game's 16, untouched)
     xor edx, edx
     mov ecx, 38
     div ecx
-    mov ebx, eax                        ; his slot
+    test edx, edx
+    jnz .out
+    mov byte [esi + 4Eh], 0             ; 4.3 shirt-16: the game's 16 is a placeholder, never his own number -> the
+    mov ebx, eax                        ; lowest free (every trial / youth player kept a free 16 before); his slot
     call bn_free
+.out:
     popad
     cmp byte [esi + 4Eh], 0
     jne .r

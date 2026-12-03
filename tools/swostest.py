@@ -2511,7 +2511,8 @@ NO_FIXTURE_ROWS = {'conti_ocl122_oldsave',
 # its weeks have an empty gameListArray on both builds, kc50_twin bra / kc50_time). Set by the scenario for that save
 # only (EXPECT_NO_FIXTURE_ROWS_NOW = the save's name): every menu read must be an EMPTY gameListArray (LABEL_STATS
 # 'empty' == 'menus'), else FAIL; any row read -> the normal label check (the flag never hides a row).
-EXPECT_NO_FIXTURE_ROWS = {('kc50_twin', 'OS412_BRA_MID.CAR'), ('kc50_time', 'OS412_BRA_MID.CAR')}
+EXPECT_NO_FIXTURE_ROWS = set()                  # (4.3.x row 142 (c'), MC 148: OS412_BRA_MID's rows are the game's generic
+                                                # league text, now checked by label_check - the BRA entries dropped)
 EXPECT_NO_FIXTURE_ROWS_NOW = None
 
 
@@ -2532,7 +2533,7 @@ def label_verdict(name, st):
         return (f"label_check: {st['menus']} career menu(s), no fixture-list row read"
                 + (f" (drawn rows not checked: {st['skip']})" if st.get('skip') else '')), ''
     if st['menus']:
-        return None, f" [labels: {st['rows']} rows on {st['menus']} menus]"
+        return None, f" [labels: {st['rows']} rows on {st['menus']} menus" + (f", {st['generic']} generic (dseg_11392A)" if st.get('generic') else '') + ']'
     return None, ''
 CTSD_ERRS, CTSD_STATS = [], {'sessions': 0, 'n': 0, 'nosyms': 0}
 CTSD_NEED = {'world_conti_q1q2', 'world_conti_drop_lib', 'world_conti_drop_acl', 'world_conti_drop_acl_add'}
@@ -2772,6 +2773,8 @@ def ctsd_dump(s, r, sy, v):
         s.log.append(f'ctdraw: dump failed: {e!r}')
 CAL_CUR_AT, D8CAA_AT, D6CDC_AT, STR_BASE_AT = 0x1B52A, 0x18DF4, 0x16E26, 0x16F8   # (the Italian exe's obj2; other
 GLA_AT, ARR_AT = 0xB440C, 0x18E40                 # languages: obj2_xlat - EN / FR / DE differ; STR_BASE the same in all)
+GEN_AT = 0x53A74                                  # dseg_11392A: CareerGameListCommon's generic league names by division
+                                                  # (cseg_36134: a league record with byte 5 = 0; IT '1 DIV' 'DIV 1'..; row 142)
                                                   # gameListArray, arrayOfPointers (CareerGameListCommon)
 _WORLD_AT = {}                                    # (game dir, exe, mtime, size) -> someLeaguesTable[1845] (cf_slt)
 _LABEL_DATA = {}
@@ -3011,6 +3014,35 @@ def label_offsets(r):
     return None if None in got else got
 
 
+_GEN = {}
+
+
+def _gen_names(r):
+    """(the exe's dseg_11392A strings [4], the table's linear address) for the run's exe, or None. The strings from the
+    exe FILE (obj2 + fixups: what the original code points at), the address from obj2_xlat of the Italian GEN_AT."""
+    exe = next((os.path.join(r.game, x) for x in (UI_ORIG, 'ITALIAN.EXE', 'ENGLISH.EXE', 'FRENCH.EXE', 'GERMAN.EXE')
+                if os.path.isfile(os.path.join(r.game, x))), '')
+    if not exe:
+        return None
+    key = (exe, os.stat(exe).st_mtime_ns, os.stat(exe).st_size)
+    if key not in _GEN:
+        try:
+            from le import LE
+            at = obj2_xlat(exe, (GEN_AT,))[0]
+            le = LE(open(exe, 'rb').read())
+            d2 = le.obj_bytes(2)
+            fx2 = {f[1]: (f[3], f[4]) for f in le.fixups() if f[0] == 2 and f[4] is not None}
+            tab = []
+            for i in range(4):
+                t = fx2.get(at + 4 * i)
+                tab.append(d2[t[1]:t[1] + 20].split(b'\0')[0].decode('latin-1').upper() if t and t[0] == 2 else None)
+            _GEN[key] = (tab, at) if at is not None and all(tab) else None
+        except Exception:
+            _GEN[key] = None
+    g = _GEN[key]
+    return None if g is None else (g[0], r.base2 + g[1])
+
+
 def label_check(s, step):
     """The fixture list's competition labels of this career-menu screen (see LABEL_ERRS); errors go to LABEL_ERRS.
     The rows are the ones CareerGameListCommon draws: gameListArray (obj2 GLA_AT, 14 x (calendar entry, game) pointers, filled
@@ -3061,7 +3093,37 @@ def label_check(s, step):
                 continue
             typ = struct.unpack('<H', bytes(r.read(bufs[slot], 2)))[0]
             c = bytes(r.read(ptrs[slot], 0x80))
-            if not c[5]:                                # (no names block: the game's generic LEAGUE / CUP text)
+            if not c[5] and typ == 0 and not os.environ.get('LABELS_GENERIC_SKIP'):   # (4.3.x row 142 (c'): a league record with no names block - the
+                                                # (LABELS_GENERIC_SKIP=1: the red twin, the old skip)
+                gen = _gen_names(s.result)             #  ORIGINAL game's unnamed leagues (56 rest-of-world, Brazil 59h):
+                if gen is None:                         #  cseg_36134 draws dseg_11392A[division]. Checked, not skipped:
+                    e = 'label_check: dseg_11392A not found in this exe (obj2_xlat): generic rows not checked'
+                    if e not in LABEL_ERRS:
+                        LABEL_ERRS.append(e)
+                    continue
+                tab, ptr = gen
+                gi = div + (1 if os.environ.get('LABELS_GENERIC_RED') else 0)   # (the red twin: the next division's text)
+                gtxt = tab[gi] if gi < len(tab) else None
+                drawn = bytes(r.read(ptr + 4 * div, 4)) if div < 4 else b''
+                dp = struct.unpack('<I', drawn)[0] if len(drawn) == 4 else 0
+                rtxt = bytes(r.read(dp, 20)).split(b'\0')[0].decode('latin-1').upper() if 0 < dp < MEMSIZE else '?'
+                LABEL_STATS['rows'] += 1
+                LABEL_STATS['generic'] = LABEL_STATS.get('generic', 0) + 1
+                LABEL_STATS['fallback'].add(f'generic {c[0]:02X}:{rtxt}')
+                bad = None
+                if div > 3 or gtxt is None:
+                    bad = f'generic league row in division {div} (dseg_11392A has 4)'
+                elif rtxt != gtxt:
+                    bad = f'generic text {rtxt!r}, the exe\'s dseg_11392A[{gi}] is {gtxt!r}'
+                if os.environ.get('SWOSTEST_LABELDBG'):
+                    s.log.append(f'[labeldbg] step {step} row {k} generic slot {slot} contest {c[0]:02X} div {div} {rtxt!r}')
+                if bad:
+                    e = f'step {step} row {k} contest {c[0]:02X} (generic): {bad}'
+                    if e not in LABEL_ERRS:
+                        LABEL_ERRS.append(e)
+                        s.log.append('[label] ' + e)
+                continue
+            if not c[5]:                                # (no names block, not a league: the game's generic CUP text)
                 LABEL_STATS['fallback'].add(f'generic slot {slot}')
                 LABEL_STATS.setdefault('skip', {}).__setitem__(f'generic slot {slot} id {c[0]:02X}', LABEL_STATS['skip'].get(f'generic slot {slot} id {c[0]:02X}', 0) + 1)
                 continue
@@ -5508,7 +5570,8 @@ def world8485():
                 W84_HOOK(s, season, None)                                # are set by now)
             if not path.endswith('.CAR'):
                 return False, f'season {season}: {path}'
-        good, report = checkw1(path)
+        good, report = (True, 'checkw1 skipped (W8485_NOCHECKW1: a 1996-97 save, no W1 block)') \
+            if os.environ.get('W8485_NOCHECKW1') else checkw1(path)
         out.append(path)
         msgs.append(f'season {season}: {msg}, ' + ('checkw1 ok' if good else 'checkw1 FAIL'))
         open(os.path.join(RUNS, f'{w84_tag()}_{season}', 'checkw1.txt'), 'w').write(report + '\n')
@@ -5517,6 +5580,31 @@ def world8485():
         if S7_SIZE_SEEN and not os.environ.get('S7_SIZE_EXPECT'):     # (S7_SIZE_EXPECT=1: world_s7sizeforce only - its switch build refuses on purpose)
             return False, f'S7_SIZE: a refused S7 season (S7_LOG.status 13: S7_LOG / S7_SZ {S7_SIZE_SEEN[-1]}): a bug to find, never a pass; ' + '; '.join(msgs)
     return True, '; '.join(msgs)
+
+
+
+@scenario
+def labels_car():
+    """4.3.x row 142 (c', MC 148): the fixture-list label check (label_check) on a saved career played on to its season
+    end (world8485 from LABELS_CAR on LABELS_BUILD, default the 'it' build; checkw1 skipped - a 1996-97 save has no W1
+    block). A league with no names block (the ORIGINAL game's unnamed leagues, e.g. Brazil 59h) is a checked row: its
+    text = the exe's dseg_11392A[division] (cseg_36134), read from the table the code points at; the verdict counts
+    them ('generic'). Red twin LABELS_GENERIC_RED=1: the expected text = dseg_11392A[division + 1] - every generic row
+    FAILs. LABELS_GENERIC_SKIP=1 = the 4.3 harness before row 142 (those rows skipped: OS412_BRA_MID played on reads
+    175 rows, not 448; on load-only menus - kc50 - none)."""
+    car = os.environ.get('LABELS_CAR')
+    if not car or not os.path.isfile(car):
+        return True, 'SKIP: LABELS_CAR not set'
+    keep = {k: os.environ.get(k) for k in ('W8485_BUILD', 'W8485_FROM', 'W8485_NOCHECKW1')}
+    try:
+        os.environ.update(W8485_FROM=car, W8485_NOCHECKW1='1')
+        if os.environ.get('LABELS_BUILD'):
+            os.environ['W8485_BUILD'] = os.environ['LABELS_BUILD']
+        ok, msg = world8485()
+    finally:
+        for k, v in keep.items():
+            os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    return ok, f'{os.path.basename(car)}: {msg}'
 
 
 def nat_offsets(exe):
@@ -52487,7 +52575,7 @@ def main(argv):
                 del LABEL_ERRS[:]
                 del CAL_ERRS[:]
                 CAL_STATS.update(checks=0, c4=0, c2l=0, c2b=0, c2b_last=None)
-                LABEL_STATS.update(rows=0, keyed=0, fallback=set(), menus=0, empty=0, skip={})
+                LABEL_STATS.update(rows=0, keyed=0, fallback=set(), menus=0, empty=0, skip={}, generic=0)
                 globals()['EXPECT_NO_FIXTURE_ROWS_NOW'] = None
                 del CTSD_ERRS[:]
                 del X3_ERRS[:]

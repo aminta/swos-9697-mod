@@ -287,7 +287,7 @@ A keeper kit chosen in SELECT KITS (this match or always) is now worn whatever t
 #### SELECT KITS remembers ALWAYS (reported by Francesco)
 In a career, once you have stored a keeper kit with ALWAYS, SELECT KITS now opens on ALWAYS at every following match, also after a season end and after loading the career. Before, the switch went back to JUST THIS MATCH at every match: the stored kit was still worn, but a change you made there counted for that match only, and the next match brought the old kit back.
 #### 1984-85 world: real kits for 18 clubs
-The 1984-85 world: real kits for 18 clubs from their 1984-85 season (some details provisional). KITFIX.DAT: KITFIXCOUNT clubs changed against 4.2.
+The 1984-85 world: real kits for 18 clubs from their 1984-85 season (some details provisional); 325 more clubs no longer wear a random club's kit. In all, 343 clubs have new kits against 4.2.
 
 ### Good to know
 - A World 2026-27 career save now writes a second file next to the .CAR with the same name and the extension .MKT: it
@@ -511,7 +511,7 @@ La maglia del portiere scelta in SELECT KITS (solo partita o sempre) viene ora i
 #### SELEZIONA MAGLIE ricorda SEMPRE (segnalato da Francesco)
 In carriera, dopo che hai memorizzato una maglia del portiere con SEMPRE, SELEZIONA MAGLIE ora si apre su SEMPRE a ogni partita successiva, anche dopo la fine della stagione e dopo aver caricato la carriera. Prima l'interruttore tornava su SOLO PARTITA a ogni partita: la maglia memorizzata veniva indossata lo stesso, ma una modifica fatta lì valeva solo per quella partita, e la partita dopo tornava la maglia vecchia.
 #### Mondo 1984-85: maglie vere per 18 club
-Mondo 1984-85: maglie vere per 18 club della stagione 1984-85 (alcuni dettagli provvisori). KITFIX.DAT: KITFIXCOUNT club cambiati rispetto alla 4.2.
+Mondo 1984-85: maglie vere per 18 club della stagione 1984-85 (alcuni dettagli provvisori); altri 325 club non vestono più la maglia di un club a caso. In tutto 343 club hanno maglie nuove rispetto alla 4.2.
 
 ### Da sapere
 - Il salvataggio di una carriera del Mondo 2026-27 ora scrive accanto al .CAR un secondo file con lo stesso nome e

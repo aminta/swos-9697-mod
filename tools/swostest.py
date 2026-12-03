@@ -51174,6 +51174,139 @@ def modopt_relaunch():
     return not errs, '; '.join(errs + notes)
 
 
+def ore_effect(r, b, cc, gk):
+    """the options' EFFECT at a kick-off (MC 251): what the stubs read, never the menu text - BLK_CU / BLK_CO (dp_build: the
+    DRIBBLING PERSONALIZZATO steps applied), DF_ACT / DF_DACT, SP_W / SP_OK, GM_W + GP_RUOLI / GP_GKSK / GP_HDTAP, the CPU cards
+    / injuries live words, GI_W. The DIFF block's layout from its tag (the same in 4.2 and 4.3: BLK_N at tag + 0x1E8)."""
+    import gameplay as gm
+    import swreg
+    blk = diff_block(r)
+    sp = sp_site(b)
+    g = r.lin((4, swreg.GAMEPLAY_AT))
+    rd = lambda a, n: bytes(r.read(a, n))
+    return dict(BLK_C=rd(blk + 0x248, 64).hex(), ACT=rd(blk + DIFF_OFF['ACT'], 1)[0], DACT=rd(blk + DIFF_OFF['DACT'], 1)[0],
+                SP_W=struct.unpack('<H', rd(r.lin(sp), 2))[0], SP_OK=rd(r.lin(sp) + 2, 1)[0], GM_W=struct.unpack('<H', rd(g + gm.GM_W_OFF, 2))[0],
+                GP=(rd(g + gm.GP_RUOLI_OFF, 1)[0], rd(g + gm.GP_GKSK_OFF, 1)[0], rd(g + gm.GP_HDTAP_OFF, 1)[0]),
+                CC=rd(r.lin(cc), 4).hex(), GI=struct.unpack('<H', rd(r.lin(gk) + 16, 2))[0])
+
+
+def sp_site(b):
+    """SP_W (obj4: the 'SETP' tag + 4; SP_OK right after it)"""
+    import lepatch
+    import swreg
+    p = lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE'))
+    d4 = bytes(p.get(4, swreg.SETPIECE_AT, swreg.SETPIECE_END - swreg.SETPIECE_AT))
+    return (4, swreg.SETPIECE_AT + d4.index(b'SETP') + 4)
+
+
+def ore_kick(s):
+    """main menu -> a friendly HAMBURG (human) - SCHALKE (CPU) -> its kick-off; the Result at it (KICKS > 0) or None"""
+    blk = diff_block(s.result)
+    friendly_prematch(s, 'HAMBURG', 'SCHALKE')
+    for _ in range(22):
+        s.send('down dump:0.5')
+        if s.screen().selected == 9:
+            break
+    r = s.send('fire dump:2')
+    for _ in range(40):
+        if r.outcome != 'dump' or struct.unpack('<I', r.read(blk + DIFF_OFF['KICKS'], 4))[0]:
+            break
+        r = s.send('fire dump:2')
+    return r if r.outcome == 'dump' and struct.unpack('<I', r.read(blk + DIFF_OFF['KICKS'], 4))[0] else None
+
+
+def ore_set(s, errs):
+    """every GAMEPLAY row away from its default BY KEYS, as a player does: DIFFICOLTA' HARD, DRIBBLING PERSONALIZZATO with
+    every page value moved (FIRE: the next value, wrapping), CALCI PIAZZATI REALISTICI, the CPU cards / injuries and keeper
+    injuries rows switched, RUOLI switched; then INDIETRO to OPTIONS (4.3: MODOPT.DAT written) and ESCI. Rows by their
+    labels (4.2's page has 7 rows, 4.3's 8 with ALTRE OPZIONI)."""
+    walk(s, 'OPZIONI', 2)
+    scr = gp_open(s)
+    nr = scr.find('ALTRE OPZIONI', exact=True) or scr.find('RUOLI', exact=True)   # (the last label row: 4.3's page-2 opener)
+    lab = lambda t: scr.find(t, exact=True)
+    if not nr:
+        errs.append(f'GAMEPLAY page: no RUOLI row ({scr.texts()[:12]})')
+        return
+    for t, keys in (("DIFFICOLTA'", 'right right'), ('CALCI PIAZZATI', 'right'), ('ROSSI ALLA CPU', 'fire'),
+                    ('INFORTUNI ALLA CPU', 'fire'), ('INFORTUNI PORTIERI', 'fire'), ('RUOLI', 'fire')):
+        gm_select(s, lab(t) + nr)
+        for k in keys.split():
+            s.send(k + ' dump:1')
+    gm_select(s, lab('DRIBBLING') + nr)
+    s.send('right dump:1')
+    s.send('right dump:1')                              # CLASSICO -> NUOVO -> PERSONALIZZATO: its page
+    dp = s.screen()
+    import difficulty as dfm
+    n = len(dfm.DP_ROWS)
+    for k in range(n):                                  # (the page: labels 1..n, values n + 1 ..)
+        gm_select(s, n + 1 + k)
+        s.send('fire dump:1')
+    press(s, s.screen(), 'INDIETRO', 2)
+    press(s, s.screen(), 'INDIETRO', 2)
+    s.send('dump:1')
+    press(s, s.screen(), 'ESCI', 2)
+    s.log.append(f'[ore] set: dribbling page {dp.n} entries')
+
+
+@scenario
+def options_restart_effect():
+    """4.3 Foster (MC 251, 03/12): the gameplay options keep their EFFECT after the game is restarted, not only their shown
+    value. Every GAMEPLAY row set by keys (ore_set: DRIBBLING PERSONALIZZATO with every page value moved), a new career JUVENTUS
+    saved ORE1, and a friendly's kick-off: E0 = the effect (ore_effect: BLK_CU / BLK_CO, DF_ACT / DACT, SP_W / SP_OK, GM / GP
+    bytes, CPU live words, GI_W). Then the exe restarted: (career) ORE1 loaded, ESCI, the friendly's kick-off: E1 == E0;
+    (relaunch) the game folder's MODOPT.DAT alone, the friendly's kick-off: E2 == E0 (4.3; a 4.2 exe has no file). Sanity: E0
+    is not the defaults' (DACT 2, SP_W 1, BLK_C != the defaults run's). OPTRS_BUILD = the exe dir (default: the MODOPT build).
+    Red twin: OPTRS_BUILD=c/REL42/SWOS (4.2: DP_K in the session only) FAILS on BLK_C (career) and on everything (relaunch)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    errs, notes = [], []
+    b = os.environ.get('OPTRS_BUILD') or mo_build()[0]
+    cc, gk = cc_sites(b)[0], gk_sites(b)[0]
+    with Session(f'ore_dflt_{UI}', b, {}, 'dump:3', 300) as s:
+        s.wait()
+        r = ore_kick(s)
+        d0 = ore_effect(r, b, cc, gk) if r else None
+    with Session(f'ore_set_{UI}', b, {}, 'dump:3', 600) as s:
+        s.wait()
+        ore_set(s, errs)
+        new_career(s, 'ITALIA', 'SERIE A', 'JUVENTUS')
+        s.send(quit_and_save('ORE1') + ' dump:3')
+        car = os.path.join(s.run, 'SWOS', 'ORE1.CAR')
+        car = shutil.copy(car, os.path.join(RUNS, f'ore_ORE1_{UI}.CAR')) if os.path.exists(car) else None
+        mo = mo_file(s)
+        mof = None
+        if mo:
+            mof = os.path.join(RUNS, f'ore_MODOPT_{UI}.DAT')
+            open(mof, 'wb').write(mo)
+        r = ore_kick(s)
+        e0 = ore_effect(r, b, cc, gk) if r else None
+    check(car is not None, 'ORE1.CAR not written', errs)
+    check(e0 is not None and d0 is not None, f'no kick-off (defaults {d0 is not None}, set {e0 is not None})', errs)
+    if e0 and d0:
+        check(e0['DACT'] == 2 and e0['SP_W'] == 1 and e0['BLK_C'] != d0['BLK_C'] and e0['GI'] != d0['GI'] and e0['CC'] != d0['CC'],
+              f'the keys did not set the options: E0 {e0} vs defaults {d0}', errs)
+    res = {}
+    files = {'MODOPT.DAT': mof} if mof else {}
+    if car:
+        with Session(f'ore_load_{UI}', b, dict(files, **{'ORE1.CAR': car}), 'dump:3', 600) as s:
+            s.wait()
+            s.send(LOAD1 + ' dump:3')
+            s.send('down:2 down fire:2 dump:3')         # career menu -> ESCI -> main menu (the career kept)
+            r = ore_kick(s)
+            res['career'] = ore_effect(r, b, cc, gk) if r else None
+    with Session(f'ore_relaunch_{UI}', b, files, 'dump:3', 300) as s:
+        s.wait()
+        r = ore_kick(s)
+        res['relaunch'] = ore_effect(r, b, cc, gk) if r else None
+    for k, e in res.items():
+        if e0 is None:
+            break
+        bad = {f: (e0[f], e[f]) for f in e0} if e is None else {f: (e0[f], e[f]) for f in e0 if e[f] != e0[f]}
+        check(not bad and e is not None, f'{k}: the effect after the restart differs from before it: {bad}', errs)
+    notes.append(f'E0 {e0}; after the restart: ' + ', '.join(f'{k} {"==" if v == e0 else "!="}' for k, v in res.items()) +
+                 f'; MODOPT.DAT {len(mo) if mof else 0} B')
+    return not errs, '; '.join(errs + notes)
+
+
 @scenario
 def modopt_corrupt():
     """4.3 MODOPT.DAT bad files (modopt.check): each of magic, length, truncated, bad FNV, newer version, a record past the

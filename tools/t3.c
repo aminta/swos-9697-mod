@@ -20,7 +20,8 @@
    Signing (t3_sign) = what the game's purchase does (cseg_56379, as bteam's bt_add): the lowest free slot, its
    trainingMatchSavedPlayers entry (cseg_63919), the record (bought mark +1Ah bit 2, stats 0, status +25h 0: a
    squad player, not a trial one), after the 11 + bench in currentMatchPlayers, SetBenchPlayersNumbers,
-   careerNumPlayers + 1, his wage (cseg_5E345). Then T3_ITEM = the period's code (engine item 'T3', 1 B; 0 = none).
+   careerNumPlayers + 1, his shirt number by benchnum's bn_new (4.3 shirt-16: before, the 16 stayed in a squad-number
+   world / pinned / real-numbers team, where SetBenchPlayersNumbers is skipped), his wage (cseg_5E345). Then T3_ITEM = the period's code (engine item 'T3', 1 B; 0 = none).
    Closed: a boy already signed this period, the squad full (30, the game's trial cap), a national selector. */
 
 typedef unsigned char u8;
@@ -49,6 +50,9 @@ extern const char T3_S_OPEN[], T3_S_DONE[], T3_S_FULL[];
 void C52B6A(void);
 void C63919(void);
 void SETBENCH(void);
+#ifdef T3_BNNEW
+void BNNEW(void);                       /* benchnum bn_new (4.3 shirt-16): [A0]+4Ch = his record */
+#endif
 void WAGE(void);
 void CALC(void);                       /* CalcMenuEntryAddress: entry D0 -> A0 */
 
@@ -249,6 +253,11 @@ u32 t3_sign(u32 k) {                    /* fire on row k: 0 = signed, else the p
     D(1) = slot;
     __asm__ volatile("pushal\n\tcall SETBENCH\n\tpopal" : : : "memory", "cc");
     CNP = (u16)(n + 1);
+#ifdef T3_BNNEW
+    A(0) = (u32)rec(slot) - 0x4C;       /* 4.3 shirt-16 (David Foster): his number as the game's trial players' - the */
+    __asm__ volatile("pushal\n\tcall BNNEW\n\tpopal" : : : "memory", "cc");   /* lowest free in a squad-number world /
+                                           a pinned or real-numbers team (benchnum bn_new); else the game's 16, as before */
+#endif
     D(1) = slot;
     __asm__ volatile("pushal\n\tcall WAGE\n\tpopal" : : : "memory", "cc");
     cpy(DREG, keep, 60);

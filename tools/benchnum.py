@@ -8,10 +8,12 @@ The game binds numbers to line-up places and writes them INTO the player records
     him; the same block twice in cseg_52EA6, when a generated filler is removed.
 A real 23 put on the bench became 14 for good. In a career of a squad-number world (game type 4 and the save's world
 byte, someLeaguesTable[careerworld.WORLD_BYTE], in the table) all of them are skipped, also for the computer's side.
-New players of the managed club get a free number there: a purchase (cseg_56379) keeps his old club's number if no
+New players of the managed club get a free number there (and in a pinned team or one with real numbers, bn_big): a purchase (cseg_56379) keeps his old club's number if no
 one in the squad has it, else the lowest free of 2..99 (1 too for a keeper); the game's reserves / trial players
-(cseg_64B80) and generated fillers (cseg_52956), which the game numbers 16, likewise. Elsewhere the game runs as
-before. (cseg_56129, a player moving into a computer club's record, takes that slot's number: left as the game does.)
+(cseg_64B80) and generated fillers (cseg_52956), which the game numbers 16, get the lowest free (4.3 shirt-16, David
+Foster: the game's 16 is a placeholder, not the player's own number - each trial / youth player kept a free 16 before),
+in a squad-number world, a pinned team or a team with real squad numbers (bn_big, as the bench). Elsewhere the game runs
+as before. (cseg_56129, a player moving into a computer club's record, takes that slot's number: left as the game does.)
 
 SWOS++ (English) hooks SetBenchPlayersNumbers+0x40 (keeps numbers > 16 and 0) and PlayMatchMenuSwapPlayers' swap
 block + 6 (keeps them on a swap) at run time. Our hooks take other bytes: the routine's first instruction and each
@@ -57,6 +59,11 @@ bn_buy:                                 ; replaces `add word [careerNumPlayers],
     call bn_world
     jnz .free
     test byte [CT + PIN_AT], PIN_BIT
+    jnz .free
+    push ebx                            ; 4.3 (after shirt-16): real squad numbers without the pin (bn_big), as
+    mov ebx, CT                         ; bn_new / bn_bench - else a bought #13 sat next to the club's #13
+    call bn_big
+    pop ebx
     jz .r
 .free:
     pushad
@@ -72,17 +79,31 @@ bn_new:                                 ; replaces `mov esi, [A0] / mov byte [es
     call bn_world
     jnz .free
     test byte [CT + PIN_AT], PIN_BIT
+    jnz .free
+    push ebx                            ; 4.3 shirt-16 (David Foster): real squad numbers without the pin (bn_big),
+    mov ebx, CT                         ; as bn_bench
+    call bn_big
+    pop ebx
     jz .r
 .free:
     pushad
     lea eax, [esi + 4Ch]
     sub eax, CT + 76
+    cmp eax, 38 * 32                    ; (4.3 shirt-16: only a record of the career club's - careerTeam's 32 slots;
+    jae .out                            ;  unsigned: below it wraps above - else the game's 16, untouched)
     xor edx, edx
     mov ecx, 38
     div ecx
-    mov ebx, eax                        ; his slot
+    test edx, edx
+    jnz .out
+    mov byte [esi + 4Eh], 0             ; 4.3 shirt-16: the game's 16 is a placeholder, never his own number -> the
+    mov ebx, eax                        ; lowest free (every trial / youth player kept a free 16 before); his slot
     call bn_free
+.out:
     popad
+    cmp byte [esi + 4Eh], 0
+    jne .r
+    mov byte [esi + 4Eh], 16            ; (no number free: the game's)
 .r:
     ret
 

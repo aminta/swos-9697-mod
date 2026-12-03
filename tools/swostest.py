@@ -5260,6 +5260,7 @@ def world8485():
     first = os.environ.get('W8485_FROM')                   # resume from a season-1 save (W84A.CAR)
     if first:
         out, msgs = [first], [f'season 1: from {first}']
+    loaded_r1 = {}                                          # (W8485_SKIP_LOADED_R1: round 1 found drawn in the save)
     cap = fixture_cap(first) if first else None             # (MC 29/11: a max_season fixture - W2627JUV - is load-only:
     if cap and W84_HOOK is None:                            #  a plain season run FAILs before it starts; a hook-driven
         return False, cap[1]                                #  twin FAILs at its cap step, never a trap)
@@ -5346,6 +5347,14 @@ def world8485():
                     for at, part in zip(rng_sites(os.path.join(exe, 'ITALIAN.EXE')), (v[:3], v[3:6])):
                         s.poke(s.result.base2 + at, part)
                     s.log.append(f'[rng load] {v.hex()}')
+                if os.environ.get('W8485_SKIP_LOADED_R1'):     # (MC 161: a save whose CWC/UEFA round 1 was drawn
+                    d = s.result.obj2(SLOT, 0x443)                  #  by an older exe - list order, no w_se at its
+                    rnd0 = struct.unpack_from('<H', d, 0x57)[0]     #  season end: the first loaded season's euro check
+                    if not (d[0x2D] in (1, 2) and rnd0 == 0 and d[0x4F]):   # is skipped, asserting the slot holds
+                        return False, (f'W8485_SKIP_LOADED_R1: the slot holds no CWC/UEFA round 0 at the load '   # it
+                                       f'(cup {d[0x2D]}, round {rnd0}, {d[0x4F]} ties)')
+                    loaded_r1.update(cid=d[0x2D], n=d[0x4F])
+                    s.log.append(f'[loaded r1] cup {d[0x2D]}, {d[0x4F]} ties drawn in the save: season {season} not checked')
                 if os.environ.get('W8485_EUROB8') is not None:   # (MC 159: the loaded save's CWC / UEFA copies' byte 8 -
                     cps = euro_copies(os.path.join(exe, 'ITALIAN.EXE'))   # 1 = the first round in list order, no
                     s.log.append('[eurob8 load] ' + ' '.join(f'{k}={s.result.obj2(cps[k] + 8, 1)[0]}' for k in cps))
@@ -5511,6 +5520,9 @@ def world8485():
                         '%04x-%04x' % tuple(struct.unpack_from('<H', d, 0x24D + 2 * d[0x2CD + 2 * k + j])[0]
                                             for j in (0, 1)) for k in range(n)))
                     same = [ties[j] for j in range(n) if ties[j][0] == ties[j][1]]
+                    if loaded_r1 and season == 2 and cid == loaded_r1['cid']:   # (the season drawn in the save)
+                        same = []
+                        seen[season, rnd] = 'skipped: drawn in the save'
                     check(not same, f'season {season} cup {cid} round {rnd + 1}: same-country ties {same}', errs)
                 return season_over(scr) or (r2only and (season, 1) in seen)
             hexseen, diyseen = {}, {}
@@ -5617,7 +5629,9 @@ def labels_car():
     car = os.environ.get('LABELS_CAR')
     if not car or not os.path.isfile(car):
         return True, 'SKIP: LABELS_CAR not set'
-    keep = {k: os.environ.get(k) for k in ('W8485_BUILD', 'W8485_FROM', 'W8485_NOCHECKW1')}
+    keep = {k: os.environ.get(k) for k in ('W8485_BUILD', 'W8485_FROM', 'W8485_NOCHECKW1', 'W8485_SKIP_LOADED_R1',
+                                           'W8485_R2', 'SWOSTEST_SCENARIO')}
+    known = KNOWN_ROWS.get(os.path.basename(car))
     if os.environ.get('LABELS_EXPECT_LISTED'):          # (MC 156: this save listed in EXPECT_NO_FIXTURE_ROWS for this run -
         global EXPECT_NO_FIXTURE_ROWS_NOW               #  its menus that draw rows must still have them checked)
         EXPECT_NO_FIXTURE_ROWS.add(('labels_car', os.path.basename(car).upper()))
@@ -5626,17 +5640,27 @@ def labels_car():
         os.environ.update(W8485_FROM=car, W8485_NOCHECKW1='1')
         if os.environ.get('LABELS_BUILD'):
             os.environ['W8485_BUILD'] = os.environ['LABELS_BUILD']
-        ok, msg = world8485()
+        if known:                                       # (MC 161: round 1 drawn in the save by an older exe -
+            os.environ['W8485_SKIP_LOADED_R1'] = '1'    #  the loaded season's euro check skipped (asserting the slot
+            os.environ.pop('W8485_R2', None)            #  holds round 0), played to its end and saved; then the
+        ok, msg = world8485()                           #  next season's draw - our own season end's - checked)
+        if known and ok:
+            nxt = os.path.join(RUNS, f'{w84_tag()}_2', 'SWOS', 'W84B.CAR')
+            if not os.path.isfile(nxt):
+                return False, f'{os.path.basename(car)}: no season-end save {nxt} for the next season: {msg}'
+            os.environ.pop('W8485_SKIP_LOADED_R1')
+            os.environ.update(W8485_FROM=nxt, W8485_R2='1', SWOSTEST_SCENARIO=f'{w84_tag()}_next')
+            ok2, msg2 = world8485()
+            ok, msg = ok2, f'{msg}; NEXT SEASON (our season end): {msg2}'
     finally:
         for k, v in keep.items():
             os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
-    row = KNOWN_ROWS.get(os.path.basename(car))
-    return ok, f'{os.path.basename(car)}: {msg}' + (f' [known: {row}]' if row and not ok else '')
+    return ok, f'{os.path.basename(car)}: {msg}' + (f' [known: {known}]' if known else '')
 
 
-KNOWN_ROWS = {   # (MC 159: real saves kept red as a backlog row's test, out of the rc suite; the row in the verdict)
-    'FENER0910.CAR': 'backlog-43 4.3.x "OLD / LIBERO 1996-97 SAVE: UEFA/CWC R1 keeps list order" - R1 ties already '
-                     'in the save (list order, CWC/UEFA copies byte 8 = 1: its last season end ran without w_se)',
+KNOWN_ROWS = {   # (MC 161: real saves whose first loaded season carries an older exe's state; the row in the verdict)
+    'FENER0910.CAR': 'backlog-43 4.3.x "OLD / LIBERO 1996-97 SAVE: UEFA/CWC R1 keeps list order" - closed: drawn in '
+                     'the save by an older exe (list order, copies byte 8 = 1); first loaded season not checked',
 }
 
 

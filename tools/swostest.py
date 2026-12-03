@@ -5661,8 +5661,12 @@ def labels_car():
 KNOWN_ROWS = {   # (MC 161: real saves whose first loaded season carries an older exe's state; the row in the verdict)
     'FENER0910.CAR': 'backlog-43 4.3.x "OLD / LIBERO 1996-97 SAVE: UEFA/CWC R1 keeps list order" - closed: drawn in '
                      'the save by an older exe (list order, copies byte 8 = 1); first loaded season not checked; '
-                     'season-end trap obj1+0x22705 = save state (MC 164: Egypt 14 of 16 clubs in division 0, '
-                     'ASWAN/SUEZ set to 255; a fresh FENERBAHCE 1996-97 career passes the same season end; REL42 traps too)',
+                     'season-end trap obj1+0x22705 = save state (MC 167): someLeaguesTable (.CAR +59612, 2000 B, the last '
+                     'season end\'s promotion/relegation per global team number, added to TeamFile +19h by SetLeagueNumbers at '
+                     'every team-file load) holds Italy\'s A/B swaps at 432..474 in the original numbering (country 20 base '
+                     '424); every mod release since 3.0 numbers Italy from 1850 and Egypt from 424, so ASWAN (432) and SUEZ '
+                     '(435) get -1 -> 255 and Egypt counts 14 of 16; our exe cannot write it (fresh FENERBAHCE career: 0 at '
+                     '424..439 after our season end; REL42 traps too)',
 }
 
 

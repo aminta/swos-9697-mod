@@ -5267,7 +5267,9 @@ def world8485():
     for season in ((2,) if first else (1,) if os.environ.get('W8485_ONE') == '1' else (1, 2)):   # (W8485_ONE: season 1 only)
         cars = {} if season == 1 else {'W84A.CAR': out[0]}
         with Session(f'{w84_tag()}_{season}', exe, cars, 'dump:2', int(os.environ.get('W8485_TMO', 240)), int(os.environ.get('W8485_SHOTS', 0)),
-                     match=bool(os.environ.get('W8485_REALPLAY'))) as s:   # (a match played for real: the feeder in it)
+                     match=bool(os.environ.get('W8485_REALPLAY')),   # (a match played for real: the feeder in it)
+                     stale_ok=bool(os.environ.get('W8485_STALE_OK')) and ui_dir(os.environ['W8485_STALE_OK']) == exe) as s:   # (MC 345: an old commit's build on purpose -
+                     # only the one exe named, decider_lastday_oldsave's save run)
             if s.wait().outcome != 'dump':
                 return False, f'START: no first pause ({s.result})'
             if season == 1:
@@ -5536,9 +5538,10 @@ def world8485():
             ok, msg = advance(s, stop, 900)
             if capn[1]:
                 return False, f'{cap[1]} (step {capn[0]})'
-            if mid[0] and midc[0] >= int(mid[2]):
-                return midsave()
-            if r2only:
+            if mid[0] and (midc[0] >= int(mid[2]) or (os.environ.get('W8485_MIDSAVE_ATEND') and midtick())):
+                return midsave()               # (W8485_MIDSAVE_ATEND, MC 345: the byte read once more at the stop -
+            if r2only:                         # FINISCI STAGIONE offered right after a last-day decider: the only pause
+                                               # between it and the season end)
                 return (season, 1) in seen and not errs, f"season {season}: {msg}; {'; '.join(errs) or 'ok'}"
 
             msg += f', euro rounds checked {sorted(seen)}' + (f', peek max {peek[1]}' if peek else '')
@@ -61372,6 +61375,192 @@ def stadium_car():
             g = h['log']
             info.append(f'VERSUS {k}: name {g["name"]!r} shown {g["shown"]} key {g["key"]}')
             s.box.shot(f'versus_{k}', h['pal'], h['vga'])
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
+def decider_lastday():
+    """MC 304 (Mercato, scratch on 43-int f963e2b): a Serie D girone A decider on the league's last day with a then_build
+    (s7pack --deciders, row 76) - is the career club's follow-up play-off (dA_playoff / dA_playout) PLAYED (built in slot 4)
+    or simulated at the season end? DLD_FORCE = the career club's place (GPLAY_FORCE), DLD_LR = LR_FORCE (place +1 level with
+    it), DLD_KO = GPLAY_KOFORCE (1 lost, 2 won), DLD_DATA = the world. Forced, never retried. Reports only (no assert but the
+    season end): GP_ST every pause, GP_LOG, GP_IN.t[5], CAREERTEAM."""
+    src = os.environ.get('DLD_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-43rx')
+    f, lr, ko = os.environ.get('DLD_FORCE', '2'), os.environ.get('DLD_LR', '1'), os.environ.get('DLD_KO', '1')
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]),
+           'GPLAY_FORCE': f, 'LR_FORCE': lr, 'GPLAY_KOFORCE': ko, 'HOSTTEST_SYMS': '1'}
+    once = os.environ.get('DLD_ONCE', '1') == '1'
+    if once:
+        env['GPLAY_FORCE_ONCE'] = '1'
+    exe = os.environ.get('DLD_BUILD') or build(f'dld_f{f}_l{lr}_k{ko}' + ('_o' if once else ''), env=env, lang='it')
+    pos = next(c['ko_playoffs'] for c in json.load(open(os.path.join(src, 'ita', 'pack.json')))['competitions']
+               if any(p.get('key') == 'dA_title' for p in c.get('ko_playoffs') or []))
+    keys = [p.get('key') for p in pos]
+    log_at, st_at, log_n, st_n = gp_ptrs(exe)
+    syms = json.load(open(os.path.join(exe, 'ITALIAN.syms.json')))
+    gin, ct = syms['gplay']['GP_IN'][1], syms['gplay']['CAREERTEAM'][1]
+    t5 = gin + 4 + 16 + 2 + 5 * 32 * 12
+    keep = {k: os.environ.get(k) for k in ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K',
+                                            'W8485_NOSACK', 'W8485_HEX', 'W8485_ONE', 'W2627REL_DATA')}
+    os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM='EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA',
+                      W8485_WNUM='5', W8485_K='108+', W8485_NOSACK='1', W8485_ONE='1', W2627REL_DATA=src,
+                      W8485_HEX=f'{log_at:x}:{log_n},{st_at:x}:{st_n},{t5:x}:{18 * 12},{ct:x}:2')
+    try:
+        ok, msg = world8485()
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    hexes = {}
+    for ln in open(os.path.join(RUNS, w84_tag() + '_1', 'session.log'), errors='replace'):
+        p = ln.split()
+        if len(p) == 3 and p[0] == 'HEX':
+            hexes.setdefault(p[1], []).append(bytes.fromhex(p[2]))
+    me = [struct.unpack('<H', b)[0] for b in hexes.get(f'{ct:x}', [])]
+    me = me[-1] if me else None
+    PEND = 2032
+    seen, info = [], [f'world8485 {ok}: {msg[:200]}', f'career {me if me is None else hex(me)}', f'keys {keys}']
+    for b in hexes.get(f'{st_at:x}', []):
+        if b[:2] != b'GK':
+            continue
+        for kk in (0,):
+            k = gp_ko(b[GP_STKO:])
+            if k['magic'] != 0x4B47:
+                continue
+            r = (b[2], kk, keys[k['pi']] if k['pi'] < len(keys) else k['pi'], k['ntie'], tuple(k['code']), tuple(k['tw']),
+                 b[PEND], b[PEND + 1], b[PEND + 2])
+            if not seen or seen[-1] != r:
+                seen.append(r)
+    info.append('GP_ST ko states (season, ko, key, ties, codes, tw, pend, pweek, pseas): ' + ' | '.join(map(str, seen)))
+    logs = [b for b in hexes.get(f'{log_at:x}', []) if b[:4] == b'GPLG']
+    mv = [struct.unpack_from('<HHb', logs[-1], 686 + 8 * i) for i in range(min(logs[-1][682], 32))] if logs else []
+    info.append(f'GP_LOG moves (last log): {mv}')
+    tabs = hexes.get(f'{t5:x}', [])
+    for tag, b in (('first', tabs[0] if tabs else None), ('last', tabs[-1] if tabs else None)):
+        if b:
+            rows = [struct.unpack_from('<6H', b, 12 * i) for i in range(18)]
+            info.append(f'GP_IN.t[5] {tag}: ' + ' '.join(f'{i + 1}:{r[0]:#x}/{r[5]}' for i, r in enumerate(rows)))
+    # ---- 43-deciderfix asserts ----
+    codes = tuple(int(x) for x in os.environ['DLD_CODES'].split(',')) if os.environ.get('DLD_CODES') else \
+        ((0, 1) if int(f) <= 2 else (int(f) - 2, int(f) - 1))
+    errs = []
+    check(ok, msg, errs)
+    st = []
+    for b in hexes.get(f'{st_at:x}', []):
+        if b[:2] == b'GK':
+            k = gp_ko(b[GP_STKO:])
+            st.append((b[2], k, b[PEND], b[PEND + 1], b[PEND + 2]))
+    seas = next((s for s, k, *_ in st if k['magic'] == 0x4B47 and tuple(k['code'][:2]) == codes), None)
+    dec = [(s, k, p) for s, k, p, *_ in st if s == seas and k['magic'] == 0x4B47 and tuple(k['code'][:2]) == codes]
+    over = [(s, k, p) for s, k, p in dec if k['tw'] and k['tw'][-1] != 0xFF and p]
+    check(bool(over), f'the decider {codes} never decided with a then_build pending ({len(dec)} dumps)', errs)
+    tgt_pi = over[-1][2] - 1 if over else None
+    tg = [k for s, k, *_ in st if s == seas and k['magic'] == 0x4B47 and k['pi'] == tgt_pi and k['season'] == seas]
+    check(bool(tg) and me in tg[-1]['team'], f'the target (pi {tgt_pi}) never in ko[0] with the career club {me}: '
+          f'{[(k["pi"], k["code"][:4]) for k in tg[-2:]]}', errs)
+    check(any(t != 0xFF for k in tg for t in k['tw']), 'the target: no tie decided in slot 4 (not played)', errs)
+    last = [p for s, k, p, *_ in st if s == seas]
+    check(bool(last) and last[-1] == 0, f'pend at the season\'s last dump {last[-1:]} (want 0: built)', errs)
+    # MC 337 (2): the season-end outcome - GP_LOG's moves (team word = the career club's glob here; LR_FORCE off-file
+    # pools aside): a relegation decider (15 / 16) won + its play-out won -> the club stays (no move); the play-out lost
+    # -> relegated (a move); a title decider (1 / 2) lost + its play-off -> no move (the Serie D play-off promotes nobody)
+    moved = [m for m in mv if m[1] == me]
+    want_moved = int(f) > 2 and ko == '1'
+    check(bool(logs) and bool(moved) == want_moved, f'season end: the career club {me:#x} moves {moved} (want '
+          f'{"relegated" if want_moved else "no move"}; {len(logs)} logs)', errs)
+    info.append(f'SEASON END: career {me:#x} moves {moved} ({"relegated" if moved else "stays"})')
+    info.append('ASSERTS: ' + ('; '.join(errs) or f'decider {codes} decided -> target pi {tgt_pi} built in ko[0] with '
+                                                  f'{me:#x}, played (tw {tg[-1]["tw"]}), pend 0 at the season end; season '
+                                                  f'end: {"relegated" if moved else "no move"} as the play-off result says'))
+    open(os.path.join(RUNS, f'dld_f{f}_l{lr}_k{ko}.txt'), 'w').write('\n'.join(info) + '\n')
+    return not errs, '\n'.join(info)
+
+
+
+@scenario
+def decider_lastday_oldsave():
+    """MC 345 (43-deciderfix): GP_ST's dec_pi / dec_res (was pad[2]) is saved state - a career saved BETWEEN a last-day
+    decider and the season end by the exe without it (DLD_REF, f963e2b: forced as decider_lastday - DLD_FORCE / DLD_LR /
+    DLD_KO, the save once GP_ST.pend holds the decider's then_build target), loaded on this checkout's exe (no forcing)
+    and taken to the season end: no trap, the record stays 0 (dec_pi / dec_res 0 in every GP_ST dump: gp_season's old
+    path, the decider decided again from the table), the season end reached (GP_LOG written)."""
+    src = os.environ.get('DLD_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-43rx')
+    f, lr, ko = os.environ.get('DLD_FORCE', '16'), os.environ.get('DLD_LR', '15'), os.environ.get('DLD_KO', '2')
+    ref = os.environ.get('DLD_REF', 'f963e2b')
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    packs = ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order])
+    old = build(f'dldo_f{f}_l{lr}_k{ko}', env={'SEASON_PACKS': packs, 'GPLAY_FORCE': f, 'LR_FORCE': lr, 'GPLAY_KOFORCE': ko,
+                                               'HOSTTEST_SYMS': '1'}, branch=ref, lang='it')
+    new_ = build('dldo_new', env={'SEASON_PACKS': packs, 'HOSTTEST_SYMS': '1'}, lang='it')
+    pos = next(c['ko_playoffs'] for c in json.load(open(os.path.join(src, 'ita', 'pack.json')))['competitions']
+               if any(p.get('key') == 'dA_title' for p in c.get('ko_playoffs') or []))
+    keys = [p.get('key') for p in pos]
+    tgt = keys.index('dA_playoff' if int(f) <= 2 else 'dA_playout')
+    pend = int(os.environ.get('DLD_PEND', '12'))          # (GP_ST.pend = gplay's play-off index + 1 in the exe's spec,
+    # not the pack's list: 12 = dA_playout on world5tm-43rx, as decider_lastday's f963e2b run logged it - 'target pi 11')
+    PEND, DEC = 2032, 6                                  # GP_ST.pend; GP_ST.dec_pi (SD = 2: magic, season, nsim, sdiv[2])
+    errs, info = [], [f'ref {ref}, target {keys[tgt]} (GP_ST.pend {pend})']
+    names = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_HEX', 'W8485_ONE',
+             'W2627REL_DATA', 'W8485_MIDSAVE', 'W8485_FROM', 'W8485_STALE_OK', 'W8485_MIDSAVE_ATEND')
+    keep = {k: os.environ.get(k) for k in names}
+    base = dict(W8485_WORLD='MONDO 2026-27', W8485_TEAM='EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA', W8485_WNUM='5',
+                W8485_K='108+', W8485_NOSACK='1', W2627REL_DATA=src)
+    try:
+        log_o, st_o, logn_o, stn_o = gp_ptrs(old)
+        for k in ('W8485_FROM',):
+            os.environ.pop(k, None)
+        os.environ.update(base, W8485_BUILD=old, W8485_ONE='1', W8485_HEX=f'{st_o:x}:{stn_o}', W8485_STALE_OK=old, W8485_MIDSAVE_ATEND='1',
+                          W8485_MIDSAVE=f'{st_o + PEND:x}:{pend}:1')
+        ok, msg = world8485()
+        if not ok or 'saved mid-season: ' not in msg:
+            return False, f'the {ref} save between the decider and the season end: {msg[:300]}'
+        car = msg.split('saved mid-season: ', 1)[1].strip()
+        saved = os.path.join(RUNS, 'dldo_W84A.CAR')
+        shutil.copy(car, saved)
+        sts = [b for ln in open(os.path.join(RUNS, w84_tag() + '_1', 'session.log'), errors='replace')
+               if len(p := ln.split()) == 3 and p[0] == 'HEX' and p[1] == f'{st_o:x}' for b in [bytes.fromhex(p[2])]]
+        last = sts[-1] if sts else b''
+        k0 = gp_ko(last[GP_STKO:]) if last[:2] == b'GK' else None
+        check(bool(k0) and last[PEND] == pend and k0['tw'] and k0['tw'][-1] != 0xFF,
+              f'the save: not after the decided decider ({last[PEND] if last else None}, {k0 and k0["tw"]})', errs)
+        check(bool(last) and last[DEC] == 0 and last[DEC + 1] == 0, f'{ref} state: pad not 0 ({last[DEC:DEC + 2].hex()})', errs)
+        info.append(f'saved by {ref}: {os.path.getsize(saved)} B, pend {last[PEND] if last else None}, decider tw '
+                    f'{k0 and k0["tw"]}, codes {k0 and k0["code"][:2]}')
+        log_n, st_n, logn_n, stn_n = gp_ptrs(new_)
+        syms = json.load(open(os.path.join(new_, 'ITALIAN.syms.json')))
+        ct = syms['gplay']['CAREERTEAM'][1]
+        for k in ('W8485_MIDSAVE', 'W8485_ONE', 'W8485_STALE_OK', 'W8485_MIDSAVE_ATEND'):
+            os.environ.pop(k, None)
+        os.environ.update(base, W8485_BUILD=new_, W8485_FROM=saved,
+                          W8485_HEX=f'{log_n:x}:{logn_n},{st_n:x}:{stn_n},{ct:x}:2')
+        ok2, msg2 = world8485()
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    check(ok2, f'loaded on the new exe: {msg2[:300]}', errs)
+    hexes = {}
+    for ln in open(os.path.join(RUNS, w84_tag() + '_2', 'session.log'), errors='replace'):
+        p = ln.split()
+        if len(p) == 3 and p[0] == 'HEX':
+            hexes.setdefault(p[1], []).append(bytes.fromhex(p[2]))
+    me = [struct.unpack('<H', b)[0] for b in hexes.get(f'{ct:x}', [])]
+    me = me[-1] if me else None
+    sts = [b for b in hexes.get(f'{st_n:x}', []) if b[:2] == b'GK']
+    rec = sorted({b[DEC:DEC + 2].hex() for b in sts})
+    check(bool(sts) and rec == ['0000'], f'the dec record on the loaded season: {rec} (want 0000 only)', errs)
+    logs = [b for b in hexes.get(f'{log_n:x}', []) if b[:4] == b'GPLG']
+    mv = [struct.unpack_from('<HHb', logs[-1], 686 + 8 * i) for i in range(min(logs[-1][682], 32))] if logs else []
+    check(bool(logs), 'no GP_LOG: the season end never ran', errs)
+    moved = [m for m in mv if m[1] == me]
+    info += [f'loaded on the new exe: {msg2[:200]}', f'GP_ST dumps {len(sts)}, dec record {rec}',
+             f'SEASON END: career {me if me is None else hex(me)} moves {moved} ({"relegated" if moved else "stays"}; '
+             f'the old path: the decider decided again from the table)']
     return not errs, '; '.join(errs + info)
 
 

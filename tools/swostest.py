@@ -61070,6 +61070,98 @@ def stadium_car():
     return not errs, '; '.join(errs + info)
 
 
+@scenario
+def decider_lastday():
+    """MC 304 (Mercato, scratch on 43-int f963e2b): a Serie D girone A decider on the league's last day with a then_build
+    (s7pack --deciders, row 76) - is the career club's follow-up play-off (dA_playoff / dA_playout) PLAYED (built in slot 4)
+    or simulated at the season end? DLD_FORCE = the career club's place (GPLAY_FORCE), DLD_LR = LR_FORCE (place +1 level with
+    it), DLD_KO = GPLAY_KOFORCE (1 lost, 2 won), DLD_DATA = the world. Forced, never retried. Reports only (no assert but the
+    season end): GP_ST every pause, GP_LOG, GP_IN.t[5], CAREERTEAM."""
+    src = os.environ.get('DLD_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-43rx')
+    f, lr, ko = os.environ.get('DLD_FORCE', '2'), os.environ.get('DLD_LR', '1'), os.environ.get('DLD_KO', '1')
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]),
+           'GPLAY_FORCE': f, 'LR_FORCE': lr, 'GPLAY_KOFORCE': ko, 'HOSTTEST_SYMS': '1'}
+    once = os.environ.get('DLD_ONCE', '1') == '1'
+    if once:
+        env['GPLAY_FORCE_ONCE'] = '1'
+    exe = os.environ.get('DLD_BUILD') or build(f'dld_f{f}_l{lr}_k{ko}' + ('_o' if once else ''), env=env, lang='it')
+    pos = next(c['ko_playoffs'] for c in json.load(open(os.path.join(src, 'ita', 'pack.json')))['competitions']
+               if any(p.get('key') == 'dA_title' for p in c.get('ko_playoffs') or []))
+    keys = [p.get('key') for p in pos]
+    log_at, st_at, log_n, st_n = gp_ptrs(exe)
+    syms = json.load(open(os.path.join(exe, 'ITALIAN.syms.json')))
+    gin, ct = syms['gplay']['GP_IN'][1], syms['gplay']['CAREERTEAM'][1]
+    t5 = gin + 4 + 16 + 2 + 5 * 32 * 12
+    keep = {k: os.environ.get(k) for k in ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K',
+                                            'W8485_NOSACK', 'W8485_HEX', 'W8485_ONE', 'W2627REL_DATA')}
+    os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM='EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA',
+                      W8485_WNUM='5', W8485_K='108+', W8485_NOSACK='1', W8485_ONE='1', W2627REL_DATA=src,
+                      W8485_HEX=f'{log_at:x}:{log_n},{st_at:x}:{st_n},{t5:x}:{18 * 12},{ct:x}:2')
+    try:
+        ok, msg = world8485()
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    hexes = {}
+    for ln in open(os.path.join(RUNS, w84_tag() + '_1', 'session.log'), errors='replace'):
+        p = ln.split()
+        if len(p) == 3 and p[0] == 'HEX':
+            hexes.setdefault(p[1], []).append(bytes.fromhex(p[2]))
+    me = [struct.unpack('<H', b)[0] for b in hexes.get(f'{ct:x}', [])]
+    me = me[-1] if me else None
+    PEND = 2032
+    seen, info = [], [f'world8485 {ok}: {msg[:200]}', f'career {me if me is None else hex(me)}', f'keys {keys}']
+    for b in hexes.get(f'{st_at:x}', []):
+        if b[:2] != b'GK':
+            continue
+        for kk in (0,):
+            k = gp_ko(b[GP_STKO:])
+            if k['magic'] != 0x4B47:
+                continue
+            r = (b[2], kk, keys[k['pi']] if k['pi'] < len(keys) else k['pi'], k['ntie'], tuple(k['code']), tuple(k['tw']),
+                 b[PEND], b[PEND + 1], b[PEND + 2])
+            if not seen or seen[-1] != r:
+                seen.append(r)
+    info.append('GP_ST ko states (season, ko, key, ties, codes, tw, pend, pweek, pseas): ' + ' | '.join(map(str, seen)))
+    logs = [b for b in hexes.get(f'{log_at:x}', []) if b[:4] == b'GPLG']
+    mv = [struct.unpack_from('<HHb', logs[-1], 686 + 8 * i) for i in range(min(logs[-1][682], 32))] if logs else []
+    info.append(f'GP_LOG moves (last log): {mv}')
+    tabs = hexes.get(f'{t5:x}', [])
+    for tag, b in (('first', tabs[0] if tabs else None), ('last', tabs[-1] if tabs else None)):
+        if b:
+            rows = [struct.unpack_from('<6H', b, 12 * i) for i in range(18)]
+            info.append(f'GP_IN.t[5] {tag}: ' + ' '.join(f'{i + 1}:{r[0]:#x}/{r[5]}' for i, r in enumerate(rows)))
+    # ---- 43-deciderfix asserts ----
+    codes = tuple(int(x) for x in os.environ['DLD_CODES'].split(',')) if os.environ.get('DLD_CODES') else \
+        ((0, 1) if int(f) <= 2 else (int(f) - 2, int(f) - 1))
+    errs = []
+    check(ok, msg, errs)
+    st = []
+    for b in hexes.get(f'{st_at:x}', []):
+        if b[:2] == b'GK':
+            k = gp_ko(b[GP_STKO:])
+            st.append((b[2], k, b[PEND], b[PEND + 1], b[PEND + 2]))
+    seas = next((s for s, k, *_ in st if k['magic'] == 0x4B47 and tuple(k['code'][:2]) == codes), None)
+    dec = [(s, k, p) for s, k, p, *_ in st if s == seas and k['magic'] == 0x4B47 and tuple(k['code'][:2]) == codes]
+    over = [(s, k, p) for s, k, p in dec if k['tw'] and k['tw'][-1] != 0xFF and p]
+    check(bool(over), f'the decider {codes} never decided with a then_build pending ({len(dec)} dumps)', errs)
+    tgt_pi = over[-1][2] - 1 if over else None
+    tg = [k for s, k, *_ in st if s == seas and k['magic'] == 0x4B47 and k['pi'] == tgt_pi and k['season'] == seas]
+    check(bool(tg) and me in tg[-1]['team'], f'the target (pi {tgt_pi}) never in ko[0] with the career club {me}: '
+          f'{[(k["pi"], k["code"][:4]) for k in tg[-2:]]}', errs)
+    check(any(t != 0xFF for k in tg for t in k['tw']), 'the target: no tie decided in slot 4 (not played)', errs)
+    last = [p for s, k, p, *_ in st if s == seas]
+    check(bool(last) and last[-1] == 0, f'pend at the season\'s last dump {last[-1:]} (want 0: built)', errs)
+    info.append('ASSERTS: ' + ('; '.join(errs) or f'decider {codes} decided -> target pi {tgt_pi} built in ko[0] with '
+                                                  f'{me:#x}, played (tw {tg[-1]["tw"]}), pend 0 at the season end'))
+    open(os.path.join(RUNS, f'dld_f{f}_l{lr}_k{ko}.txt'), 'w').write('\n'.join(info) + '\n')
+    return not errs, '\n'.join(info)
+
+
 if __name__ == '__main__':
     sys.exit(main(sys.argv[1:]))
 

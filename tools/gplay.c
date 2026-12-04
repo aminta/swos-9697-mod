@@ -405,6 +405,8 @@ _Static_assert(__builtin_offsetof(struct gp_in, t) == 22 && sizeof(struct gp_row
 
 static int sbetter_cmp(int a, int b) { return better(a, b); }
 
+u8 GP_DECP[3];                          /* 43-deciderfix: the season end's played decider (gp_played_c, from GP_ST.dec_pi /
+                                           dec_res): play-off index + 1, result, season */
 static u16 dsw[16];                     /* (4.2 'decider': the preview's row swaps, undone at its end) */
 static int ndsw;
 static void dswap(int a, int b) {       /* rows a, b of one division: their places exchanged */
@@ -1466,6 +1468,14 @@ GP_KOSIZE void gp_season(void) {
                           : legs == 3 ? series(a, b, level) : tie(a, b, legs, host, level);
                     if (GP_IN.pl_pi == pidx + 1 && nt < KT && GP_IN.pl_w[nt])    /* (played in slot 4: its result) */
                         w = row(b)->team == GP_IN.pl_w[nt] ? b : row(a)->team == GP_IN.pl_w[nt] ? a : w;
+                    if (ties == 1 && (s[5] & PO_DECIDER) && GP_DECP[0] == pidx + 1 && (GP_DECP[1] & 0x80) &&
+                        GP_DECP[2] == GP_SEAS && a != b && DV(a) == DV(b) &&
+                        (row(a)->team == GP_IN.mgr || row(b)->team == GP_IN.mgr)) {   /* (the career club's: its country) */
+                        int lo = PL(a) > PL(b) ? a : b;      /* (43-deciderfix: the decider played - its result kept
+                                                                 by gp_rec_c, by place: the season end's table is the
+                                                                 league end's, the order it was built from) */
+                        w = GP_DECP[1] & 1 ? lo : (lo == a ? b : a);
+                    }
                     W[nt] = w; L[nt] = w == mem[2 * i] ? mem[2 * i + 1] : mem[2 * i];
                     last = nt; glast = -1;
                 }
@@ -1579,7 +1589,10 @@ struct gp_ko {
 };
 struct gp_state {
     u16 magic; u8 season, nsim;         /* the early simulations: */
-    u8 sdiv[SD], pad[2];
+    u8 sdiv[SD], dec_pi, dec_res;   /* (43-deciderfix: this season's played 'decider' - its play-off index + 1, and
+                                           0x80 | 1 if the lower placed club won it / 0x80 if the better placed: the
+                                           season end's gp_season reads it after ko[0] was rebuilt for its target;
+                                           was pad[2], 0 in every state) */
     struct gp_srow srow[SD][GT];
     struct gp_ko ko[2];
     struct gp_dec dec[3];               /* 4.0 ARG: the stage titles decided mid-season (by stage: 0, 1, 2) */
@@ -2248,6 +2261,9 @@ u32 gp_lend_c(void) {
     if (GP_IN.mgr != 0xFFFF)                    /* (gp_build_c's trivial table title runs us with no career club: */
         ss_set(GP_IN.mgr);                      /*  its ss_set chose the league's bank; 0xFFFF picked bank 0, not */
                                                 /*  written - the title went to row 0 of the reset table, 4.0.1 rc3) */
+    if (GP_ST.magic != MAGIC || GP_ST.season != GP_SEAS)   /* (43-deciderfix: a new season's state - no decider played
+                                           yet; gp_build_c's target build keeps this season's) */
+        GP_ST.dec_pi = GP_ST.dec_res = 0;
     GP_ST.magic = MAGIC;
     GP_ST.season = GP_SEAS;
     for (int i = 0; i < 2; i++) {
@@ -3347,6 +3363,15 @@ void gp_rec_c(void) {
             GP_LAST = 1;
         }
     }
+    {   /* 43-deciderfix (MC 337): a 'decider' played (PO_DECIDER, one tie): its result kept for the season end - ko[0]
+           may be rebuilt for its then_build target before it, and gp_season decided the decider again (run B: the
+           club that won the 15 / 16 decider and its play-out relegated) */
+        const u8 *ds = po_at(k->pi);
+        if (ds && (ds[5] & PO_DECIDER) && k->ntie == 1 && k->tw[0] != NOC && k->tl[0] != NOC) {
+            GP_ST.dec_pi = k->pi + 1;
+            GP_ST.dec_res = 0x80 | (PL(k->code[k->tw[0]]) > PL(k->code[k->tl[0]]));
+        }
+    }
     if (k->bye[5] && k->ntie && k->tw[k->ntie - 1] != NOC) {   /* (its final decided: the next one, once, from the
                                            week after: the advance right after the final still has slot 4's contest
                                            in hand, a build there was lost - 4.0's Trofeo) */
@@ -3382,6 +3407,10 @@ u32 gp_draw_c(void) {
 /* the season end, before gp_season: the career club's played play-off (ko 0) -> GP_IN.pl_*; and the log */
 void gp_played_c(void) {
     struct gp_ko *k = &GP_ST.ko[0];
+    GP_DECP[0] = GP_DECP[1] = 0;
+    if (GP_ST.magic == MAGIC && GP_ST.season == GP_SEAS && GP_ST.dec_pi) {   /* (43-deciderfix: a played decider) */
+        GP_DECP[0] = GP_ST.dec_pi; GP_DECP[1] = GP_ST.dec_res; GP_DECP[2] = GP_SEAS;
+    }
     GP_IN.pl_pi = 0;
     GP_IN.pl_t2 = 0;
     GP_IN.pl_fw = GP_IN.pl_fl = 0;
@@ -3435,6 +3464,7 @@ __attribute__((minsize)) u32 gp_need_pre(void) {
     if (GP_IN.gtype != 4 || !GP_IN.spec) return 0;   /* (careers only: Season mode plays its division's own) */
     if (!(GP_ST.magic == MAGIC && GP_ST.season == GP_SEAS)) {   /* (a state for the kept tables: no contest of ours) */
         GP_ST.magic = MAGIC; GP_ST.season = GP_SEAS;
+        GP_ST.dec_pi = GP_ST.dec_res = 0;
         GP_ST.ko[0].magic = GP_ST.ko[1].magic = 0;
         GP_ST.pend = 0; GP_ST.s3wait = 0;
     }

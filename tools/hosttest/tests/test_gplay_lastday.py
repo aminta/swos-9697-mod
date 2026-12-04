@@ -31,6 +31,7 @@ sys.path.insert(0, TOOLS)
 FLAGS = ['-DGP_S3SKIP=1', '-DGP_S7=0', '-DSS_NB=1', '-DGP_FORCE=0', '-DGP_SPST=0', '-DGP_SPGRP=0',
          '-DGP_SPPRE=0', '-DGP_SPMAGIC=0']
 REF_COMMIT = os.environ.get('DLDFIX_REF', 'f963e2b')
+PREV_COMMIT = os.environ.get('DLDFIX_PREV', 'e61aaab')      # (43-deciderfix's first claim: no season-end record)
 PACK = os.path.join(os.path.expanduser('~'), 'swos-mod', 'internal', 'world2526', 'world5tm-43rx', 'ita', 'pack.json')
 F, DIV, SEAS, WEEK = 102, 5, 7, 130
 PAIRS = (('dA_title', 'dA_playoff', 1, 2, 'loser'), ('dA_reltie', 'dA_playout', 15, 16, 'winner'))   # (source, target,
@@ -38,7 +39,8 @@ PAIRS = (('dA_title', 'dA_playoff', 1, 2, 'loser'), ('dA_reltie', 'dA_playout', 
                                         # loser plays the play-off, the relegation decider's winner the play-out)
 CAL = ('unsigned char cal_pre[4] __attribute__((section("__DATA,__calx"), aligned(4)));\n'   # (GP_S4CAL: its
        'unsigned char GP_S4CAL[4092] __attribute__((section("__DATA,__calx")));\n'           # count word at -4:
-       'unsigned short GP_S4CUR;\n')                     # adjacent in one section, checked at run time)
+       'unsigned short GP_S4CUR;\n'
+       'struct cup_view;\nint cup_rule(struct cup_view *v) { return -1; }\n')   # (cuprule.c, obj4: no cup place here)                     # adjacent in one section, checked at run time)
 
 
 def _cc(d, srcs, out, shared=True):
@@ -106,11 +108,9 @@ class Run:
         k = self.gst + self.O['ko']
         return self.b(k, self.O['kpi']), [self.b(k, self.O['kteam'] + 2 * i, 2) for i in range(self.b(k, self.O['kn']))]
 
-    def setup(self, places, mgr_place, later):
-        L, O, g = self.L, self.O, self.gin
-        ctypes.memset(g, 0, O['szin'])
-        ctypes.memset(self.gst, 0, O['szst'])
-        self.b(g, O['nd'], 1, 6)
+    def table(self, places):
+        """the league's final tables as the game has them (the league end's capture, the season end's gp_cap again)"""
+        g, O = self.gin, self.O
         for dv in range(6):
             self.b(g, O['n'] + dv, 1, 18)
             for k in range(18):         # (gp_row: team, glob, won, gf, ga, pts - 12 B; the tie's two clubs level on points)
@@ -119,6 +119,17 @@ class Run:
                 ctypes.c_uint16.from_address(r + 2).value = 100 * dv + k
                 pts = 80 - 3 * k if k + 1 not in places else 80 - 3 * (places[0] - 1)
                 ctypes.c_uint16.from_address(r + 10).value = pts
+
+    def order(self, places):
+        """the career division's rows at the two places: their team words"""
+        return [self.b(self.gin, self.O['t'] + (DIV * 32 + p - 1) * 12, 2) for p in places]
+
+    def setup(self, places, mgr_place, later):
+        L, O, g = self.L, self.O, self.gin
+        ctypes.memset(g, 0, O['szin'])
+        ctypes.memset(self.gst, 0, O['szst'])
+        self.b(g, O['nd'], 1, 6)
+        self.table(places)
         ctypes.c_uint64.from_address(g + O['spec']).value = ctypes.addressof(self.keep[0])
         mgr = (F + DIV) | (mgr_place - 1) << 8
         self.b(g, O['mgr'], 2, mgr)
@@ -161,12 +172,17 @@ def _chain(L, O, spec, th, places, mgr_place, later):
         advs.append((w, t))
         if t:
             break
-    ko = None
+    ko = end = None
     if t:
         ctypes.c_uint32.in_dll(L, 'GP_BPIC').value = t - 1
         L.gp_build_c()
         ko = (R.b(R.gin, O['pi']),) + R.ko0() + (R.st()[0],)
-    return p, advs, ko, mgr, other
+        if hasattr(L, 'gp_season'):     # (MC 337: the season end - gp_cap recaptures every table from the game's own
+            R.table(places)             # (the decider never swapped there), gp_end: gp_played_c then gp_season)
+            L.gp_played_c()
+            L.gp_season()
+            end = R.order(places)
+    return p, advs, ko, mgr, other, end
 
 
 def test_gplay_lastday():
@@ -192,7 +208,7 @@ def test_gplay_lastday():
         ti = keys.index(tgt)
         for mp in (pa, pb):             # (the career club winning from the better place / from the lower one)
             for later in (False, True):
-                p, advs, ko, mgr, oth = _chain(Lf, O, spec, th, (pa, pb), mp, later)
+                p, advs, ko, mgr, oth, end = _chain(Lf, O, spec, th, (pa, pb), mp, later)
                 want = mgr if side == 'winner' else oth
                 due = WEEK + 2 if later else WEEK + 1
                 name = f'{src} won from {mp}{" + a later career day (Trofeo)" if later else " (last day)"}'
@@ -203,13 +219,26 @@ def test_gplay_lastday():
                 if not ko or ko[0] != ti or ko[1] != ti or want not in ko[2] or ko[3] != 0 or \
                         (mgr if want == oth else oth) in ko[2]:
                     bad.append(f'{name}: built {ko}, want pi {ti} with the decider\'s {side} {want:#x} (not the other), pend 0')
-            p, advs, ko, mgr, oth = _chain(Lr, O, spec, th, (pa, pb), mp, False)
+                if end != [mgr, oth]:           # (the career club won: the better of the two places at the season end)
+                    bad.append(f'{name}: season end order at places {pa} / {pb}: {[hex(x) for x in end or []]}, want the '
+                               f'winner {mgr:#x} above the loser {oth:#x}')
+            p, advs, ko, mgr, oth, _e = _chain(Lr, O, spec, th, (pa, pb), mp, False)
             want = mgr if side == 'winner' else oth
             if p != (ti + 1, WEEK + 2) or advs[0] != (WEEK + 1, 0):
                 bad.append(f'red ref {src} from {mp}: {p} {advs} (want the week after, 0 at the decider\'s week)')
             if mp == pb and ko and want not in ko[2]:
                 red.append(f'{src}')
         rep.append(f'{src}->{tgt}')
+    Lp = _lib(d, subprocess.run(['git', '-C', TOOLS, 'show', f'{PREV_COMMIT}:tools/gplay.c'], capture_output=True,
+                                text=True, check=True).stdout, 'prev')
+    prev = []                           # (MC 337 red: e61aaab built the target, the season end decided the decider again)
+    for src, tgt, pa, pb, side in PAIRS:
+        for mp in (pa, pb):
+            *_x, mgr, oth, end = _chain(Lp, O, spec, th, (pa, pb), mp, False)
+            if end != [mgr, oth]:
+                prev.append(f'{src} from {mp}')
+    if not prev:
+        bad.append(f'red {PREV_COMMIT}: the season end kept every decider\'s result (want at least one re-decided)')
     if red != ['dA_title', 'dA_reltie']:   # (the run B defect: the lower-place winner's decider read in the old order)
         bad.append(f'red ref: the target missed its decider club only for {red} (want both)')
     assert not bad, bad
@@ -217,7 +246,8 @@ def test_gplay_lastday():
                   f'at the decider\'s own advance, built with the club, pend 0; a later career day (Trofeo twin) -> the '
                   f'week after, then built; the target takes the title decider\'s loser / the relegation decider\'s winner; '
                   f'red ref {REF_COMMIT}: never due at the last day, and a lower-place winner\'s decider read in the old '
-                  f'order ({", ".join(red)})')
+                  f'order ({", ".join(red)}); the season end keeps the played decider (winner above loser) - red {PREV_COMMIT}: '
+                  f'decided again ({", ".join(prev)})')
 
 
 if __name__ == '__main__':

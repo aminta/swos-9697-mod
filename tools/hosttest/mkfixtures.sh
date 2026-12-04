@@ -22,6 +22,12 @@ EU=$(ls -d packs/europe-1984-85/*/ | sed 's|/$||' | sed "s|^|$PWD/|" | paste -sd
 export SEASON_PACKS="ddr-1988-89,italia-1947-48,world-cup-1934,$EU,$(grep ' file ' $W.txt | awk -v w=$W '{print w"/"tolower($1)}' | paste -sd, -)"
 CLR=($(python3 -c "import sys; sys.path.insert(0, 'tools'); import modver; print(' '.join(getattr(modver, 'BUILD_SWITCHES', modver.TEST_VARS)))") ${(k)parameters[(I)*_FORCE*]})
 for v in $CLR; do unset $v; done
+# 5.0/4.3 (MC 305): the RELEASE_ON switches (modver.RELEASE_ON: DBEDIT STARS DBSC STYLE GKSK) are PINNED to 1 here, the release
+# recipe's value, whatever the caller's shell exports (a leaked DBEDIT=0 or an unset one built fixture roots that differed between
+# sessions). Checkouts without modver.RELEASE_ON: nothing to pin.
+RON=($(python3 -c "import sys; sys.path.insert(0, 'tools'); import modver; print(' '.join(getattr(modver, 'RELEASE_ON', ())))" 2>/dev/null))
+for v in $RON; do export $v=1; done
+echo "mkfixtures: RELEASE_ON pinned: $(for v in $RON; do printf '%s=%s ' $v ${(P)v}; done)"
 export HOSTTEST_SYMS=1
 
 # 42-fixroot (MC 16/11): every fixture goes into ONE new dir c/FX-<tip sha>/ (never rebuilt in place: another session's

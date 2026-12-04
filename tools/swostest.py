@@ -30730,6 +30730,199 @@ def world_tmd_oldcar_se():
     return not errs, '; '.join(errs + info)
 
 
+def tmd_wait_watch(s, keys, text, secs):
+    """(MC item 69(A), 01/12) Send `keys` (a press that may run the market's restart) and catch the wait line with
+    memory breakpoints on the VIRTUAL screen (linAdr384k, plain RAM: a BPLM on the video memory fires at once, 00 -> 26,
+    remote/tmdrel-v3; a BPINT 8 at every tick hung the restart, runs-tmdrel it/it2). mktload.c's mkt_wait: the virtual
+    strip (rows 190-199) saved and cleared, `text` drawn at x 8 y 192, the strip copied to the video memory, then the
+    virtual strip put back. The watched byte B = a lit byte of the virtual strip right of the line: its 1st change =
+    the clear, its 2nd = the put-back, the copy done - there the video memory's strip must hold exactly `text` as the
+    game's font lays it out (modver_render: smallCharsTable of the UI language's original exe) at x 8 / 9, any row.
+    No hit = the press ran no wait line (the game's own pause). Returns (the Result, {'seen', 'hits', 'near', 'at'},
+    the strip bits or None)."""
+    b = s.box
+    small, gptr = modver_glyphs()
+    want = set()
+    for v in modver_render(s.result, small, gptr, text).values():
+        want |= v
+    wx0, wx1 = min(x for x, _ in want), max(x for x, _ in want)
+    virt = struct.unpack('<I', s.result.obj2(fill_lin_off(), 4))[0]
+    before = s.result.read(virt + 190 * 320, 3200)
+    cand = [k for k in range(3200) if before[k] and k % 320 > 9 + wx1 - wx0 + 4]
+    st = {'seen': None, 'hits': 0, 'near': None, 'at': None}
+    if not cand:
+        st['near'] = 'no lit byte right of the line in the virtual strip'
+        return fire_send(s, keys), st, None
+    at = virt + 190 * 320 + cand[-1]
+    st['at'] = (cand[-1] % 320, 190 + cand[-1] // 320)
+    hitbits = None
+
+    def arm():
+        b.cmd(f'BPLM {at:08X}', 0.3)
+        b.memwatch = True
+
+    def disarm():
+        b.memhit = False
+        b.memwatch = False
+        b.cmd('BPDEL *', 0.3)
+        b.cmd('BPINT 3', 0.2)
+        for lin in getattr(s, 'bps', {}):
+            b.cmd(f'BP 0160:{lin:08X}', 0.2)
+    arm()
+    r = s.send(keys)
+    while r.outcome == 'trap' and getattr(b, 'memhit', False) and st['hits'] < 2:
+        st['hits'] += 1
+        disarm()
+        if st['hits'] == 2:                            # (the put-back: the copy to the video memory done)
+            strip = b.dump(0xA0000 + 190 * 320, 3200)
+            lit = {(k % 320, k // 320) for k, v in enumerate(strip) if v}
+            hitbits = bytes(1 if v else 0 for v in strip)
+            if any({(x - wx0 + dx, y + dy) for x, y in want} == lit for dx in (8, 9) for dy in range(10)):
+                st['seen'] = True
+            else:
+                st['near'] = (len(lit), len(want), min(lit) if lit else None)
+            break
+        arm()
+        r = s.wait()
+    disarm()
+    if r.outcome == 'trap':
+        r = s.send('dump:3')                           # (on to the game's next pause: the restart's end)
+    return r, st, hitbits
+
+
+def tmd_market_rows(s, which):
+    """TRASFERIMENTI > ACQUISTA GIOCATORE > VISUAL. MERCATO <which> > ELENCA on the career menu: the list's player rows
+    (texts '(CLUB) age'), back to the career menu. which = 'NAZIONALE' / 'STRANIERO'."""
+    rows = []
+    for lab in ('TRASFERIMENTI', 'ACQUISTA GIOCATORE|BUY PLAYER|ACHETER UN JOUEUR|SPIELER KAUFEN',
+                'VISUAL. MERCATO ' + which, 'ELENCA|LIST'):
+        t = next((x for x in lab.split('|') if s.screen().find(x, exact=True) is not None), None)
+        if t is None:
+            s.log.append(f'[tmdrel] {lab} not on {s.screen().texts()[:20]}')
+            break
+        walk(s, t, 3)
+    else:
+        sc = s.screen()                            # (the player rows: the list's row entries, x 8 w 304 h 8, the text
+        band = [(i, inv) for i, t, inv, dis in sc.entries   # drawn apart (remote/tmdrel-nw: their entry text '')
+                if sc.geom[i] and sc.geom[i][0] == 8 and sc.geom[i][2] >= 300 and sc.geom[i][3] == 8]
+        s.shot(f'tmdrel_list_{which.lower()}')   # (an empty row's entry stays visible: tmdrel-nw2 IT STRANIERO, 8
+        from PIL import Image                     #  players on screen, 10 visible entries. A row = its number's white ink
+        im = Image.open(os.path.join(s.run, 'shots', f'tmdrel_list_{which.lower()}.png')).convert('RGB')   # x 8..23)
+        rows = sorted({y for y in (sc.geom[i][1] for i, inv in band)
+                       if any(min(im.getpixel((x, y_))) > 200 for x in range(8, 24) for y_ in range(y, y + 8))})
+        s.log.append(f'[tmdrel] {which}: row entries {[(sc.geom[i][1], inv) for i, inv in band]}')
+        s.log.append(f'[tmdrel] {which}: {len(rows)} rows {rows[:12]}')
+    tmd_back(s)
+    return rows
+
+
+@scenario
+def world_tmd_oldcar_rel():
+    """4.3 MC item 69(A) (01/12, rc-blocking): world_tmd_oldcar_se's promise on a RELEASE exe - no MKT_TEST probe, no
+    symbol: only what the player sees and the files. The player's real 4.2 save (TMDCL_CAR, default Tally's BARI.CAR:
+    no MKT0) loaded on TMDREL_BUILD (a release SWOS dir; default SWOSTEST_BUILD; SWOSTEST_UI=en/fr/de runs that
+    language's exe): no missing-data box, the career menu; played to the season end (the chairman never sacks); at
+    CONTINUA CARRIERA (InitializeNewSeason: the market's restart) the screen's bottom strip watched at every tick:
+    'PLEASE WAIT: PREPARING MARKET' in the exe's language shown (tmd_wait_watch: the exact pixels of the game's font),
+    and the new season's career menu reached inside the time box (TMDREL_SECS, default 900 s wall: no hang); there the
+    market's lists are not empty - the domestic AND the foreign one; saved in the next season: the .CAR carries MKT0
+    on 1 and a NAME.MKT paired with it (FNV)."""
+    exe = ui_dir(os.environ.get('TMDREL_BUILD') or os.environ.get('SWOSTEST_BUILD') or '')
+    if not exe or not os.path.isdir(exe):
+        return True, 'SKIP: no release SWOS dir (TMDREL_BUILD / SWOSTEST_BUILD)'
+    car = os.environ.get('TMDCL_CAR') or os.path.join(MAIN, 'internal', 'user-reports', 'tally-bari-20261129', 'BARI.CAR')
+    if not os.path.exists(car):
+        return True, f'SKIP: {car} missing'
+    if mkt_item_of(car) is not None:
+        return False, f'SETUP: {car} already carries MKT0 {mkt_item_of(car)} (want a save from before 4.3)'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkthook
+    secs = float(os.environ.get('TMDREL_SECS', '900'))
+    text = mkthook.WAIT[UI][2]
+    errs, info, got = [], [], {}
+    core = os.environ.get('CORE')
+    os.environ['CORE'] = 'normal'                       # (the memory breakpoint: the normal core)
+    try:
+        return tmd_oldcar_rel_run(exe, car, text, secs, errs, info, got, mkthook)
+    finally:
+        if core is None:
+            os.environ.pop('CORE', None)
+        else:
+            os.environ['CORE'] = core
+
+
+def tmd_oldcar_rel_run(exe, car, text, secs, errs, info, got, mkthook):
+    with Session('tmd_oldcar_rel', exe, car_pair('BARI', car), 'dump:2', int(secs)) as s:   # (secs: every wait's time box - a hang)
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        box = next((x for x in mkthook.BOX.values() if x in s.screen().texts()), None)
+        if not tmd_back(s):
+            return False, f'BARI.CAR: no career menu after the load {s.screen().texts()[:8]}'
+        check(box is None, f'after the load: the missing-data box {box!r} (want none: the market waits silently)', errs)
+        s.poke(s.result.base2 + nosack_off(os.path.join(exe, 'ITALIAN.EXE')), b'\x01\x00')
+        ok, msg = advance(s, season_over, 900)
+        if not check(ok, f'to the season end: {msg}', errs):
+            return False, '; '.join(errs + info)
+        scr = s.screen()
+        if scr.find('FINISCI STAGIONE', exact=True) is not None:
+            press(s, scr, 'FINISCI STAGIONE', wait=3)
+        orig_press = press
+
+        def press_watch(s_, scr_, t_, *a, **k):        # (next_season_save's CONTINUA CARRIERA and every CONTINUA after
+            if t_ in ('CONTINUA CARRIERA', 'CONTINUA') and os.environ.get('TMDREL_NOWATCH'):
+                got.setdefault('w', {'seen': None, 'hits': 0, 'near': None, 'at': None, 'presses': 0})['presses'] += 1
+            if t_ not in ('CONTINUA CARRIERA', 'CONTINUA') or got.get('w', {}).get('seen') is not None or \
+                    os.environ.get('TMDREL_NOWATCH'):   # (TMDREL_NOWATCH: the control run, no timer break at all) (the
+                return orig_press(s_, scr_, t_, *a, **k)  #  chairman's note ...): the restart runs at one of them)
+            i = scr_.find(t_, exact=True)
+            if i is None or se_goto(s_, i).selected != i:
+                return None
+            r, st, hit = tmd_wait_watch(s_, 'fire dump:3', text, secs)
+            st['presses'] = got.get('w', {}).get('presses', 0) + 1
+            got['w'] = st
+            if hit:
+                from PIL import Image
+                im = Image.new('L', (320, 10))
+                im.putdata([255 * x for x in hit])
+                p = os.path.join(s_.run, 'shots', 'tmdrel_wait_line.png')
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                im.resize((960, 30)).save(p)
+            return r if r.outcome == 'dump' else None
+
+        def at_start(s_):
+            for which in ('NAZIONALE', 'STRANIERO'):
+                rows = tmd_market_rows(s_, which)
+                got[which] = rows
+                check(rows, f'the new season: the {which} market list is empty (want players)', errs)
+                info.append(f'{which}: {len(rows)} rows')
+        globals()['press'] = press_watch
+        try:
+            path = next_season_save(s, 'BARR2', at_start)
+        finally:
+            globals()['press'] = orig_press
+        w = got.get('w')
+        if not check(w is not None, f'CONTINUA CARRIERA not pressed: {path}', errs):
+            return False, '; '.join(errs + info)
+        nowatch = bool(os.environ.get('TMDREL_NOWATCH'))   # (Regia 01/12 (3): no breakpoint at all - the line's proof
+        check(nowatch or w['seen'] is not None, f'"{text}" not on screen (watched byte {w["at"]}, hits {w["hits"]}, closest {w["near"]}, '
+              f'{w["presses"]} presses)', errs)
+        check(s.result.outcome == 'dump' and isinstance(path, str) and path.endswith('.CAR'),
+              f'the new season: {path} ({s.result.outcome}; time box {secs:.0f} s: a hang?)', errs)
+        info.append(f'"{text}" not watched (TMDREL_NOWATCH: no breakpoints), {w["presses"]} CONTINUA presses' if nowatch
+                    else f'"{text}" on screen at press {w["presses"]} after the season end (watched byte {w["at"]})')
+        if isinstance(path, str) and os.path.exists(path):
+            it = mkt_item_of(path)
+            check(it is not None and it[2] == 1, f'{os.path.basename(path)}: MKT0 {it} (want on 1)', errs)
+            mk = path[:-4] + '.MKT'
+            if check(os.path.exists(mk), f'no NAME.MKT next to {path}', errs):
+                sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
+                import mkt
+                h = mkt.parse(open(mk, 'rb').read())['head']
+                check(h['car_fnv'] == mkt.fnv1a(open(path, 'rb').read()), f'the .MKT not paired with {path}', errs)
+                info.append(f'saved {os.path.basename(path)}: MKT0 {it}, .MKT season {h["season"]}')
+    return not errs, '; '.join(errs + info)
+
+
 @probe.red_twin(env={'TMDCL_BUILD': probe.rel('REL43g30')}, why="43-int 96bcaa1: a cup-TMD club's W1 record rebuilt from its "
                 "team file at every load, the CPU squads' change list never applied, a 4.2 save's list never remapped "
                 "(Tally BARI.CAR, Pape Gueye)", expect=r"place 2 = 'GEORGES MIKAUTADZE'")

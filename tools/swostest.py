@@ -30772,12 +30772,16 @@ def tmd_wait_watch(s, keys, text, secs):
     st = {'seen': None, 'hits': 0, 'near': None, 'at': None}
     sym = tmd_wait_syms(s.exe_dir)
     if not sym:
-        st['near'] = 'no mkthook.mkt_wait in an ITALIAN.syms.json of this exe (TMDREL_NOWATCH)'
+        st['nowatch'] = 'no mkthook.mkt_wait in an ITALIAN.syms.json of this exe'
         return fire_send(s, keys), st, None
     entry = s.result.base4 + sym[1] if sym[0] == 4 else {1: s.result.base1, 2: s.result.base2,
                                                          3: s.result.base3}[sym[0]] + sym[1]
     st['at'] = f'mkt_wait {sym[0]}:{sym[1]:#x}'
     got = {'bits': None}
+    red = os.environ.get('TMDREL_RED')                 # (MC 387 red twins, test switches: 'noline' = mkt_wait made a
+    if red:                                            #  plain ret - the line never drawn; 'stall' = jmp $ at its
+        s.poke(entry, {'noline': b'\xC3', 'stall': b'\xEB\xFE'}[red])   #  entry - the game hangs in it. Both FAIL)
+        st['red'] = red
 
     def at_ret(r):
         st['hits'] += 1
@@ -30930,12 +30934,17 @@ def tmd_oldcar_rel_run(exe, car, text, secs, errs, info, got, mkthook):
         if not check(w is not None, f'CONTINUA CARRIERA not pressed: {path}', errs):
             return False, '; '.join(errs + info)
         nowatch = bool(os.environ.get('TMDREL_NOWATCH'))   # (Regia 01/12 (3): no breakpoint at all - the line's proof
-        check(nowatch or w['seen'] is not None, f'"{text}" not on screen (watched byte {w["at"]}, hits {w["hits"]}, closest {w["near"]}, '
-              f'{w["presses"]} presses)', errs)
+        if not nowatch and w.get('nowatch'):           # (MC 387: no symbol = NO watch - a FAIL, never a watch proof)
+            check(False, f'"{text}" NOT WATCHED: {w["nowatch"]} - no watch proof (TMDREL_NOWATCH for a control run)', errs)
+        else:
+            check(nowatch or w['seen'] is not None, f'"{text}" not on screen (watched {w["at"]}, hits {w["hits"]}, closest '
+                  f'{w["near"]}, {w["presses"]} presses{", TMDREL_RED=" + w["red"] if w.get("red") else ""})', errs)
         check(s.result.outcome == 'dump' and isinstance(path, str) and path.endswith('.CAR'),
               f'the new season: {path} ({s.result.outcome}; time box {secs:.0f} s: a hang?)', errs)
-        info.append(f'"{text}" not watched (TMDREL_NOWATCH: no breakpoints), {w["presses"]} CONTINUA presses' if nowatch
-                    else f'"{text}" on screen at press {w["presses"]} after the season end (watched byte {w["at"]})')
+        if nowatch:
+            info.append(f'"{text}" not watched (TMDREL_NOWATCH: no breakpoints), {w["presses"]} CONTINUA presses')
+        elif w['seen']:                                # (only a real sighting: MC 387, never "on screen" for a miss)
+            info.append(f'"{text}" on screen at press {w["presses"]} after the season end (watched {w["at"]})')
         if isinstance(path, str) and os.path.exists(path):
             it = mkt_item_of(path)
             check(it is not None and it[2] == 1, f'{os.path.basename(path)}: MKT0 {it} (want on 1)', errs)

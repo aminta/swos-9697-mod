@@ -39457,7 +39457,7 @@ def world_mex_titles():
 
 @scenario
 def world_mex(force='1', team='NORDAMERICA,MESSICO,LIGA MX,AMERICA',
-              stages=((0, 'APERTURA'), (1, 'CLAUSURA'), (2, 'CAMPEON DE CAMPEONES'))):
+              stages=((0, 'APERTURA'), (1, 'CLAUSURA'), (2, 'CAMPEON DE CAMPEONES')), koforce='', draw='', rng=''):
     """Liga MX 2026-27 exactly (4.0.1, mkworld_tm mex_exact: Apertura 2026 by Transfermarkt's matchdays, the Clausura
     its mirror, GP_SS tables 0 / 1 of Mexico's bank; each with its Liguilla: the top 8, quarter-finals 1v8 .. 4v5 and
     re-seeded semi-finals over two legs, a level aggregate -> the better placed; the final over two legs, extra time +
@@ -39465,7 +39465,10 @@ def world_mex(force='1', team='NORDAMERICA,MESSICO,LIGA MX,AMERICA',
     GPLAY_FORCE (the career club's place in both tournaments' tables; MEX_BUILD); a season at AMERICA: both Liguillas
     built after their tournament (stage titles 0 / 1 of division 0) and played with the club in them (8 clubs, every
     tie decided, 7 ties), each champion = its final's winner (GP_ST.dec mid-season or GP_LOG's sres at the end); then
-    the Campeon de Campeones (stage 2: one match at a neutral ground, penalties; one club won both: no match, its own)"""
+    the Campeon de Campeones (stage 2: one match at a neutral ground, penalties; one club won both: no match, its own).
+    koforce: GPLAY_KOFORCE of the test build (the club's ties forced, Davide's 'force, don't retry'); draw 'one' / 'two':
+    the forced draw asserted - one club won both tournaments (no CdC tie) / two different champions (MC 342); rng: a
+    W8485_RNG pin (the generators at the career's start), the draw it gives asserted (MC 343)"""
     src = os.environ.get('W2627MEX_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-mex3')
     if not os.path.isdir(src):
         return True, f'SKIP: private data {src} missing'
@@ -39473,13 +39476,17 @@ def world_mex(force='1', team='NORDAMERICA,MESSICO,LIGA MX,AMERICA',
     if not exe:
         order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
         env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'GPLAY_FORCE': force}
-        exe = build('world_mex_' + force, env=env)
+        if koforce:
+            env['GPLAY_KOFORCE'] = koforce
+        exe = build('world_mex_' + force + (f'_ko{koforce}' if koforce else ''), env=env)
     log_at, st_at, log_n, st_n = gp_ptrs(exe)
     keep = {k: os.environ.get(k) for k in ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K',
-                                            'W8485_NOSACK', 'W8485_HEX', 'W8485_ONE')}
+                                            'W8485_NOSACK', 'W8485_HEX', 'W8485_ONE', 'W8485_RNG')}
     os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM=team, W8485_WNUM='5',
                       W8485_K='108+', W8485_NOSACK='1', W8485_HEX=f'{log_at:x}:{log_n},{st_at:x}:{st_n}',
                       W8485_ONE='1')
+    if rng:
+        os.environ['W8485_RNG'] = rng
     try:
         ok, msg = world8485()
     finally:
@@ -39488,8 +39495,14 @@ def world_mex(force='1', team='NORDAMERICA,MESSICO,LIGA MX,AMERICA',
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+    return mex_check(os.path.join(RUNS, w84_tag() + '_1', 'session.log'), src, team, stages, log_at, st_at, ok, msg, draw)
+
+
+def mex_check(log, src, team, stages, log_at, st_at, ok, msg, draw='', legacy=False):
+    """world_mex's oracle over a run's session.log (GP_ST / GP_LOG hexes): split out so a kept log is replayed
+    (world_mex_replay: the DLDfin-mexe draws); legacy: the oracle before MC 342 (no season-end path: the red twin)"""
     hexes = {}
-    for ln in open(os.path.join(RUNS, w84_tag() + '_1', 'session.log'), errors='replace'):
+    for ln in open(log, errors='replace'):
         p = ln.split()
         if len(p) == 3 and p[0] == 'HEX':
             hexes.setdefault(int(p[1], 16), []).append(bytes.fromhex(p[2]))
@@ -39533,6 +39546,22 @@ def world_mex(force='1', team='NORDAMERICA,MESSICO,LIGA MX,AMERICA',
         k = final.get(pi, k)                             # (the career club out: the rest simulated at the season end)
         nt = k['ntie']
         win = k['team'][k['tw'][nt - 1]] if nt and k['tw'][nt - 1] < k['n'] else None
+        mi = k['team'].index(me) if played else None
+        lost = lambda i: any(t != 255 and l == i and t != i for t, l in zip(k['tw'][:nt], k['tl'][:nt]))   # noqa: E731
+        if (not legacy and stage < 2 and pi not in final and played and lost(mi) and 255 in k['tw'][:nt]
+                and sres and sres[stage][0] == 8):
+            # (MC 337/342: the club out, ties left undecided, the rest decided at the season end - GP_LOG keeps only
+            #  the LAST contest of the club's ko[0], the CdC built after it when one club won both: the champion from
+            #  GP_LOG's sres[stage], one of the clubs this state still has in, never the club)
+            alive = {k['team'][i] for i in range(k['n']) if not lost(i)}
+            c = sres[stage][2]
+            check(c in alive and c != me, f"play-off {pi} (the club out, decided at the season end): champion {c:#x}, "
+                  f"still in {[hex(x) for x in sorted(alive)]}", errs)
+            check(k['n'] == 8 and nt == 7, f"play-off {pi}: n {k['n']} ties {nt}", errs)
+            wins[stage] = c
+            out.append(f"{dict(stages)[stage]}: clubs {[hex(t) for t in k['team'][:k['n']]]}, the club out "
+                       f"(winners {k['tw'][:nt]}), champion {c:#x} (season end)")
+            continue
         if stage < 2:
             check(played and k['n'] == 8 and nt == 7 and all(x != 255 for x in k['tw'][:nt]),
                   f"play-off {pi}: n {k['n']} clubs {[hex(t) for t in k['team'][:k['n']]]} (the club {me:#x}) ties {nt} "
@@ -39550,6 +39579,11 @@ def world_mex(force='1', team='NORDAMERICA,MESSICO,LIGA MX,AMERICA',
         check(champ and champ[0] == win, f'stage {stage}: champion {champ}, final winner {win}', errs)
         out.append(f"{dict(stages)[stage]}: clubs {[hex(t) for t in k['team'][:k['n']]]}, winners "
                    f"{k['tw'][:nt]}, champion {win and hex(win)}")
+    if draw:                                             # (the forced draw: one champion of both / two different)
+        a, c = wins.get(0), wins.get(1)
+        check(a is not None and c is not None and (a == c) == (draw == 'one'),
+              f"draw not reached: re-pin (want {draw}: champions {a and hex(a)} / {c and hex(c)})", errs)
+        out.append(f'draw {draw}')
     return not errs, '; '.join(errs) or f"{msg}; " + '; '.join(out)
 
 
@@ -39561,6 +39595,84 @@ def world_mexe():
     Liguillas played with the club in them, each champion its final's winner, and the Campeon de Campeones (stage 2 of
     division 1): its clubs = the two champions (one club won both: no tie, it is the champion)"""
     return world_mex(team='NORDAMERICA,MESSICO,?LIGA DE EXPANSION MX|LIGA EXPANSION,CANCUN')
+
+
+MEXE_TEAM = 'NORDAMERICA,MESSICO,?LIGA DE EXPANSION MX|LIGA EXPANSION,CANCUN'
+
+
+@scenario
+def world_mexe_one():
+    """world_mexe forced (MC 342): GPLAY_KOFORCE=2 - CANCUN wins every liguilla tie it plays: both Liguillas played
+    to their finals with the club in them, the club champion of both, so the Campeon de Campeones has one club (no
+    tie: it is the champion)"""
+    return world_mex(team=MEXE_TEAM, koforce='2', draw='one')
+
+
+MEXE_PIN = os.environ.get('MEXE_PIN') or '000000000000'
+
+
+@scenario
+def world_mexe_two():
+    """world_mexe forced (MC 343): GPLAY_KOFORCE=1 - CANCUN loses every liguilla tie it plays (out in both QFs, the
+    rest decided at the season end) - and the generators pinned (W8485_RNG MEXE_PIN at the career's start): two
+    different champions, the Campeon de Campeones between them at the season end. A code change that moves the
+    generators can change the draw: then 'draw not reached: re-pin' (a new MEXE_PIN), never a re-run"""
+    return world_mex(team=MEXE_TEAM, koforce='1', draw='two', rng=MEXE_PIN)
+
+
+@scenario
+def world_mex_replay():
+    """world_mex's oracle on kept runs (MEX_REPLAY: world_mexe run dirs, comma-separated; default the four of MC 337,
+    c/DLDfin-mexe-ref / -new / -ref-rerun / -new-rerun on 43-int f963e2b): CANCUN out in the Clausura QF, 0x17ad champion
+    of both, so GP_LOG holds the CdC (0x17ad v itself) and not the Clausura - the Clausura's champion from GP_LOG's
+    sres[1], one of the clubs still in. Each log: the new oracle PASSes, the legacy one (before MC 342) FAILs. Red twins
+    on a copy of the first log: sres[1]'s champion = the career club / = a club out in the QF -> the oracle FAILs"""
+    src = os.environ.get('W2627MEX_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-mex3')
+    dirs = os.environ.get('MEX_REPLAY') or ','.join(os.path.join(MAIN, 'c', 'DLDfin-mexe-' + x)
+                                                    for x in ('ref', 'new', 'ref-rerun', 'new-rerun'))
+    dirs = [os.path.join(x, 'world_mexe_w84_1') for x in dirs.split(',')]
+    dirs = [x for x in dirs if os.path.isfile(os.path.join(x, 'session.log'))]
+    if not dirs or not os.path.isdir(src):
+        return True, f'SKIP: kept runs or private data {src} missing'
+    stages = ((0, 'APERTURA'), (1, 'CLAUSURA'), (2, 'CAMPEON DE CAMPEONES'))
+    errs, res = [], []
+    for d in dirs:
+        log_at, st_at, _, _ = gp_ptrs(os.path.join(d, 'SWOS'))
+        log = os.path.join(d, 'session.log')
+        ok, msg = mex_check(log, src, MEXE_TEAM, stages, log_at, st_at, True, 'replay')
+        lok, _ = mex_check(log, src, MEXE_TEAM, stages, log_at, st_at, True, 'legacy', legacy=True)
+        check(ok and 'the club out' in msg, f'{d}: new oracle {msg}', errs)
+        check(not lok, f'{d}: the legacy oracle PASSes (not the MC 337 draw)', errs)
+        res.append(f"{os.path.basename(os.path.dirname(d))} new {'PASS' if ok else 'FAIL'} "
+                   f"legacy {'PASS' if lok else 'FAIL'}")
+    d = dirs[0]
+    log_at, st_at, _, _ = gp_ptrs(os.path.join(d, 'SWOS'))
+    lines = open(os.path.join(d, 'session.log'), errors='replace').read().splitlines()
+    gl = max(i for i, ln in enumerate(lines)
+             if ln.startswith(f'HEX {log_at:x} ') and ln.split()[2].startswith('47504c47'))   # (the last GPLG)
+    b = bytearray(bytes.fromhex(lines[gl].split()[2]))
+    sts = [gp_ko(bytes.fromhex(ln.split()[2])[GP_STKO:]) for ln in lines
+           if ln.startswith(f'HEX {st_at:x} ') and ln.split()[2].startswith('474b')]
+    ko = [k for k in sts if k['magic'] == 0x4B47 and k['kind'] == 8 and 255 in k['tw'][:k['ntie']]][-1]
+    me = mexe_me(src)
+    out_club = next(ko['team'][t] for t in ko['tl'][:ko['ntie']] if t != 255 and ko['team'][t] != me)
+    for name, c in (('the club', me), ('out in the QF', out_club)):
+        r = bytearray(b)
+        struct.pack_into('<H', r, GP_LOG_SRES + 10 + 2, c)
+        with tempfile.NamedTemporaryFile('w', suffix='.log', delete=False) as f:
+            f.write('\n'.join(lines[:gl] + [f'HEX {log_at:x} {r.hex()}'] + lines[gl + 1:]) + '\n')
+        rok, _ = mex_check(f.name, src, MEXE_TEAM, stages, log_at, st_at, True, 'red')
+        os.unlink(f.name)
+        check(not rok, f'red twin sres[1] = {name} ({c:#x}) not caught', errs)
+        res.append(f"red {name} {'caught' if not rok else 'MISSED'}")
+    return not errs, '; '.join(errs) or '; '.join(res)
+
+
+def mexe_me(src):
+    """CANCUN's team word in the mex3 snapshot (file | ordinal << 8), as world_mex computes it"""
+    import csv
+    fno = next(int(ln.split()[2]) for ln in open(src + '.txt') if ln.startswith('MEX '))
+    return fno | [r['name'] for r in csv.DictReader(open(os.path.join(src, 'mex', 'clubs.csv')))].index('CANCUN') << 8
 
 
 @scenario

@@ -64,9 +64,12 @@ def xdir(name):
 
 DOSBOX = '/Applications/dosbox-x.app/Contents/MacOS/dosbox-x'
 ISO = os.path.join(MAIN, 'orig', 'swos9697ita.iso')
-BREAK = re.compile(rb'[0-9A-F]{4}:([0-9A-F]{8}) +' + (rb'[0-9A-F]{2}' if os.environ.get('SWOSTEST_BP4C') else
-                                                     rb'(?:CD03|CC(?:\s|\x1b))'))   # mod traps CD 03, the game's own CC
-                                                     # (the code view puts an ANSI erase right after 'CC')
+_BREAK_AT = rb'([0-9A-F]{8}) +' + (rb'[0-9A-F]{2}' if os.environ.get('SWOSTEST_BP4C') else
+                                   rb'(?:CD03|CC(?:\s|\x1b))')   # mod traps CD 03, the game's own CC
+                                   # (the code view puts an ANSI erase right after 'CC')
+BREAK = re.compile(rb'[0-9A-F]{4}:' + _BREAK_AT)
+BREAK_VHD = re.compile(rb'[0-9A-F]{3,4}:' + _BREAK_AT)   # (SWOSTEST_VHD, MC 335: after 'boot c:' the debugger's redraw
+                                                       #  skips the selector's leading '0' with a cursor-forward: '160:')
 BREAK_ANY = re.compile(rb'[0-9A-F]{4}:([0-9A-F]{8}) +[0-9A-F]{2}')   # (Session.sample: any break - a timer tick)
 
 CONF = """[sdl]
@@ -915,6 +918,58 @@ class BuildOnly(BaseException):
     done. A BaseException, so the scenarios' own 'except Exception' don't catch it."""
 
 
+VHD_GAME = 'GAME'                                      # the 12bit VHD's game folder (C:\\GAME, SWS.EXE)
+
+
+def vhd_part(img):
+    """Byte offset of the VHD's first partition (MBR entry 1's start LBA x 512), for mtools' img@@offset."""
+    mbr = open(img, 'rb').read(512)
+    assert mbr[510:512] == b'\x55\xaa', f'{img}: no MBR'
+    return int.from_bytes(mbr[446 + 8:446 + 12], 'little') * 512
+
+
+def mtools(*args, img, check=True):
+    """An mtools command on the VHD's FAT partition (-i img@@offset); returns its stdout."""
+    exe = shutil.which(args[0]) or os.path.join('/opt/homebrew/bin', args[0])
+    require(os.path.exists(exe), f'SWOSTEST_VHD needs mtools ({args[0]}: brew install mtools)')
+    r = subprocess.run([exe, '-i', f'{img}@@{vhd_part(img)}', *args[1:]], capture_output=True, text=True,
+                       env=dict(os.environ, MTOOLS_SKIP_CHECK='1'))
+    assert not check or r.returncode == 0, f'{" ".join(args)}: {r.stderr.strip()}'
+    return r.stdout
+
+
+def vhd_image(src, run):
+    """SWOSTEST_VHD (MC 335): a copy of the shipped VHD src (never written) as <run>/C.VHD with this run's game in its
+    C:\\GAME: SWS.EXE = the run's ITALIAN.EXE (the HARNESS exe with its trap page and key script - the release exe
+    never breaks, every step times out), DATA/* = the build's, and the saves = the run's .CAR files only (the VHD's own
+    removed: LOAD1's first save is the scenario's). CONFIG.SYS / AUTOEXEC.BAT / RUNGAME.BAT / DOS4GW.EXE / SETUP.DAT
+    stay the VHD's. Returns the image's path."""
+    game = os.path.join(run, 'SWOS')
+    img = os.path.join(run, 'C.VHD')
+    shutil.copy(src, img)
+    os.chmod(img, 0o644)
+    g = '::' + VHD_GAME
+    mtools('mcopy', '-o', os.path.join(game, 'ITALIAN.EXE'), g + '/SWS.EXE', img=img)
+    data = [os.path.join(game, 'DATA', f) for f in sorted(os.listdir(os.path.join(game, 'DATA')))]
+    mtools('mcopy', '-o', *data, g + '/DATA/', img=img)
+    for f in mtools('mdir', '-b', g, img=img).split():
+        if f.upper().endswith('.CAR'):
+            mtools('mdel', f, img=img)
+    cars = [os.path.join(game, f) for f in os.listdir(game) if f.upper().endswith('.CAR')]
+    if cars:
+        mtools('mcopy', '-o', *cars, g + '/', img=img)
+    return img
+
+
+def vhd_file(run, name):
+    """A file of the VHD run's C:\\GAME (e.g. a save the game wrote there), or None."""
+    img = os.path.join(run, 'C.VHD')
+    out = os.path.join(run, 'vhd_' + name)
+    r = subprocess.run([shutil.which('mcopy') or '/opt/homebrew/bin/mcopy', '-o', '-i', f'{img}@@{vhd_part(img)}',
+                        f'::{VHD_GAME}/{name}', out], capture_output=True, env=dict(os.environ, MTOOLS_SKIP_CHECK='1'))
+    return out if r.returncode == 0 and os.path.exists(out) else None
+
+
 class Dosbox:
     """DOSBox-X under a pty: debugger reachable, int 3 traps caught."""
 
@@ -932,11 +987,17 @@ class Dosbox:
             if os.environ.get('SWOSTEST_DIRTY_EMS') != '1':   # (no EMS: DOS/4GW then takes XMS - the filled pages -
                 conf = conf.replace('[mixer]', '[dos]\nems=false\n[mixer]')   # instead of VCPI's)
         exe = exe + (' ' + os.environ['SWOSTEST_EXEARGS'] if os.environ.get('SWOSTEST_EXEARGS') else '')   # (e.g. /H)
+        self.vhd = os.environ.get('SWOSTEST_VHD')
+        self.brk = BREAK_VHD if self.vhd else BREAK
         if os.environ.get('SWOSTEST_LOADFIX'):        # 4.1: N KB of conventional memory taken first - the DOS block
             exe = f"loadfix -{os.environ['SWOSTEST_LOADFIX']} {exe}"   # (dosMemLinAdr) higher, as on a player's PC
         conf = conf.format(cputype=os.environ.get('SWOSTEST_CPUTYPE', 'pentium'), cycles=os.environ.get('CYCLES', 'max'), core=os.environ.get('CORE', 'dynamic'), iso=ISO,
                            exe=exe, turbo='false' if os.environ.get('TURBO') == '0' else 'true',
                            joy=f"[joystick]\njoysticktype={os.environ['SWOSTEST_JOY']}\n" if os.environ.get('SWOSTEST_JOY') else '')   # (none / auto / 2axis ...)
+        if self.vhd:                                   # (MC 335) boot the shipped 12bit VHD: its CONFIG.SYS / AUTOEXEC /
+            img = vhd_image(self.vhd, run)             # DOS4GW / HIMEM + EMM386, the game started by its RUNGAME.BAT
+            i = conf.index('[autoexec]')
+            conf = conf[:i] + f'[autoexec]\nimgmount c {img} -ide 1m\nimgmount d {ISO} -t iso -ide 2m\nboot c:\n'
         open(os.path.join(run, 'test.conf'), 'w').write(conf)
         self.screen, self.eip, self.t0, self.watch = b'', None, time.time(), set()
         self.stats = {}                                # wall time per phase (s), shown in the session log
@@ -1028,9 +1089,16 @@ class Dosbox:
                         break
                     time.sleep(0.1)
                 return self.stat('run', t, 'exit')
+            if n and self.vhd and not getattr(self, 'vhd_go', False) and \
+                    re.search(rb'7C0[0-9A-F] ', ANSI.sub(b' ', self.screen[mark:])):
+                self.vhd_go = True                     # (SWOSTEST_VHD: DOSBox-X's debugger stops again at the boot
+                self.pump(0.5)                         #  sector, 0000:7C00, after 'boot c:' - resume once more)
+                os.write(self.fd, b'\x1b[15~')
+                mark = len(self.screen)
+                continue
             if n:
                 m = None if getattr(self, 'memwatch', False) else \
-                    (BREAK_ANY if getattr(self, 'anybreak', False) else BREAK).search(self.screen, mark)
+                    (BREAK_ANY if getattr(self, 'anybreak', False) else self.brk).search(self.screen, mark)
                 # (a memory watch: its hit's text first, else the stall probe's redrawn code view reads as an int 3)
                 # (the debugger's code view redrawn on an int 3 (CD03); Session.sample: on any break)
                 if not m and getattr(self, 'memwatch', False):   # SWOSTEST_BPLM: a memory breakpoint's hit, then
@@ -1042,7 +1110,7 @@ class Dosbox:
                         m = re.compile(rb'0160:([0-9A-F]{8})\s').search(seg, k.end())
                         self.memhit = m is not None
                     if not m:                          # (no memory hit: an int 3 break, as without a watch)
-                        m = (BREAK_ANY if getattr(self, 'anybreak', False) else BREAK).search(self.screen, mark)
+                        m = (BREAK_ANY if getattr(self, 'anybreak', False) else self.brk).search(self.screen, mark)
                 if not m and self.watch:               # or on one of our breakpoints (Session.bp)
                     seg = ANSI.sub(b' ', self.screen[mark:])
                     for w in re.finditer(rb'0160:([0-9A-F]{8})\s', seg):
@@ -61562,6 +61630,66 @@ def decider_lastday_oldsave():
              f'SEASON END: career {me if me is None else hex(me)} moves {moved} ({"relegated" if moved else "stays"}; '
              f'the old path: the decider decided again from the table)']
     return not errs, '; '.join(errs + info)
+
+
+@scenario
+def vhdprobe():
+    """MC 335: the game as the 12bit package ships it. SWOSTEST_VHD = a shipped VHD (e.g. the NAS's
+    Z486/media/swos9697/swos9697_mod42.vhd; never written: the run boots a copy, Dosbox / vhd_image, with the run's
+    harness exe as C:\\GAME\\SWS.EXE, the build's DATA and only ENZO.CAR) at SWOSTEST_MEMSIZE (the package's PCs: 16):
+    the VHD's own CONFIG.SYS / AUTOEXEC / RUNGAME.BAT / DOS4GW.EXE, HIMEM + EMM386, the CD on IDE 2m. Steps, stop at the
+    first that breaks: VGA start, career load (ENZO.CAR, World 2026-27 COMO), a match day played, SALVA CARRIERA MPRB;
+    after the session MPRB.CAR read back from the VHD copy (mtools) and parsed (car_info). One run, no retries.
+    VHDPROBE_START_ONLY=1: the start only. SKIP without SWOSTEST_VHD."""
+    if not os.environ.get('SWOSTEST_VHD'):
+        raise Skipped('SWOSTEST_VHD (a shipped 12bit VHD) not set')
+    require(os.path.isfile(os.environ['SWOSTEST_VHD']), f"SWOSTEST_VHD {os.environ['SWOSTEST_VHD']} missing")
+    mb = os.environ.get('SWOSTEST_MEMSIZE', '32')
+    src = os.path.join(MAIN, 'internal', 'reports', 'enzo-dup-20261102', 'ENZO.CAR')
+    require(os.path.isfile(src), f'private save {src} missing')
+    exe = builds()['it']
+    steps = []
+    with Session(f'vhdprobe_m{mb}', exe, {'ENZO.CAR': src}, 'dump:2', 900) as s:
+        run = s.run
+        s.wait()
+        r = s.result
+        if r.outcome != 'dump':
+            return False, f'VHD memsize {mb}: BREAKS at the start: {r}'
+        vga = not ega_on(r)
+        steps.append(f'start: {"VGA" if vga else "EGA (16-colour fallback)"}')
+        s.shot('start')
+        if os.environ.get('VHDPROBE_START_ONLY') or not vga:
+            return vga, f'VHD memsize {mb}: ' + '; '.join(steps)
+        s.send(LOAD1 + ' dump:3')
+        r = s.result
+        on = r.outcome == 'dump' and s.screen().find(TRAIN_TXT['it'][0], exact=True) is not None
+        steps.append(f'career load: {"career menu" if on else "BREAKS " + str(r)[:80]}')
+        if not on:
+            return False, f'VHD memsize {mb}: ' + '; '.join(steps)
+        seen = {'res': False}
+
+        def played(scr):
+            t = scr.texts()
+            if '- RISULTATO -' in t:
+                seen['res'] = True
+            return seen['res'] and 'PROSS. PARTITA' in t and 'SQUADRA' in t
+        ok, msg = advance(s, played, 600)
+        steps.append(f'match day: {"played" if ok else "BREAKS " + str(msg)[:120]}')
+        if not ok:
+            return False, f'VHD memsize {mb}: ' + '; '.join(steps)
+        s.shot('after_match')
+        practice_car_save(s, 'MPRB', [])        # (its run-dir check fails by design: the game writes into the VHD)
+        tx = s.screen().texts()
+        back = 'SALVA CARRIERA' in tx
+        steps.append(f'save MPRB: {"back on the main menu" if back else "then " + ", ".join(tx)[:80]}')
+        s.shot('after_save')
+    car = vhd_file(run, 'MPRB.CAR')
+    try:
+        ci = car_info(car) if car else None
+    except Exception as e:
+        ci, car = None, f'{car} ({type(e).__name__}: {e})'
+    steps.append(f'MPRB.CAR in the VHD: {"%d B, %d teams" % (ci["size"], ci["teams"]) if ci else "MISSING / unreadable " + str(car or "")}')
+    return bool(back and ci), f'VHD memsize {mb}: ' + '; '.join(steps)
 
 
 if __name__ == '__main__':

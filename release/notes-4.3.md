@@ -242,6 +242,9 @@ The choices in OPTIONS and on the GAMEPLAY CUSTOM pages (DIFFICULTY, DRIBBLING a
 #### Custom gameplay settings survive closing and reopening the game (reported by David)
 Custom gameplay settings are kept after closing and reloading the game (thanks David). This is the MODOPT.DAT fix: the values of the GAMEPLAY CUSTOM pages, CUSTOM DRIBBLING included, keep their effect after you restart the game.
 
+#### Serie D: the play-off / play-out after a last-day tie-break is played
+Serie D: after a tie-break play-off on the last day, your club now plays the following play-off / play-out, and the result counts.
+
 #### The receiver no longer stands still (Marco's report)
 In the original game a short pass along the ground that stopped before your team-mate could leave him standing still, watching the ball. Now, when the ball is clearly going to stop short of him, he goes to fetch it (the game's own run to a loose ball: the nearest man chases it). It acts with GAMEPLAY CUSTOM and for the teams you control (the computer's players already meet the ball); GAMEPLAY ORIGINAL and SWOS++ keep the original game.
 
@@ -468,6 +471,9 @@ Una nuova riga nella seconda pagina di GAMEPLAY PERSONALIZZATO, COLPI DI TESTA: 
 Le scelte in OPZIONI e nelle pagine di GAMEPLAY PERSONALIZZATO (DIFFICOLTA', DRIBBLING e tutti i valori di DRIBBLING PERSONALIZZATO, CALCI PIAZZATI, ROSSI ALLA CPU, INFORTUNI ALLA CPU, INFORTUNI PORTIERI, GAMEPLAY ORIGINALE / PERSONALIZZATO, RUOLI, PORTIERI, COLPI DI TESTA, STILE AVVERSARI) restano quando esci dal gioco: la volta dopo le ritrovi come le avevi lasciate. Il gioco le tiene in un piccolo file, MODOPT.DAT, nella cartella del gioco, scritto quando cambi un'opzione. Caricando una carriera valgono le opzioni salvate con quella carriera, come prima, tranne i valori di DRIBBLING PERSONALIZZATO, che una carriera non salva: quelli restano gli ultimi che hai scelto. Senza MODOPT.DAT, o con un file rovinato, il gioco parte con le opzioni di sempre (cancella il file per tornarci). Con SWOS++ il file resta, ma il gioco è quello originale, come prima.
 #### Le impostazioni di gioco personalizzate restano dopo aver riaperto il gioco (segnalato da David)
 Le impostazioni di gioco personalizzate restano dopo aver chiuso e riaperto il gioco (grazie David). È la correzione di MODOPT.DAT: i valori delle pagine GAMEPLAY CUSTOM, CUSTOM DRIBBLING compreso, mantengono il loro effetto dopo il riavvio del gioco.
+
+#### Serie D: dopo lo spareggio dell'ultima giornata si giocano i turni successivi
+Serie D: se il tuo club gioca uno spareggio per il pari merito all'ultima giornata, poi gioca anche il play-off / play-out successivo e il risultato conta.
 
 #### Il compagno non resta più fermo (segnalazione di Marco)
 Nel gioco originale un passaggio corto rasoterra che si fermava prima del tuo compagno poteva lasciarlo fermo a guardare il pallone. Ora, quando il pallone si fermerà chiaramente prima di lui, va a prenderlo (la normale corsa del gioco verso un pallone libero: ci va il giocatore più vicino). Vale con GAMEPLAY PERSONALIZZATO e per le squadre che guidi tu (i giocatori del computer vanno già incontro al pallone); GAMEPLAY ORIGINALE e SWOS++ restano il gioco originale.

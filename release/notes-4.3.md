@@ -239,6 +239,9 @@ A new row on the second GAMEPLAY CUSTOM page, HEADERS: NORMAL (as before, the de
 
 #### Your options are remembered (asked by Alessio)
 The choices in OPTIONS and on the GAMEPLAY CUSTOM pages (DIFFICULTY, DRIBBLING and every value of CUSTOM DRIBBLING, SET PIECES, CPU RED CARDS, CPU INJURIES, GOALKEEPER INJURIES, GAMEPLAY ORIGINAL / CUSTOM, ROLES, KEEPERS, HEADERS, OPPONENT STYLE) are kept when you quit the game: the next time you start it they are as you left them. The game keeps them in a small file, MODOPT.DAT, in the game folder, written when you change an option. Loading a career still uses the options saved with that career, as before, except the values of CUSTOM DRIBBLING, which a career does not save: those stay the ones you set last. Without MODOPT.DAT, or with a damaged one, the game starts with its usual options (delete the file to go back to them). With SWOS++ the file is kept, but the game plays as the original, as before.
+#### Custom gameplay settings survive closing and reopening the game (reported by David)
+Custom gameplay settings are kept after closing and reloading the game (thanks David). This is the MODOPT.DAT fix: the values of the GAMEPLAY CUSTOM pages, CUSTOM DRIBBLING included, keep their effect after you restart the game.
+
 #### The receiver no longer stands still (Marco's report)
 In the original game a short pass along the ground that stopped before your team-mate could leave him standing still, watching the ball. Now, when the ball is clearly going to stop short of him, he goes to fetch it (the game's own run to a loose ball: the nearest man chases it). It acts with GAMEPLAY CUSTOM and for the teams you control (the computer's players already meet the ball); GAMEPLAY ORIGINAL and SWOS++ keep the original game.
 
@@ -281,7 +284,7 @@ Foreign transfer list (World 2026-27): the players you can sign from abroad at t
 
 #### 1996-97: the Intercontinental Cup and the UEFA Super Cup
 the Intercontinental Cup is no longer lost when you also play the UEFA Super Cup: the Super Cup is played after it, in the first free week (as in reality: Intercontinental 26 November 1996, Super Cup 15 January and 5 February 1997). And it is no longer skipped after loading a save made between the end of the season and the first week of the next one.
-#### Goalkeeper kit set by hand (reported by David Foster)
+#### Goalkeeper kit set by hand (reported by David)
 A keeper kit chosen in SELECT KITS (this match or always) is now worn whatever the referee wears; before, a colour that clashed with the referee's shirt (for example a maroon keeper with the black referee, in a match against a yellow team) was dropped for the automatic colour. It still falls back to the automatic colour for that match only when it clashes with the other team's shirt or is the other keeper's colour; the kit you set stays stored. The automatic choice is unchanged and still avoids the referee.
 
 #### SELECT KITS remembers ALWAYS (reported by Francesco)
@@ -463,6 +466,9 @@ Una nuova riga nella seconda pagina di GAMEPLAY PERSONALIZZATO, COLPI DI TESTA: 
 
 #### Le tue opzioni restano (chiesto da Alessio)
 Le scelte in OPZIONI e nelle pagine di GAMEPLAY PERSONALIZZATO (DIFFICOLTA', DRIBBLING e tutti i valori di DRIBBLING PERSONALIZZATO, CALCI PIAZZATI, ROSSI ALLA CPU, INFORTUNI ALLA CPU, INFORTUNI PORTIERI, GAMEPLAY ORIGINALE / PERSONALIZZATO, RUOLI, PORTIERI, COLPI DI TESTA, STILE AVVERSARI) restano quando esci dal gioco: la volta dopo le ritrovi come le avevi lasciate. Il gioco le tiene in un piccolo file, MODOPT.DAT, nella cartella del gioco, scritto quando cambi un'opzione. Caricando una carriera valgono le opzioni salvate con quella carriera, come prima, tranne i valori di DRIBBLING PERSONALIZZATO, che una carriera non salva: quelli restano gli ultimi che hai scelto. Senza MODOPT.DAT, o con un file rovinato, il gioco parte con le opzioni di sempre (cancella il file per tornarci). Con SWOS++ il file resta, ma il gioco è quello originale, come prima.
+#### Le impostazioni di gioco personalizzate restano dopo aver riaperto il gioco (segnalato da David)
+Le impostazioni di gioco personalizzate restano dopo aver chiuso e riaperto il gioco (grazie David). È la correzione di MODOPT.DAT: i valori delle pagine GAMEPLAY CUSTOM, CUSTOM DRIBBLING compreso, mantengono il loro effetto dopo il riavvio del gioco.
+
 #### Il compagno non resta più fermo (segnalazione di Marco)
 Nel gioco originale un passaggio corto rasoterra che si fermava prima del tuo compagno poteva lasciarlo fermo a guardare il pallone. Ora, quando il pallone si fermerà chiaramente prima di lui, va a prenderlo (la normale corsa del gioco verso un pallone libero: ci va il giocatore più vicino). Vale con GAMEPLAY PERSONALIZZATO e per le squadre che guidi tu (i giocatori del computer vanno già incontro al pallone); GAMEPLAY ORIGINALE e SWOS++ restano il gioco originale.
 
@@ -505,7 +511,7 @@ Lista degli stranieri sul mercato (Mondo 2026-27): i giocatori che puoi comprare
 
 #### 1996-97: Coppa Intercontinentale e Supercoppa UEFA
 la Coppa Intercontinentale non si perde più quando giochi anche la Supercoppa UEFA: la Supercoppa si gioca dopo, nella prima settimana libera (come nella realtà: Intercontinentale 26 novembre 1996, Supercoppa 15 gennaio e 5 febbraio 1997). E non viene più saltata dopo aver caricato un salvataggio fatto tra la fine della stagione e la prima settimana della successiva.
-#### Maglia del portiere scelta a mano (segnalato da David Foster)
+#### Maglia del portiere scelta a mano (segnalato da David)
 La maglia del portiere scelta in SELECT KITS (solo partita o sempre) viene ora indossata qualunque colore abbia l'arbitro; prima un colore in contrasto con la maglia dell'arbitro (per esempio un portiere marrone con l'arbitro nero, contro una squadra gialla) veniva scartato a favore del colore automatico. Torna al colore automatico, solo per quella partita, soltanto se è in contrasto con la maglia dell'altra squadra o ha il colore dell'altro portiere; la maglia impostata resta memorizzata. La scelta automatica non cambia e continua a evitare il colore dell'arbitro.
 
 #### SELEZIONA MAGLIE ricorda SEMPRE (segnalato da Francesco)

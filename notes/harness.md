@@ -61,6 +61,20 @@ breakpoints), `W84NAT_REDO=1` (remake the cached national-team saves).
      TAILZERO_FILL_TEST = obj2's tail, TAILZERO_FILL3_TEST = obj3's (defaults to the first). A filled build is a
      test build: tail_zero FAILs on it (the negative control). E.g. TAILZERO_FILL3_TEST=A55AC33C on the I10o layout:
      the match panel (panelprobe2.py, INTER v MONZA, kick-off + two poked goals) stays clean in DOSBox-X.
+8. **The shipped 12bit VHD** (MC 335, 4.3): `SWOSTEST_VHD=<a 12bit package VHD>` (e.g. the NAS's
+   `Z486/media/swos9697/swos9697_mod42.vhd`) boots the game as the package ships it, in ANY scenario. The run copies
+   the VHD to `<run>/C.VHD` (the source is never written) and puts this run's game into its `C:\GAME` with mtools
+   (`brew install mtools`): SWS.EXE = the run's ITALIAN.EXE (the HARNESS exe: the release exe has no trap page, so
+   no break is ever seen and every step times out), the build's DATA, and only the run's .CAR files (the VHD's own
+   are removed). CONFIG.SYS / AUTOEXEC / RUNGAME.BAT / DOS4GW.EXE / SETUP.DAT stay the VHD's, with HIMEM + EMM386 and
+   MSCDEX on the CD (IDE 2m). Then `boot c:`; the harness resumes once more at the boot-sector break (0000:7C00).
+   - Under SWOSTEST_VHD a break line's selector may read `160:` (the debugger's redraw skips the '0' with a cursor
+     forward), so the trap regex takes 3 or 4 hex digits there (BREAK_VHD); without the VHD it is unchanged.
+   - The game writes into the VHD copy, not into `<run>/SWOS`: read a save back with `vhd_file(run, 'NAME.CAR')`.
+     Checks that read `<run>/SWOS/*.CAR` fail by design.
+   - `vhdprobe`: VGA start, career load (ENZO.CAR), a match day, SALVA CARRIERA MPRB, MPRB.CAR read back from the VHD
+     and parsed (SWOSTEST_MEMSIZE=16: the package's PCs; SKIP without SWOSTEST_VHD). 04/12 on REL43rc1 with
+     swos9697_mod42.vhd: PASS in 44 s.
 
 ## 3. Driving the game
 
@@ -618,6 +632,7 @@ the regressions world_sc_* / world_usc / gplay_cupd*.
 | world_preseason_oldsave | (4.2 friendlies, skeleton: SKIP until the engine) an INTER career's season 1 on the 4.1.2 exe (FR_OLD, c/REL412c/SWOS); this build plays its season 2 (0 or 4 friendlies: FR['OLD_SEASON2']; no hang) and season 3 from that save: 4 friendlies before league week 1, fr_check | 3 seasons |
 | world_preseason_names | (4.2 friendlies, skeleton: SKIP until the engine) no game run: all 4 languages' names fit their bars (calendar label 70 px, VISUAL. COMPETIZ. button, 34-byte title, record line), font characters only; in game, per SWOSTEST_UI (run it 4 times: it, en, fr, de): the match titles, slot-4 rows, fixture list and record line in that language, no other language's name | 1 season per language |
 | world_preseason_rel | (4.2 friendlies, skeleton: SKIP until the engine) the release recipe (CONVENTIONS 17a), its own name: world_preseason's season 1 on a release dir (FR_REL_BUILD, else SWOSTEST_BUILD / W8485_BUILD; W2627REL_DATA = the release's world): FR_ST from the exe's FRSTPTR tag (no syms: bands and fees reported as not checked), every opponent's team file in the release's DATA (pools); rc suite | 1 season |
+| vhdprobe | MC 335 (4.3): the game booted from a shipped 12bit VHD (SWOSTEST_VHD, §2 item 8) at SWOSTEST_MEMSIZE (16): VGA start, career load (ENZO.CAR), a match day, SALVA CARRIERA MPRB, MPRB.CAR read back from the VHD copy (vhd_file) and parsed (car_info); VHDPROBE_START_ONLY=1: the start only. SKIP without SWOSTEST_VHD | ~45 s |
 
 ## Full-match frame traces (42-diff, 2026-11-13)
 `diff_trace` (DIFF_TRACE builds) compares a 13000-frame match hash every 2048 frames (DIFF_CKSH) between REF (kick-off

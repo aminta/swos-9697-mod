@@ -30801,64 +30801,86 @@ def world_tmd_oldcar_se():
     return not errs, '; '.join(errs + info)
 
 
+def tmd_wait_syms(exe_dir):
+    """mkthook's mkt_wait as [obj, offset] from the release dir's own ITALIAN.syms.json (the build's map: nothing in the
+    exe), only when it was written for this very exe (_exe_md5); else None."""
+    p = os.path.join(exe_dir, '..', 'ITALIAN.syms.json')
+    if not os.path.isfile(p):
+        p = os.path.join(exe_dir, 'ITALIAN.syms.json')
+    if not os.path.isfile(p):
+        return None
+    d = json.load(open(p))
+    exe = os.path.join(exe_dir, 'ITALIAN.EXE')
+    if d.get('_exe_md5', [None, None])[1] != hashlib.md5(open(exe, 'rb').read()).hexdigest():
+        return None
+    return d.get('mkthook', {}).get('mkt_wait')
+
+
 def tmd_wait_watch(s, keys, text, secs):
-    """(MC item 69(A), 01/12) Send `keys` (a press that may run the market's restart) and catch the wait line with
-    memory breakpoints on the VIRTUAL screen (linAdr384k, plain RAM: a BPLM on the video memory fires at once, 00 -> 26,
-    remote/tmdrel-v3; a BPINT 8 at every tick hung the restart, runs-tmdrel it/it2). mktload.c's mkt_wait: the virtual
-    strip (rows 190-199) saved and cleared, `text` drawn at x 8 y 192, the strip copied to the video memory, then the
-    virtual strip put back. The watched byte B = a lit byte of the virtual strip right of the line: its 1st change =
-    the clear, its 2nd = the put-back, the copy done - there the video memory's strip must hold exactly `text` as the
-    game's font lays it out (modver_render: smallCharsTable of the UI language's original exe) at x 8 / 9, any row.
-    No hit = the press ran no wait line (the game's own pause). Returns (the Result, {'seen', 'hits', 'near', 'at'},
-    the strip bits or None)."""
+    """(MC item 69(A), 01/12) Send `keys` (a press that may run the market's restart) and catch the wait line.
+    mktload.c's mkt_wait: the virtual strip (rows 190-199) saved and cleared, `text` drawn at x 8 y 192, the strip
+    copied to the video memory, then the virtual strip put back - so at mkt_wait's RETURN the video memory's strip must
+    hold exactly `text` as the game's font lays it out (modver_render: smallCharsTable of the UI language's original
+    exe) at x 8 / 9, any row.
+    Mercato 04/12 (REL43g55 / REL43rc1 FAILs runs-r75, runs-tmdw*): the memory breakpoint on the virtual strip (BPLM)
+    is unusable - DOSBox-X keeps 00 for a byte that reads 26, so it fires at the next checked instruction after every
+    arm (inside the feeder stub, read as our pause), and once a BPLM was set the rest of the run crawls to the time
+    box (with or without EMS). Now two CODE breakpoints: mkt_wait's entry (its address from the release dir's
+    ITALIAN.syms.json, mkthook.mkt_wait, matched to the exe by md5: the exe itself is the release's, untouched), which
+    reads the return address at [ESP] and puts the second one there; at that one the video strip is compared. The
+    game always goes on with s.wait() (the breakpoints' callbacks), never s.send() mid-press: a send rewrites the key
+    script. No mkt_wait symbol for the exe -> no watch, st['near'] says so. No hit = the press ran no wait line (the
+    game's own pause). Returns (the Result, {'seen', 'hits', 'near', 'at'}, the strip bits or None)."""
     b = s.box
     small, gptr = modver_glyphs()
     want = set()
     for v in modver_render(s.result, small, gptr, text).values():
         want |= v
-    wx0, wx1 = min(x for x, _ in want), max(x for x, _ in want)
-    virt = struct.unpack('<I', s.result.obj2(fill_lin_off(), 4))[0]
-    before = s.result.read(virt + 190 * 320, 3200)
-    cand = [k for k in range(3200) if before[k] and k % 320 > 9 + wx1 - wx0 + 4]
+    wx0 = min(x for x, _ in want)
     st = {'seen': None, 'hits': 0, 'near': None, 'at': None}
-    if not cand:
-        st['near'] = 'no lit byte right of the line in the virtual strip'
+    sym = tmd_wait_syms(s.exe_dir)
+    if not sym:
+        st['near'] = 'no mkthook.mkt_wait in an ITALIAN.syms.json of this exe (TMDREL_NOWATCH)'
         return fire_send(s, keys), st, None
-    at = virt + 190 * 320 + cand[-1]
-    st['at'] = (cand[-1] % 320, 190 + cand[-1] // 320)
-    hitbits = None
+    entry = s.result.base4 + sym[1] if sym[0] == 4 else {1: s.result.base1, 2: s.result.base2,
+                                                         3: s.result.base3}[sym[0]] + sym[1]
+    st['at'] = f'mkt_wait {sym[0]}:{sym[1]:#x}'
+    got = {'bits': None}
 
-    def arm():
-        b.cmd(f'BPLM {at:08X}', 0.3)
-        b.memwatch = True
+    def at_ret(r):
+        st['hits'] += 1
+        strip = b.dump(0xA0000 + 190 * 320, 3200)
+        lit = {(k % 320, k // 320) for k, v in enumerate(strip) if v}
+        if any({(x - wx0 + dx, y + dy) for x, y in want} == lit for dx in (8, 9) for dy in range(10)):
+            st['seen'] = True
+            got['bits'] = bytes(1 if v else 0 for v in strip)
+        elif not st['seen']:
+            st['near'] = (len(lit), len(want), min(lit) if lit else None)
 
-    def disarm():
-        b.memhit = False
-        b.memwatch = False
+    def at_entry(r):
+        path = os.path.join(s.run, 'MEMDUMP.BIN')
+        if os.path.exists(path):
+            os.remove(path)
+        b.cmd('MEMDUMPBIN 168:ESP 4', 2)
+        if not os.path.exists(path):
+            st['near'] = 'mkt_wait entered, its return address not read'
+            return
+        ret = struct.unpack('<I', open(path, 'rb').read()[:4])[0]
+        if ret not in getattr(s, 'bps', {}):
+            s.bp(ret, at_ret)
+    s.bp(entry, at_entry)
+    try:
+        r = s.send(keys)
+    finally:
+        for lin in list(getattr(s, 'bps', {})):        # (only this press's breakpoints: the session's others stay)
+            if s.bps[lin] in (at_entry, at_ret):
+                del s.bps[lin]
+                b.watch.discard(lin)
         b.cmd('BPDEL *', 0.3)
         b.cmd('BPINT 3', 0.2)
         for lin in getattr(s, 'bps', {}):
             b.cmd(f'BP 0160:{lin:08X}', 0.2)
-    arm()
-    r = s.send(keys)
-    while r.outcome == 'trap' and getattr(b, 'memhit', False) and st['hits'] < 2:
-        st['hits'] += 1
-        disarm()
-        if st['hits'] == 2:                            # (the put-back: the copy to the video memory done)
-            strip = b.dump(0xA0000 + 190 * 320, 3200)
-            lit = {(k % 320, k // 320) for k, v in enumerate(strip) if v}
-            hitbits = bytes(1 if v else 0 for v in strip)
-            if any({(x - wx0 + dx, y + dy) for x, y in want} == lit for dx in (8, 9) for dy in range(10)):
-                st['seen'] = True
-            else:
-                st['near'] = (len(lit), len(want), min(lit) if lit else None)
-            break
-        arm()
-        r = s.wait()
-    disarm()
-    if r.outcome == 'trap':
-        r = s.send('dump:3')                           # (on to the game's next pause: the restart's end)
-    return r, st, hitbits
+    return r, st, got['bits']
 
 
 def tmd_market_rows(s, which):
@@ -30893,7 +30915,8 @@ def world_tmd_oldcar_rel():
     symbol: only what the player sees and the files. The player's real 4.2 save (TMDCL_CAR, default Tally's BARI.CAR:
     no MKT0) loaded on TMDREL_BUILD (a release SWOS dir; default SWOSTEST_BUILD; SWOSTEST_UI=en/fr/de runs that
     language's exe): no missing-data box, the career menu; played to the season end (the chairman never sacks); at
-    CONTINUA CARRIERA (InitializeNewSeason: the market's restart) the screen's bottom strip watched at every tick:
+    CONTINUA CARRIERA (InitializeNewSeason: the market's restart) the screen's bottom strip checked at mkt_wait's return
+    (tmd_wait_watch: code breakpoints from the release dir's own ITALIAN.syms.json, the exe untouched):
     'PLEASE WAIT: PREPARING MARKET' in the exe's language shown (tmd_wait_watch: the exact pixels of the game's font),
     and the new season's career menu reached inside the time box (TMDREL_SECS, default 900 s wall: no hang); there the
     market's lists are not empty - the domestic AND the foreign one; saved in the next season: the .CAR carries MKT0

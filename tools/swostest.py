@@ -52082,6 +52082,19 @@ def diff_dp_page(s, pg, blk, errs):
     check(rdk() == list(dfm.DP_DEFAULT), f'DP_K at open {rdk()}', errs)
     s.shot('drp_page_0')
     notes = []
+    # 4.3 rc2 (Davide's MiSTer 05/12): PREDEFINITI flush with the labels' left edge, INDIETRO with the values' right edge
+    gl, gv, gb, gr = pg.geom[1], pg.geom[v0], pg.geom[bk], pg.geom[rs]
+    check(gr[0] == gl[0] and gb[0] + gb[2] == gv[0] + gv[2], f'buttons: PREDEFINITI x {gr[0]} (labels {gl[0]}), INDIETRO '
+          f'right {gb[0] + gb[2]} (values {gv[0] + gv[2]})', errs)
+    from PIL import Image
+    im = Image.open(os.path.join(s.run, 'shots', 'drp_page_0.png')).convert('RGB')
+    for name, (x, y, w, h), (xl, yl, wl, hl) in (('PREDEFINITI', gr, gl), ('INDIETRO', gb, gv)):
+        e0, e1 = (x, x + w - 1) if name == 'PREDEFINITI' else (x + w - 1, x)
+        f0 = (xl, xl + wl - 1) if name == 'PREDEFINITI' else (xl + wl - 1, xl)
+        out = e0 - 1 if name == 'PREDEFINITI' else e0 + 1
+        c, cl, co = im.getpixel((e0, y + h // 2)), im.getpixel((f0[0], yl + hl // 2)), im.getpixel((out, y + h // 2))
+        check(c == cl and co != c, f'{name}: edge x {e0} colour {c}, the column edge x {f0[0]} {cl}, outside {co}', errs)
+    notes.append(f'buttons flush: PREDEFINITI x {gr[0]}, INDIETRO right {gb[0] + gb[2] - 1}')
 
     def keys(i, key, times, want, what):
         s.send(' '.join([f'{key}:0.3'] * times) + ' dump:1')

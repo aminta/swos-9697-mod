@@ -2039,7 +2039,8 @@ def start_dr():
     return v
 
 
-DP_BACK_X, DP_RESET_X, DP_LEG_Y = 172, 22, 176   # (INDIETRO right, PREDEFINITI left, the legend under them)
+DP_BACK_X, DP_RESET_X, DP_LEG_Y = 174, 10, 176   # (INDIETRO right, PREDEFINITI left, the legend under them; 4.3 rc2, Davide's
+                                                 #  MiSTer 05/12: flush with the values' right edge / the labels' left edge)
 DP_Y, DP_DY, DP_BACK_Y = 26, 14, 156    # the page: row k at y DP_Y + DP_DY * k (labels x 10, values x 154, 140 x 11)
 
 

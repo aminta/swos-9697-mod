@@ -328,11 +328,47 @@ st_bd:                                  ; EditTeamsPlayersBeforeDraw's `jmp Draw
     xor edx, edx
     mov ecx, 38
     div ecx                             ; the row 0..15
+    mov ecx, eax
     imul eax, eax, 38h
     lea esi, [esi + eax - 16 * 38h]     ; entry 39 + row = entry 55 - 16 + row
     mov dword [esi + 34h], st_ad
+    mov eax, [esi + 30h]                ; (rc2: and st_bn as its beforeDraw; the game's beforeDraw found there is kept,
+    cmp eax, st_bn                      ;  one slot per row (MC 562), and called first)
+    je .bn
+    mov [st_obf + 4 * ecx], eax
+    mov dword [esi + 30h], st_bn
+.bn:
     popad
     jmp DMI
+
+st_bn:                                  ; 4.3 rc2 (Davide's MiSTer 05/12, ALESSANDRO BASTONI): a name entry's beforeDraw
+    mov eax, [A5]                       ; (A5 = it). A name wider than the room before the stars box (x SX, 1 px gap) is
+    movzx eax, word [eax + 2]           ; drawn fitted - namefit's rule: the initial + the surname words, then fewer
+    sub eax, 39                         ; words, then cut + '.' (nf_fit) - for this one draw: st_ad puts the record's
+    cmp eax, 16                         ; pointer back, so the record, the name's editing (InputText's own buffer: not
+    jae .own                            ; touched) and every other reader keep the whole name
+    mov eax, [st_obf + 4 * eax]         ; (the row's own original beforeDraw, if any)
+    or eax, eax
+    jz .own
+    call eax
+.own:
+    pushad
+    mov ebx, [A5]
+    call st_row
+    jc .r
+    lea eax, [esi + 3]
+    cmp [ebx + 26h], eax                ; (the entry shows the record's name, not InputText's buffer)
+    jne .r
+    mov [st_nfe], ebx
+    mov [st_nfp], eax
+    mov esi, eax
+    movzx edx, word [ebx + 14h]
+    mov ecx, SX - NPAD
+    sub ecx, edx
+    call NFFIT
+    mov [ebx + 26h], esi
+.r: popad
+    ret
 
 st_ad:                                  ; a name entry's afterDraw (A5 = it): entry 58 = the game's star sprite of the
     pushad                              ; player's price, drawn right on the bar (DrawMenuItem), then hidden again
@@ -341,6 +377,14 @@ st_ad:                                  ; a name entry's afterDraw (A5 = it): en
     mov ecx, 15
     rep movsd                           ; (the game's D0..D7 / A0..A6: DrawMenu's loop lives in them)
     mov ebx, [A5]
+    cmp ebx, [st_nfe]                   ; (rc2: st_bn's fitted text drawn -> the record's own pointer back)
+    jne .np
+    mov eax, [st_nfp]
+%ifndef STARS_NOREST                    ; (MC 572: the game-side red twin of stars_nameptr - a STARS_NOREST=1 test build
+    mov [ebx + 26h], eax                ;  leaves the fitted text in +26h)
+%endif
+    mov dword [st_nfe], 0
+.np:
     call st_row
     jc .r
     mov ecx, esi                        ; the record
@@ -509,6 +553,9 @@ st_last: dd 0
 st_used: dd 0
 st_old: dd 0, 0
 st_regs: times 15 dd 0
+st_obf: times 16 dd 0
+st_nfe: dd 0
+st_nfp: dd 0
 st_on: db 0
 st_hold: db 0
 st_dwell: db 0
@@ -516,6 +563,7 @@ st_dwell: db 0
 PX, PY, PW, RH = 201, 21, 119, 9            # panel B: over the first kit and its title (x 201..319: the position letters end at 188); 7 skill rows
 PH = 13 + 7 * RH + 2
 SX, SW = 134, 28                        # the box: x 134..161 (the face background starts at x 164), sprite centred, opaque (4.3)
+NPAD = 6                                # rc2: a name's room = SX - NPAD - the entry's x: the first star's ink starts at SX - 2, the name ends 2 px before it (gate stars_namegap)
 
 
 ASM = r"""
@@ -783,6 +831,7 @@ def sites(p):
     import struct
     import edteam
     import shirtedit
+    import namefit
     s, e = shirtedit.INFO, edteam.sites(p)
     assert 'obj' in s and 'se_ctl' in s, 'stars: shirtedit.INFO must export se_ctl and its object (MC 24/11)'
     so, se = s['obj'], s['se_ctl']                      # (se_ctl itself: golesc's gol_ctl chains ahead of it at MCC_SITE)
@@ -806,7 +855,7 @@ def sites(p):
     sym = {k: s[k] for k in ('MCC', 'CURMENU', 'MCD', 'FIRE', 'SHORTFIRE', 'LEFT', 'RIGHT', 'LASTKEY')}
     sym.update(EPBD=e['EPBD'], ETT=e['ETT'], A5=(2, e['A0'][1] + 20), A6=e['A6'], DMI=dmi, DMIT=dmit, D0=e['D0'],
                SE_ON=(shirtedit.INFO.get('obj', 1), shirtedit.INFO['se_on']), HL=(0, shirtedit.HL_COLOR),
-               DWELL=(0, shirtedit.DWELL), STAR0=(0, STAR0), SX=(0, SX), SW=(0, SW),
+               DWELL=(0, shirtedit.DWELL), STAR0=(0, STAR0), SX=(0, SX), SW=(0, SW), NPAD=(0, NPAD), NFFIT=(4, namefit.ring_off('nf_fit')),
                PX=(0, PX), PY=(0, PY), PW=(0, PW), PH=(0, PH), RH=(0, RH))
     return sym, (so, se), m[0]
 
@@ -864,7 +913,7 @@ def patch(p):
         return None
     at = swreg.STARS_AT
     import gkskill
-    src = f'%define NLEV {NLEV}\n' + ASM + data_asm() + gkskill.SEED_ASM
+    src = f'%define NLEV {NLEV}\n' + ('%define STARS_NOREST 1\n' if os.environ.get('STARS_NOREST') == '1' else '') + ASM + data_asm() + gkskill.SEED_ASM
     sym, mcc, bdj = {}, None, None
     if 'se_row' in shirtedit.INFO:                      # (the editor's hooks: only with shirtedit / edteam)
         sym, mcc, bdj = sites(p)

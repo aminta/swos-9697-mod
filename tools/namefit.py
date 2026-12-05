@@ -181,6 +181,37 @@ nf_set:
     popad
     ret
 
+nf_fit:                                 ; (4.3 rc2, the STARS editor's names: Davide's MiSTer 05/12) esi -> a NUL-ended
+    push eax                            ; name, ecx = the room in pixels: esi -> the name itself when it fits, else the
+    push ebx                            ; first fitting text of nf_set's order from 'the initial + the surname words'
+    push edx                            ; (a ring buffer); every other register and the game's D0..A6 kept
+    mov ebx, nf_data
+    mov edx, V(nf_regs)
+    push dword [edx + 20h]
+    mov V(nf_room), ecx
+    mov dword V(nf_mode), 1
+    mov V(nf_name), esi
+    push edi
+    mov edi, esi
+    call nf_width
+    pop edi
+    dec eax                             ; (as nf_try: the last column is the glyph's own gap)
+    cmp eax, ecx
+    jle .r
+    mov [edx + 20h], esi
+    call nf_cut
+    mov esi, [edx + 20h]
+.r: pop eax
+    mov [edx + 20h], eax
+    pop edx
+    pop ebx
+    pop eax
+    ret
+nf_cut:
+    pushad
+    mov ebx, nf_data
+    jmp nf_set.fit
+
 nf_skip:                                ; esi past spaces
     cmp byte [esi], ' '
     jne .r

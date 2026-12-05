@@ -6704,12 +6704,22 @@ def et_sprite(s, i):
     return struct.unpack('<H', r.read(r.base2 + m + 0x16 + i * 0x38 + 0x26, 2))[0]
 
 
-def et_open(s, team, errs):
-    """Main menu -> EDIT CUSTOM TEAMS -> (continue) -> `team` -> the editor; True when there."""
+def et_open(s, team, errs, edited=False):
+    """Main menu -> EDIT CUSTOM TEAMS -> (continue) -> `team` -> the editor; True when there. edited: the list of
+    SQUADRE MODIFICATE (CUSTOMS.EDT) - else the first choice (SQUADRE ORIGINALI)."""
     lab = et_label('edit')
     if press(s, s.screen(), lab, 2, exact=False) is None:
         errs.append(f'{lab} not on the main menu ({s.screen()})')
         return False
+    if edited:
+        led = et_label('edited')
+        sc = s.screen()
+        ie = next((i for i, t, inv, _ in sc.entries if t and led in t and not inv), None)
+        if ie is None and UI == 'de' and sc.find('ESCI', exact=True):   # (GEAENDERTE...: its umlaut, no text read; the
+            ie = sc.find('ESCI', exact=True) - 1                         #  entry before ESCI, as edit_custom_teams)
+        if ie is None or press(s, sc, ie, 3) is None:
+            errs.append(f'{led} not offered ({sc.texts()[:8]})')
+            return False
     for _ in range(8):
         if et_editor(s):
             return True
@@ -6958,7 +6968,7 @@ def edteam_right():
 
 
 
-def stars_build():
+def stars_build(lang='it'):
     """The stars_editor scenarios' own build when STARS_BUILD is unset (Shaved 26/11): the release recipe's packs (the three
     fixed packs + Europe 1984-85 + world5tm-h2's files, as mkfixtures.sh) with STARS=1 - the main menu's world switch
     (set_world) and the run base's CUSTOMS.EDT (the release's, md5 38e18dd0) are there, so it passes without STARS_BUILD."""
@@ -6966,7 +6976,9 @@ def stars_build():
     w = os.path.join(MAIN, 'internal', 'world2526', 'world5tm-h2')
     wf = [os.path.join(w, ln.split()[0].lower()) for ln in open(w + '.txt') if ' file ' in ln]
     packs = ['ddr-1988-89', 'italia-1947-48', 'world-cup-1934'] + [e.rstrip('/') for e in eu] + wf
-    return build('stars', env={'STARS': '1', 'SEASON_PACKS': ','.join(packs)})
+    nr = os.environ.get('STARS_NOREST') == '1'          # (MC 572: stars_nameptr's game-side red twin build)
+    return build('stars' + ('' if lang == 'it' else '_' + lang) + ('_norest' if nr else ''),
+                 env={'STARS': '1', 'SEASON_PACKS': ','.join(packs), **({'STARS_NOREST': '1'} if nr else {})}, lang=lang)
 
 
 @scenario
@@ -7371,6 +7383,300 @@ def stars_sigs(im, ys, x0, w):
     return [frozenset((x - x0, dy, im.getpixel((x, y + dy))) for x in range(x0, x0 + w) for dy in range(8)
                       if im.getpixel((x, y + dy))[:2] != (0, 0)) for y in ys]
 
+
+def stars_namegap_names():
+    """The gate's names: the 12 widest player names of World 2026-27 (world5tm-43rx players.csv, small-font pixels),
+    ALESSANDRO BASTONI (Davide's MiSTer photo 05/12) and three made-up shapes (one 22-letter word, eleven one-letter
+    words, a short name)."""
+    import csv
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import complist
+    w = os.path.join(MAIN, 'internal', 'world2526', os.environ.get('STARS_GAP_WORLD', 'world5tm-43rx'))
+    names = {}
+    for f in glob.glob(os.path.join(w, '*', 'players.csv')):
+        for r in csv.DictReader(open(f, encoding='latin-1')):
+            n = r['name'][:22].rstrip(' ')
+            names[n] = complist.px(n)
+    top = sorted(names, key=lambda n: (-names[n], n))[:12]
+    return top + ['ALESSANDRO BASTONI', 'MMMMMMMMMMMMMMMMMMMMMM', 'A B C D E F G H I J K', 'ROSSI'], names
+
+
+@scenario
+def stars_namegap():
+    """4.3 rc2 gate (Davide's MiSTer 05/12, MC 550: ALESSANDRO BASTONI touched the stars in the DB editor): EDIT CUSTOM
+    TEAMS -> 90 MINUTES XI with the 16 records poked to the widest World 2026-27 names (stars_namegap_names), 8 star
+    levels. Every row: the name's last non-bar column <= SX - 2 (nothing clipped by the opaque box) and at least one
+    bar column before the first star; the records' names unchanged after the draws (st_bn's fitted text is drawn, the
+    record keeps the whole name). Host part: every 2026-27 club's longest name -> namefit's text (model, mode 1) fits
+    the room SX - NPAD - the entry's x. Run once per language (SWOSTEST_UI it / en / fr / de; STARS_BUILD = that
+    language's exe dir, else a STARS build of it). Red twin: STARS_BUILD = the rc1 exe (no st_bn) FAILs on the wide rows."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import stars
+    import namefit
+    import complist
+    b = ui_dir(os.environ.get('STARS_BUILD')) or stars_build(UI)
+    import csv
+    errs, notes = [], []
+    longs, allw = stars_namegap_names()
+    prices, seen = [], set()
+    for pr in range(50):
+        if stars.level(pr) not in seen and len(prices) < 8:
+            seen.add(stars.level(pr))
+            prices.append(pr)
+    with Session('stars_namegap', b, {}, 'dump:3', 300) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        if not et_open(s, '90 MINUTES XI', errs):
+            return False, '; '.join(errs)
+        base = s.result.base2 + et_vars()['ETT'][1]
+        for i in range(16):
+            s.poke(base + 76 + 38 * i + 3, longs[i].encode().ljust(22, b'\0')[:22])
+            s.poke(base + 76 + 38 * i + 32, bytes([prices[i // 2]]))
+        se_goto(s, 21)
+        s.send('dump:2')
+        s.shot('gap')
+        scr = s.screen()
+        from PIL import Image
+        im = Image.open(os.path.join(s.run, 'shots', 'gap.png')).convert('RGB')
+        bar = lambda c: c[0] >= 200 and c[1] < 100 and c[1] == c[2]
+        rows = [scr.geom[39 + i] for i in range(16)]
+        x0 = rows[0][0]
+        room = stars.SX - stars.NPAD - x0
+        for i, (x, y, w, h) in enumerate(rows):
+            px_ = [[im.getpixel((c, y + dy)) for dy in range(h)] for c in range(x + 1, min(x + w, 180))]
+            gray = lambda q: q[0] == q[1] == q[2]          # (the name: white letters, black shadow; the stars: colours)
+            name = [x + 1 + k for k, col in enumerate(px_) if any(gray(q) for q in col)]
+            star = [x + 1 + k for k, col in enumerate(px_) if any(not gray(q) and not bar(q) for q in col)]
+            name = [c for c in name if star and c < star[0]]   # (the stars' own highlights are white too)
+            if not name or not star:
+                errs.append(f'row {i + 1} {longs[i]!r}: name cols {name[-1:]} star cols {star[:1]}')
+                continue
+            if name[-1] > stars.SX - 2 or star[0] - name[-1] < 2:
+                errs.append(f'row {i + 1} {longs[i]!r}: name ends x {name[-1]}, first star x {star[0]} (box {stars.SX})')
+            notes.append(f'{i + 1}:{name[-1]}/{star[0]}')
+        for i in range(16):
+            got = bytes(s.result.obj2(et_vars()['ETT'][1] + 76 + 38 * i + 3, 22)).split(b'\0')[0].decode('latin-1')
+            if got != longs[i][:22]:
+                errs.append(f'row {i + 1}: record name {got!r} != {longs[i]!r}')
+    width = lambda t: complist.px(t) + 1
+    clubs = {}
+    w = os.path.join(MAIN, 'internal', 'world2526', os.environ.get('STARS_GAP_WORLD', 'world5tm-43rx'))
+    for f in glob.glob(os.path.join(w, '*', 'players.csv')):
+        for r in csv.DictReader(open(f, encoding='latin-1')):
+            n = r['name'][:22].rstrip(' ')
+            k = (f, r['club'])
+            if complist.px(n) > complist.px(clubs.get(k, '')):
+                clubs[k] = n
+    bad = []
+    for k, n in clubs.items():
+        t = n if width(n) - 1 <= room else namefit.model(n, room, 1, width, True)
+        if t is None or width(t) - 1 > room:
+            bad.append((n, t))
+    if bad:
+        errs.append(f'host: {len(bad)} clubs\' longest names do not fit {room} px: {bad[:5]}')
+    notes.append(f'host: {len(clubs)} clubs\' longest names fit {room} px ({sum(complist.px(n) > room for n in clubs.values())} fitted)')
+    return not errs, '; '.join(errs + notes[-1:] + [f'rows name/star x: {" ".join(notes[:-1])}'])
+
+
+def stars_ptrs(s, off=0):
+    """[(row, the name entry's +26h, the record's name address)] of the 16 name entries (39..54) whose +26h is not the
+    record's name: after a draw st_ad must have put every one back (stars_nameptr)."""
+    r, m = s.result, s.info['menu']
+    rec = r.base2 + et_vars()['ETT'][1] + 76 + 3
+    out = []
+    for i in range(16):
+        p = struct.unpack('<I', r.read(r.base2 + m + 0x16 + (39 + i) * 0x38 + 0x26, 4))[0]
+        if p != rec + 38 * i + off:
+            out.append((i, hex(p), hex(rec + 38 * i + off)))
+    return out
+
+
+def et_ok_save(s, errs, want=True):
+    """The editor's OK, then the save prompt answered SALVA / SAVE (as joy_names); -> the prompt was shown."""
+    et_off_face(s)
+    se_goto(s, 21)
+    press(s, s.screen(), 21, 3)
+    for _ in range(8):
+        scr = s.screen()
+        t = scr.texts()
+        sv = next((x for x in t if x.startswith(('SALVA', 'SAVE', 'SAUV', 'ENREG', 'SPEICH'))), None)
+        if sv and len(t) < 8:
+            press(s, scr, sv, 3)
+            return True
+        if scr.find(et_label('edit')) is not None and not et_editor(s):
+            break                                       # (back on the main menu: no prompt)
+        if scr.find('ESCI') is not None:
+            press(s, scr, 'ESCI', 2)
+        else:
+            s.send('esc dump:2')
+    if want:
+        errs.append(f'no save prompt ({s.screen().texts()[:12]})')
+    return False
+
+
+@scenario
+def stars_nameptr():
+    """4.3 rc2, MC 562 (b) for st_bn (stars_namegap): the fitted text is only ever DRAWN - the name entry's +26h goes back
+    to the record's name in st_ad and nothing reads it in between. Custom mode (STARS_BUILD / a STARS build, SWOSTEST_UI
+    per language): EDIT CUSTOM TEAMS -> 90 MINUTES XI with the 16 records poked to stars_namegap_names (12 of them wider
+    than the room): (1) after the draws every name entry's +26h = its record's name, the records unchanged; (2) row 12
+    (ALESSANDRO BASTONI, drawn 'A. BASTONI') opened with FIRE: InputText's buffer = the FULL name, 'x' + ENTER: the
+    record = the full name + 'X', the +26h pointers back; (3) OK + SAVE: CUSTOMS.EDT's team = the team in memory, every
+    name the full one; (4) a new run with that CUSTOMS.EDT, the team opened and drawn, OK (+ SAVE if asked): CUSTOMS.EDT
+    byte-identical. DB mode (DBSC_BUILD = a release dir of this branch, every UI; SKIP without): MONDO 2026-27,
+    DATABASE > CLUB > EUROPA > ITALIA > SERIE A > INTER (TMW5's INTER: at least one name wider than the room); (5) the
+    page drawn: +26h pointers back, the record = TMW5's INTER; OK with no change and out: no SAVE prompt, every .EDT /
+    .DBE / DATA file of the game dir byte-identical (DBEDIT.EDT not created). Red twins: STARS_NAMEPTR_RED=1 (a harness
+    self-check: the pointers checked against the record + 1) FAILs (1); the game side (MC 572): STARS_BUILD = a
+    STARS_NOREST=1 build (st_ad leaves the fitted text in +26h) FAILs (2) and (4)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import stars
+    import complist
+    red = 1 if os.environ.get('STARS_NAMEPTR_RED') else 0
+    b = ui_dir(os.environ.get('STARS_BUILD')) or stars_build(UI)
+    errs, notes = [], []
+    longs, _ = stars_namegap_names()
+    k = longs.index('ALESSANDRO BASTONI')
+    team = '90 MINUTES XI'
+    nm = lambda d, i: bytes(d[76 + 38 * i + 3:76 + 38 * i + 25]).split(b'\0')[0].decode('latin-1')
+    ptrs = lambda s: stars_ptrs(s, red)
+    with Session('stars_nameptr', b, {}, 'dump:3', 400) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        if not et_open(s, team, errs):
+            return False, '; '.join(errs)
+        x0 = s.screen().geom[39][0]
+        room = stars.SX - stars.NPAD - x0
+        wide = [n for n in longs if complist.px(n) > room]
+        base = s.result.base2 + et_vars()['ETT'][1]
+        for i in range(16):
+            s.poke(base + 76 + 38 * i + 3, longs[i].encode().ljust(22, b'\0')[:22])
+        se_goto(s, 21)
+        s.send('dump:2')
+        s.shot('drawn')
+        bad = ptrs(s)
+        check(not bad, f'(1) name entries not back on their records after the draw: {bad}', errs)
+        got = [nm(et_team(s)[0], i) for i in range(16)]
+        check(got == longs, f'(1) records changed by the draw: {[(a, c) for a, c in zip(longs, got) if a != c]}', errs)
+        se_goto(s, 39 + k)                              # (2) InputText on the fitted row
+        s.send('fire dump:2')
+        r, m = s.result, s.info['menu']
+        p = struct.unpack('<I', r.read(r.base2 + m + 0x16 + (39 + k) * 0x38 + 0x26, 4))[0]
+        buf = bytes(r.read(p, 24)).split(b'\0')[0].decode('latin-1')
+        s.shot('editing')
+        check(buf.rstrip() == longs[k], f'(2) InputText buffer {buf!r} != the full name {longs[k]!r}', errs)
+        s.send('x dump:1')
+        s.send('enter dump:2')
+        s.send('dump:1')
+        n2 = nm(et_team(s)[0], k)
+        check(n2 == longs[k] + 'X', f'(2) x + ENTER: {n2!r} (want {longs[k] + "X"!r})', errs)
+        bad = ptrs(s)
+        check(not bad, f'(2) name entries not back after the edit: {bad}', errs)
+        want = list(longs)
+        want[k] = longs[k] + 'X'
+        final = bytes(et_team(s)[0])
+        et_ok_save(s, errs)
+        game = s.result.game
+    path = os.path.join(game, 'CUSTOMS.EDT')
+    d = open(path, 'rb').read() if os.path.exists(path) else b''
+    slot = next((2 + i * 684 for i in range((len(d) - 2) // 684) if d[2 + i * 684 + 5:2 + i * 684 + 22].split(b'\0')[0]
+                 == team.encode()), None)
+    check(slot is not None and d[slot:slot + 684] == final, f'(3) CUSTOMS.EDT {team} != the team in memory ({len(d)} B, '
+          f'slot {slot})', errs)
+    if slot is not None:
+        sv = [nm(d[slot:slot + 684], i) for i in range(16)]
+        check(sv == want, f'(3) CUSTOMS.EDT names {[(a, c) for a, c in zip(want, sv) if a != c]}', errs)
+    edt = os.path.join(WORK, 'saves', f'stars_nameptr_{UI}_{os.getpid()}.EDT')   # (own per run: two runs at once)
+    os.makedirs(os.path.dirname(edt), exist_ok=True)
+    open(edt, 'wb').write(d)
+    with Session('stars_nameptr_same', b, {'CUSTOMS.EDT': edt}, 'dump:3', 300) as s:   # (4) no change -> identical
+        if s.wait().outcome == 'dump' and et_open(s, team, errs, edited=True):
+            got = [nm(et_team(s)[0], i) for i in range(16)]
+            check(got == want, f'(4) SQUADRE MODIFICATE: {team} names {got[:2]}.. (want the saved {want[:2]}..)', errs)
+            se_goto(s, 21)
+            s.send('dump:2')
+            s.shot('same')
+            bad = ptrs(s)
+            check(not bad, f'(4) name entries not back: {bad}', errs)
+            asked = et_ok_save(s, errs, want=False)
+            notes.append(f'(4) save prompt {"shown, SAVE" if asked else "not shown"}')
+        game = s.result.game
+    d4 = open(os.path.join(game, 'CUSTOMS.EDT'), 'rb').read()
+    check(d4 == d, f'(4) OK with no change: CUSTOMS.EDT changed ({len(d)} -> {len(d4)} B, first diff '
+          f'{next((i for i in range(min(len(d), len(d4))) if d[i] != d4[i]), None)})', errs)
+    notes.append(f'custom {UI}: room {room} px, {len(wide)} wide names; row {k} edited to {want[k]!r}')
+    db = ui_dir(os.environ.get('DBSC_BUILD'))
+    if not db or not os.path.isdir(db):
+        notes.append('DB mode: SKIP (DBSC_BUILD unset)')
+        return not errs, '; '.join(errs + notes)
+    data = os.path.join(db, 'DATA')
+    _, r27 = imp_rec(data, 'TMW5.*', 'INTER')
+    if not r27:
+        return False, f'SETUP-ERROR: INTER not in {data}'
+    n27 = imp_names(r27)
+    w27 = [n for n in n27 if complist.px(n) > room]
+    if not w27:
+        return False, f'SETUP-ERROR: no INTER name wider than {room} px ({n27})'
+    lab = et_label('edit')
+    import dbsc as DS
+    dbl, svl = (ui_it(DS.TEXTS[UI][j].decode('latin-1')) for j in (0, 10))   # (DATABASE, the prompt's SAVE: per language)
+    pat = ('*.EDT', '*.DBE', 'DATA/*')
+
+    def snap(g):
+        return {os.path.relpath(f, g): hashlib.md5(open(f, 'rb').read()).hexdigest()
+                for q in pat for f in glob.glob(os.path.join(g, q))}
+
+    def to(s, name):
+        if press(s, s.screen(), name, 3) is None:
+            errs.append(f'(5) no {name} ({s.screen().texts()[:20]})')
+            return False
+        return True
+    asked = False
+    with Session('stars_nameptr_db', db, {'SETUP.DAT': setup_file('stars_nameptr_db', 2)}, 'dump:3', 500) as s:
+        s.wait()
+        g = s.result.game
+        h0 = snap(g)
+        set_world(s, 0)
+        press(s, s.screen(), lab, 2, exact=False)
+        for _ in range(4):
+            if dbl in s.screen().texts():
+                break
+            s.send('dump:1')
+        ok = to(s, dbl)
+        sc = s.screen()
+        ce = next((i for i, t, inv, _ in sc.entries if t and ('CLUB' in t or 'VEREIN' in t) and not inv), None)
+        press(s, sc, ce, 3)
+        ok = ok and all(to(s, t) for t in ('EUROPA', 'ITALIA', 'SERIE A', 'INTER'))
+        if ok:
+            s.send('dump:2')
+            s.shot('db_inter')
+            bad = ptrs(s)
+            check(not bad, f'(5) DB: name entries not back after the draw: {bad}', errs)
+            pg = bytes(et_team(s)[0])
+            check(imp_names(pg) == n27, f'(5) DB: INTER page names {imp_names(pg)} != TMW5 {n27}', errs)
+            for _ in range(12):                         # OK with no change, out to the main menu
+                sc = s.screen()
+                if sc.find('AMICHEVOLE') is not None:
+                    break
+                if sc.find(svl, exact=True) is not None and sc.find('ABBANDONA') is not None:
+                    asked = True
+                    s.shot('db_prompt')
+                    press(s, sc, 'ABBANDONA', 3)
+                    continue
+                if 'DB' in sc.texts() and sc.find('OK') is not None:
+                    press(s, sc, 'OK', 2)
+                    continue
+                x = next((x for x in ('ESCI', 'ABBANDONA') if sc.find(x) is not None), None)
+                if x:
+                    press(s, sc, x, 2)
+                else:
+                    s.send('esc dump:2')
+            check(not asked, '(5) DB: OK with no change asked to SAVE', errs)
+        h1 = snap(g)
+    ch = sorted(f for f in set(h0) | set(h1) if h0.get(f) != h1.get(f))
+    check(not ch, f'(5) DB: files changed / created: {ch}', errs)
+    notes.append(f'DB: INTER {len(w27)} wide names ({w27[:2]}), {len(h0)} files identical, prompt {asked}')
+    return not errs, '; '.join(errs + notes)
 
 def stars_rows_check(sigs, levels):
     """[errors]: rows with the same expected level draw the same strip, rows with different levels different ones."""

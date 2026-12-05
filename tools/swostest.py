@@ -51937,7 +51937,8 @@ def diff_menu():
             check(px(t_) <= pg.geom[gp_val('difficulty')][2] - 2 and set(t_) <= set(SMALL_W) | {' '}, f'{t_!r}: {px(t_)} px', errs)
         V_D, V_R = gp_val('difficulty'), gp_val('dribbling')
         s.shot('options_diff_0')
-        w = []
+        notes.append(dp_buttons_flush(s, pg, NR, 'options_diff_0', errs, 'GAMEPLAY PERSONALIZZATO '))   # (MC 564: the page moves
+        w = []                                          #  with the shared DP_* constants)
         for n in range(3):
             walk(s, V_D, 2)
             w.append(rdw())
@@ -52040,6 +52041,28 @@ def sp_menu():
     return not errs, '; '.join(errs + notes)
 
 
+def dp_buttons_flush(s, pg, n, shot, errs, what=''):
+    """4.3 rc2 (Davide's MiSTer 05/12, difficulty.DP_BACK_X / DP_RESET_X): on a page of the shared DP page code (n rows:
+    title, n labels, n values, INDIETRO 2n + 1, PREDEFINITI 2n + 2) PREDEFINITI is flush with the labels' left edge and
+    INDIETRO with the values' right edge - the geometry, and in the shot `shot` each button's outer edge column has the
+    column's colour with a different one just outside. Returns a note."""
+    v0, bk, rs = n + 1, 2 * n + 1, 2 * n + 2
+    gl, gv, gb, gr = pg.geom[1], pg.geom[v0], pg.geom[bk], pg.geom[rs]
+    check(gr[0] == gl[0] and gb[0] + gb[2] == gv[0] + gv[2], f'{what}buttons: PREDEFINITI x {gr[0]} (labels {gl[0]}), '
+          f'INDIETRO right {gb[0] + gb[2]} (values {gv[0] + gv[2]})', errs)
+    from PIL import Image
+    im = Image.open(os.path.join(s.run, 'shots', shot + '.png')).convert('RGB')
+    sel = getattr(pg, 'selected', None)                 # (the colour reference: a row the cursor is not on - the lit
+    ref = lambda j0: pg.geom[next(j for j in range(j0, j0 + n) if j != sel)]   #  value is another shade, MC 564 run)
+    for name, (x, y, w, h), (xl, yl, wl, hl) in (('PREDEFINITI', gr, ref(1)), ('INDIETRO', gb, ref(v0))):
+        e0 = x if name == 'PREDEFINITI' else x + w - 1
+        f0 = xl if name == 'PREDEFINITI' else xl + wl - 1
+        out = e0 - 1 if name == 'PREDEFINITI' else e0 + 1
+        c, cl, co = im.getpixel((e0, y + h // 2)), im.getpixel((f0, yl + hl // 2)), im.getpixel((out, y + h // 2))
+        check(c == cl and co != c, f'{what}{name}: edge x {e0} colour {c}, the column edge x {f0} {cl}, outside {co}', errs)
+    return f'{what}buttons flush: PREDEFINITI x {gr[0]}, INDIETRO right {gb[0] + gb[2] - 1}'
+
+
 def diff_dp_page(s, pg, blk, errs):
     """42-drp: the DRIBBLING PERSONALIZZATO page just opened (pg its screen): 2n + 4 entries (title, n labels, n values,
     INDIETRO, PREDEFINITI, the legend), the texts in the exe's language and in their boxes (font characters), every
@@ -52082,19 +52105,7 @@ def diff_dp_page(s, pg, blk, errs):
     check(rdk() == list(dfm.DP_DEFAULT), f'DP_K at open {rdk()}', errs)
     s.shot('drp_page_0')
     notes = []
-    # 4.3 rc2 (Davide's MiSTer 05/12): PREDEFINITI flush with the labels' left edge, INDIETRO with the values' right edge
-    gl, gv, gb, gr = pg.geom[1], pg.geom[v0], pg.geom[bk], pg.geom[rs]
-    check(gr[0] == gl[0] and gb[0] + gb[2] == gv[0] + gv[2], f'buttons: PREDEFINITI x {gr[0]} (labels {gl[0]}), INDIETRO '
-          f'right {gb[0] + gb[2]} (values {gv[0] + gv[2]})', errs)
-    from PIL import Image
-    im = Image.open(os.path.join(s.run, 'shots', 'drp_page_0.png')).convert('RGB')
-    for name, (x, y, w, h), (xl, yl, wl, hl) in (('PREDEFINITI', gr, gl), ('INDIETRO', gb, gv)):
-        e0, e1 = (x, x + w - 1) if name == 'PREDEFINITI' else (x + w - 1, x)
-        f0 = (xl, xl + wl - 1) if name == 'PREDEFINITI' else (xl + wl - 1, xl)
-        out = e0 - 1 if name == 'PREDEFINITI' else e0 + 1
-        c, cl, co = im.getpixel((e0, y + h // 2)), im.getpixel((f0[0], yl + hl // 2)), im.getpixel((out, y + h // 2))
-        check(c == cl and co != c, f'{name}: edge x {e0} colour {c}, the column edge x {f0[0]} {cl}, outside {co}', errs)
-    notes.append(f'buttons flush: PREDEFINITI x {gr[0]}, INDIETRO right {gb[0] + gb[2] - 1}')
+    notes.append(dp_buttons_flush(s, pg, n, 'drp_page_0', errs))
 
     def keys(i, key, times, want, what):
         s.send(' '.join([f'{key}:0.3'] * times) + ' dump:1')

@@ -3138,6 +3138,14 @@ def label_check(s, step):
         gla = struct.unpack('<28I', bytes(r.obj2(GLA_AT, 112)))
         ptrs = struct.unpack('<5I', bytes(r.obj2(D8CAA_AT, 20)))
         bufs = struct.unpack('<5I', bytes(r.obj2(ARR_AT, 20)))
+        if os.environ.get('VR_PROBE'):                  # (VROWS V1, MC 558 (1): slot 4's contest pointers at every fixture list +
+            rows = []                                   #  the drawn rows (slot, week, games byte) - debug only)
+            for k_ in range(14):
+                if not gla[2 * k_]:
+                    break
+                e_ = bytes(r.read(gla[2 * k_], 8))
+                rows.append(f'{e_[0]}/{e_[1]}/{e_[5]}')
+            s.log.append(f'[vrp] step {step} D8CAA[4] {ptrs[4]:#x} arr[4] {bufs[4]:#x} cur {struct.unpack("<H", bytes(r.obj2(CAL_CUR_AT, 2)))[0]} rows {" ".join(rows)}')
         exe = next((os.path.join(r.game, x) for x in ('ITALIAN.EXE', 'ENGLISH.EXE', 'FRENCH.EXE', 'GERMAN.EXE')
                     if os.path.isfile(os.path.join(r.game, x))), None)
         key = (r.game, exe, os.path.getmtime(exe), os.path.getsize(exe)) if exe else (r.game,)   # (not the dir alone:
@@ -34122,7 +34130,8 @@ def fr_team(key):
     world, wnum = FR_WORLDS[wk]
     env = {} if wk == '2627' else dict(W8485_WORLD=world, **({'W8485_WNUM': wnum} if wnum else {}))
     return os.environ.get(f'FR_TEAM_{key.upper()}') or path, env
-FR_SKIP = '4.2 friendlies: the engine is not in this build (skeleton; fr_syms found no {}) - SKIP until Motore\'s sha'
+FR_SKIP = ('4.2 friendlies skeleton (world_preseason*): fr_syms found no {} - SKIP; the friendlies are covered by world_friendlies '
+           '(+ world_friendlies_vrows*, the 4.3 calendar rows); backlog-43: rewire or delete world_preseason after 5.0 (MC 566)')
 
 
 def fr_in_tree():

@@ -8723,10 +8723,10 @@ def dbsc_edit():
     """4.3 DB editor SCREEN step 3 (dbsc.py dbs_mcc / dbs_pos / dbs_rst; DBSC_BUILD = a DBSC=1 STARS=1 release dir):
     1996-97 setting, dbedit_fixture's good overlay; EDIT CUSTOM TEAMS > DATABASE > ... > LAZIO: the page in DB mode.
     (1) the header's DB marker (entry 1 shown, 'DB'); entry 20 = RESET TEAM (the language's label, x 144 w 68, fits);
-    (2) locks: FIRE on the team name, the coach, every reachable kit / colour / shirt-type entry and the keeper's face
-        leaves the page record unchanged (no input field, no look); RIGHT on a face after a pause moves to the name (no
-        number box), the number unchanged;
-    (3) the role: FIRE on an outfield row's face 7 times = TD TS D AD AS C A cycled from its role, each step = the next
+    (2) locks: FIRE on every reachable kit / colour / shirt-type entry leaves the page record unchanged (4.3 row 116:
+        the team name, the coach and the faces are editable - edstops); RIGHT on a face moves to its NUMBER stop, the
+        next RIGHT to the name, the page unchanged;
+    (3) the role: FIRE on an outfield row's ROLE stop (row 116; was its face) 7 times = TD TS D AD AS C A cycled from its role, each step = the next
         outfield role, skills / price / stars untouched (MC 24/11: no reprice), every other byte unchanged (a move under
         the floor: its group's first role, the box dismissed); the keeper row (0) never changes;
         (3b) the role floor (< 2 per DF / MF / FW, MC 24/11), roles poked to 4 DF: the 3rd-to-last DF leaves = ok, the
@@ -8788,9 +8788,9 @@ def dbsc_edit():
         t20, (x, y, w, h) = scr.raw_texts[20], scr.geom[20]
         check(t20 == rlab and (x, w) == (144, 68) and complist.px(t20.encode()) <= w - 8 and
               not complist.font_odd(t20), f'(1) entry 20: {t20!r} x {x} w {w} px {complist.px(t20.encode())}', errs)
-        # (2) locks
+        # (2) locks (4.3 row 116: the team name, the coach and the faces are editable - edstops; the kits stay locked)
         locked = []
-        for k in [0, 3] + list(range(4, 20)) + [23]:
+        for k in list(range(4, 20)):
             if k < len(scr.entries) and scr.entries[k][2]:
                 continue
             b0 = bytes(et_team(s)[0])
@@ -8806,9 +8806,10 @@ def dbsc_edit():
         s.send('dump:3')
         s.send('dump:3')
         s.send('right dump:2')
-        check(sel(s) == 39 + r_, f'(2) RIGHT on face {r_}: selected {sel(s)} (want the name {39 + r_})', errs)
-        s.send('5 dump:2')
-        check(bytes(et_team(s)[0]) == b0, '(2) the number box lit (the page changed)', errs)
+        check(sel(s) == ES_NUM0 + r_, f'(2) RIGHT on face {r_}: selected {sel(s)} (want its NUMBER stop {ES_NUM0 + r_})', errs)
+        s.send('right dump:2')
+        check(sel(s) == 39 + r_, f'(2) RIGHT on the NUMBER stop: selected {sel(s)} (want the name {39 + r_})', errs)
+        check(bytes(et_team(s)[0]) == b0, '(2) moving changed the page', errs)
         # (3) the role (MC 24/11: no reprice; the role floor)
         grp = lambda x: 2 if x >= 7 else 1 if x >= 4 else 0       # noqa: E731
         ettad = s.result.base2 + et_vars()['ETT'][1]
@@ -8820,7 +8821,7 @@ def dbsc_edit():
             pre = bytearray(cur)
             allr = [p_[26] >> 5 for p_ in et_team(s)[1]]
             other_ = [p_ for k, p_ in enumerate(et_team(s)[1]) if k != r_]
-            press(s, s.screen(), 23 + r_, 2)
+            press(s, s.screen(), ES_ROL0 + r_, 2)         # (4.3 row 116: the ROLE stop, no longer the face)
             s.send('dump:1')
             pos = pre[26] >> 5
             nw = pos % 7 + 1
@@ -8836,7 +8837,7 @@ def dbsc_edit():
             roles.append(cur[26] >> 5)
         notes.append(f'roles {pos0} -> {roles}')
         k0 = bytes(et_team(s)[1][0])
-        press(s, s.screen(), 23, 2)
+        press(s, s.screen(), ES_ROL0, 2)
         s.send('dump:1')
         check(bytes(et_team(s)[1][0]) == k0 and k0[26] >> 5 == 0, '(3) the keeper row changed', errs)
         # (3b) the floor twin: roles poked to 4 DF (rows 1 2 3 11); FIRE on rows 1, 2 (D -> AD): ok; row 3: refused,
@@ -8851,7 +8852,7 @@ def dbsc_edit():
         msg = DS.TEXTS[UI][7].decode()
         got = []
         for row in (1, 2, 3):
-            press(s, s.screen(), 23 + row, 2)
+            press(s, s.screen(), ES_ROL0 + row, 2)
             s.send('dump:1')
             box = s.screen().find(msg) is not None
             if box:
@@ -8909,7 +8910,7 @@ def dbsc_edit():
 def dbsc_ok(only4=False):
     """4.3 DB editor SCREEN step 4 (dbsc.c dbs_okdiff, dbsc.py dbs_ok; DBSC_BUILD = a DBSC=1 STARS=1 HOSTTEST_SYMS release
     dir): LAZIO with dbedit_fixture's good overlay (slot 2 name, slot 5 skills, slot 7 a guard miss); FIRE once on row 4's
-    face (the next role), OK: (1) DBO_BUF in memory = format 4, n 3, length + FNV right, LAZIO's entries = the page's diff
+    ROLE stop (the next role; 4.3 row 116: was its face), OK: (1) DBO_BUF in memory = format 4, n 3, length + FNV right, LAZIO's entries = the page's diff
     against TEAM.020's record (this model: slot 2 mask 1 name, slot 4 the role (bit 2, + bit 1 when rescaled), slot 5 mask 2;
     guard = dbedit.guard of the pristine player, pid FFFFFFFF, unused fields 0); slot 7's dead entry gone; (2) LAZIO again
     from the picker: the page = the edited one; (3) RESET TEAM + OK: DBO_N 0; (4) DBEDIT.EDT on disk unchanged (no SAVE
@@ -9119,7 +9120,7 @@ def dbsc_ok(only4=False):
         set_world(s, 1)
         if not open_lazio(s, True):
             return False, '; '.join(errs)
-        press(s, s.screen(), 23 + 4, 2)
+        press(s, s.screen(), ES_ROL0 + 4, 2)
         s.send('dump:1')
         r_ = s.result
         sc = json.load(open(js)).get('dbsc', {})
@@ -9157,7 +9158,7 @@ def dbsc_ok(only4=False):
             for _ in range(4):
                 if mf is None or et_team(s)[1][mf][26] >> 5 == 7:
                     break
-                press(s, s.screen(), 23 + mf, 2)
+                press(s, s.screen(), ES_ROL0 + mf, 2)
                 s.send('dump:1')
             check(mf is not None and et_team(s)[1][mf][26] >> 5 == 7, f'(5) row {mf}: not made a forward', errs)
             et_team_pre = [bytes(x) for x in et_team(s)[1]]
@@ -9262,7 +9263,7 @@ def dbsc_ok(only4=False):
         return seen
 
     def role_ok(s):                                       # one role step on row 4 + OK (the page as fired)
-        press(s, s.screen(), 23 + 4, 2)
+        press(s, s.screen(), ES_ROL0 + 4, 2)
         s.send('dump:1')
         return ok_fire(s)
 
@@ -9297,7 +9298,7 @@ def dbsc_ok(only4=False):
         s.wait()
         set_world(s, 1)
         if open_lazio(s, True):
-            press(s, s.screen(), 23 + 4, 2)
+            press(s, s.screen(), ES_ROL0 + 4, 2)
             s.send('dump:1')
             ok_fire(s, stay=True)
             box = 'DATABASE PIENO' in ' '.join(s.screen().texts())

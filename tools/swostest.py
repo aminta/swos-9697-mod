@@ -6636,12 +6636,22 @@ def et_sprite(s, i):
     return struct.unpack('<H', r.read(r.base2 + m + 0x16 + i * 0x38 + 0x26, 2))[0]
 
 
-def et_open(s, team, errs):
-    """Main menu -> EDIT CUSTOM TEAMS -> (continue) -> `team` -> the editor; True when there."""
+def et_open(s, team, errs, edited=False):
+    """Main menu -> EDIT CUSTOM TEAMS -> (continue) -> `team` -> the editor; True when there. edited: the list of
+    SQUADRE MODIFICATE (CUSTOMS.EDT) - else the first choice (SQUADRE ORIGINALI)."""
     lab = et_label('edit')
     if press(s, s.screen(), lab, 2, exact=False) is None:
         errs.append(f'{lab} not on the main menu ({s.screen()})')
         return False
+    if edited:
+        led = et_label('edited')
+        sc = s.screen()
+        ie = next((i for i, t, inv, _ in sc.entries if t and led in t and not inv), None)
+        if ie is None and UI == 'de' and sc.find('ESCI', exact=True):   # (GEAENDERTE...: its umlaut, no text read; the
+            ie = sc.find('ESCI', exact=True) - 1                         #  entry before ESCI, as edit_custom_teams)
+        if ie is None or press(s, sc, ie, 3) is None:
+            errs.append(f'{led} not offered ({sc.texts()[:8]})')
+            return False
     for _ in range(8):
         if et_editor(s):
             return True
@@ -6898,7 +6908,9 @@ def stars_build(lang='it'):
     w = os.path.join(MAIN, 'internal', 'world2526', 'world5tm-h2')
     wf = [os.path.join(w, ln.split()[0].lower()) for ln in open(w + '.txt') if ' file ' in ln]
     packs = ['ddr-1988-89', 'italia-1947-48', 'world-cup-1934'] + [e.rstrip('/') for e in eu] + wf
-    return build('stars' + ('' if lang == 'it' else '_' + lang), env={'STARS': '1', 'SEASON_PACKS': ','.join(packs)}, lang=lang)
+    nr = os.environ.get('STARS_NOREST') == '1'          # (MC 572: stars_nameptr's game-side red twin build)
+    return build('stars' + ('' if lang == 'it' else '_' + lang) + ('_norest' if nr else ''),
+                 env={'STARS': '1', 'SEASON_PACKS': ','.join(packs), **({'STARS_NOREST': '1'} if nr else {})}, lang=lang)
 
 
 @scenario
@@ -7443,11 +7455,12 @@ def stars_nameptr():
     (ALESSANDRO BASTONI, drawn 'A. BASTONI') opened with FIRE: InputText's buffer = the FULL name, 'x' + ENTER: the
     record = the full name + 'X', the +26h pointers back; (3) OK + SAVE: CUSTOMS.EDT's team = the team in memory, every
     name the full one; (4) a new run with that CUSTOMS.EDT, the team opened and drawn, OK (+ SAVE if asked): CUSTOMS.EDT
-    byte-identical. DB mode (DBSC_BUILD = a release dir of this branch, Italian UI; SKIP without): MONDO 2026-27,
+    byte-identical. DB mode (DBSC_BUILD = a release dir of this branch, every UI; SKIP without): MONDO 2026-27,
     DATABASE > CLUB > EUROPA > ITALIA > SERIE A > INTER (TMW5's INTER: at least one name wider than the room); (5) the
     page drawn: +26h pointers back, the record = TMW5's INTER; OK with no change and out: no SAVE prompt, every .EDT /
-    .DBE / DATA file of the game dir byte-identical (DBEDIT.EDT not created). Red twin: STARS_NAMEPTR_RED=1 checks the
-    pointers against the record + 1 and FAILs (1)."""
+    .DBE / DATA file of the game dir byte-identical (DBEDIT.EDT not created). Red twins: STARS_NAMEPTR_RED=1 (a harness
+    self-check: the pointers checked against the record + 1) FAILs (1); the game side (MC 572): STARS_BUILD = a
+    STARS_NOREST=1 build (st_ad leaves the fitted text in +26h) FAILs (2) and (4)."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import stars
     import complist
@@ -7505,11 +7518,13 @@ def stars_nameptr():
     if slot is not None:
         sv = [nm(d[slot:slot + 684], i) for i in range(16)]
         check(sv == want, f'(3) CUSTOMS.EDT names {[(a, c) for a, c in zip(want, sv) if a != c]}', errs)
-    edt = os.path.join(WORK, 'saves', f'stars_nameptr_{UI}.EDT')
+    edt = os.path.join(WORK, 'saves', f'stars_nameptr_{UI}_{os.getpid()}.EDT')   # (own per run: two runs at once)
     os.makedirs(os.path.dirname(edt), exist_ok=True)
     open(edt, 'wb').write(d)
     with Session('stars_nameptr_same', b, {'CUSTOMS.EDT': edt}, 'dump:3', 300) as s:   # (4) no change -> identical
-        if s.wait().outcome == 'dump' and et_open(s, team, errs):
+        if s.wait().outcome == 'dump' and et_open(s, team, errs, edited=True):
+            got = [nm(et_team(s)[0], i) for i in range(16)]
+            check(got == want, f'(4) SQUADRE MODIFICATE: {team} names {got[:2]}.. (want the saved {want[:2]}..)', errs)
             se_goto(s, 21)
             s.send('dump:2')
             s.shot('same')
@@ -7523,8 +7538,8 @@ def stars_nameptr():
           f'{next((i for i in range(min(len(d), len(d4))) if d[i] != d4[i]), None)})', errs)
     notes.append(f'custom {UI}: room {room} px, {len(wide)} wide names; row {k} edited to {want[k]!r}')
     db = ui_dir(os.environ.get('DBSC_BUILD'))
-    if UI != 'it' or not db or not os.path.isdir(db):
-        notes.append('DB mode: SKIP (DBSC_BUILD unset or not the Italian UI)')
+    if not db or not os.path.isdir(db):
+        notes.append('DB mode: SKIP (DBSC_BUILD unset)')
         return not errs, '; '.join(errs + notes)
     data = os.path.join(db, 'DATA')
     _, r27 = imp_rec(data, 'TMW5.*', 'INTER')
@@ -7535,6 +7550,8 @@ def stars_nameptr():
     if not w27:
         return False, f'SETUP-ERROR: no INTER name wider than {room} px ({n27})'
     lab = et_label('edit')
+    import dbsc as DS
+    dbl, svl = (ui_it(DS.TEXTS[UI][j].decode('latin-1')) for j in (0, 10))   # (DATABASE, the prompt's SAVE: per language)
     pat = ('*.EDT', '*.DBE', 'DATA/*')
 
     def snap(g):
@@ -7554,12 +7571,12 @@ def stars_nameptr():
         set_world(s, 0)
         press(s, s.screen(), lab, 2, exact=False)
         for _ in range(4):
-            if 'DATABASE' in s.screen().texts():
+            if dbl in s.screen().texts():
                 break
             s.send('dump:1')
-        ok = to(s, 'DATABASE')
+        ok = to(s, dbl)
         sc = s.screen()
-        ce = next((i for i, t, inv, _ in sc.entries if t and 'CLUB' in t and not inv), None)
+        ce = next((i for i, t, inv, _ in sc.entries if t and ('CLUB' in t or 'VEREIN' in t) and not inv), None)
         press(s, sc, ce, 3)
         ok = ok and all(to(s, t) for t in ('EUROPA', 'ITALIA', 'SERIE A', 'INTER'))
         if ok:
@@ -7573,7 +7590,7 @@ def stars_nameptr():
                 sc = s.screen()
                 if sc.find('AMICHEVOLE') is not None:
                     break
-                if sc.find('SALVA', exact=True) is not None and sc.find('ABBANDONA') is not None:
+                if sc.find(svl, exact=True) is not None and sc.find('ABBANDONA') is not None:
                     asked = True
                     s.shot('db_prompt')
                     press(s, sc, 'ABBANDONA', 3)

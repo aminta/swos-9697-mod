@@ -380,7 +380,9 @@ st_ad:                                  ; a name entry's afterDraw (A5 = it): en
     cmp ebx, [st_nfe]                   ; (rc2: st_bn's fitted text drawn -> the record's own pointer back)
     jne .np
     mov eax, [st_nfp]
-    mov [ebx + 26h], eax
+%ifndef STARS_NOREST                    ; (MC 572: the game-side red twin of stars_nameptr - a STARS_NOREST=1 test build
+    mov [ebx + 26h], eax                ;  leaves the fitted text in +26h)
+%endif
     mov dword [st_nfe], 0
 .np:
     call st_row
@@ -911,7 +913,7 @@ def patch(p):
         return None
     at = swreg.STARS_AT
     import gkskill
-    src = f'%define NLEV {NLEV}\n' + ASM + data_asm() + gkskill.SEED_ASM
+    src = f'%define NLEV {NLEV}\n' + ('%define STARS_NOREST 1\n' if os.environ.get('STARS_NOREST') == '1' else '') + ASM + data_asm() + gkskill.SEED_ASM
     sym, mcc, bdj = {}, None, None
     if 'se_row' in shirtedit.INFO:                      # (the editor's hooks: only with shirtedit / edteam)
         sym, mcc, bdj = sites(p)

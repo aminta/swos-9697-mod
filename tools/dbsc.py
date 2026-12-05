@@ -132,7 +132,15 @@ dbs_mcc:                                ; step 3 - se_ctl's first call (stars' s
     jz .x                               ; colours, shirt types)
     movzx eax, word [ebx + 2]
     cmp eax, 20
-    jb .lock
+    jae .nt
+    call ES_ON                          ; (row 116: with the stops the team name (0) and the coach (3) keep FIRE:
+    jne .lock                           ;  InputText; dbs_okdiff's format-4 0xFE / 0xFD entries)
+    test eax, eax
+    jz .x
+    cmp eax, 3
+    je .x
+    jmp .lock
+.nt:
     cmp eax, 22
     jb .x
     jne .n

@@ -6890,7 +6890,7 @@ def edteam_right():
 
 
 
-def stars_build():
+def stars_build(lang='it'):
     """The stars_editor scenarios' own build when STARS_BUILD is unset (Shaved 26/11): the release recipe's packs (the three
     fixed packs + Europe 1984-85 + world5tm-h2's files, as mkfixtures.sh) with STARS=1 - the main menu's world switch
     (set_world) and the run base's CUSTOMS.EDT (the release's, md5 38e18dd0) are there, so it passes without STARS_BUILD."""
@@ -6898,7 +6898,7 @@ def stars_build():
     w = os.path.join(MAIN, 'internal', 'world2526', 'world5tm-h2')
     wf = [os.path.join(w, ln.split()[0].lower()) for ln in open(w + '.txt') if ' file ' in ln]
     packs = ['ddr-1988-89', 'italia-1947-48', 'world-cup-1934'] + [e.rstrip('/') for e in eu] + wf
-    return build('stars', env={'STARS': '1', 'SEASON_PACKS': ','.join(packs)})
+    return build('stars' + ('' if lang == 'it' else '_' + lang), env={'STARS': '1', 'SEASON_PACKS': ','.join(packs)}, lang=lang)
 
 
 @scenario
@@ -7302,6 +7302,100 @@ def stars_sigs(im, ys, x0, w):
     r = g = 0) as a set of (dx, dy, colour)."""
     return [frozenset((x - x0, dy, im.getpixel((x, y + dy))) for x in range(x0, x0 + w) for dy in range(8)
                       if im.getpixel((x, y + dy))[:2] != (0, 0)) for y in ys]
+
+
+def stars_namegap_names():
+    """The gate's names: the 12 widest player names of World 2026-27 (world5tm-43rx players.csv, small-font pixels),
+    ALESSANDRO BASTONI (Davide's MiSTer photo 05/12) and three made-up shapes (one 22-letter word, eleven one-letter
+    words, a short name)."""
+    import csv
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import complist
+    w = os.path.join(MAIN, 'internal', 'world2526', os.environ.get('STARS_GAP_WORLD', 'world5tm-43rx'))
+    names = {}
+    for f in glob.glob(os.path.join(w, '*', 'players.csv')):
+        for r in csv.DictReader(open(f, encoding='latin-1')):
+            n = r['name'][:22].rstrip(' ')
+            names[n] = complist.px(n)
+    top = sorted(names, key=lambda n: (-names[n], n))[:12]
+    return top + ['ALESSANDRO BASTONI', 'MMMMMMMMMMMMMMMMMMMMMM', 'A B C D E F G H I J K', 'ROSSI'], names
+
+
+@scenario
+def stars_namegap():
+    """4.3 rc2 gate (Davide's MiSTer 05/12, MC 550: ALESSANDRO BASTONI touched the stars in the DB editor): EDIT CUSTOM
+    TEAMS -> 90 MINUTES XI with the 16 records poked to the widest World 2026-27 names (stars_namegap_names), 8 star
+    levels. Every row: the name's last non-bar column <= SX - 2 (nothing clipped by the opaque box) and at least one
+    bar column before the first star; the records' names unchanged after the draws (st_bn's fitted text is drawn, the
+    record keeps the whole name). Host part: every 2026-27 club's longest name -> namefit's text (model, mode 1) fits
+    the room SX - NPAD - the entry's x. Run once per language (SWOSTEST_UI it / en / fr / de; STARS_BUILD = that
+    language's exe dir, else a STARS build of it). Red twin: STARS_BUILD = the rc1 exe (no st_bn) FAILs on the wide rows."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import stars
+    import namefit
+    import complist
+    b = ui_dir(os.environ.get('STARS_BUILD')) or stars_build(UI)
+    import csv
+    errs, notes = [], []
+    longs, allw = stars_namegap_names()
+    prices, seen = [], set()
+    for pr in range(50):
+        if stars.level(pr) not in seen and len(prices) < 8:
+            seen.add(stars.level(pr))
+            prices.append(pr)
+    with Session('stars_namegap', b, {}, 'dump:3', 300) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        if not et_open(s, '90 MINUTES XI', errs):
+            return False, '; '.join(errs)
+        base = s.result.base2 + et_vars()['ETT'][1]
+        for i in range(16):
+            s.poke(base + 76 + 38 * i + 3, longs[i].encode().ljust(22, b'\0')[:22])
+            s.poke(base + 76 + 38 * i + 32, bytes([prices[i // 2]]))
+        se_goto(s, 21)
+        s.send('dump:2')
+        s.shot('gap')
+        scr = s.screen()
+        from PIL import Image
+        im = Image.open(os.path.join(s.run, 'shots', 'gap.png')).convert('RGB')
+        bar = lambda c: c[0] >= 200 and c[1] < 100 and c[1] == c[2]
+        rows = [scr.geom[39 + i] for i in range(16)]
+        x0 = rows[0][0]
+        room = stars.SX - stars.NPAD - x0
+        for i, (x, y, w, h) in enumerate(rows):
+            px_ = [[im.getpixel((c, y + dy)) for dy in range(h)] for c in range(x + 1, min(x + w, 180))]
+            gray = lambda q: q[0] == q[1] == q[2]          # (the name: white letters, black shadow; the stars: colours)
+            name = [x + 1 + k for k, col in enumerate(px_) if any(gray(q) for q in col)]
+            star = [x + 1 + k for k, col in enumerate(px_) if any(not gray(q) and not bar(q) for q in col)]
+            name = [c for c in name if star and c < star[0]]   # (the stars' own highlights are white too)
+            if not name or not star:
+                errs.append(f'row {i + 1} {longs[i]!r}: name cols {name[-1:]} star cols {star[:1]}')
+                continue
+            if name[-1] > stars.SX - 2 or star[0] - name[-1] < 2:
+                errs.append(f'row {i + 1} {longs[i]!r}: name ends x {name[-1]}, first star x {star[0]} (box {stars.SX})')
+            notes.append(f'{i + 1}:{name[-1]}/{star[0]}')
+        for i in range(16):
+            got = bytes(s.result.obj2(et_vars()['ETT'][1] + 76 + 38 * i + 3, 22)).split(b'\0')[0].decode('latin-1')
+            if got != longs[i][:22]:
+                errs.append(f'row {i + 1}: record name {got!r} != {longs[i]!r}')
+    width = lambda t: complist.px(t) + 1
+    clubs = {}
+    w = os.path.join(MAIN, 'internal', 'world2526', os.environ.get('STARS_GAP_WORLD', 'world5tm-43rx'))
+    for f in glob.glob(os.path.join(w, '*', 'players.csv')):
+        for r in csv.DictReader(open(f, encoding='latin-1')):
+            n = r['name'][:22].rstrip(' ')
+            k = (f, r['club'])
+            if complist.px(n) > complist.px(clubs.get(k, '')):
+                clubs[k] = n
+    bad = []
+    for k, n in clubs.items():
+        t = n if width(n) - 1 <= room else namefit.model(n, room, 1, width, True)
+        if t is None or width(t) - 1 > room:
+            bad.append((n, t))
+    if bad:
+        errs.append(f'host: {len(bad)} clubs\' longest names do not fit {room} px: {bad[:5]}')
+    notes.append(f'host: {len(clubs)} clubs\' longest names fit {room} px ({sum(complist.px(n) > room for n in clubs.values())} fitted)')
+    return not errs, '; '.join(errs + notes[-1:] + [f'rows name/star x: {" ".join(notes[:-1])}'])
 
 
 def stars_rows_check(sigs, levels):

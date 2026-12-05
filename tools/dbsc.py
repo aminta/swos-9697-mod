@@ -98,6 +98,8 @@ dbs_mcc:                                ; step 3 - se_ctl's first call (stars' s
     jb .x                               ;  is unpacked in the same buffer and keeps the page's stale entry 23)
     cmp dword [CURMENU + 16h + 23 * 38h + 30h], EPBD
     jne .x
+    call ES_ON                          ; (row 116: with the stops, the number box (FIRE on NUMBER) and the faces'
+    je .es                              ;  looks are the page's; ROLE's stop is dbs_pos)
     mov byte [SE_DW], 0                 ; the number box never lights (its dwell; RIGHT = the move to the name)
     mov word [CURMENU + 16h + 38h + 4], 0   ; entry 1 (the header's right box) = the DB marker
     mov word [CURMENU + 16h + 38h + 22h], 2
@@ -113,6 +115,18 @@ dbs_mcc:                                ; step 3 - se_ctl's first call (stars' s
 .f: mov dword [esi], dbs_pos
     add esi, 38h
     loop .f
+    jmp .ne
+.es:
+    mov word [CURMENU + 16h + 38h + 4], 0   ; (the same DB marker, RESET TEAM, OK)
+    mov word [CURMENU + 16h + 38h + 22h], 2
+    mov word [CURMENU + 16h + 38h + 24h], 0
+    mov dword [CURMENU + 16h + 38h + 26h], DB_MK
+    mov word [CURMENU + 16h + 20 * 38h + 14h], RX_
+    mov word [CURMENU + 16h + 20 * 38h + 18h], RW_
+    mov dword [CURMENU + 16h + 20 * 38h + 26h], RT_T
+    mov dword [CURMENU + 16h + 20 * 38h + 2Ah], dbs_rst
+    mov dword [CURMENU + 16h + 21 * 38h + 2Ah], dbs_ok
+.ne:
     mov ebx, [CURMENU + 0Ch]            ; FIRE: the game's on the names 39..54, OK, UNDO, RESET TEAM and the faces
     test ebx, ebx                       ; (the two above), consumed on every other entry (team name, coach, kits,
     jz .x                               ; colours, shirt types)
@@ -126,6 +140,8 @@ dbs_mcc:                                ; step 3 - se_ctl's first call (stars' s
     jmp .x
 .n: cmp eax, 55
     jb .x
+    cmp eax, 61                         ; (row 116: the stops 61.. keep FIRE)
+    jae .x
 .lock:
     mov word [FIRE], 0
     mov word [SHORTFIRE], 0
@@ -136,6 +152,10 @@ dbs_pos:                                ; a face's on-select in DB mode (A5 = it
     pushad                              ; outfield role (TD TS D AD AS C A, a keeper row: nothing), no reprice; a
     mov ebx, [A5]                       ; move under the role floor (< 2 DF / MF / FW, MC 24/11) refused: the game's
     movzx eax, word [ebx + 2]           ; error box (ShowErrorMenu: errorText, A6 = continueMenu, ShowMenu)
+    cmp eax, ROL0                       ; (row 116: a ROLE stop's row)
+    jb .fc
+    sub eax, ROL0 - 23
+.fc:
     sub eax, 23
     jb .x
     cmp eax, 16
@@ -698,7 +718,7 @@ def patch(p, lang):
         sym.update(PREV=prev, CURMENU=se_['CURMENU'], EPBD=e_['EPBD'], ETT=e_['ETT'], FIRE=se_['FIRE'],
                    SHORTFIRE=se_['SHORTFIRE'], SE_DW=(se_.get('obj', 1), se_['se_dwell']), RX_=(0, RX), RW_=(0, RW),
                    A5=(2, e_['A0'][1] + 20), DBS_POSNEXT=syms['dbs_posnext'][:2], DBS_SAVE=syms['dbs_save'][:2], DBS_CHG=syms['dbs_chg'][:2], DBO_RAW=swe.LABELS['DBO_RAW'],
-                   DBS_OKDIFF=syms['dbs_okdiff'][:2])
+                   DBS_OKDIFF=syms['dbs_okdiff'][:2], ES_ON=stars.LABELS['es_on'], ROL0=(0, stars.ROL0))
     it = IO_TEXTS[lang]
     data += [f'EXB_T: {_str(it[0])}', f'IMP_L: {_str(it[1])}', f'MRG_L: {_str(it[2])}', f'EXP_T: {_str(it[3])}',
              f'IMP_T: {_str(it[4])}', f'MRG_T: {_str(it[5])}', 'REP_TXT: db 1', f'    {_str(pad(it[6]))}', 'MRG_TXT: db 1',
@@ -740,6 +760,10 @@ def patch(p, lang):
             p.remove(so, se + 1)
         p.branch(so, se, 0xE8, 4, lab['dbs_mcc'])
     io_apply(p, io, lab)
+    if 'es_rsel' in stars.LABELS:                       # row 116: the ROLE stops' on-select = dbs_pos
+        ro = stars.LABELS['es_rsel']
+        p.put(ro[0], ro[1], bytes(4))
+        p.add_ptr(ro[0], ro[1], 4, lab['dbs_pos'])
     if ch:                                              # (mainbtn's 7-byte call site: call mb_d0 + 2 nops)
         cs = ch['cs']
         assert p.get(1, cs, 1) == b'\xe8' and p.call_target(1, cs) == ch['d0'], 'dbsc: mb_d0 call site'

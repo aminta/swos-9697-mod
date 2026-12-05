@@ -328,24 +328,30 @@ st_bd:                                  ; EditTeamsPlayersBeforeDraw's `jmp Draw
     xor edx, edx
     mov ecx, 38
     div ecx                             ; the row 0..15
+    mov ecx, eax
     imul eax, eax, 38h
     lea esi, [esi + eax - 16 * 38h]     ; entry 39 + row = entry 55 - 16 + row
     mov dword [esi + 34h], st_ad
-    mov eax, [esi + 30h]                ; (rc2: and st_bn as its beforeDraw; a game beforeDraw found there is kept and
-    cmp eax, st_bn                      ;  called first)
+    mov eax, [esi + 30h]                ; (rc2: and st_bn as its beforeDraw; the game's beforeDraw found there is kept,
+    cmp eax, st_bn                      ;  one slot per row (MC 562), and called first)
     je .bn
-    mov [st_obf], eax
+    mov [st_obf + 4 * ecx], eax
     mov dword [esi + 30h], st_bn
 .bn:
     popad
     jmp DMI
 
 st_bn:                                  ; 4.3 rc2 (Davide's MiSTer 05/12, ALESSANDRO BASTONI): a name entry's beforeDraw
-    mov eax, [st_obf]                   ; (A5 = it). A name wider than the room before the stars box (x SX, 1 px gap) is
-    or eax, eax                         ; drawn fitted - namefit's rule: the initial + the surname words, then fewer
-    jz .own                             ; words, then cut + '.' (nf_fit) - for this one draw: st_ad puts the record's
-    call eax                            ; pointer back, so the record, the name's editing (InputText's own buffer: not
-.own:                                   ; touched) and every other reader keep the whole name
+    mov eax, [A5]                       ; (A5 = it). A name wider than the room before the stars box (x SX, 1 px gap) is
+    movzx eax, word [eax + 2]           ; drawn fitted - namefit's rule: the initial + the surname words, then fewer
+    sub eax, 39                         ; words, then cut + '.' (nf_fit) - for this one draw: st_ad puts the record's
+    cmp eax, 16                         ; pointer back, so the record, the name's editing (InputText's own buffer: not
+    jae .own                            ; touched) and every other reader keep the whole name
+    mov eax, [st_obf + 4 * eax]         ; (the row's own original beforeDraw, if any)
+    or eax, eax
+    jz .own
+    call eax
+.own:
     pushad
     mov ebx, [A5]
     call st_row
@@ -545,7 +551,7 @@ st_last: dd 0
 st_used: dd 0
 st_old: dd 0, 0
 st_regs: times 15 dd 0
-st_obf: dd 0
+st_obf: times 16 dd 0
 st_nfe: dd 0
 st_nfp: dd 0
 st_on: db 0

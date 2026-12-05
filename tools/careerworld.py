@@ -349,14 +349,19 @@ w_kits:                                 ; 4.0.5 (kitfix.py): the career club's h
     jc .c
     cmp eax, 39
     jne .c
-    mov edi, CFB + 0DB80h               ; (careerTeam: file, ordinal; name +5; kits +1Ah)
-    mov ax, [KF_REC]
-    cmp ax, [edi]
-    jne .r
-    mov esi, KF_REC + 2
-    add edi, 5
-    mov ecx, 17
-    repe cmpsb
+    movzx eax, word [CFB + 0DB80h]      ; (careerTeam: file, ordinal; name +5; kits +1Ah) 4.3 row 116 (MC 587 / 588):
+    mov ecx, [KF_HP]                    ; the record's file + ordinal (the shipped layout) = the club's HOME word
+    jecxz .h                            ; (s7_home_word through ripool's S7_HPTR, set by kits.patch: a crossed club's
+    cmp dword [ecx], 0                  ; word moved, its home word did not); no name compare - a renamed club keeps
+    je .h                               ; its refresh, the old-kits compare below is the guard
+    push edx
+    push ebx
+    push eax
+    call [ecx]
+    pop edx
+    pop ebx
+    pop edx
+.h: cmp ax, [KF_REC]
     jne .r
     mov esi, KF_REC + 19
     mov edi, CFB + 0DB80h + 1Ah
@@ -371,6 +376,7 @@ w_kits:                                 ; 4.0.5 (kitfix.py): the career club's h
     int 21h
 .x: popad
     ret
+KF_HP: dd 0                             ; (-> ripool's S7_HPTR, kits.patch; 0: no S7)
 KF_FN: db 'data\\kitfix.dat', 0
 KF_REC: times 39 db 0
 

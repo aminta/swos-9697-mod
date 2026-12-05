@@ -156,12 +156,15 @@ EXTRA_ASM = r"""
     jmp strict near km_mode
 
 km_mode:                                ; km_init: entry 23 shown only in a career while the edited team is the
-    call CUR_SLOT                       ; career club (by name), its text by KM_ALWAYS
-    mov esi, edi
-    mov edi, CAREER_TEAM + 5
-    mov ecx, 17
-    repe cmpsb
+    call CUR_SLOT                       ; career club (4.3 row 116: by its TeamFile's word, never the name - a renamed
+    mov bl, 1                           ; club), its text by KM_ALWAYS
+    mov esi, [edi + 32]
+    test esi, esi
+    jz .w
+    mov ax, [esi]
+    cmp ax, [CAREER_TEAM]
     setne bl
+.w:
     cmp word [GAMETYPE], 4
     setne al
     or bl, al
@@ -196,10 +199,11 @@ km_keep:                                ; 4.0.5 SEMPRE: the career club's two ki
     call .one
     mov edx, SLOTS + SLOT_
 .one:
-    mov esi, edx
-    mov edi, CAREER_TEAM + 5
-    mov ecx, 17
-    repe cmpsb
+    mov esi, [edx + 32]                 ; (4.3 row 116: the slot's TeamFile word = careerTeam's, never the name)
+    test esi, esi
+    jz .x
+    mov ax, [esi]
+    cmp ax, [CAREER_TEAM]
     jne .x
     lea esi, [edx + 18]
     mov edi, CAREER_TEAM + 1Ah

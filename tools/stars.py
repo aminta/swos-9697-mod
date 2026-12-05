@@ -561,6 +561,19 @@ es_init:                                ; InitEditTeamsMenu's two calls (EditTea
     inc ecx
     cmp ecx, 16
     jb .r
+    mov eax, es_nm                      ; the team name (0) / coach (3): es_nm around their InputText (the name check)
+    cmp [ebp + 2Ah], eax
+    je .nm
+    mov ebx, [ebp + 2Ah]
+    mov [es_osel], ebx
+    mov [ebp + 2Ah], eax
+.nm:
+    cmp [ebp + 3 * 38h + 2Ah], eax
+    je .nm3
+    mov ebx, [ebp + 3 * 38h + 2Ah]
+    mov [es_osel + 4], ebx
+    mov [ebp + 3 * 38h + 2Ah], eax
+.nm3:
     lea eax, [ebp + 61 * 38h]           ; (the menu's end pointer: moved past the stops when it was the entries' end)
     cmp [CURMENU + 12h], eax
     jne .c
@@ -568,7 +581,72 @@ es_init:                                ; InitEditTeamsMenu's two calls (EditTea
 .c: mov word [CURMENU + 10h], ESN
 .x: popad
     ret
+es_nm:                                  ; the team name / coach on-select (both modes): the game's InputText, then -
+    pushad                              ; when the text changed - the name check: at least one character that is not
+    push es
+    push ds
+    pop es
+    mov ebx, [A5]                       ; a space, every character in the menu fonts (InputText also takes '#': no
+    mov esi, [ebx + 26h]                ; glyph). The length caps keep the width (16 x 6 = 96 px < the 100-px club
+    mov edi, es_nbuf                    ; buttons; coach 22 x 6 = 132 px). A bad name: the error box, the old text back.
+    mov ecx, 6
+    cld
+    rep movsd
+    xor eax, eax
+    cmp word [ebx + 2], 0
+    je .o
+    mov al, 4
+.o: push ebx
+    call [es_osel + eax]
+    pop ebx
+    mov [esp + 4 + 28], eax             ; (InputText's eax for the caller; es pushed above the frame)
+    mov esi, [ebx + 26h]
+    mov edi, es_nbuf
+    mov ecx, 24
+    repe cmpsb
+    je .ok
+    mov esi, [ebx + 26h]
+    xor edx, edx                        ; edx = the non-space characters
+.c: lodsb
+    test al, al
+    jz .e
+    cmp al, ' '
+    je .c
+    inc edx
+    cmp al, 'A'
+    jb .d
+    cmp al, 'Z'
+    jbe .c
+.d: cmp al, '0'
+    jb .p
+    cmp al, '9'
+    jbe .c
+.p: mov edi, es_okch
+.pl:
+    cmp byte [edi], 0
+    je .bad
+    scasb
+    jne .pl
+    jmp .c
+.e: test edx, edx
+    jnz .ok
+.bad:
+    mov edi, [ebx + 26h]
+    mov esi, es_nbuf
+    mov ecx, 6
+    rep movsd
+    mov dword [ERRTEXT], es_badt
+    mov dword [A6R], CONTMENU
+    call SHOWMENU
+    call DRAWMENU
+.ok:
+    pop es
+    popad
+    ret
 align 4
+es_osel: dd 0, 0                        ; the game's team name / coach on-select (EditTeamsSelectTeamName / CoachName)
+es_nbuf: times 24 db 0                  ; the text before InputText
+es_okch: db "'()-./:,?+_", 0            ; the menu fonts' other characters ('_': the hidden joiner)
 es_rsel: dd 0                           ; ROLE's on-select (dbsc: dbs_pos)
 es_k:   dw 11, 10                       ; NUMBER: x, width; LEFT = face, RIGHT = name
         db 23, 39, 0, 0
@@ -1171,6 +1249,26 @@ def sites(p):
 SK_ANCHOR = (b'PASSING*', b'PASSARE*', b'PASSER\0', b'PASSEN*')   # skill 0's name in the 4 exes (EN IT FR DE)
 
 
+BADNAME_T = {'it': 'NOME NON VALIDO', 'en': 'INVALID NAME', 'fr': 'NOM NON VALIDE', 'de': 'UNGUELTIGER NAME'}
+assert all(set(t) <= set(" '()-./0123456789:,?+ABCDEFGHIJKLMNOPQRSTUVWXYZ") for t in BADNAME_T.values()), BADNAME_T
+
+
+def es_syms(p):
+    """es_nm's game parts: ShowErrorMenu's (instcheck) and DrawMenu (InputTextCancel's `mov eax, [A6]; mov esi, [A5];
+    mov [esi + 26h], eax; call DrawMenu`, one copy in each exe)."""
+    import struct
+    import edteam
+    import instcheck
+    e = edteam.sites(p)
+    d1 = p.le.obj_bytes(1)
+    pk = lambda x: re.escape(struct.pack('<I', x))
+    m = [x.end() for x in re.finditer(rb'\xa1' + pk(e['A6'][1]) + rb'\x8b\x35' + pk(e['A0'][1] + 20) + rb'\x89\x46\x26\xe8', d1)]
+    assert len(m) == 1, ('stars: InputTextCancel', m)
+    sym = {k: v for k, v in instcheck.sites(p).items() if k in ('ERRTEXT', 'CONTMENU', 'SHOWMENU', 'A6R')}
+    sym['DRAWMENU'] = (1, m[0] + 4 + struct.unpack_from('<i', d1, m[0])[0])
+    return sym
+
+
 def lang_of(p):
     """the exe's language by skill 0's name (SK_ANCHOR order)"""
     d = p.le.obj_bytes(2)
@@ -1226,6 +1324,8 @@ def patch(p):
     if 'se_row' in shirtedit.INFO:                      # (the editor's hooks: only with shirtedit / edteam)
         sym, mcc, bdj = sites(p)
         src += CTL_ASM + names_asm(skill_names(p)) + gkskill.names_asm(lang_of(p))
+        src += f'es_badt: db "{BADNAME_T[lang_of(p)]}", 0\n'    # row 116: es_nm's error box
+        sym.update(es_syms(p))
         sw = gkskill.switch(p)                          # keeper skills' GAMEPLAY switch (gray rows when OFF)
         if sw:
             sym.update(GKSW=sw[0], GKBIT=(0, sw[1]))

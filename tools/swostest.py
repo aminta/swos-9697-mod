@@ -12383,6 +12383,40 @@ def r17_check(s, tag, which, want, errs):
         errs.append(f'r17 hint ({which}, {tag}): {n} yellow pixels in {R17_BOX[which]}, want the "+N" drawn')
     if not want and n:
         errs.append(f'r17 hint ({which}, {tag}): {n} yellow pixels in {R17_BOX[which]}, want none')
+    if want and which == 'pm' and n:
+        gap = r17_gaps(s, tag)
+        need = (0 if UI == 'en' else 1, 1)    # (MC 563 / 564: >= 1 px on BOTH sides of the "+N" - the price column's last pixel and the red formation column. The English
+        #  price column ends 4 px further right (x 167 against 163): the 13 free px left hold the 12 px "+14" with no pixel to spare on the price side,
+        #  so EN needs >= 1 px to the boxes only (Davide's complaint) and 0 to the price; IT / FR / DE keep both)
+        if gap is None or any(g < n for g, n in zip(gap, need)):
+            errs.append(f'r17 hint ({which}, {tag}): gaps (price column, formation boxes) {gap} px, want >= {need}')
+        else:
+            R17_GAPS.append((tag, gap))
+
+
+R17_GAPS = []
+
+
+def r17_gaps(s, tag):
+    """(px between the price column's last white pixel and the yellow "+N", px between "+N" and the first red pixel of the formation
+    boxes) on the pre-match screen's frame, over the rows of the hint; None when it cannot be read (4.3 rc2, MC 563)"""
+    from PIL import Image
+    path = os.path.join(s.box.run, 'shots', tag + '.png')
+    if not os.path.exists(path):
+        return None
+    im = Image.open(path).convert('RGB')
+    px = im.load()
+    x0, y0, x1, y1 = R17_BOX['pm']
+    ys = [(x, y) for y in range(y0, y1) for x in range(x0, x1) if px[x, y][0] > 200 and px[x, y][1] > 200 and px[x, y][2] < 100]
+    if not ys:
+        return None
+    lo, hi = min(p[0] for p in ys), max(p[0] for p in ys)
+    rows = range(min(p[1] for p in ys), max(p[1] for p in ys) + 1)
+    price = max((x for y in rows for x in range(130, lo) if px[x, y] == (255, 255, 255)), default=None)
+    red = min((x for y in rows for x in range(hi + 1, 230) if px[x, y][0] > 200 and px[x, y][1] < 110 and px[x, y][2] < 110), default=None)
+    if price is None or red is None:
+        return None
+    return (lo - price - 1, red - hi - 1)
 
 
 def bench_oppo(s, scr, bx, wants, errs, info, mark):

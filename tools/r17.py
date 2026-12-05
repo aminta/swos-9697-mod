@@ -20,7 +20,7 @@ import struct
 import nasmcave
 import swreg
 
-PM_X = 169                              # (43-takersfix, Davide 1/12: was 170 - the '+8' (11 px) ended at x 181 where the red formation column starts and lost its last pixel column; 167 touched the K of EUR 800K; 169 ends at 179)
+PM_X = 167                              # (43-takersfix, Davide 1/12: was 170 - the '+8' (11 px) ended at x 181 where the red formation column starts and lost its last pixel column; 167 touched the K of EUR 800K; 169 ends at 179)
 ET_X = 122                              # (tactics editor: the list is on the right and its columns cover the row: left of the box, on the pitch's edge)
 WIDTH = 24
 FLAGS = 0x800F                          # (left aligned, yellow = colour 0Fh as SquadAfterDrawCommon's, the small font)

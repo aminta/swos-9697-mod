@@ -6714,6 +6714,11 @@ def et_open(s, team, errs, edited=False):
     if edited:
         led = et_label('edited')
         sc = s.screen()
+        if not any(t and led in t for _, t, _, _ in sc.entries):   # (DBSC: its chooser first - the custom teams' button,
+            ce = [i for i, t, inv, _ in sc.entries if t == lab and not inv and i > 0]   #  not the title)
+            if ce:
+                press(s, sc, ce[0], 3)
+                sc = s.screen()
         ie = next((i for i, t, inv, _ in sc.entries if t and led in t and not inv), None)
         if ie is None and UI == 'de' and sc.find('ESCI', exact=True):   # (GEAENDERTE...: its umlaut, no text read; the
             ie = sc.find('ESCI', exact=True) - 1                         #  entry before ESCI, as edit_custom_teams)

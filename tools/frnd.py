@@ -173,6 +173,11 @@ def patch(p, ssyms, gsyms):
     assert 'GP_PROW' in gsyms, 'frnd: gplay without GP_PROW (gp_scrow_c\'s hook, GP_FRND)'
     for hook, f, nxt in (('GP_PSTEP', 'fr_step', 'FR_NSTEP'), ('GP_PLEG', 'fr_leg', 'FR_NLEG'), ('GP_PROW', 'fr_row', 'FR_NROW')):
         gphooks.register(hook, 'frnd', syms[f], syms[nxt])
+    # 4.3 VROWS (MC 554): the friendlies' virtual rows - the provider is gplay.c's fr_vrows (gplay's room), the turns
+    # frstep.c's fr_turns through GP_FRTURNS (the one rule); FRND first in GP_PVROWS, the next through GP_VRNEXT_FR
+    if 'fr_vrows' in gsyms:
+        gphooks.register('GP_PVROWS', 'frnd', gsyms['fr_vrows'], gsyms['GP_VRNEXT_FR'])
+        cobj.add_ptr(p, gsyms['GP_FRTURNS'][1], *syms['fr_turns'], gsyms['GP_FRTURNS'][0])
     cobj.add_ptr(p, finance.LABELS['FI_FRGATE'], *syms['fr_gate'], 3)
     try:
         import frchoose

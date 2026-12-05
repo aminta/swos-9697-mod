@@ -1662,6 +1662,11 @@ gp_scgl:                                ; 4.0.5: the career menu's fixture list 
     pop es
 .x: popad
 %endif
+%if FR_ON                               ; 4.3 VROWS (MC 554/558): the virtual rows merged into gameListArray before every
+    pushad                              ; draw (gp_vrmerge: strip the last merge's, insert again - idempotent)
+    call gp_vrmerge
+    popad
+%endif
     jmp CGLC_
 
 gp_fin:                                 ; 4.0.5 (Panchina): replaces PlayMatchMenu's `call CareerPlayMatch` (FINISH SEASON:
@@ -2995,6 +3000,18 @@ def _cgl_site(p, d8caa):
     return out[0][0], out[0][1][0]
 
 
+def _gla_site(p, d8caa):
+    """4.3 VROWS: gameListArray's obj2 offset - CareerGameListCommon's `mov A3, offset gameListArray` (c7 05 A3 imm32), the
+    one such store in the 0x200 bytes after its entry (_cgl_site)."""
+    import sacups
+    d1 = bytes(p.le.obj_bytes(1))
+    cgl, _ptr = _cgl_site(p, d8caa)
+    a3 = sacups.regs(d1)['A0'] + 12
+    hits = [m.start() for m in re.finditer(rb'\xc7\x05' + re.escape(struct.pack('<I', a3)) + rb'(.{4})', d1[cgl:cgl + 0x200], re.S)]
+    assert len(hits) == 1, ('gplay: gameListArray store in CareerGameListCommon', hits)
+    return struct.unpack_from('<I', d1, cgl + hits[0] + 6)[0]
+
+
 def _adv_sites(p):
     """cseg_8EA82 (the career calendar advance: gameType 4 -> counters, cseg_94DB1) and its 4 callers."""
     import split
@@ -3464,7 +3481,8 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
                                                                    'SEC_SLT': careerworld.SITES['slt'],
                                                                    'SEC_COPY': careerworld.SITES['sltcopy'],
                                                                    'GP_HLT': (2, hlt), 'GP_SEASP': uesum.season_var(p),
-                                                                   'GP_S4P': (2, ps['d8caa'] + 16), 'GP_S4CAL': (2, ps['cal']), 'GP_S4CUR': (2, ps['cal_cur'])},   # (4.3 slot-4 guard)
+                                                                   'GP_S4P': (2, ps['d8caa'] + 16), 'GP_S4CAL': (2, ps['cal']), 'GP_S4CUR': (2, ps['cal_cur']),   # (4.3 slot-4 guard)
+                                                                   'GP_GLA': (2, _gla_site(p, ps['d8caa']))},   # (4.3 VROWS: gameListArray)
                                 **(dict(limit=limit) if c_room is None else
                                    dict(limit=c_room[2] - X3ALL_FLOOR, text_obj=c_room[0])))
     c_end = cend                                     # (the C's end in its own object)
@@ -3573,7 +3591,7 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
     symbols['ADDJOB'] = (1, addjob)
     symbols.update({k: syms[k] for k in ('GP_CFB', 'GP_LG', 'GP_RST', 'GP_RIT', 'GP_SEL', 'GP_MGR', 'GP_WORLD', 'GP_SLT',
                                          'gp_sack_c', 'gp_forcecfb', 'gp_pwin_c', 'gp_rlines_c', 'GP_RLN', 'GP_RLC', 'GP_RLPOULE', 'GP_REC', 'GP_CMB', 'gp_adv_c', 'GP_ADVWK', 'GP_WK', 'GP_TH', 'GP_RN',
-                                         'gp_defer_c', 't2_force', 'gf_step_c', 'gf_drop_c', 'gf_place_c', 'gf_hide_c', 'gp_hrest_c', 'gf_unhide_c', 'gf_anchor_c', 'GP_S3', 'GP_S3B', 'GP_GFT', 'cd_step_c', 'sc_step_c', 'gp_scrow_c', 'sc_rlines_c', 'GP_SCT', 'GP_SCFIRST', 'SC_ST', 'SC_TRACE', 'cd_fixload_c', 'gp_scal_c', 'gp_repoint_c', 'gp_fixload_c', 'gp_strmap_c', 'CD_ST', 'GP_CDT', 'GP_CDNM', 'GP_CDD',
+                                         'gp_defer_c', 't2_force', 'gf_step_c', 'gf_drop_c', 'gf_place_c', 'gf_hide_c', 'gp_hrest_c', 'gf_unhide_c', 'gf_anchor_c', 'GP_S3', 'GP_S3B', 'GP_GFT', 'cd_step_c', 'sc_step_c', 'gp_scrow_c', *(('gp_vrmerge',) if 'gp_vrmerge' in syms else ()), 'sc_rlines_c', 'GP_SCT', 'GP_SCFIRST', 'SC_ST', 'SC_TRACE', 'cd_fixload_c', 'gp_scal_c', 'gp_repoint_c', 'gp_fixload_c', 'gp_strmap_c', 'CD_ST', 'GP_CDT', 'GP_CDNM', 'GP_CDD',
                                          'GP_CDFIRST')})
     symbols['CD_MEMBER'] = syms['cd_member_c']
     symbols['GP_CDS1'] = syms['GP_CDS1']
@@ -3658,6 +3676,7 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
     sct = supercup.table(lang, (lambda x: _sadd(area, x) - sacups.STR_BASE) if area else (lambda x: 0)) \
         if mkseason.worlds() else None
     symbols['SC_ON'] = (0, int(bool(sct)))
+    symbols['FR_ON'] = (0, int(__import__('frnd').on()))   # (4.3 VROWS: gp_scgl's merge call, GP_FRND builds)
     frnb = None
     if __import__('frnd').on() and area:                      # 4.2 friendlies: the slot-4 contest's names (ko_one's 8
         import frtext                                         # bytes: long, short - STR_BASE-relative, as GP_SCT's +20)
@@ -3892,7 +3911,7 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
         LABELS.update({k: syms[k] for k in ('GP_PAPI', 'GP_PSTEP', 'GP_PDONE', 'GP_PLEG', 'GP_PSEAS', 'GP_PNAMES', 'GP_WK', 'GP_PMID', 'GP_SCT',
                                             'GP_SEAS', 'GP_K')})
         LABELS.update({k: syms[k] for k in ('GP_PNEED', 'GP_PLEND', 'GP_PEND', 'GP_PRLINE') if k in syms})   # (fpml.c's hooks: only when the port is linked)
-        LABELS.update({k: syms[k] for k in ('GP_PROW',) if k in syms})   # (4.2 friendlies: gp_scrow_c's hook)
+        LABELS.update({k: syms[k] for k in ('GP_PROW', 'GP_PVROWS', 'fr_vrows', 'GP_VRNEXT_FR', 'GP_FRTURNS', 'GP_VRN') if k in syms})   # (4.2 friendlies: gp_scrow_c's hook)
         LABELS.update({k: symbols[k] for k in ('D1R', 'A1R', 'A2R', 'CAL_CUR')}, GP_CFLAGS=gp_cflags)
         LABELS['SC_ON'] = bool(sct)   # (GP_S7: s7swap.py points them at s7ri.c's s7ri_pool / s7ri_cdstr)
     LABELS.update({k: symbols[k] for k in ('VC_VIEW', 'VC_CALC', 'SLOT4') if k in symbols})   # (4.0.6 P3: ctview's rounds

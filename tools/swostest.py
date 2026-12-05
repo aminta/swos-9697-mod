@@ -47635,7 +47635,7 @@ def mkt_ageing_row():
                     continue
                 _, box, st = mkt_load(s, nm, b, False)
                 it = s.result.read(s.result.lin(mkt_syms(b)['mkt_item']), 8)
-                check(box is None and st['rc'] == 0 and st['ctx'] and it[6] == 1,
+                check(box is None and st['rc'] == 0 and st['ctx'] and it[6] & 1 == 1,   # (bit 7 = MKT_AG_DV, PREVSLOT: its own)
                       f'{tag} load: box {box}, {st}, MKT0 {it.hex()}', errs)
                 info.append(f'{tag}: loaded, market on, ageing byte {it[6]}')
         if os.path.exists(mk):                  # (MC 15/11 b: a .MKT whose ageing is not the .CAR's: the save's bit wins)
@@ -47652,7 +47652,7 @@ def mkt_ageing_row():
                 _, box, st = mkt_load(s, nm, b, False)
                 it = s.result.read(s.result.lin(mkt_syms(b)['mkt_item']), 8)
                 check(box is not None and st['menu'] and (st['rc'], st['ctx'], st['on']) == (-23, 0, 2) and
-                      it[6] == (1 if age else 0),
+                      it[6] & 1 == (1 if age else 0),   # (the ageing bit; bit 7 MKT_AG_DV is the PREVSLOT list's, mkthook.h)
                       f'{tag} flip: box {box}, {st}, MKT0 {it.hex()} (want the box, rc -23, off, on 2, the .CAR\'s '
                       f'ageing {int(age)})', errs)
                 info.append(f'{tag}: .MKT ageing flipped: box, off (restarts at season end), the .CAR\'s ageing '

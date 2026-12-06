@@ -25614,6 +25614,28 @@ def stadium_world():
     return not errs, '; '.join(errs + info)
 
 
+def _stadium_sd_predates(b):
+    """'' = run; else why the build predates the LASCARIS stadium row (4.3 rc2d): its SRC_STAMP.json (in the dir or its
+    parent) names the source commit, and that commit's tools/stadium_tmw5_clubs.csv has no LASCARIS row. A build whose
+    source HAS the row but whose DATA lost it still runs and FAILs; no stamp / unknown commit: run."""
+    import json as _j
+    import subprocess
+    for d in (b, os.path.dirname(b.rstrip('/'))):
+        f = os.path.join(d, 'SRC_STAMP.json')
+        if os.path.isfile(f):
+            try:
+                sha = _j.load(open(f)).get('sha')
+            except ValueError:
+                return ''
+            if not sha:
+                return ''
+            r = subprocess.run(['git', '-C', MAIN, 'show', f'{sha}:tools/stadium_tmw5_clubs.csv'], capture_output=True)
+            if r.returncode:
+                return ''
+            return '' if b',LASCARIS,' in r.stdout else f'source {sha[:8]} has no LASCARIS row'
+    return ''
+
+
 @scenario
 @probe.red_twin(env={'STADSD_TWIN': '1'}, expect=r'LASCARIS|no name|ink', why='the build\'s STADTMW5.DAT without the club (as rc2c had it): the versus screen shows no name')
 def stadium_serie_d():
@@ -25628,6 +25650,9 @@ def stadium_serie_d():
     b = os.environ.get('STADIUM_BUILD') or os.environ.get('BENCH_BUILD')
     if not b or not os.path.isdir(b):
         return True, 'SKIP: STADIUM_BUILD not set'
+    pre = _stadium_sd_predates(b)                   # (MC 728: decided from the build's SRC_STAMP source, never from its DAT)
+    if pre:
+        return True, 'SKIP: build predates 43-stad9 (no 144/17 record): ' + pre
     b = nop_league_int3('stadium_serie_d_' + os.path.basename(RUNS.rstrip('/')), b)
     p = lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE'))
     at = p.le.obj_bytes(3).find(b'STNM')

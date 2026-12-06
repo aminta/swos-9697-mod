@@ -100,7 +100,9 @@ def test_gp_s3free():
         return True, 'SKIP: no unicorn / capstone (run through tools/hosttest/run.py: the venv)'
     import emu
     rel = _rel()
-    exe, sy = os.path.join(rel, 'SWOS', 'ITALIAN.EXE'), os.path.join(rel, 'SWOS', 'ITALIAN.syms.json')
+    exe = os.path.join(rel, 'SWOS', 'ITALIAN.EXE')
+    sy = next((f for f in (os.path.join(rel, 'ITALIAN.syms.json'), os.path.join(rel, 'SWOS', 'ITALIAN.syms.json')) if os.path.isfile(f)), '')
+    #   (43-s3tests, MC 646: buildrel's RELSYMS step writes the sidecar at the REL top, never inside SWOS/; older dirs had it in SWOS/)
     if not (os.path.isfile(exe) and os.path.isfile(sy)):
         return True, f'SKIP: no ITALIAN.EXE + its syms at {rel} (HOSTTEST_REL)'
     syms = json.load(open(sy))

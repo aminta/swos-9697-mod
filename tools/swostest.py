@@ -7067,12 +7067,28 @@ def edstops():
     K = 4
     errs, notes = [], []
     bad_t = stars.BADNAME_T[UI]
+    extra, timer = {}, False
+    if os.environ.get('SWOSPP_BUILD'):                # (SWOS++ 1.9.2.2, English only: SWOSPP_BUILD = the EN row 116 build;
+        if UI != 'en':                                #  as stars_editor)
+            return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+        import swospp
+        pp = os.path.join(MAIN, 'internal', 'swospp-test')
+        b = xdir('edstops')
+        shutil.rmtree(b, ignore_errors=True)
+        shutil.copytree(os.environ['SWOSPP_BUILD'], b)
+        swospp.install(os.path.join(os.environ['SWOSPP_BUILD'], 'ITALIAN.EXE'), os.path.join(b, 'ITALIAN.EXE'))
+        extra = {'LOADER.BIN': os.path.join(pp, 'loader.bin'), 'SWOSPP.BIN': os.path.join(pp, 'swospp.bin')}
+        timer = True
     for mode in modes:
-        with Session(f'edstops_{mode}', b, {'SETUP.DAT': setup_file(f'edstops_{mode}', 2)} if mode == 'db' else {},
-                     'dump:3', 600) as s:
+        with Session(f'edstops_{mode}', b, dict(extra, **({'SETUP.DAT': setup_file(f'edstops_{mode}', 2)} if mode == 'db' else {})),
+                     'dump:3', 600, timer=timer) as s:
             if s.wait().outcome != 'dump':
                 errs.append(f'{mode}: START: no first pause ({s.result})')
                 continue
+            if timer:
+                on, why = swospp_on(s.result, os.path.join(b, 'ITALIAN.EXE'))
+                check(on, f'{mode}: SWOS++ not running: {why}', errs)
+                notes.append(f'{mode}: SWOS++ on' if on else why)
             if not edstops_page(s, mode, errs):
                 continue
             pg = lambda: bytes(et_team(s)[0])           # noqa: E731
@@ -59050,14 +59066,42 @@ def kits_gkpage():
     (default set,reset,clash). Shots gk_<case>_*."""
     import kitcolors
     errs, notes = [], []
-    b = os.environ.get('KITS_BUILD') or builds()['it']
+    b = ui_dir(os.environ.get('KITS_BUILD')) or builds()['it']
     kb, sgp = kits_sites(b)
     T = {k: v.decode('latin-1') for k, v in kitcolors.GK_TEXTS[UI].items()}
+    away, files = os.environ.get('KITS_AWAY', 'SCHALKE'), {}
+    if os.environ.get('KITS_RENAME') == '1':           # (4.3 row 116, MC 598: a CPU club renamed in the DB editor - a
+        sys.path.insert(0, os.path.join(ROOT, 'tools'))  #  DBEDIT.EDT team-name entry, world 0 - and the keeper kit set on
+        import dbedit as D                              #  it: kg_match finds it by the live name, the renamed one)
+        rec = None
+        own = {os.path.basename(x): x for x in glob.glob(os.path.join(b, 'DATA', 'TEAM.0*'))}   # (a build carries the team
+        own.update({os.path.basename(x): x for x in glob.glob(os.path.join(ROOT, 'orig', 'DATA', 'TEAM.0*'))   # files it
+                    if os.path.basename(x) not in own})                                                       # changes)
+        for fn in sorted(own.values()):
+            d = open(fn, 'rb').read()
+            for t_ in range(struct.unpack('>H', d[:2])[0]):
+                r_ = d[2 + 684 * t_:2 + 684 * (t_ + 1)]
+                if r_[5:22].split(b'\0')[0] == away.encode():
+                    rec = r_
+        if rec is None:
+            return False, f'{away} not in the team files ({b}/DATA, orig/DATA)'
+        away = (away + ' DBX')[:16]
+        pg = bytearray(rec)
+        pg[5:22] = away.encode().ljust(17, b'\0')
+        f = os.path.join(WORK, 'saves', 'KITS_RENAME.EDT')
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        open(f, 'wb').write(D.pack(D.diff(rec, bytes(pg), 0, rec[0], rec[1])))
+        files = {'DBEDIT.EDT': f}
+        notes.append(f'renamed {rec[5:22].split(bytes(1))[0].decode()} -> {away} (DBEDIT.EDT)')
     for case in os.environ.get('KITS_GKCASES', 'set,reset,clash').split(','):
-        with Session(f'kits_gk_{case}_{UI}', b, {}, 'dump:3', 600, match=True) as s:
+        with Session(f'kits_gk_{case}_{UI}', b, files, 'dump:3', 600, match=True) as s:
             s.wait()
-            friendly_prematch(s, os.environ.get('KITS_HOME', 'HAMBURG'), os.environ.get('KITS_AWAY', 'SCHALKE'))
+            friendly_prematch(s, os.environ.get('KITS_HOME', 'HAMBURG'), away)
             scr = walk(s, 68, 3)
+            if files and scr.entries[1][1] != away:     # (the renamed club's own page)
+                scr = walk(s, 1, 2)
+            if files:
+                check(scr.entries[1][1] == away, f'{case}: SELECT KITS on {scr.entries[1][1]!r} (want the renamed {away!r})', errs)
             t24 = scr.entries[24][1] if len(scr.entries) > 24 else None
             check(t24 == T['gk'] + T['gauto'], f'{case}: entry 24 {t24!r} (want {T["gk"] + T["gauto"]!r})', errs)
             kg_fits(scr, 24, f'{case} auto', errs)

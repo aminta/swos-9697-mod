@@ -24012,7 +24012,17 @@ def swospp_menu():
                     raise AssertionError(f'{target} not on screen: {sc}')
                 if sc.selected == i:
                     break
-                s.send(sc.path(i)[0] + ' dump:0.5')
+                pth = sc.path(i)
+                if pth is None:                                 # (MC 716: no selected entry yet - a dialog / a half-drawn menu:
+                    for _ in range(10):                         #  poll up to 10 s for the menu, then say what is on screen)
+                        s.send('dump:1')
+                        sc = s.screen()
+                        pth = sc.path(i) if sc.find(target, exact=True) is not None or not isinstance(target, str) else None
+                        if pth is not None:
+                            break
+                    if pth is None:
+                        raise AssertionError(f'no path from <selected> to {target}: {sc}')
+                s.send(pth[0] + ' dump:0.5')
             s.send('fire up:0.05 dump:3')
         s.send('dump:1')                                        # (3) a career loaded - one pause first: back from
         spp_go(s, 'CARICA VECCHIA COMPETIZIONE', 3)   # SWOS++'s menu the selection read stale

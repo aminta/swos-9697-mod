@@ -30258,12 +30258,22 @@ def winner_blocks(lines):
     return {x[:-1]: lines[i + 1] if i + 1 < len(lines) else '' for i, x in enumerate(lines) if x.endswith(':')}
 
 
+def dismiss_mkt_box(s):
+    """MC 724: scenarios that load a lone .CAR the build itself saved with no market DATA (no NAME.MKT beside it, G2 in mkt_box_err's
+    docstring) meet the designed fallback box (mkthook.BOX: DATI MERCATO CPU ASSENTI) on the load: CONTINUA, as a player does.
+    True when the box was there; the session log carries 'mkt box seen: lone .CAR (G2)'."""
+    scr0 = s.screen()
+    if any(str(t).startswith('DATI MERCATO CPU ASSENTI') for t in scr0.texts()):
+        print('  mkt box seen: lone .CAR without NAME.MKT (G2), CONTINUA pressed', flush=True)
+        walk(s, scr0.find('CONTINUA', exact=True), 3)
+        return True
+    return False
+
+
 def winners_page(s, pages=None):
     """Career menu -> VISUAL. COMPETIZ. -> the first competition (the career league) -> STAT: the SEASON WINNERS entry
     (its index, invisible flag) and, opened, the page's title and lines (then back to the statistics)."""
-    scr0 = s.screen()                                   # (MC 724: these scenarios load a lone .CAR the harness saved on a test build with no
-    if any(str(t).startswith('DATI MERCATO CPU ASSENTI') for t in scr0.texts()):          # market DATA (no NAME.MKT): the designed fallback
-        walk(s, scr0.find('CONTINUA', exact=True), 3)   # box (mkthook.BOX) opens the load; CONTINUA, as a player does, then the winners page
+    dismiss_mkt_box(s)
     walk(s, s.screen().find('VISUAL. COMPETIZ.', exact=True), 3)
     walk(s, 1, 3)
     walk(s, s.screen().find('STAT', exact=True), 3)
@@ -33042,6 +33052,7 @@ def world_cuplist_mestre():
     with Session('world_cuplist_mestre', exe, {'W84B.CAR': nxt}, 'dump:2', 300) as s:
         s.wait()
         s.send(LOAD1 + ' dump:3')
+        dismiss_mkt_box(s)
         head = [e[1] for e in s.screen().entries if e[1] and not e[2]][:4]
         walk(s, s.screen().find('VISUAL. COMPETIZ.', exact=True), 3)
         vc = [e[1] for e in s.screen().entries if e[1] and not e[2]]
@@ -40474,6 +40485,7 @@ def world_cuplist_promoted():
     with Session('world_cuplist_promoted', exe, {'W84A.CAR': car}, 'dump:2', 300) as s:
         s.wait()
         s.send(LOAD1 + ' dump:3')
+        dismiss_mkt_box(s)
         head = [e[1] for e in s.screen().entries if e[1] and not e[2]][:4]
         walk(s, s.screen().find('VISUAL. COMPETIZ.', exact=True), 3)
         vc = [e[1] for e in s.screen().entries if e[1] and not e[2]]

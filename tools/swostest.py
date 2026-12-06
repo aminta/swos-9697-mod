@@ -32861,11 +32861,13 @@ def cf_follow(name, team, pack, cid, gpforce, career_div, seasons=1, record=Fals
         'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'GPLAY_FORCE': str(gpforce)},
         branch=br)
     slt = cf_slt(exe) if not br else None
-    keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_ONE')
-    keep = {k: os.environ.get(k) for k in keys}
-    keep.update({k: os.environ.get(k) for k in ('W8485_RENEW', 'W8485_FROM', 'W8485_RECSHOT', 'SWOSTEST_SCENARIO')})
+    mf = mkt_files(exe)                                 # (MC 653 H, Regia 06/12: the release condition - the market's
+    keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_ONE')   # DATA
+    keep = {k: os.environ.get(k) for k in keys}                                    # files: the saves are pairs)
+    keep.update({k: os.environ.get(k) for k in ('W8485_RENEW', 'W8485_FROM', 'W8485_RECSHOT', 'SWOSTEST_SCENARIO',
+                                                'W8485_MKT')})
     os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM=team, W8485_WNUM='5', W8485_K='108+',
-                      W8485_NOSACK='1', W8485_ONE='1')
+                      W8485_NOSACK='1', W8485_ONE='1', W8485_MKT='1')
     if seasons > 1:
         os.environ.pop('W8485_ONE', None)
         os.environ['W8485_RENEW'] = '1'
@@ -32882,9 +32884,12 @@ def cf_follow(name, team, pack, cid, gpforce, career_div, seasons=1, record=Fals
     if not ok or not os.path.exists(car):
         return False, f'season: {msg}'
     errs = []
-    with Session('world_cf_' + name, exe, {'W84A.CAR': car}, 'dump:2', 300) as s:
+    with Session('world_cf_' + name, exe, dict(mf, **car_pair('W84A', car)), 'dump:2', 300) as s:
         s.wait()
         s.send(LOAD1 + ' dump:3')
+        bx = mkt_box_err(s, 'world_cf_' + name, car)
+        if bx:
+            return False, bx
         d = s.result.read(s.result.base2, 0x100000)
         sl = bytes(s.result.obj2(slt + gbase, 256)) if slt is not None else bytes(256)
         cfs = bytes(s.result.obj2(gp_cf(exe), 260)) if slt is not None else bytes(260)
@@ -32951,10 +32956,9 @@ def cf_follow(name, team, pack, cid, gpforce, career_div, seasons=1, record=Fals
     check(any(cup in x for x in vc for cup in ('COPPA', 'CUP', 'COPA')), f'competitions {vc}', errs)
     rec = ''
     if record and not errs:                         # (season 3 played from the checked save: its own run dirs)
-        car3 = os.path.join(RUNS, f'world_cf_{name}_s{seasons + 1}.CAR')
-        shutil.copy(car, car3)
+        car3 = car_copy(car, os.path.join(RUNS, f'world_cf_{name}_s{seasons + 1}.CAR'))   # (+ its NAME.MKT)
         os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM=team, W8485_WNUM='5', W8485_K='108+',
-                          W8485_NOSACK='1', W8485_RENEW='1', W8485_FROM=car3, W8485_RECSHOT='1',
+                          W8485_NOSACK='1', W8485_RENEW='1', W8485_FROM=car3, W8485_RECSHOT='1', W8485_MKT='1',
                           SWOSTEST_SCENARIO=f'world_cf_{name}_s{seasons + 1}')
         os.environ.pop('W8485_ONE', None)
         try:

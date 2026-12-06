@@ -10,10 +10,10 @@
    pool club with no home, any other word (not S7_FA / S7_FB, no registry) the word itself. */
 __attribute__((section(".data"))) uint32_t (*mkt_hptr)(uint32_t) = 0;
 
-uint32_t mkt_home(const uint8_t *t)
+__attribute__((noinline)) uint32_t mkt_home(const uint8_t *t)   /* (noinline: MKTAGE's 256 B floor) */
 {
     uint32_t w = t[0] | (uint32_t)t[1] << 8, h = mkt_hptr ? mkt_hptr(w) & 0xFFFFu : w;
-    return h != MKT_NOHOME && MKT_HCODE(h) < MKT_NCODE ? h : MKT_NOHOME;
+    return MKT_HCODE(h) < MKT_NCODE ? h : MKT_NOHOME;      /* (MKT_NOHOME's code 154: outside too) */
 }
 #ifdef MKT_RED_ROWCPU                   /* (red twin, MKT_RED=ROWCPU test builds only - mkthook.py; a release compiles none
                                            of it: every CPU-side lookup below keyed by the ROW as rc2, the human's start

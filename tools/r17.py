@@ -50,6 +50,8 @@ r17_sq:                                 ; Squad45AfterDraw's tail (SQUADRA)
     pushad
     cmp dword [SQT], CT                 ; (the career club's squad only)
     jne r17_out
+    cmp word [GT], 4                    ; (g_gameType = GAME_TYPE_CAREER: FindTeamInCache hands out careerTeam for the selected team in EVERY mode and careerNumPlayers
+    jne r17_out                         ;  is only kept in a career - a SEASON after a career in the same session would show the old count, MC 607)
     movzx eax, word [CNP]
     sub eax, 16
     mov edx, SQ_X
@@ -171,7 +173,9 @@ def patch(p):
     for k, j in jmps.items():                           # (a chained hook: its target; the original: DrawMenuItem)
         assert p.get(1, j, 1) == b'\xe9', ('r17: the tail of the', k, 'AfterDraw is not a jmp any more', p.get(1, j, 5).hex())
         tg[k] = p.call_target(1, j)
-    sym = {'A5': (2, s['A5']), 'DMI': (1, s['DMI']), 'NPS': sy['NPS'], 'ETNP': sy['ETNP'], 'CNP': sy['CNP'], 'CT': sy['CT'],
+    import sacups
+    gt = benchx.sites7(p, sacups.regs(p.le.obj_bytes(1)))['gametype']           # (g_gameType, found as benchx does)
+    sym = {'GT': gt, 'A5': (2, s['A5']), 'DMI': (1, s['DMI']), 'NPS': sy['NPS'], 'ETNP': sy['ETNP'], 'CNP': sy['CNP'], 'CT': sy['CT'],
            'VOPP': sy['VOPP'], 'SQT': (sy['SQCNT'][0], sy['SQCNT'][1] + 2),
            'TGT_PM': tg['pm'], 'TGT_SQ': tg['sq'], 'TGT_ET': tg['et'],
            'HINT_W': (0, WIDTH), 'HINT_FLAGS': (0, FLAGS), 'SQ_X': (0, SQ_X), 'PM_X': (0, PM_X), 'ET_X': (0, ET_X), 'SQ_Y': (0, SQ_Y)}

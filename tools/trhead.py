@@ -399,6 +399,19 @@ def _a6(p):
     return v['a6'] if v is not None else df.find(p)[1]['A6_']
 
 
+def _site_diag(p, k, o, d, s, ck, a1, t):
+    """The message of find()'s DIST site assert (MC 637): which exe, which site, the bytes around it and what they look like
+    (an E9 inside = somebody's hook, with its obj1 target), whether the sites came from this patch object's cache or from a
+    fresh setpieces.find - so the next FAIL names the culprit instead of 16 bytes."""
+    hook = []
+    for i in range(-8, 12):
+        if 0 <= o + i and d[o + i] == 0xE9 and o + i + 5 <= len(d):
+            hook.append(f'E9 at site{i:+d} -> obj1+{o + i + 5 + struct.unpack_from("<i", d, o + i + 1)[0]:#x}')
+    return (k, d[o:o + 16].hex(), f'site obj1+{o:#x} ({ck} {s[ck]:#x} - 33) exe {getattr(p, "path", None)}',
+            f'before {bytes(d[max(0, o - 8):o]).hex()} after {bytes(d[o + 16:o + 32]).hex()}',
+            f'fixup at o+2: {t(o + 2)} want {a1}', f'sites from the patch object cache: {p in SP_SITES}', hook or 'no E9 near the site')
+
+
 def find(p):
     """DIST0 / DIST1 (obj1, from setpieces' CEIL sites: the distance compare is 33 B above each ceiling), HK (obj1:
     ApplyBallAfterTouch's `mov ax, kHighKickBallSpeed`, after the kHighKickDeltaZ store) and the top team's structure (obj2: the lower of the two `cmp A6, offset <team>` operands, 0x91 apart)."""
@@ -413,7 +426,7 @@ def find(p):
     for k, ck in (('DIST0', 'CEIL0'), ('DIST1', 'CEIL1')):
         o = s[ck] - 33
         assert d[o:o + 2] == b'\x8b\x35' and t(o + 2) == a1 and d[o + 6:o + 12] == b'\x83\x7e\x4a\x40\x0f\x87', \
-            (k, d[o:o + 16].hex())
+            _site_diag(p, k, o, d, s, ck, a1, t)
         out[k] = o
     o2 = p.le.obj_bytes(2)
     val = lambda o, f: struct.unpack_from(f, o2, t(o)[1])[0] if t(o) and t(o)[0] == 2 else None

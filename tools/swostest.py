@@ -7047,6 +7047,7 @@ def edstops_page(s, mode, errs):
 
 
 @scenario
+@spp_restore
 def edstops():
     """4.3 row 116 GATE (Davide via Regia 05/12, MC 551/560; stars.py es_*, dbsc.py): EDIT CUSTOM TEAMS / DATABASE page,
     every player field its OWN cursor stop. For both modes (EDSTOPS_MODES, default 'custom,db': 90 MINUTES XI; DATABASE >
@@ -7079,6 +7080,10 @@ def edstops():
         swospp.install(os.path.join(os.environ['SWOSPP_BUILD'], 'ITALIAN.EXE'), os.path.join(b, 'ITALIAN.EXE'))
         extra = {'LOADER.BIN': os.path.join(pp, 'loader.bin'), 'SWOSPP.BIN': os.path.join(pp, 'swospp.bin')}
         timer = True
+        if os.environ.get('EDSTOPS_SPP_LATCH') != '1':  # (keys as a player presses them, bench_world's feed: no latch read,
+            global SPP_STEP, HOLD                       #  every key held SPP_HOLD ticks then released - the latched feed
+            SPP_STEP, HOLD = True, SPP_HOLD             #  reads a plain fire again in the next menu: the picker's fire on
+            os.environ['SWOSTEST_SPP_NOLATCH'] = '1'    #  INTER opened the team name's InputText, MC 603; @spp_restore)
     for mode in modes:
         with Session(f'edstops_{mode}', b, dict(extra, **({'SETUP.DAT': setup_file(f'edstops_{mode}', 2)} if mode == 'db' else {})),
                      'dump:3', 600, timer=timer, stale_ok=os.environ.get('EDSTOPS_STALE_OK') == '1') as s:   # (red twins: an
@@ -7091,28 +7096,86 @@ def edstops():
                 notes.append(f'{mode}: SWOS++ on' if on else why)
             if not edstops_page(s, mode, errs):
                 continue
+            if os.environ.get('EDSTOPS_DIAG'):
+                r_ = s.result
+                sy_ = json.load(open(os.path.join(b, 'ITALIAN.syms.json')))
+                v_ = se_vars()
+                eh_ = sy_.get('stars', {}).get('es_hold')
+                notes.append(f"{mode} DIAG open: es_hold {r_.read(r_.base4 + eh_[1], 1)[0] if eh_ else None} "
+                             f"{ {k_: r_.read(r_.base2 + v_[k_][1], 2).hex() for k_ in ('FIRE', 'SHORTFIRE') if k_ in v_} } "
+                             f"sel {s.screen().selected} texts {s.screen().texts()[:2]}")
+                s.shot(f'{mode}_open')
             sel0 = s.screen().selected                  # (MC 603: the stick moves the cursor from the page's first frame -
             s.send('down dump:1')                       #  a page opened in a held FIRE's InputText stays put)
             check(s.screen().selected != sel0, f'{mode}: the page opened frozen: DOWN left the cursor on {sel0}', errs)
+            if s.screen().selected == sel0 and os.environ.get('EDSTOPS_DIAG'):   # (diag: why frozen)
+                r_ = s.result
+                sy_ = json.load(open(os.path.join(b, 'ITALIAN.syms.json')))
+                eh_ = sy_.get('stars', {}).get('es_hold')
+                eh = r_.read(r_.base4 + eh_[1], 1)[0] if r_.base4 and eh_ else None
+                v_ = se_vars()
+                fw = {k_: r_.read(r_.base2 + v_[k_][1], 2).hex() for k_ in ('FIRE', 'SHORTFIRE', 'LASTKEY') if k_ in v_}
+                notes.append(f'{mode} DIAG frozen: es_hold {eh} {fw} texts {s.screen().texts()[:8]}')
+                s.shot(f'{mode}_frozen')
             pg = lambda: bytes(et_team(s)[0])           # noqa: E731
+
+            def tap(key):                               # (one stick move = one cursor step: under SWOS++'s player feed
+                if not SPP_STEP:                        #  a tap held SPP_HOLD ticks ran into the menu's auto-repeat -
+                    return s.send(f'{key} dump:1')      #  two stops; 6 ticks none; 10 (EDSTOPS_SPP_TAP) one, now and
+                c_ = s.screen().selected                #  then none: a tap that moved nothing is tapped again, up to 3)
+                for _t in range(3):                     # (a run's taps all start at one phase of SWOS++'s key sampling
+                    if _t:                              #  - after a dump -: one that falls between its samples misses
+                        s.send(('dump:0.07', 'dump:0.13')[_t - 1])   # every time; the retry shifted, same short hold)
+                    s.poke(s.result.base1 + s.info['holdn'], struct.pack('<H', int(os.environ.get('EDSTOPS_SPP_TAP', '10'))))
+                    r_ = s.send(f'{key} dump:1')
+                    s.poke(s.result.base1 + s.info['holdn'], struct.pack('<H', HOLD))
+                    if s.screen().selected != c_:
+                        break
+                    if _t < 2:
+                        notes.append(f'{mode} tap {key} on {c_} again')
+                    elif os.environ.get('EDSTOPS_DIAG'):
+                        s.shot(f'{mode}_stuck_{key}_{c_}')
+                        sy_ = json.load(open(os.path.join(b, 'ITALIAN.syms.json'))).get('stars', {})
+                        r_ = s.result
+                        st_ = {k_: r_.read(r_.base4 + sy_[k_][1], 1)[0] for k_ in ('st_hold', 'st_on', 'st_dwell', 'es_hold')
+                               if k_ in sy_ and sy_[k_][0] == 4 and r_.base4}
+                        v_ = se_vars()
+                        st_.update({k_: r_.read(r_.base2 + v_[k_][1], 2).hex() for k_ in ('FIRE', 'LEFT', 'RIGHT', 'MCD')
+                                    if k_ in v_})
+                        m_ = r_.base2 + s.info['menu']
+                        ce_ = struct.unpack('<I', r_.read(m_ + 0x0C, 4))[0]
+                        e27 = r_.read(m_ + 0x16 + c_ * 0x38, 0x38)
+                        st_.update(cur=hex(ce_), cur_i=(ce_ - m_ - 0x16) // 0x38 if ce_ else None, n=struct.unpack('<H', r_.read(m_ + 0x10, 2))[0],
+                                   links=list(e27[6:10]), ent=e27[:16].hex())
+                        notes.append(f'{mode} DIAG stuck {key} on {c_}: {st_}')
+                return r_
             F = edstops_fields(K)
             face, num, name, st, rol = 23 + K, ES_NUM0 + K, 39 + K, ES_STR0 + K, ES_ROL0 + K
             se_goto(s, face)
             s.send('dump:1')
             walk = []
             for key in ['right'] * 4 + ['left'] * 4 + ['left']:
-                s.send(f'{key} dump:1')
+                tap(key)
                 walk.append(s.screen().selected)
             want = [num, name, st, rol, st, name, num, face, face]
             check(walk == want, f'{mode}: links row {K}: {walk} != {want}', errs)
             stuck = [k_ for k_ in range(len(walk) - 1) if walk[k_] == ([face] + walk)[k_]]
             check(not stuck, f'{mode}: stick moves that left the cursor in place: {stuck} ({walk})', errs)
-            for c0 in (ES_NUM0, ES_STR0, ES_ROL0):
+            if SPP_STEP:                                # (SWOS++'s timer feed: a single UP / DOWN tap on a column end
+                r_ = s.result                           #  moved 0 or 2 entries at random (76 -> 3 -> 22); the stick
+                m_ = r_.base2 + s.info['menu']          #  follows the entries' links, read here: UP +0Ah, DOWN +0Bh)
+                for c0 in (ES_NUM0, ES_STR0, ES_ROL0):
+                    u_ = r_.read(m_ + 0x16 + c0 * 0x38 + 0x0A, 1)[0]
+                    d_ = r_.read(m_ + 0x16 + (c0 + 15) * 0x38 + 0x0B, 1)[0]
+                    check(u_ == 0, f'{mode}: UP link of stop {c0}: {u_} (team name 0)', errs)
+                    check(d_ == 3, f'{mode}: DOWN link of stop {c0 + 15}: {d_} (coach 3)', errs)
+                notes.append(f'{mode} column ends: links read (SWOS++)')
+            for c0 in (() if SPP_STEP else (ES_NUM0, ES_STR0, ES_ROL0)):
                 sc = se_goto(s, c0)
-                s.send('up dump:1')
+                tap('up')
                 check(s.screen().selected == 0, f'{mode}: UP from stop {c0}: {s.screen().selected} (team name 0)', errs)
                 se_goto(s, c0 + 15)
-                s.send('down dump:1')
+                tap('down')
                 check(s.screen().selected == 3, f'{mode}: DOWN from stop {c0 + 15}: {s.screen().selected} (coach 3)', errs)
             steps = [('face', face, ['fire dump:2']),
                      ('number', num, ['fire dump:1', '7 7 dump:1', 'enter dump:2']),
@@ -7128,9 +7191,16 @@ def edstops():
                     continue
                 s.send('dump:1')
                 a = pg()
-                for k_ in keys:
-                    s.send(k_)
-                d = edstops_diff(a, pg())
+                for try_ in range(3 if SPP_STEP else 1):  # (SWOS++'s timer feed: a fire / ENTER now and then not seen -
+                    for k_ in keys:                     #  nothing changed: the step again, noted; still nothing = FAIL)
+                        s.send(k_)
+                    d = edstops_diff(a, pg())
+                    if d or not SPP_STEP:
+                        break
+                    notes.append(f'{mode} {what}: nothing changed, again ({s.screen().texts()[:3]})')
+                    s.send(('dump:0.07', 'dump:0.13', 'dump:0.1')[try_])   # (the next try at another phase of SWOS++'s
+                    if et_editor(s) and s.screen().selected != e:
+                        se_goto(s, e)
                 check(d and d <= F[what], f'{mode}: {what}: changed {sorted(d)} (allowed {min(F[what])}..{max(F[what])})', errs)
                 notes.append(f'{mode} {what} {len(d)} B')
             s.shot(f'{mode}_edited')

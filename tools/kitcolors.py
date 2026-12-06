@@ -157,17 +157,16 @@ EXTRA_ASM = r"""
 
 km_mode:                                ; km_init: entry 23 shown only in a career while the edited team is the
     call CUR_SLOT                       ; career club (4.3 row 116: by its TeamFile's word, never the name - a renamed
-    mov bl, 1                           ; club), its text by KM_ALWAYS
+    cmp word [GAMETYPE], 4              ; club), its text by KM_ALWAYS (the career gate first: test_s6a's site under
+    setne al                            ; km_mode, MC 631)
+    mov bl, 1
     mov esi, [edi + 32]
     test esi, esi
     jz .w
-    mov ax, [esi]
-    cmp ax, [CAREER_TEAM]
+    mov dx, [esi]
+    cmp dx, [CAREER_TEAM]
     setne bl
-.w:
-    cmp word [GAMETYPE], 4
-    setne al
-    or bl, al
+.w: or bl, al
     movzx eax, bl
     push eax                            ; (CalcMenuEntryAddress clobbers eax, ebx, edx)
     mov dword [D0], 23

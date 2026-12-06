@@ -266,16 +266,23 @@ def test_kits_keepkit():
     errs, notes = [], []
     KS, CT = P['KS'], P['CAREER_TEAM']
 
+    ords = {}                                        # 4.3 row 116 (KEEPKIT v2, MC 631 (3)): a club = its team WORD (file =
+    word = lambda name, country: country | ords.setdefault(name, len(ords) + 1) << 8   # the country, an ordinal per name)
+    cur = [0]
+
     def career(name, country, world=5, gtype=4, always=1):
         uc.mem_write(P['GAMETYPE'], struct.pack('<H', gtype))
         uc.mem_write(P['CWB'], bytes([world]))
-        uc.mem_write(CT, bytes([country]))
+        cur[0] = word(name, country)
+        uc.mem_write(CT, struct.pack('<H', cur[0]))
         uc.mem_write(CT + 5, name.encode('latin-1').ljust(17, b'\0')[:17])
         uc.mem_write(P['KM_ALWAYS'], bytes([always]))
 
-    def slots(n1, k1=None, n2='OTHER', k2=None):
-        for i, (n, k) in enumerate(((n1, k1), (n2, k2))):
-            uc.mem_write(KS + 24 * i, n.encode('latin-1').ljust(18, b'\0')[:18] + bytes(k or (0, 0, 0)) + bytes([k is not None]) + bytes(2))
+    def slots(n1, k1=None, n2='OTHER', k2=None):      # (slot 0 = the career club's: careerTeam's word at +22; slot 1 =
+        for i, (n, k) in enumerate(((n1, k1), (n2, k2))):   # another club's - a homonym is another country's word)
+            w_ = cur[0] if i == 0 else word(n, (cur[0] & 0xFF) ^ 0x80) if n == n1 else word(n, cur[0] & 0xFF)
+            uc.mem_write(KS + 24 * i, n.encode('latin-1').ljust(18, b'\0')[:18] + bytes(k or (0, 0, 0)) + bytes([k is not None])
+                         + struct.pack('<H', w_))
 
     def slot(i):
         return tuple(rd(KS + 24 * i + 18, 4))
@@ -324,7 +331,8 @@ def test_kits_keepkit():
     reload({})
     keep('NACIONAL', 30, (3, 1, 0))
     t = table()
-    if t != [(5, 30, 1, 'NACIONAL', (3, 1, 0))] or disk() != (b'KEEP', 1, 1, 36) or u32(O['KK_SAVES']) != 1:
+    if t != [(5, 30, 1, 'NACIONAL', (3, 1, 0))] or disk() != (b'KEEP', 2, 1, 36) or u32(O['KK_SAVES']) != 1 \
+            or dos[0].files['KEEPKIT.DAT'][12 + 20] != (cur[0] >> 8) + 1:
         errs.append(f'first save: table {t}, disk {disk()}, saves {u32(O["KK_SAVES"])}, err {u32(O["KK_ERR"]):#x}')
     f1 = dict(dos[0].files)
     # 2. a new run: read back by a new match and the kick-off; same name, another country / world: nothing
@@ -336,6 +344,17 @@ def test_kits_keepkit():
     if kickoff('NACIONAL', 30) != want((3, 1, 0)) or kickoff('NACIONAL', 31) != (0, 0, 0, 0) \
             or kickoff('NACIONAL', 30, gtype=0) != (0, 0, 0, 0):
         errs.append(f'kick-off: {kickoff("NACIONAL", 30)} / {kickoff("NACIONAL", 31)} / friendly {kickoff("NACIONAL", 30, gtype=0)}')
+    # 2b. 4.3 row 116: a version-1 file (4.2 / 4.3 rc1, by name: +20 = 0) - the record of this world + file + name is
+    #     converted once (KK_MIGR + 1, +20 = the ordinal + 1) and read; another name's record is left as it is
+    v1 = bytearray(f1['KEEPKIT.DAT'])
+    v1[4], v1[12 + 20] = 1, 0
+    reload({'KEEPKIT.DAT': bytes(v1)})
+    mg = u32(O['KK_FILE'] + kits.KK_HDR + kits.KK_N * kits.KK_ + kits.KK_CNT['KK_MIGR'])
+    got1 = fill('NACIONAL', 30)
+    mg = u32(O['KK_FILE'] + kits.KK_HDR + kits.KK_N * kits.KK_ + kits.KK_CNT['KK_MIGR']) - mg
+    if got1 != (3, 1, 0, 1) or mg != 1 or rd(FILE + 12 + 20, 1)[0] != (cur[0] >> 8) + 1:
+        errs.append(f'v1 migration: slot {got1}, migrated {mg}, +20 {rd(FILE + 12 + 20, 1)[0]}')
+    reload(f1)
     # 3. the same name in another country: its own record, no cross-talk; '_' as stored
     keep('NACIONAL', 31, (6, 2, 2))
     keep('ROBERTO_X', 14, (1, 1, 1))
@@ -411,7 +430,7 @@ def test_kits_keepkit():
     uc.mem_write(P['KG_ARM'], b'\0')
     # 6. bad files: empty, no crash
     good = dos[0].files['KEEPKIT.DAT']
-    bad = {'magic': b'KEEQ' + good[4:], 'version': good[:4] + b'\2' + good[5:], 'count': good[:6] + b'\x81\0' + good[8:],
+    bad = {'magic': b'KEEQ' + good[4:], 'version': good[:4] + b'\3' + good[5:],     # (4.3 row 116: 1 and 2 are read) 'count': good[:6] + b'\x81\0' + good[8:],
            'short': good[:-1], 'colour': good[:-1] + b'\x0c',   # (4.3 pink-r: 11 = pink is a colour; 12 is none)
            'tiny': b'KE', 'empty': b''}
     for k, d in bad.items():

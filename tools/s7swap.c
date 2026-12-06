@@ -752,6 +752,22 @@ static int32_t home_run(void *pv)
     return h == 0xFFFF ? (int32_t)w : h;
 }
 
+/* 4.3 rc2 (MC 665, the CPU market's club key; Mercato's contract): as home_run, but an ident with NO home row (a pool
+   club, S7_POOL0..) gives 0xFFFF instead of its current word - that word is the home of the club that left the row, so
+   a pool club promoted into a market file would take that club's market entry (two rows, one key). Everything else
+   (another file, no registry, an empty row, CSTACK_REFUSED): the word itself, as s7_home_word. */
+static int32_t hkey_run(void *pv)
+{
+    uint32_t w = *(uint32_t *)pv & 0xFFFF, file = w & 0xFF, ord = w >> 8;
+    if ((file != S7_FA && file != S7_FB) || !sreg_get()) return (int32_t)w;
+    const sr_registry *R = SREG_REG;
+    int32_t fi = fi_of((uint8_t)file);
+    if (fi < 0 || ord >= R->rows[fi]) return (int32_t)w;
+    int32_t id = R->at[fi][ord];
+    if (id < 0 || id >= R->nclub) return (int32_t)w;
+    return home_of(id);                             /* (0xFFFF: no home row) */
+}
+
 static int32_t ident_run(void *pv)      /* the registry club in team word w's row of the two league files, 0xFFFF none */
 {
     uint32_t w = *(uint32_t *)pv & 0xFFFF, file = w & 0xFF, ord = w >> 8;
@@ -774,6 +790,14 @@ uint32_t s7_home_word(uint32_t w)       /* xtra_readto (S7_HPTR): cdecl, the gam
     uint32_t w0 = w & 0xFFFF;
     int32_t r = cstack_call(home_run, &w);
     return r < 0 ? w0 : (uint32_t)r;    /* (CSTACK_REFUSED: the word itself) */
+}
+
+uint32_t s7_home_key(uint32_t w)        /* the market's club key (mkthook / mktload, MC 665): cdecl, -> the engine's C stack;
+                                           0xFFFF = no key (a pool club); CSTACK_REFUSED: the word itself */
+{
+    uint32_t w0 = w & 0xFFFF;
+    int32_t r = cstack_call(hkey_run, &w);
+    return r < 0 ? w0 : (uint32_t)r;
 }
 
 void s7_load(uint8_t *buf, uint32_t file, const uint8_t *orig)   /* ri_load (S7_LPTR): cdecl, the game's stack -> the

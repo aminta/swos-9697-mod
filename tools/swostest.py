@@ -33100,11 +33100,10 @@ def cf_follow(name, team, pack, cid, gpforce, career_div, seasons=1, record=Fals
     club = team.split(',')[-1]
     me = next((o for o, n in names.items() if n == club), None)    # (S7: the career club may be in another league file)
     order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
-    br = os.environ.get('CF_BRANCH')                   # (a base commit for the FAIL-before run)
-    exe = os.environ.get('CF_BUILD') or build('world_cf_' + name + ('_' + br if br else ''), env={
-        'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'GPLAY_FORCE': str(gpforce)},
-        branch=br)
-    slt = cf_slt(exe) if not br else None
+    exe = os.environ.get('CF_BUILD') or build('world_cf_' + name, env={   # (MC 684: no CF_BRANCH - build_stale refuses
+        'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'GPLAY_FORCE': str(gpforce)})
+    slt = cf_slt(exe)                                   #  another source's build; a FAIL-before run = a checkout of
+    #                                                      that commit with this harness copied in: a harness file)
     mf = mkt_files(exe)                                 # (MC 653 H, Regia 06/12: the release condition - the market's
     keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_ONE')   # DATA
     keep = {k: os.environ.get(k) for k in keys}                                    # files: the saves are pairs)

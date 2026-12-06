@@ -29,6 +29,7 @@ TWINS = {
     'no_dedup': ('if (vr_real(S, b, n)) continue;', 'if (0 && vr_real(S, b, n)) continue;'),
     'no_strip': ('if (!vr_of(S, (const u8 *)gla[2 * i]))', 'if (1)'),
     'no_past': ('if (v->week < cur[1]) continue;', 'if (0 && v->week < cur[1]) continue;'),
+    'no_frfp': ('for (u32 i = 0; i < 12; i++) h = h * 31 + st[i];', '(void)st;'),
     'no_ltf': ('if (*tl != t0 || *le != l0) { *le = l0; *tl = 0; }', '(void)t0; (void)l0;'),
     'no_inval': ('for (u32 i = 0; i < VR_NT; i++) *(u16 *)S->team[i] = VR_UNK;', ''),
     'rec_any': ('if (!vr_of(S, (const u8 *)a4)) return 0;', ''),
@@ -63,6 +64,7 @@ void vt_mode(int m) {                   /* 0 none, 1 the table provider, 2 fr_vr
     VRS.pvrows = m == 1 ? vt_prov : m == 2 ? fr_vrows : 0;
 }
 u32 vt_vrn(void) { return VRS.vrn; }
+uintptr_t vt_frst(void) { return VRS.d[VD_FRST]; }
 void vt_fpz(void) { VRS.fp = 0; }
 u32 vt_fr(VRow *out, u32 room) { return fr_vrows(out, room); }
 uintptr_t vt_blob0(void) { return (uintptr_t)VRS.blob[0]; }
@@ -122,6 +124,7 @@ def lib(twin=None, opt='-O0'):
         L = ctypes.CDLL(so)
         L.vt_fr.restype = ctypes.c_uint32
         L.vt_blob0.restype = ctypes.c_size_t
+        L.vt_frst.restype = ctypes.c_size_t
         L.fr_turns.restype = ctypes.c_uint32
         L.vt_rec.restype = ctypes.c_size_t
         L.vt_team0.restype = ctypes.c_size_t
@@ -313,6 +316,18 @@ def check_merge(L):
     w2 = [x for x in want if x[1] != 52]
     if view(L, c)[:len(w2)] != w2 or any(x[1] == 52 for x in view(L, c)):
         return False, f'rows changed between draws: {view(L, c)}, want {w2}'
+    setup(L, c, [0, 1, 2, 3, 4], rows)      # (Mercato 06/12: a merge of 0 rows - no friendly arranged yet - then the
+    ctypes.c_uint32.in_dll(L, 'VT_N').value = 0   #  friendlies arranged: FR_ST changes, the game rebuilds the SAME list;
+    L.gp_vrmerge()                          #  the fingerprint must see the provider's input, not only the list)
+    if any(x[0] == 'V' for x in view(L, c)):
+        return False, f'no rows yet: {view(L, c)}'
+    ctypes.c_uint32.in_dll(L, 'VT_N').value = 4
+    fr = (ctypes.c_uint8 * 12).from_address(L.vt_frst())
+    fr[1] ^= 0x08
+    L.gp_vrmerge()
+    fr[1] ^= 0x08
+    if view(L, c) != want:
+        return False, f'friendlies arranged after a merge of 0 rows: {view(L, c)}, want {want} (the stale fingerprint)'
     cases = []
     # (name, calendar, shown, rows, s4, mode)
     cases.append(('between friendlies: cur = friendly 2 at 50', Cal([(4, 50, [(O2, MGR)])] + day0().entries[1:], 0),

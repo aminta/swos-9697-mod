@@ -5166,11 +5166,15 @@ VR_PTR gp_vrrec(VR_PTR a4, u32 d0) {    /* gp_vrvtl: A0 for VerifyTeamLoaded's c
     for (u32 i = 0; i < VR_NT; i++) if (*(const u16 *)S->team[i] == (u16)d0) return (VR_PTR)S->team[i];
     return 0;
 }
-static u32 vr_fp(const struct vrs *S) {
+static u32 vr_fp(const struct vrs *S) {   /* the list (current entry + the 28 GLA dwords) AND the provider's input (FR_ST's
+                                             12 B + the season: Mercato 06/12 - after a merge of 0 rows the list is the
+                                             game's own, so a friendly arranged later rebuilds the same list) */
     u32 h = VR_CUR(S) + 1;
     const VR_PTR *gla = VR_GLA(S);
     for (u32 i = 0; i < 2 * VR_NPAIR; i++) h = h * 31 + (u32)gla[i];
-    return h;
+    const u8 *st = (const u8 *)VR_A(S, VD_FRST);
+    for (u32 i = 0; i < 12; i++) h = h * 31 + st[i];
+    return h * 31 + *(const u8 *)VR_A(S, VD_SEAS);
 }
 static const u8 *vr_tmpl(const struct vrs *S) {   /* a real slot-4 entry of the career calendar with one game (the template) */
     const u8 *e = VR_CAL(S);

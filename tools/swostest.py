@@ -35553,6 +35553,48 @@ def _vr_build(tag, extra):
     return build(tag + ('' if UI == 'it' else '_' + UI), env=env, lang=UI)
 
 
+@scenario
+def world_friendlies_vrows_oldsave():
+    """4.3 VROWS (MC 581 (4)): old saves. A LAZIO career (MONDO 2026-27) played through season 1 on an old release exe -
+    4.2 (VROLD42_BUILD, default c/REL42/SWOS) and 4.3 rc1 (VROLD43_BUILD, default c/REL43rc1/SWOS) - and saved at its
+    end; loaded on the VROWS exe: season 2's first career menu (FR_ST[1] = 08h, the friendlies open) draws the
+    virtual rows without a trap (the friendlies' opponents not cached: gp_vrvtl), GP_VRN = 3 rows inserted, 0 refused,
+    and the career saves there (W8485_MIDSAVE_FROM)."""
+    on = _vr_build('world_friendlies', {})
+    if on is None:
+        return True, 'SKIP: private data missing'
+    jsy = json.load(open(os.path.join(on, next(x for x in os.listdir(on) if x.endswith('.syms.json')))))
+    gp, sy = jsy.get('gplay', {}), fr_syms(on)
+    if not gp.get('GP_VRN') or sy is None:
+        return False, f'no gplay GP_VRN / frnd symbols in {on}'
+    hx = lambda a, n: (f'{a[1]:x}' if a[0] == 2 else f'o{a[0]}/{a[1]:x}') + f':{n}'
+    st = sy['FR_ST']
+    mid = (f'{st[1] + 1:x}' if st[0] == 2 else f'o{st[0]}/{st[1] + 1:x}') + ':8:1'
+    vh = hx(gp['GP_VRN'], 4)
+    errs, info = [], []
+    for name, var, dflt in (('4.2', 'VROLD42_BUILD', 'REL42'), ('4.3rc1', 'VROLD43_BUILD', 'REL43rc1')):
+        old = os.environ.get(var) or os.path.join(MAIN, 'c', dflt, 'SWOS')
+        if not os.path.isdir(old):
+            errs.append(f'{name}: {old} missing')
+            continue
+        ok, msg, _ = sc_season('EUROPA,ITALIA,SERIE A,LAZIO', dict(W8485_BUILD=ui_dir(old)))
+        car = os.path.join(RUNS, w84_tag() + '_1', 'SWOS', 'W84A.CAR')
+        if not ok or not os.path.exists(car):
+            errs.append(f'{name}: season 1 on {old}: {msg[:200]}')
+            continue
+        s1 = os.path.join(RUNS, f'vrows_old_{name}.CAR')
+        shutil.copy(car, s1)
+        ok, msg, ln = sc_season('EUROPA,ITALIA,SERIE A,LAZIO', dict(W8485_BUILD=on, W8485_FROM=s1, W8485_MIDSAVE=mid,
+                                                                    W8485_MIDSAVE_FROM='1', W8485_HEX=vh), runs_tag=2)
+        vr = [int.from_bytes(bytes.fromhex(x.split()[2]), 'little') for x in ln if x.startswith('HEX ') and x.split()[1] == vh.split(':')[0]]
+        best = max(vr, key=lambda v: v >> 16, default=0)
+        check(ok and 'saved mid-season' in msg, f'{name}: season 2 on the VROWS exe: {msg[:300]}', errs)
+        check(best >> 16 == 3 and not any(v & 0xFF for v in vr), f'{name}: GP_VRN values {[hex(v) for v in vr]} (want 3 rows inserted, '
+              f'0 refused)', errs)
+        info.append(f'{name}: season 2 day 0 drawn and saved, GP_VRN {[hex(v) for v in vr]}')
+    return not errs, '; '.join(errs + info)
+
+
 @probe.red_twin(env={'VROWS_TWIN': 'leak'}, id='leak', why="fixture: gplay.c VR_TWIN 1 - every merge writes one byte of the "
                 "team cache's first record (saved in the .CAR): the resave with the rows differs from the one without",
                 expect=r'save bytes differ')

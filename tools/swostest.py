@@ -32850,10 +32850,16 @@ def cf_squads(s, exe, pk, errs, info):
     the CPU market keys a club by its HOME word. The human (MktCtx.w.human, +4+118): a Serie D club promoted into a Serie C
     row is no market club - 0, as at its start (row keying: the row's Serie C club, MKT_E_PAIR at the reload). The world
     view (VISUALIZZA MONDO > EUROPA > ITALIA > each SERIE C group, then SERIE D GIRONE A > STAT > VIS. SQUADRE > a club:
-    GetTeamPointer -> H3-file, the squad screen's record) of every club whose home file is the other one: a promoted
-    Serie D club shows its OWN shipped 16 (its record, H3-file leaves it: no market club), a relegated Serie C club its
-    own players (its market squad = its shipped 16 in 4.3: no CPU window); row keying showed the row's other club's
-    players (red twin: the same run on a build before 43-mktswap)."""
+    GetTeamPointer -> H3-file, the squad screen's record) of every club whose home file is the other one, two kinds
+    asserted apart (MC 673 1):
+    - PROMOTED (home 144, in a Serie C row: no market club): its record's 16 = its shipped record's, byte for byte
+      (H3-file leaves it), no age stamp (the market's mark, PlayerFile byte 25 bits 3-7; the shipped files carry none);
+    - RELEGATED (home 102, in a Serie D row: a market club): its OWN MARKET squad - H3-file's rewrite, every named player
+      age-stamped where his birth year is known (>= 12 of 16: a record the market never wrote has none), its names = its
+      SmWorld squad's (4.3 has no CPU window: SmWorld = the shipped squad unless the human traded with it - this run
+      does not), none of the promoted counterpart's.
+    Row keying (red twin MKT_RED=ROWCPU: rc2's CPU lookups, the human by home): the promoted club shows the relegated
+    one's players, the relegated one its shipped record unstamped - both FAIL."""
     sy = mkt_syms(exe)
     if 'mkt_ctx' not in sy:
         info.append('squads: no market in this build')
@@ -32896,17 +32902,26 @@ def cf_squads(s, exe, pk, errs, info):
             r = s.result.read(ptr, 684)
             own = nm(ship[c][2])
             got = nm(r)
+            aged = sum(1 for j in range(16) if r[76 + 38 * j + 3] and r[76 + 38 * j + 25] >> 3)
             s.shot(f'squad_{c[:12]}')
-            seen.append(f'{c} ({g}, home {ship[c][0]}/{ship[c][1]}): {len(set(got) & set(own))}/{len(own)} own')
-            check(r[5:22].rstrip(b'\0').decode('latin-1') == c and got == own,
-                  f'{c} in {g}: the squad shown is not its own ({len(set(got) & set(own))}/{len(own)} of its names; '
-                  f'others {sorted(set(got) - set(own))[:4]})', errs)
+            if want == 144:                                     # (PROMOTED: no market club, its shipped record)
+                kind = 'promoted'
+                ok_ = r[5:22] == ship[c][2][5:22] and r[76:] == ship[c][2][76:] and not aged
+            else:                                               # (RELEGATED: its own market squad, stamped)
+                kind = 'relegated'
+                other = {n for (f_, o_, rr) in ship.values() if f_ == 144 for n in nm(rr)} - set(own)
+                ok_ = r[5:22] == ship[c][2][5:22] and got == own and aged >= 12 and not set(got) & other
+            seen.append(f'{c} ({kind}, {g}, home {ship[c][0]}/{ship[c][1]}): {len(set(got) & set(own))}/{len(own)} own '
+                        f'names, {aged} aged')
+            check(ok_, f'{c} ({kind}) in {g}: not its own squad ({len(set(got) & set(own))}/{len(own)} of its names, '
+                       f'{aged} age-stamped; others {sorted(set(got) - set(own))[:4]})', errs)
             press(s, s.screen(), 'ESCI', 3) or s.send('esc dump:2')
         for _ in range(3):                                      # (back to ITALIA's divisions)
             if g in s.screen().texts():
                 break
             press(s, s.screen(), 'ESCI', 3) or s.send('esc dump:2')
-    check(len(seen) >= 2, f'squads: fewer than 2 crossed clubs seen ({seen})', errs)
+    check(any('promoted' in x for x in seen) and any('relegated' in x for x in seen),
+          f'squads: not both kinds seen ({seen})', errs)
     info.append(f'human {hum}; squads: ' + '; '.join(seen))
 
 

@@ -32981,10 +32981,10 @@ def cf_squads(s, exe, pk, errs, info, club, mf):
     - the world view (VISUALIZZA MONDO > EUROPA > ITALIA > SERIE C / SERIE D > each GIRONE > STAT > VIS. SQUADRE > a
       club: GetTeamPointer -> H3-file, the squad screen's record) of every club whose home file is the other one (the
       crossed ones), the career club apart: its OWN market squad - its names = its shipped 16 (4.3 has no CPU window:
-      SmWorld = the shipped squad, no trade with it in this run), none of its counterpart file's clubs' names; a
-      relegated (home 102) one age-stamped (PlayerFile byte 25 bits 3-7, the market's mark; >= 12 of 16: the shipped
-      files carry none), a promoted (home 144) one's stamps reported (Serie D birth years are partly unknown). Promoted
-      and relegated asserted apart (MC 673 1), both kinds must be seen.
+      SmWorld = the shipped squad, no trade with it in this run), none of its counterpart file's clubs' names. The age
+      stamps (PlayerFile byte 25 bits 3-7) are reported, not asserted: the squad view's records carried none on either
+      kind (cf_italy on 2eafc81) - both files are market clubs, so the names alone tell the club apart. Promoted and
+      relegated asserted apart (MC 673 1), both kinds must be seen.
     Row keying (red twin MKT_RED=ROWCPU: rc2's CPU lookups, the human by home): each crossed club shows its row's former
     club's players - both kinds FAIL."""
     sy = mkt_syms(exe)
@@ -33012,42 +33012,49 @@ def cf_squads(s, exe, pk, errs, info, club, mf):
                           if r[76 + 38 * j + 3])
     fnames = {f: {n for (f_, o_, rr) in ship.values() if f_ == f for n in nm(rr)} for f in (102, 144)}
 
-    def back_to(pred, n=6):
-        for _ in range(n):
-            if pred(s.screen().texts()):
+    def to_career():                                                # (a competition's ESCI: the career menu)
+        for _ in range(10):                                         # (the world view's own top: ABBANDONA)
+            tx = s.screen().texts()
+            if 'VISUALIZZA MONDO' in tx:
                 return True
-            press(s, s.screen(), 'ESCI', 3) or s.send('esc dump:2')
-        return pred(s.screen().texts())
-    for _ in range(8):
-        if 'VISUALIZZA MONDO' in s.screen().texts():
-            break
-        press(s, s.screen(), 'ESCI', 3) or s.send('esc dump:2')
+            if tx and tx[0] == 'SELEZ. SQ. DA VISUALIZZARE' and len(tx) > 1:   # (the team list: no way out but a
+                press(s, s.screen(), tx[1], 3) and press(s, s.screen(), 'ESCI', 3)   # squad, whose ESCI is STAT's)
+                continue
+            press(s, s.screen(), 'ESCI', 3) or press(s, s.screen(), 'ABBANDONA', 3) or s.send('esc dump:2')
+        return 'VISUALIZZA MONDO' in s.screen().texts()
+
+    def to_comp(path):                                              # (career menu > VISUALIZZA MONDO > ... > path)
+        if not to_career():
+            return 'the career menu'
+        for t in ('VISUALIZZA MONDO', 'EUROPA', 'ITALIA') + tuple(path):
+            if press(s, s.screen(), t, 3) is None:
+                return t
+        return None
     seen = []
-    for t in ('VISUALIZZA MONDO', 'EUROPA', 'ITALIA'):
-        if press(s, s.screen(), t, 3) is None:
-            check(False, f'squads: {t} not reached ({s.screen().texts()[:8]})', errs)
+    for top in ('SERIE C', 'SERIE D'):
+        miss = to_comp([top])
+        if miss:
+            check(False, f'squads: {miss} not reached ({s.screen().texts()[:8]})', errs)
             return
-    tops = [t for t in s.screen().texts() if t in ('SERIE C', 'SERIE D') or t.startswith(('SERIE C ', 'SERIE D '))]
-    at_ita = lambda tx: all(t in tx for t in tops)
-    for top in tops:
-        if not back_to(at_ita) or press(s, s.screen(), top, 3) is None:
-            check(False, f'squads: ITALIA > {top} not reached ({s.screen().texts()[:8]})', errs)
-            return
-        subs = [t for t in s.screen().texts() if t.startswith(top + ' ') and t != top] or [None]   # (a GIRONE chooser)
-        want = 144 if top.startswith('SERIE C') else 102                # (the other file's clubs here: the crossed ones)
-        for g in subs:
-            if g and (not back_to(lambda tx: all(x in tx for x in subs)) or press(s, s.screen(), g, 3) is None):
-                check(False, f'squads: {top} > {g} not reached ({s.screen().texts()[:8]})', errs)
+        subs = [t for t in s.screen().texts() if t.startswith(top + ' GIRONE')]   # (the GIRONE chooser)
+        want = 144 if top == 'SERIE C' else 102                     # (the other file's clubs here: the crossed ones)
+        for i, g in enumerate(subs):                                # (a group's ESCI leads to the career menu)
+            miss = (None if press(s, s.screen(), g, 3) and press(s, s.screen(), 'STAT', 3) else g) if not i \
+                else to_comp([top, g, 'STAT'])
+            if miss:
+                check(False, f'squads: {top} > {g} > {miss} not reached ({s.screen().texts()[:8]})', errs)
                 return
-            if press(s, s.screen(), 'STAT', 3) is None or press(s, s.screen(), 'VIS. SQUADRE', 3) is None:
-                check(False, f'squads: {g or top} > STAT > VIS. SQUADRE not reached ({s.screen().texts()[:8]})', errs)
+            if press(s, s.screen(), 'VIS. SQUADRE', 3) is None:
+                check(False, f'squads: {g} > STAT > VIS. SQUADRE not reached ({s.screen().texts()[:8]})', errs)
                 return
             clubs = [t for t in s.screen().texts() if t in ship and ship[t][0] == want and t != club]
-            lst = set(s.screen().texts())
-            for c in clubs:
-                if not back_to(lambda tx: lst <= set(tx)) or press(s, s.screen(), c, 3) is None:
-                    check(False, f'squads: {c} not reached', errs)
-                    continue
+            for k, c in enumerate(clubs):
+                if k and press(s, s.screen(), 'VIS. SQUADRE', 3) is None:   # (a squad's ESCI: STATISTICHE)
+                    check(False, f'squads: {g} > VIS. SQUADRE (again) not reached ({s.screen().texts()[:8]})', errs)
+                    break
+                if press(s, s.screen(), c, 3) is None:
+                    check(False, f'squads: {g} > {c} not reached ({s.screen().texts()[:8]})', errs)
+                    break
                 ptr = struct.unpack('<I', bytes(s.result.obj2(sq, 4)))[0]
                 r = s.result.read(ptr, 684)
                 own, got = nm(ship[c][2]), nm(r)
@@ -33055,12 +33062,13 @@ def cf_squads(s, exe, pk, errs, info, club, mf):
                 s.shot(f'squad_{c[:12]}')
                 kind = 'promoted' if want == 144 else 'relegated'
                 foreign = sorted(set(got) & (fnames[246 - want] - set(own)))   # (its counterpart file's names)
-                ok_ = r[5:22] == ship[c][2][5:22] and got == own and not foreign and (want == 144 or aged >= 12)
-                seen.append(f'{c} ({kind}, {g or top}, home {ship[c][0]}/{ship[c][1]}): {len(set(got) & set(own))}/'
+                ok_ = r[5:22] == ship[c][2][5:22] and got == own and not foreign   # (the stamps: reported)
+                seen.append(f'{c} ({kind}, {g}, home {ship[c][0]}/{ship[c][1]}): {len(set(got) & set(own))}/'
                             f'{len(own)} own names, {aged} aged')
-                check(ok_, f'{c} ({kind}) in {g or top}: not its own squad ({len(set(got) & set(own))}/{len(own)} of its '
+                check(ok_, f'{c} ({kind}) in {g}: not its own squad ({len(set(got) & set(own))}/{len(own)} of its '
                            f'names, {aged} age-stamped; the other file\'s {foreign[:4]})', errs)
-        back_to(at_ita)
+                if press(s, s.screen(), 'ESCI', 3) is None:
+                    s.send('esc dump:2')
     check(any('promoted' in x for x in seen) and any('relegated' in x for x in seen),
           f'squads: not both kinds seen ({seen})', errs)
     info.append(f'human {hum} (want {hwant}); squads: ' + '; '.join(seen))

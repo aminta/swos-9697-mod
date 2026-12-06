@@ -35461,7 +35461,7 @@ def _w1_words(car):
 
 @probe.red_twin(env={'FVGTP_OLD': '1'}, why="fixture: frview's rc1 fv_gtp (our D0R / A0R pointers kept in esi / edi "
                 "across GetTeamPointer, which scans with them): the pops write into the tmd record the scan stopped on",
-                expect=r'saves differ')
+                expect=r'saves differ|tmd words differ from the day-0 save')
 @scenario
 def world_friendlies_view_save():
     """4.3 rc2 (MC 601 / 604, COMPETIZ view save corruption): opening the friendlies' view leaves the career untouched.
@@ -35499,6 +35499,9 @@ def world_friendlies_view_save():
     wd = [(i, hex(wb[i]), hex(wa[i])) for i in range(128) if wa[i] != wb[i]]
     check(len(a) == len(b) and not d, f'saves differ: sizes {len(a)} / {len(b)}, {len(d)} bytes (first '
           f'{[hex(i) for i in d[:8]]}); tmd words (record, without the view, with it) {wd[:6]}', errs)
+    for nm, w in (('plain save', wb), ('view + save', wa)):   # (4.3 VROWS: gp_vrmerge names uncached clubs through fv_gtp at every
+        wd0 = [(i, hex(tmd[i]), hex(w[i])) for i in range(128) if w[i] != tmd[i]]   #  list draw, the plain flow included - the two
+        check(not wd0, f'{nm}: tmd words differ from the day-0 save (record, day 0, saved) {wd0[:6]}', errs)   #  saves can be equally wrong)
     used = sum(1 for x in tmd if x)
     if opp is not None:
         intmd = [hex(x) for x in opp if x in tmd]

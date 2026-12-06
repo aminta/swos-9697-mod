@@ -584,7 +584,10 @@ es_init:                                ; InitEditTeamsMenu's two calls (EditTea
 .x: popad
     ret
 es_nm:                                  ; the team name / coach on-select (both modes): the game's InputText, then -
-    pushad                              ; when the text changed - the name check: at least one character that is not
+    cmp byte [es_hold], 0               ; (MC 603: DB mode's page, just opened from the picker - a select still held
+    je .go                              ;  there, SWOS++'s key path too, never starts the team name's InputText:
+    ret                                 ;  dbsc's dbs_mcc arms es_hold, quiet page frames count it down)
+.go:pushad                              ; when the text changed - the name check: at least one character that is not
     push es
     push ds
     pop es
@@ -648,6 +651,7 @@ es_nm:                                  ; the team name / coach on-select (both 
 align 4
 es_osel: dd 0, 0                        ; the game's team name / coach on-select (EditTeamsSelectTeamName / CoachName)
 es_nbuf: times 24 db 0                  ; the text before InputText
+es_hold: db 0                           ; (dbsc dbs_mcc: frames to wait before a team name / coach select)
 es_okch: db "'()-./:,?+_", 0            ; the menu fonts' other characters ('_': the hidden joiner)
 es_rsel: dd 0                           ; ROLE's on-select (dbsc: dbs_pos)
 es_k:   dw 11, 10                       ; NUMBER: x, width; LEFT = face, RIGHT = name

@@ -7081,8 +7081,8 @@ def edstops():
         timer = True
     for mode in modes:
         with Session(f'edstops_{mode}', b, dict(extra, **({'SETUP.DAT': setup_file(f'edstops_{mode}', 2)} if mode == 'db' else {})),
-                     'dump:3', 600, timer=timer) as s:
-            if s.wait().outcome != 'dump':
+                     'dump:3', 600, timer=timer, stale_ok=os.environ.get('EDSTOPS_STALE_OK') == '1') as s:   # (red twins: an
+            if s.wait().outcome != 'dump':                                                     #  old commit's build)
                 errs.append(f'{mode}: START: no first pause ({s.result})')
                 continue
             if timer:
@@ -7091,6 +7091,9 @@ def edstops():
                 notes.append(f'{mode}: SWOS++ on' if on else why)
             if not edstops_page(s, mode, errs):
                 continue
+            sel0 = s.screen().selected                  # (MC 603: the stick moves the cursor from the page's first frame -
+            s.send('down dump:1')                       #  a page opened in a held FIRE's InputText stays put)
+            check(s.screen().selected != sel0, f'{mode}: the page opened frozen: DOWN left the cursor on {sel0}', errs)
             pg = lambda: bytes(et_team(s)[0])           # noqa: E731
             F = edstops_fields(K)
             face, num, name, st, rol = 23 + K, ES_NUM0 + K, 39 + K, ES_STR0 + K, ES_ROL0 + K
@@ -7102,6 +7105,8 @@ def edstops():
                 walk.append(s.screen().selected)
             want = [num, name, st, rol, st, name, num, face, face]
             check(walk == want, f'{mode}: links row {K}: {walk} != {want}', errs)
+            stuck = [k_ for k_ in range(len(walk) - 1) if walk[k_] == ([face] + walk)[k_]]
+            check(not stuck, f'{mode}: stick moves that left the cursor in place: {stuck} ({walk})', errs)
             for c0 in (ES_NUM0, ES_STR0, ES_ROL0):
                 sc = se_goto(s, c0)
                 s.send('up dump:1')

@@ -92,12 +92,25 @@ ED_ASM = r'''
 dbs_mcc:                                ; step 3 - se_ctl's first call (stars' st_mcc, chained): the edit page in
     call PREV                           ; DB mode (dbs_ed, and face 0's before-draw = EditTeamsPlayersBeforeDraw)
     cmp byte [dbs_ed], 0
-    je .r
-    pushad
+    jne .db
+    mov byte [ES_HOLD], 0               ; (not the DATABASE editor: es_nm free)
+    ret
+.db:pushad
     cmp word [CURMENU + 10h], 58         ; (the page's entry count first: a menu shown over it - the floor's error box -
-    jb .x                               ;  is unpacked in the same buffer and keeps the page's stale entry 23)
+    jb .nr                              ;  is unpacked in the same buffer and keeps the page's stale entry 23)
     cmp dword [CURMENU + 16h + 23 * 38h + 30h], EPBD
-    jne .x
+    jne .nr
+    mov ax, [FIRE]                      ; (row 116, MC 603: the page opens on the team name; a select still held from
+    or ax, [SHORTFIRE]                  ;  the picker must not start its InputText: es_hold = 8 quiet page frames to
+    jz .q                               ;  wait, re-armed while FIRE is still held from it; es_nm and the FIRE lock
+    cmp byte [ES_HOLD], 0               ;  below read it. Once 0 a new press is the player's: never re-armed)
+    je .h
+    mov byte [ES_HOLD], 8
+    jmp .h
+.q: cmp byte [ES_HOLD], 0
+    je .h
+    dec byte [ES_HOLD]
+.h:
     call ES_ON                          ; (row 116: with the stops, the number box (FIRE on NUMBER) and the faces'
     je .es                              ;  looks are the page's; ROLE's stop is dbs_pos)
     mov byte [SE_DW], 0                 ; the number box never lights (its dwell; RIGHT = the move to the name)
@@ -136,10 +149,12 @@ dbs_mcc:                                ; step 3 - se_ctl's first call (stars' s
     call ES_ON                          ; (row 116: with the stops the team name (0) and the coach (3) keep FIRE:
     jne .lock                           ;  InputText; dbs_okdiff's format-4 0xFE / 0xFD entries)
     test eax, eax
-    jz .x
+    jz .tc
     cmp eax, 3
-    je .x
-    jmp .lock
+    jne .lock
+.tc:cmp byte [ES_HOLD], 0               ; (the team name / coach: FIRE after the wait only)
+    jne .lock
+    jmp .x
 .nt:
     cmp eax, 22
     jb .x
@@ -153,6 +168,8 @@ dbs_mcc:                                ; step 3 - se_ctl's first call (stars' s
 .lock:
     mov word [FIRE], 0
     mov word [SHORTFIRE], 0
+    jmp .x
+.nr:mov byte [ES_HOLD], 8               ; (not the page - the picker, a box over it: the next page waits)
 .x: popad
 .r: ret
 
@@ -726,7 +743,8 @@ def patch(p, lang):
         sym.update(PREV=prev, CURMENU=se_['CURMENU'], EPBD=e_['EPBD'], ETT=e_['ETT'], FIRE=se_['FIRE'],
                    SHORTFIRE=se_['SHORTFIRE'], SE_DW=(se_.get('obj', 1), se_['se_dwell']), RX_=(0, RX), RW_=(0, RW),
                    A5=(2, e_['A0'][1] + 20), DBS_POSNEXT=syms['dbs_posnext'][:2], DBS_SAVE=syms['dbs_save'][:2], DBS_CHG=syms['dbs_chg'][:2], DBO_RAW=swe.LABELS['DBO_RAW'],
-                   DBS_OKDIFF=syms['dbs_okdiff'][:2], ES_ON=stars.LABELS['es_on'], ROL0=(0, stars.ROL0))
+                   DBS_OKDIFF=syms['dbs_okdiff'][:2], ES_ON=stars.LABELS['es_on'], ROL0=(0, stars.ROL0),
+                   ES_HOLD=stars.LABELS['es_hold'])
     it = IO_TEXTS[lang]
     data += [f'EXB_T: {_str(it[0])}', f'IMP_L: {_str(it[1])}', f'MRG_L: {_str(it[2])}', f'EXP_T: {_str(it[3])}',
              f'IMP_T: {_str(it[4])}', f'MRG_T: {_str(it[5])}', 'REP_TXT: db 1', f'    {_str(pad(it[6]))}', 'MRG_TXT: db 1',

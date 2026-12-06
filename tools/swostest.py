@@ -32845,38 +32845,53 @@ def squad_team_off():
     return at
 
 
-def cf_squads(s, exe, pk, errs, info):
+def cf_squads(s, exe, pk, errs, info, club, mf):
     """43-mktswap (MC 666 c / f, the rc2 BLOCKER): after the reload of a career past an S7 crossing (Serie C <-> Serie D),
-    the CPU market keys a club by its HOME word. The human (MktCtx.w.human, +4+118): a Serie D club promoted into a Serie C
-    row is no market club - 0, as at its start (row keying: the row's Serie C club, MKT_E_PAIR at the reload). The world
-    view (VISUALIZZA MONDO > EUROPA > ITALIA > each SERIE C group, then SERIE D GIRONE A > STAT > VIS. SQUADRE > a club:
-    GetTeamPointer -> H3-file, the squad screen's record) of every club whose home file is the other one, two kinds
-    asserted apart (MC 673 1):
-    - PROMOTED (home 144, in a Serie C row: no market club): its record's 16 = its shipped record's, byte for byte
-      (H3-file leaves it), no age stamp (the market's mark, PlayerFile byte 25 bits 3-7; the shipped files carry none);
-    - RELEGATED (home 102, in a Serie D row: a market club): its OWN MARKET squad - H3-file's rewrite, every named player
-      age-stamped where his birth year is known (>= 12 of 16: a record the market never wrote has none), its names = its
-      SmWorld squad's (4.3 has no CPU window: SmWorld = the shipped squad unless the human traded with it - this run
-      does not), none of the promoted counterpart's.
-    Row keying (red twin MKT_RED=ROWCPU: rc2's CPU lookups, the human by home): the promoted club shows the relegated
-    one's players, the relegated one its shipped record unstamped - both FAIL."""
+    the CPU market keys a club by its HOME word. The release SMW5 maps Serie C (file 102) AND Serie D (file 144, 162
+    clubs): both kinds of crossed club are market clubs.
+    - the human (MktCtx.w.human, +4+118) = the career club's own map entry + 1, by its HOME (the shipped file's ordinal):
+      the same club as at its start (cf_italy LIGORNA 144/0 = 1160; row keying: the row's Serie C club, 1151 - its
+      MKT_E_PAIR at the reload);
+    - the world view (VISUALIZZA MONDO > EUROPA > ITALIA > SERIE C / SERIE D > each GIRONE > STAT > VIS. SQUADRE > a
+      club: GetTeamPointer -> H3-file, the squad screen's record) of every club whose home file is the other one (the
+      crossed ones), the career club apart: its OWN market squad - its names = its shipped 16 (4.3 has no CPU window:
+      SmWorld = the shipped squad, no trade with it in this run), none of its counterpart file's clubs' names; a
+      relegated (home 102) one age-stamped (PlayerFile byte 25 bits 3-7, the market's mark; >= 12 of 16: the shipped
+      files carry none), a promoted (home 144) one's stamps reported (Serie D birth years are partly unknown). Promoted
+      and relegated asserted apart (MC 673 1), both kinds must be seen.
+    Row keying (red twin MKT_RED=ROWCPU: rc2's CPU lookups, the human by home): each crossed club shows its row's former
+    club's players - both kinds FAIL."""
     sy = mkt_syms(exe)
     if 'mkt_ctx' not in sy:
         info.append('squads: no market in this build')
         return
-    ctx = struct.unpack('<I', s.result.read(s.result.lin(sy['mkt_ctx']), 4))[0]
-    hum = struct.unpack('<H', s.result.read(ctx + 4 + 118, 2))[0] if ctx else None
-    check(ctx and hum == 0, f'human {hum} (want 0: the career club\'s home is a Serie D row, no market club; ctx {ctx:#x})',
-          errs)
-    sq = squad_team_off()
     ship = {}
     for f in (102, 144):
         b = open(os.path.join(exe, 'DATA', f'TEAM.{f}'), 'rb').read()
         for o in range((b[0] << 8 | b[1])):
             r = b[2 + 684 * o:2 + 684 * (o + 1)]
             ship[r[5:22].rstrip(b'\0').decode('latin-1')] = (f, o, r)
+    smw = open(mf[os.path.join('DATA', 'SMW5.DAT')], 'rb').read()
+    nc = struct.unpack_from('<I', smw, 16)[0]
+    cmo = 32 + 20 * (2 + 4 * 118)                                       # (mkthook.h: header + file table, MKT_NCODE 118)
+    cmap = list(struct.unpack_from(f'<{nc}I', smw, cmo))
+    key = lambda f, o: (f - 101) | o << 16
+    hwant = cmap.index(key(*ship[club][:2])) + 1 if club in ship and key(*ship[club][:2]) in cmap else 0
+    ctx = struct.unpack('<I', s.result.read(s.result.lin(sy['mkt_ctx']), 4))[0]
+    hum = struct.unpack('<H', s.result.read(ctx + 4 + 118, 2))[0] if ctx else None
+    check(ctx and hum == hwant, f'human {hum} (want {hwant}: {club}\'s own club, home {ship.get(club, ("?", "?"))[:2]}, as '
+                                f'at its start; ctx {ctx:#x})', errs)
+    sq = squad_team_off()
     nm = lambda r: sorted(r[76 + 38 * j + 3:76 + 38 * j + 25].rstrip(b'\0').decode('latin-1') for j in range(16)
                           if r[76 + 38 * j + 3])
+    fnames = {f: {n for (f_, o_, rr) in ship.values() if f_ == f for n in nm(rr)} for f in (102, 144)}
+
+    def back_to(pred, n=6):
+        for _ in range(n):
+            if pred(s.screen().texts()):
+                return True
+            press(s, s.screen(), 'ESCI', 3) or s.send('esc dump:2')
+        return pred(s.screen().texts())
     for _ in range(8):
         if 'VISUALIZZA MONDO' in s.screen().texts():
             break
@@ -32886,43 +32901,43 @@ def cf_squads(s, exe, pk, errs, info):
         if press(s, s.screen(), t, 3) is None:
             check(False, f'squads: {t} not reached ({s.screen().texts()[:8]})', errs)
             return
-    groups = [t for t in s.screen().texts() if t.startswith('SERIE C')] + ['SERIE D GIRONE A']
-    for g in groups:
-        if press(s, s.screen(), g, 3) is None or press(s, s.screen(), 'STAT', 3) is None \
-                or press(s, s.screen(), 'VIS. SQUADRE', 3) is None:
-            check(False, f'squads: {g} > STAT > VIS. SQUADRE not reached ({s.screen().texts()[:8]})', errs)
+    tops = [t for t in s.screen().texts() if t in ('SERIE C', 'SERIE D') or t.startswith(('SERIE C ', 'SERIE D '))]
+    at_ita = lambda tx: all(t in tx for t in tops)
+    for top in tops:
+        if not back_to(at_ita) or press(s, s.screen(), top, 3) is None:
+            check(False, f'squads: ITALIA > {top} not reached ({s.screen().texts()[:8]})', errs)
             return
-        want = 144 if g.startswith('SERIE C') else 102          # (the other file's clubs here: the crossed ones)
-        clubs = [t for t in s.screen().texts() if t in ship and ship[t][0] == want]
-        for c in clubs:
-            if press(s, s.screen(), c, 3) is None:
-                check(False, f'squads: {c} not reached', errs)
-                continue
-            ptr = struct.unpack('<I', bytes(s.result.obj2(sq, 4)))[0]
-            r = s.result.read(ptr, 684)
-            own = nm(ship[c][2])
-            got = nm(r)
-            aged = sum(1 for j in range(16) if r[76 + 38 * j + 3] and r[76 + 38 * j + 25] >> 3)
-            s.shot(f'squad_{c[:12]}')
-            if want == 144:                                     # (PROMOTED: no market club, its shipped record)
-                kind = 'promoted'
-                ok_ = r[5:22] == ship[c][2][5:22] and r[76:] == ship[c][2][76:] and not aged
-            else:                                               # (RELEGATED: its own market squad, stamped)
-                kind = 'relegated'
-                other = {n for (f_, o_, rr) in ship.values() if f_ == 144 for n in nm(rr)} - set(own)
-                ok_ = r[5:22] == ship[c][2][5:22] and got == own and aged >= 12 and not set(got) & other
-            seen.append(f'{c} ({kind}, {g}, home {ship[c][0]}/{ship[c][1]}): {len(set(got) & set(own))}/{len(own)} own '
-                        f'names, {aged} aged')
-            check(ok_, f'{c} ({kind}) in {g}: not its own squad ({len(set(got) & set(own))}/{len(own)} of its names, '
-                       f'{aged} age-stamped; others {sorted(set(got) - set(own))[:4]})', errs)
-            press(s, s.screen(), 'ESCI', 3) or s.send('esc dump:2')
-        for _ in range(3):                                      # (back to ITALIA's divisions)
-            if g in s.screen().texts():
-                break
-            press(s, s.screen(), 'ESCI', 3) or s.send('esc dump:2')
+        subs = [t for t in s.screen().texts() if t.startswith(top + ' ') and t != top] or [None]   # (a GIRONE chooser)
+        want = 144 if top.startswith('SERIE C') else 102                # (the other file's clubs here: the crossed ones)
+        for g in subs:
+            if g and (not back_to(lambda tx: all(x in tx for x in subs)) or press(s, s.screen(), g, 3) is None):
+                check(False, f'squads: {top} > {g} not reached ({s.screen().texts()[:8]})', errs)
+                return
+            if press(s, s.screen(), 'STAT', 3) is None or press(s, s.screen(), 'VIS. SQUADRE', 3) is None:
+                check(False, f'squads: {g or top} > STAT > VIS. SQUADRE not reached ({s.screen().texts()[:8]})', errs)
+                return
+            clubs = [t for t in s.screen().texts() if t in ship and ship[t][0] == want and t != club]
+            lst = set(s.screen().texts())
+            for c in clubs:
+                if not back_to(lambda tx: lst <= set(tx)) or press(s, s.screen(), c, 3) is None:
+                    check(False, f'squads: {c} not reached', errs)
+                    continue
+                ptr = struct.unpack('<I', bytes(s.result.obj2(sq, 4)))[0]
+                r = s.result.read(ptr, 684)
+                own, got = nm(ship[c][2]), nm(r)
+                aged = sum(1 for j in range(16) if r[76 + 38 * j + 3] and r[76 + 38 * j + 25] >> 3)
+                s.shot(f'squad_{c[:12]}')
+                kind = 'promoted' if want == 144 else 'relegated'
+                foreign = sorted(set(got) & (fnames[246 - want] - set(own)))   # (its counterpart file's names)
+                ok_ = r[5:22] == ship[c][2][5:22] and got == own and not foreign and (want == 144 or aged >= 12)
+                seen.append(f'{c} ({kind}, {g or top}, home {ship[c][0]}/{ship[c][1]}): {len(set(got) & set(own))}/'
+                            f'{len(own)} own names, {aged} aged')
+                check(ok_, f'{c} ({kind}) in {g or top}: not its own squad ({len(set(got) & set(own))}/{len(own)} of its '
+                           f'names, {aged} age-stamped; the other file\'s {foreign[:4]})', errs)
+        back_to(at_ita)
     check(any('promoted' in x for x in seen) and any('relegated' in x for x in seen),
           f'squads: not both kinds seen ({seen})', errs)
-    info.append(f'human {hum}; squads: ' + '; '.join(seen))
+    info.append(f'human {hum} (want {hwant}); squads: ' + '; '.join(seen))
 
 
 def cf_follow(name, team, pack, cid, gpforce, career_div, seasons=1, record=False):
@@ -32993,7 +33008,7 @@ def cf_follow(name, team, pack, cid, gpforce, career_div, seasons=1, record=Fals
         vc = [e[1] for e in s.screen().entries if e[1] and not e[2]]
         if name in ('italy', 'siracusa') and mf:            # (43-mktswap: the crossed clubs' squads + the human, MC 666)
             s.send('esc dump:2')
-            cf_squads(s, exe, pk, errs, sqi)
+            cf_squads(s, exe, pk, errs, sqi, club, mf)
     if me is None or (selw & 0xFF == lfile and selw >> 8 != me):
         # (S7: a club crossing league files takes over a row of the other file - N7 registry swap, s7swap.c - and its
         # season-2 word is that row's: selTeamNumber. The pack's name / word of the club no longer names it.)

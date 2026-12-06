@@ -32968,7 +32968,7 @@ def offer_sites(exe):
     return t1[m.start() - 600 + c[-1].start(2)], t1[m.start(1)]
 
 
-def cf_sale(exe, car, mf, buyer, errs, info):
+def cf_sale(exe, car, mf, buyer, errs, info, human=None):
     """43-mktswap (MC 681 B, the fix's end-to-end discriminator in DOSBox): the human SELLS a player to a CROSSED club.
     (A purchase from one fails before the market: LIGORNA's squad is full - the chairman's "squad too big" note.)
     buyer = a club whose home file is the other one (cf_italy: CHIEVOVERONA, home 144/18, promoted into PERGOLETTESE's
@@ -32985,17 +32985,26 @@ def cf_sale(exe, car, mf, buyer, errs, info):
     import mkt as M
     sy = mkt_syms(exe)
     off = mkthook.ctx_off('hsell', 'hmiss', 'trrc')
-    rec = None
+    homes = {}
     for f in (102, 144):
         b = open(os.path.join(exe, 'DATA', f'TEAM.{f}'), 'rb').read()
         for o in range((b[0] << 8 | b[1])):
-            if b[2 + 684 * o + 5:2 + 684 * o + 22].rstrip(b'\0').decode('latin-1') == buyer:
-                rec = (f, o)
+            homes.setdefault(b[2 + 684 * o + 5:2 + 684 * o + 22].rstrip(b'\0').decode('latin-1'), (f, o))
     cd = open(car, 'rb').read()
-    at = [m.start() - 5 for m in re.finditer(re.escape(buyer.encode('latin-1')) + b'\0', cd) if cd[m.start() - 5] in (102, 144)]
-    if rec is None or len(at) != 1:
-        errs.append(f'sale: {buyer}: home {rec}, its records in W84A.CAR {at} (want one)')
-        return
+    crossed = {}                                        # (name: its one record in W84A.CAR, in the OTHER file's row)
+    for n_, (f, o) in homes.items():
+        at = [m.start() - 5 for m in re.finditer(re.escape(n_.encode('latin-1')) + b'\0', cd) if cd[m.start() - 5] in (102, 144)]
+        if n_ != human and len(at) == 1 and cd[at[0]] != f:
+            crossed[n_] = at[0]
+    if buyer not in crossed:                            # (which Serie D clubs cross into which Serie C rows is the
+        pick = sorted(crossed, key=lambda n_: (homes[n_][0] != 144, homes[n_]))   # season's: 1 run CHIEVOVERONA ->
+        info.append(f'sale: {buyer} not crossed this season; buyer {pick[0] if pick else None} '   # 102/55, another
+                    f'(crossed: {", ".join(pick)})')    # CASATESE MERATE -> 102/94; a promoted one first)
+        if not pick:
+            errs.append(f'sale: no crossed club in W84A.CAR (want one: the case is void)')
+            return
+        buyer = pick[0]
+    rec, at = homes[buyer], [crossed[buyer]]
     word = cd[at[0]] | cd[at[0] + 1] << 8                               # (the row it plays in: the offer's word)
     f, o = rec
     smw = open(mf[os.path.join('DATA', 'SMW5.DAT')], 'rb').read()
@@ -33147,7 +33156,7 @@ def cf_follow(name, team, pack, cid, gpforce, career_div, seasons=1, record=Fals
             s.send('esc dump:2')
             cf_squads(s, exe, pk, errs, sqi, club, mf)
     if os.environ.get('CF_SALE') and mf:                   # (MC 681 B: a sale to a crossed club, world_cf_italy_sale)
-        cf_sale(exe, car, mf, os.environ['CF_SALE'], errs, sqi)
+        cf_sale(exe, car, mf, os.environ['CF_SALE'], errs, sqi, human=club)
     if me is None or (selw & 0xFF == lfile and selw >> 8 != me):
         # (S7: a club crossing league files takes over a row of the other file - N7 registry swap, s7swap.c - and its
         # season-2 word is that row's: selTeamNumber. The pack's name / word of the club no longer names it.)

@@ -121,17 +121,6 @@ int mkt_dpmi(uint32_t ax, uint32_t *bx, uint32_t *cx, uint32_t *si, uint32_t *di
    load): the old club's SmWorld index + 1 (0 = not a market club / no job change) and its game team number */
 __attribute__((section(".data"))) uint32_t mkt_job = 0;
 __attribute__((section(".data"))) uint32_t mkt_job_team = 0;
-/* 43-mktswap (MC 666 / 669): the row -> club step (mkthook.h MKT_NOHOME). mkt_hptr = s7swap.c's s7_home_key (cdecl,
-   s7swap.py's add_ptr; 0: no S7 linked): the S7 registry club in the word's row -> its home word, 0xFFFF a pool club
-   with no home, any other word (not S7_FA / S7_FB, no registry) the word itself. */
-__attribute__((section(".data"))) uint32_t (*mkt_hptr)(uint32_t) = 0;
-
-uint32_t mkt_home(const uint8_t *t)
-{
-    uint32_t w = t[0] | (uint32_t)t[1] << 8, h = mkt_hptr ? mkt_hptr(w) & 0xFFFFu : w;
-    return h != MKT_NOHOME && MKT_HCODE(h) < MKT_NCODE ? h : MKT_NOHOME;
-}
-
 /* season 0's reader (mktload.c's mkt_from_mkt; mktload.py writes its address): 0 = no load half linked */
 __attribute__((section(".data"))) int (*mkt_from)(MktCtx *x) = 0;
 __attribute__((section(".data"))) void (*mkt_waitp)(uint32_t k) = 0;  /* (mktload.c's mkt_wait, mktload.py) */

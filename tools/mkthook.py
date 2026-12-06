@@ -245,7 +245,8 @@ def patch(p):
         flags.append('-DMKT_H4')
     red = [v for v in os.environ.get('MKT_RED', '').split(',') if v]   # (MC 30/11: red twins = THIS tree's build with a
     if red:                                                             #  red switch, e.g. MKT_RED=NOC -> -DMKT_RED_NOC)
-        assert TEST and modver.is_test() and all(v.isalnum() and v.isupper() for v in red), 'MKT_RED: MKT_TEST test builds only'
+        assert modver.is_test() and (TEST or red == ['ROWCPU']) and all(v.isalnum() and v.isupper() for v in red), \
+            'MKT_RED: MKT_TEST test builds only (ROWCPU: any test build - world_cf\'s GPLAY_FORCE, 43-mktswap\'s red twin)'
         flags += [f'-DMKT_RED_{v}' for v in red]
     ext = {k: swefile.LABELS[k] for k in FILE_LAYER}
     ext.update(MKT_D0=(2, site['D0']), MKT_ACPP=p.call_target(1, site['acpp']))
@@ -263,7 +264,7 @@ def patch(p):
                                       'mkt_h2', 'mkt_job', 'mkt_job_team', 'mkt_item', 'mkt_profile', 'mkt_seed_force',
                                       'mkt_save_rc', 'mkt_save_tail', 'mkt_save_car', 'mkt_rowseen', 'mkt_ageing',
                                       'mkt_dpmi', 'mkt_pass', 'mkt_car', 'mkt_car_name', 'mkt_from', 'mkt_wbuf',
-                                      'mkt_waitp', 'mkt_name', 'mkt_prevslot_in', 'mkt_ps_log', 'mkt_home', 'mkt_hptr']
+                                      'mkt_waitp', 'mkt_name', 'mkt_prevslot_in', 'mkt_ps_log']
                                      + (['mkt_tk', 'mkt_dfree'] if TEST else []))
     assert not bss, 'mkthook.c: no .bss (its state is in .data or in the DPMI block)'
     assert TEST or not {'mkt_tk', 'mkt_dfree'} & set(syms), 'mkthook: the tick / DPMI probes in a release build (MKT_TEST only, MC 14/11)'
@@ -316,7 +317,7 @@ def check_layout(linked, names, release):
 
 
 H3_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkth3.c')
-H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mkt_names', 'mkt_h3_team', 'mkt_h3_file',
+H3_ROOTS = ['mkt_home', 'mkt_hptr', 'mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mkt_names', 'mkt_h3_team', 'mkt_h3_file',
             'mkt_h3_load', 'mkt_h3_sweep', 'mkt_h3_sweep_w1', 'mkt_h1', 'mkt_h3job', 'mkt_job_begin', 'mkt_job_end',
             'mkt_sold', 'mkt_sale_s', 'mkt_rm_s', 'mkt_pick_s', 'mkt_buy', 'mkt_buy_end', 'mkt_sale', 'mkt_sale_pick',
             'mkt_deal_s', 'mkt_deal_b', 'mkt_xtb_s', 'mkt_xlr_s', 'mkt_xwr_s', 'mkt_age', 'mkt_age_nf',
@@ -339,7 +340,7 @@ def h3_patch(p, ext, flags, at):
     import swe
     import t3
     at = (at + 15) & ~15
-    ext = dict(ext, **{k: LABELS[k][:2] for k in ('mkt_ctx', 'mkt_pass', 'mkt_file_ok', 'mkt_name', 'mkt_home')})
+    ext = dict(ext, **{k: LABELS[k][:2] for k in ('mkt_ctx', 'mkt_pass', 'mkt_file_ok', 'mkt_name')})
     ts = t3.sites(p)                            # (cseg_567B5's tail: dseg_17A184 the 8 position masks, then dseg_17A1A4
     assert ts['tpl'] == ts['tpb'] + 32, ('mkth3: the skill tables not adjacent', hex(ts['tpb']), hex(ts['tpl']))
     ext['mkt_tmpl'] = (2, ts['tpb'])            #  the 16 x 8 templates: oracle_i's TMPL_SIZE bytes from the masks)

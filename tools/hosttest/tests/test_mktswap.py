@@ -31,7 +31,8 @@ SRCS = ('mkthook.c', 'mkth3.c', 'mktload.c')
 MACROS = ('MKT_HCODE', 'MKT_HORD', 'MKT_HKEY', 'MKT_HWHERE', 'MKT_HHERE')
 # the sites (MC 666 a): load / new / restart / job + trade hooks (mkt_key, mkt_club_any), H3-file / xtra / trade (mkt_h3_team,
 # mkt_sr_file), the sweeps (mkt_sweep), the window gate (mkt_offer_ok); mkt_club_of is called only with a mapped home
-SITES = {'mkt_home', 'mkt_key', 'mkt_h3_team', 'mkt_sr_file', 'mkt_sweep', 'mkt_club_any', 'mkt_offer_ok', 'mkt_club_of'}
+SITES = {'mkt_home', 'mkt_key', 'mkt_h3_team', 'mkt_sr_file', 'mkt_sweep', 'mkt_club_any', 'mkt_offer_ok', 'mkt_club_of',
+         'mkt_home_row'}                       # (mkth3.c's MKT_RED_ROWCPU red twin only)
 # cf_italy W84A.CAR's crossings (Shaved): row 102/a <-> row 144/b, each holding the other's home club
 CROSS = [(52, 73), (54, 90), (55, 18), (62, 129), (73, 114), (78, 43), (86, 145), (91, 0), (94, 60)]
 REL = os.environ.get('MKTSWAP_REL', os.path.expanduser('~/swos-mod/c/REL43rc2/SWOS/DATA'))   # (TMW5.144's records)
@@ -74,7 +75,8 @@ def test_mktswap_source():
         decl = re.search(r'=\s*MKT_HORD\(h\)|o = 2u \+ MKT_TEAM \* MKT_HORD\(h\)|MktCut cut = \{', body)
         assert chk >= 0, (fn, 'no MKT_NOHOME check')
         # (a macro before the check only in a declaration whose value is not used before it: mkt_club_any / mkt_sr_file)
-        assert chk < first or (decl and fn in ('mkt_club_any', 'mkt_sr_file', 'mkt_home')), (fn, 'MKT_H* before the check')
+        assert chk < first or (decl and fn in ('mkt_club_any', 'mkt_sr_file', 'mkt_home')) \
+            or (fn in ('mkt_home', 'mkt_home_row') and 'MKT_NOHOME' in body.split('return')[-1]), (fn, 'MKT_H* before the check')
     calls = [fn for f in SRCS for fn, b in _funcs(re.sub(r'/\*.*?\*/', '', open(os.path.join(TOOLS, f)).read(),
                                                          flags=re.S)).items() if 'mkt_club_of(' in b and fn != 'mkt_club_of']
     assert sorted(calls) == ['mkt_h3_team', 'mkt_sweep'], calls

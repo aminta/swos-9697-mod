@@ -4,6 +4,29 @@
    the frame rule - tools/cpumarket/h3frame.py's frame16 move for move (host test: test_mktbin_h3_frame). */
 #include "mkthook.h"
 
+/* 43-mktswap (MC 666 / 669): the row -> club step (mkthook.h MKT_NOHOME), here in MKTAGE's band (MKTHOOK keeps its
+   256 B floor; mktload.c links after this file and takes it from its symbols). mkt_hptr = s7swap.c's s7_home_key
+   (cdecl, s7swap.py's add_ptr; 0: no S7 linked): the S7 registry club in the word's row -> its home word, 0xFFFF a
+   pool club with no home, any other word (not S7_FA / S7_FB, no registry) the word itself. */
+__attribute__((section(".data"))) uint32_t (*mkt_hptr)(uint32_t) = 0;
+
+uint32_t mkt_home(const uint8_t *t)
+{
+    uint32_t w = t[0] | (uint32_t)t[1] << 8, h = mkt_hptr ? mkt_hptr(w) & 0xFFFFu : w;
+    return h != MKT_NOHOME && MKT_HCODE(h) < MKT_NCODE ? h : MKT_NOHOME;
+}
+#ifdef MKT_RED_ROWCPU                   /* (red twin, MKT_RED=ROWCPU test builds only - mkthook.py; a release compiles none
+                                           of it: every CPU-side lookup below keyed by the ROW as rc2, the human's start
+                                           key (mktload.c mkt_key: the real mkt_home) by home - no MKT_E_PAIR at the
+                                           reload, so world_cf's squad check sees the crossed clubs' swapped squads) */
+static uint32_t mkt_home_row(const uint8_t *t)
+{
+    uint32_t w = t[0] | (uint32_t)t[1] << 8;
+    return w != MKT_NOHOME && MKT_HCODE(w) < MKT_NCODE ? w : MKT_NOHOME;
+}
+#define mkt_home mkt_home_row
+#endif
+
 static uint32_t mkt_slot(uint32_t loc)  /* a loc's file slot in SMW5's table (formats 3, 4), or 0: no file */
 {
     uint32_t f = loc >> 16, s = loc & 31;

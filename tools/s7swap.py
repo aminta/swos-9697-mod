@@ -434,7 +434,7 @@ def patch(p, ssyms, rsyms, gsyms, pgsyms, fsyms, risyms):
     assert 'GP_GEOCH' in gplay.LABELS, 's7swap: gplay.c without GP_GEOCH'     # (4.2 geography: gplay.c's pg_one hook -> the S7GEO band)
     # (4.2 S7 redraw: GP_GEOCH stays 0 - the chain movers are removed, s7-redraw.md 3; pg_one's own placement, then the redraw)
     import mkthook
-    if 'mkt_hptr' in mkthook.LABELS:                    # (43-mktswap, MC 666 / 669: the CPU market's row -> club step, mkthook.c
+    if 'mkt_hptr' in mkthook.LABELS:                    # (43-mktswap, MC 666 / 669: the CPU market's row -> club step, mkth3.c
                                                         #  mkt_home - the club's HOME, a pool club none: s7_home_key)
         cobj.add_ptr(p, mkthook.LABELS['mkt_hptr'][1], *syms['s7_home_key'][:2], mkthook.LABELS['mkt_hptr'][0])
     import stadium

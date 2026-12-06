@@ -5342,7 +5342,8 @@ def world8485():
     if cap and W84_HOOK is None:                            #  a plain season run FAILs before it starts; a hook-driven
         return False, cap[1]                                #  twin FAILs at its cap step, never a trap)
     for season in ((2,) if first else (1,) if os.environ.get('W8485_ONE') == '1' else (1, 2)):   # (W8485_ONE: season 1 only)
-        cars = {} if season == 1 else {'W84A.CAR': out[0]}
+        cars = dict(mkt_files(exe) if os.environ.get('W8485_MKT') == '1' else {},   # (MC 653: a test build gets the
+                    **({} if season == 1 else car_pair('W84A', out[0])))           #  market's DATA files; the pair loaded)
         with Session(f'{w84_tag()}_{season}', exe, cars, 'dump:2', int(os.environ.get('W8485_TMO', 240)), int(os.environ.get('W8485_SHOTS', 0)),
                      match=bool(os.environ.get('W8485_REALPLAY')),   # (a match played for real: the feeder in it)
                      stale_ok=bool(os.environ.get('W8485_STALE_OK')) and ui_dir(os.environ['W8485_STALE_OK']) == exe) as s:   # (MC 345: an old commit's build on purpose -
@@ -5420,7 +5421,12 @@ def world8485():
                 if W84_HOOK is not None and getattr(W84_HOOK, 'pre_load', False):   # (tools/hosttest: breakpoints
                     W84_HOOK(s, season, s.screen())                                     #  in the load itself)
                 s.send('fire dump:3')
-                mkt_box_close(s)                       # (4.3: a .CAR copied without its NAME.MKT - the supc mid saves)
+                if os.path.exists(out[0][:-4] + '.MKT'):   # (MC 653: a pair loaded - a box is a FAIL, never closed)
+                    bx = mkt_box_err(s, f'season {season}', out[0])
+                    if bx:
+                        return False, bx
+                elif mkt_box_close(s):                 # (4.3: a .CAR with no NAME.MKT anywhere - the supc mid saves,
+                    msgs.append(f'season {season}: market box closed (a lone .CAR, no NAME.MKT)')   # a pre-4.3 fixture)
                 if os.environ.get('W8485_RNG_LOAD'):   # (MC 156: the generators pinned right after the load, so two
                     v = bytes.fromhex(os.environ['W8485_RNG_LOAD'])   # exes draw the same save's next rounds alike)
                     for at, part in zip(rng_sites(os.path.join(exe, 'ITALIAN.EXE')), (v[:3], v[3:6])):
@@ -27047,7 +27053,8 @@ def world_winners_title():
     bank = ssb + item                                   # (bank 1: the career league's; table t row r at 6 + 12 (32t + r))
     lead = lambda b, t, r=0: struct.unpack_from('<H', b, 6 + 12 * (32 * t + r))[0]
     errs, info = [], []
-    with Session(f'world_winners_title_{code}_start', exe, {}, 'dump:2', 600) as s:
+    mf = mkt_files(exe)                                 # (MC 653: the release condition - the market's DATA files)
+    with Session(f'world_winners_title_{code}_start', exe, mf, 'dump:2', 600) as s:
         s.wait()
         for t in ['CARRIERA', 'SCEGLI SQUADRA', 'CARR. STORICHE', 'MONDO 2026-27'] + team.split(','):
             if press(s, s.screen(), t, 3) is None:
@@ -27058,10 +27065,10 @@ def world_winners_title():
     check(b0.get(title) == 'DA GIOCARE', f'start: {title} {b0.get(title)!r} (page {ttl!r} {b0})', errs)
     info.append(f'start: {b0}')
     keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_ONE',
-            'W8485_SAVE_END')
+            'W8485_SAVE_END', 'W8485_MKT')
     keep = {k: os.environ.get(k) for k in keys}
     os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM=team, W8485_WNUM='5', W8485_K='108+',
-                      W8485_NOSACK='1', W8485_ONE='1', W8485_SAVE_END='WTIT')
+                      W8485_NOSACK='1', W8485_ONE='1', W8485_SAVE_END='WTIT', W8485_MKT='1')
     try:
         ok, msg = world8485()
     finally:
@@ -27075,9 +27082,13 @@ def world_winners_title():
     car = msg.split('saved ', 1)[1]
     got = {}
     for case in ('as is', 'double', 'two'):
-        with Session(f'world_winners_title_{code}_{case.replace(" ", "")}', exe, {'WTIT.CAR': car}, 'dump:2', 300) as s:
+        with Session(f'world_winners_title_{code}_{case.replace(" ", "")}', exe, dict(mf, **car_pair('WTIT', car)),
+                     'dump:2', 300) as s:
             s.wait()
             s.send(LOAD1 + ' dump:3')
+            bx = mkt_box_err(s, f'end ({case})', car)
+            if bx:
+                return False, '; '.join(errs + [bx])
             b = s.result.obj2(bank, item)
             a, c = lead(b, 0), lead(b, ct)
             if case == 'double':                        # (the Clausura's leader = the Apertura's)
@@ -27101,15 +27112,21 @@ def world_winners_title():
               f'end ({case}): {title} {blk.get(title)!r}, want {want!r} (A {team_name(exe, a)}, C {team_name(exe, c)};'
               f' n {list(b[:4])}; page {blk})', errs)
     info.append(f'end: {got}')
-    with Session(f'world_winners_title_{code}_next', exe, {'WTIT.CAR': car}, 'dump:2', 600) as s:
+    with Session(f'world_winners_title_{code}_next', exe, dict(mf, **car_pair('WTIT', car)), 'dump:2', 600) as s:
         s.wait()
         s.send(LOAD1 + ' dump:3')
+        bx = mkt_box_err(s, 'next', car)
+        if bx:
+            return False, '; '.join(errs + [bx])
         nxt = next_season_save(s, 'WTIN')
     if not nxt.endswith('.CAR'):
         return False, '; '.join(errs + [f'next season: {nxt}'])
-    with Session(f'world_winners_title_{code}_s2', exe, {'WTIN.CAR': nxt}, 'dump:2', 300) as s:
+    with Session(f'world_winners_title_{code}_s2', exe, dict(mf, **car_pair('WTIN', nxt)), 'dump:2', 300) as s:
         s.wait()
         s.send(LOAD1 + ' dump:3')
+        bx = mkt_box_err(s, 's2', nxt)
+        if bx:
+            return False, '; '.join(errs + [bx])
         more = []
         e, ttl2, lines2 = winners_page(s, more)
     last = winner_blocks([x for pg in more for x in pg])   # (the last season's page and the next: 5 Uruguay titles)
@@ -30094,7 +30111,8 @@ def world_winners():
     want = ['LIGA PROFESIONAL DE FUTBOL', 'TORNEO APERTURA', 'TORNEO CLAUSURA', 'TROFEO DE CAMPEONES']   # (4.0.1: the long names, 298 px)
     errs, info = [], []
     team = 'SUDAMERICA,ARGENTINA,LIGA PROFESIONAL,ROSARIO CENTRAL'
-    with Session('world_winners_start', exe, {}, 'dump:2', 600) as s:
+    mf = mkt_files(exe)                                 # (MC 653: the release condition - the market's DATA files)
+    with Session('world_winners_start', exe, mf, 'dump:2', 600) as s:
         s.wait()
         for t in ['CARRIERA', 'SCEGLI SQUADRA', 'CARR. STORICHE', 'MONDO 2026-27'] + team.split(','):
             if press(s, s.screen(), t, 3) is None:
@@ -30120,22 +30138,20 @@ def world_winners():
         check(e2 is not None and e2[2], f'the cup: VINCITORI entry {e2} (hidden)', errs)
     keep = {k: os.environ.get(k) for k in ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K',
                                             'W8485_NOSACK', 'W8485_ONE', 'W8485_FILL', 'W8485_SAVE_END', 'W8485_MIDSAVE',
-                                            'W8485_FROM')}
+                                            'W8485_FROM', 'W8485_MKT')}
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import simdraw
     from le import LE
     at = LE(open(os.path.join(exe, 'ITALIAN.EXE'), 'rb').read()).obj_bytes(2).find(simdraw.table())
     base = dict(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM=team, W8485_WNUM='5', W8485_K='108+',
-                W8485_NOSACK='1', W8485_FILL=f'{at:x}:30:3072')
+                W8485_NOSACK='1', W8485_FILL=f'{at:x}:30:3072', W8485_MKT='1')
     try:                                                # (mid-season: the Apertura's knockout running - GP_ST.ko[0]
         os.environ.update(base, W8485_ONE='1', W8485_MIDSAVE=f'{st_at + 648 + 5:x}:3:6')   # .pi 3 -, the Clausura
                                                         # to come: dec[0] is written once the next knockout is built)
         ok, msg = world8485()
         mid = msg.split(': ', 1)[1] if ok else None
         if ok:                                          # (a later one, the Clausura's days under way)
-            mid1 = os.path.join(WORK, 'winners_mid1.CAR')
-            shutil.copy(mid, mid1)
-            mid = mid1
+            mid = car_copy(mid, os.path.join(WORK, 'winners_mid1.CAR'))   # (+ its NAME.MKT, MC 653)
             os.environ.update(base, W8485_ONE='1', W8485_MIDSAVE=f'{st_at + 648 + 5:x}:3:40')
             ok, msg = world8485()
             mid2 = msg.split(': ', 1)[1] if ok else None
@@ -30154,9 +30170,12 @@ def world_winners():
     car = msg.split('saved ', 1)[1]
 
     def page(tag, save):
-        with Session(tag, exe, {'WWIN.CAR': save}, 'dump:2', 300) as s:
+        with Session(tag, exe, dict(mf, **car_pair('WWIN', save)), 'dump:2', 300) as s:
             s.wait()
             s.send(LOAD1 + ' dump:3')
+            bx = mkt_box_err(s, tag, save)
+            if bx:
+                raise AssertionError(bx)
             st = s.result.obj2(st_at, 2100)
             e, title, lines = winners_page(s)
             days = struct.unpack_from('<H', s.result.obj2(diy_at + 0x1C1, 2))[0]   # (the league days played)
@@ -30192,15 +30211,21 @@ def world_winners():
     check(mg2.get('LIGA PROFESIONAL DE FUTBOL') == 'IN CORSO' and mg2.get('TORNEO CLAUSURA') == 'IN CORSO' and
           mg2.get('TROFEO DE CAMPEONES') == 'DA GIOCARE', f'mid-season 2: {mg2} (the Clausura under way)', errs)
     eg, es = page('world_winners_end', car)
-    with Session('world_winners_next', exe, {'WWIN.CAR': car}, 'dump:2', 600) as s:   # 4.0.1 'WN': CONTINUA ->
+    with Session('world_winners_next', exe, dict(mf, **car_pair('WWIN', car)), 'dump:2', 600) as s:   # 4.0.1 'WN': CONTINUA ->
         s.wait()                                        # the next season, saved, reloaded: its page's second page =
         s.send(LOAD1 + ' dump:3')                       # the last season's titles as the season end had them
+        bx = mkt_box_err(s, 'world_winners_next', car)
+        if bx:
+            return False, '; '.join(errs + [bx])
         nxt = next_season_save(s, 'WNXT')
     if not nxt.endswith('.CAR'):
         return False, '; '.join(errs + [f'next season: {nxt}'])
-    with Session('world_winners_s2', exe, {'WNXT.CAR': nxt}, 'dump:2', 300) as s:
+    with Session('world_winners_s2', exe, dict(mf, **car_pair('WNXT', nxt)), 'dump:2', 300) as s:
         s.wait()
         s.send(LOAD1 + ' dump:3')
+        bx = mkt_box_err(s, 'world_winners_s2', nxt)
+        if bx:
+            return False, '; '.join(errs + [bx])
         more = []
         e, title2, lines2 = winners_page(s, more)
     cur = winner_blocks(lines2)
@@ -30358,9 +30383,10 @@ def world_winners_oldsave():
             [os.path.join(w4, c) for c in sorted(os.listdir(w4)) if not c.startswith('.')] + \
             [os.path.join(src, x) for x in order]               # worlds' numbers / namespaces of the save's exe)
         exe = build('winners_w27', env={'SEASON_PACKS': ','.join(packs)})
-    keys = ('W8485_BUILD', 'W8485_FROM', 'W8485_NOSACK', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K')
+    keys = ('W8485_BUILD', 'W8485_FROM', 'W8485_NOSACK', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_MKT')
     keep = {k: os.environ.get(k) for k in keys}
-    os.environ.update(W8485_BUILD=exe, W8485_FROM=car, W8485_NOSACK='1')
+    mf = mkt_files(exe)                                 # (MC 653: the release condition - the market's DATA files)
+    os.environ.update(W8485_BUILD=exe, W8485_FROM=car, W8485_NOSACK='1', W8485_MKT='1')
     try:
         ok, msg = world8485()
     finally:
@@ -30378,9 +30404,12 @@ def world_winners_oldsave():
     hold = [struct.unpack_from('<H', st, 4 + 12 * i)[0] for i in range(16)] if st and st[:2] == b'CT' else []
     if not hold or not any(hold):
         return False, f'the old save\'s season end: no conti holders (CT {st[:16].hex() if st else None})'
-    with Session('world_winners_oldsave', exe, {'W84B.CAR': nxt}, 'dump:2', 300) as s:
+    with Session('world_winners_oldsave', exe, dict(mf, **car_pair('W84B', nxt)), 'dump:2', 300) as s:
         s.wait()
         s.send(LOAD1 + ' dump:3')
+        bx = mkt_box_err(s, 'world_winners_oldsave', nxt)
+        if bx:
+            return False, bx
         more = []
         e, title, lines = winners_page(s, more)
     last = [x.strip() for x in more[0]] if more else []
@@ -31123,9 +31152,38 @@ def market_buy(s, mode, market, errs, info, shot=None):
 
 def car_pair(name, car):
     """{NAME.CAR: car} + NAME.MKT when car's .MKT sits next to it (4.3: a market career's pair; a .CAR alone loads with
-    CPU MARKET DATA MISSING - world_transfer_* / world_foreign_buy on REL43g18, 28/11)"""
+    CPU MARKET DATA MISSING - world_transfer_* / world_foreign_buy on REL43g18, 28/11). MKTBOX_TWIN=1 (MC 653, the red
+    twin of world_winners_bank): the .MKT left out - the old load of a .CAR alone"""
     mk = car[:-4] + '.MKT'
+    if os.environ.get('MKTBOX_TWIN', '') not in ('', '0'):
+        return {f'{name}.CAR': car}
     return dict({f'{name}.CAR': car}, **({f'{name}.MKT': mk} if os.path.exists(mk) else {}))
+
+
+def car_copy(src, dst):
+    """src (a .CAR) copied to dst (a .CAR path) with its NAME.MKT when there: a pair stays a pair (MC 653). Returns dst"""
+    shutil.copy(src, dst)
+    if os.path.exists(src[:-4] + '.MKT'):
+        shutil.copy(src[:-4] + '.MKT', dst[:-4] + '.MKT')
+    return dst
+
+
+def mkt_box_err(s, tag, car):
+    """MC 653: right after a career LOAD of car, the CPU market's fallback box (mkthook.BOX, any language) on screen =
+    an error string (None: no box). These scenarios load saves the build made itself - a pair (NAME.CAR + NAME.MKT) on a
+    build with the market's DATA files - so a box is never expected: after a pair it means the pair was not loaded (the
+    old {'X.CAR': car} - G1), after a lone .CAR a market career saved with no NAME.MKT (a build without MARKET.BIN /
+    SMW5.DAT / PIDMAP.W5 / NAMES.W5 - G2)"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkthook
+    t = s.screen().texts()
+    box = next((b for b in mkthook.BOX.values() if b in t), None)
+    if box is None:
+        return None
+    s.log.append(f'[mktbox] {box} (unexpected)')
+    mk = car[:-4] + '.MKT'
+    return (f'{tag}: market box {box!r} after loading ' + (f'the pair {os.path.basename(car)} + {os.path.basename(mk)}'
+            if os.path.exists(mk) else f'{os.path.basename(car)} alone (no NAME.MKT: the build ships no market DATA?)'))
 
 
 def foreign_buy(exe, mode, market='STRANIERO'):
@@ -44582,6 +44640,8 @@ def world_viewcont():
 
 
 @scenario
+@probe.red_twin(env={'MKTBOX_TWIN': '1'}, why="fixture: the season-end save loaded as a .CAR alone (its NAME.MKT left out: "
+                "the old load, MC 653)", expect=r'market box .* after loading WBANK.CAR alone')
 def world_winners_bank():
     """4.0.1 WINNERS 'S' lines read the VIEWED league's stage bank (gplay.c ss_view(GP_WNFILE), read only), not the last
     selected one: a World 2026-27 career at SAPRISSA (Costa Rica: the career's bank 1; release recipe, SWOSTEST_BUILD)
@@ -44593,7 +44653,8 @@ def world_winners_bank():
         os.environ.get('W2627REL_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-401nats'), 'crc', 'clubs.csv')))}
     errs, info = [], []
     exe = builds()['it']
-    with Session('world_winners_bank_mid', exe, {}, 'dump:2', 600) as s:
+    mf = mkt_files(exe)                                 # (MC 653: the release condition - the market's DATA files)
+    with Session('world_winners_bank_mid', exe, mf, 'dump:2', 600) as s:
         s.wait()
         for t in ['CARRIERA', 'SCEGLI SQUADRA', 'CARR. STORICHE', 'MONDO 2026-27', 'NORDAMERICA', 'COSTA RICA', 'SAPRISSA']:
             if press(s, s.screen(), t, 3) is None:
@@ -44622,11 +44683,11 @@ def world_winners_bank():
                     i = s.screen().find('ABBANDONA', exact=True)
                 walk(s, i, 3)
     keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_ONE',
-            'W8485_SAVE_END', 'W8485_TMO')
+            'W8485_SAVE_END', 'W8485_TMO', 'W8485_MKT')
     keep = {k: os.environ.get(k) for k in keys}
     try:
         os.environ.update(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM='NORDAMERICA,COSTA RICA,SAPRISSA',
-                          W8485_WNUM='5', W8485_K='108+', W8485_NOSACK='1', W8485_ONE='1', W8485_SAVE_END='WBANK',
+                          W8485_WNUM='5', W8485_K='108+', W8485_NOSACK='1', W8485_ONE='1', W8485_SAVE_END='WBANK', W8485_MKT='1',
                           W8485_TMO=os.environ.get('W8485_TMO', '1800'))
         ok, msg = world8485()
     finally:
@@ -44638,9 +44699,12 @@ def world_winners_bank():
     car = os.path.join(RUNS, w84_tag() + '_1', 'SWOS', 'WBANK.CAR')
     if not ok or not os.path.exists(car):
         return False, f'season: {msg}; ' + '; '.join(errs + info)
-    with Session('world_winners_bank_end', exe, {'WBANK.CAR': car}, 'dump:2', 600) as s:
+    with Session('world_winners_bank_end', exe, dict(mf, **car_pair('WBANK', car)), 'dump:2', 600) as s:
         s.wait()
         s.send(LOAD1 + ' dump:3')
+        bx = mkt_box_err(s, 'world_winners_bank_end', car)
+        if bx:
+            return False, '; '.join(errs + [bx])
         e, title, lines = winners_page(s)
         b = winner_blocks(lines)
         pd = b.get('PRIMERA DIVISION')

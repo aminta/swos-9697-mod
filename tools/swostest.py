@@ -26061,6 +26061,24 @@ def world_dplay_b():
     return world_s3_b('5', src=rc_data())
 
 
+def cup_seat_places(cupw, n=20):
+    """(seat, the 28 places of PLAY-OFF SERIE C) for the Coppa Italia Serie C winner forced at place `cupw` of group A
+    (DPLAY_CUPW; no finalist known), by cuprule.c's real rule (FIGC C.U. 209/A II.1-II.2): a winner in 1st-3rd, the
+    play-out places or relegated is precluded (cup_out); the seat goes to the winner, else (no finalist) to the 4th of
+    its group; a seat taken from 4th-10th scrolls that group (cup_rule: sfrom = k + 1 when k <= 9). Layout (dplay.c
+    dp_save): the three groups' rounds (5th v 10th, 6th v 9th, 7th v 8th), the 4ths, the 3rds, the cup seat, the 2nds.
+    CUPSEAT_TWIN=1: the red twin - world_dplay_cupw_low's geometry (the 4th in the seat, group A scrolled) for every
+    winner, the expectation world_dplay_c carried from e350267 (29/11) to MC 675."""
+    k = cupw - 1
+    if os.environ.get('CUPSEAT_TWIN', '') not in ('', '0'):
+        k = 3
+    assert not n - 5 <= k <= n - 4, f'cup_seat_places: winner place {cupw} - its preclusion depends on the play-out gap'
+    seat = k if 2 < k < n - 5 else 3                       # (cup_out: k <= 2 or k >= n - 3 (n - 5 / n - 4: the gap) precluded)
+    rest = [x for x in range(3, 11) if x != seat][:7] if seat <= 9 else list(range(3, 10))
+    rnd = [rest[1], rest[6], rest[2], rest[5], rest[3], rest[4]]
+    return seat, rnd + [4, 9, 5, 8, 6, 7] * 2 + [rest[0], 3, 3] + [2] * 3 + [seat] + [1] * 3
+
+
 def dplay_case(force='5', team='EUROPA,ITALIA,SERIE B,MODENA', cupw='', fill=False, gforce=''):
     """(43-harn: no longer a scenario - the Serie C cases' runner; its Serie B use needs data without b_po in
     ko_playoffs.) The career club's Serie B play-off, played (dplay step 2): the world 2026-27 (private data internal/world2526/
@@ -26126,11 +26144,12 @@ def dplay_case(force='5', team='EUROPA,ITALIA,SERIE B,MODENA', cupw='', fill=Fal
     want = (3, 28) if cpo else (2, 2) if out else (1, 6)
     check(magic == 0x5044 and (kind, n) == want, f'state magic {magic:#x} kind {kind} n {n}', errs)
     if cpo and cupw:                                         # 4.2 S3 real rule (gplay cuprule, FIGC C.U. 209/A II.1-II.2):
-        want = [5, 10, 6, 9, 7, 8] + [4, 9, 5, 8, 6, 7] * 2 + [4, 3, 3] + [2] * 3 + [3] + [1] * 3   # the winner (group A's
+        seat, want = cup_seat_places(int(cupw))              # (MC 675: derived from cuprule.c's rule, not one case's
         check(list(places) == want and list(groups[:18]) == [g for g in (1, 2, 3) for _ in range(6)] and groups[24] == 1,
-              f'places {list(places)} groups {list(groups)} (want {want}: group A\'s 4th in the cup seat, group A '
-              f'scrolled, its 11th in the round)', errs)   # 20th) precluded, no finalist known: the 4th of its group
-        check(10 in places[:6], f'the 11th (the career club) not in group A\'s round: {list(places[:6])}', errs)
+              f'places {list(places)} groups {list(groups)} (want {want}: cup winner group A\'s {cupw}th -> the seat '
+              f'to place {seat + 1}' + (', group A scrolled, its 11th in the round)' if seat <= 9 else ', no scroll)'), errs)
+        if seat <= 9:                                        #  geometry - world_dplay_c's cupw 11 read cupw_low's 20)
+            check(10 in places[:6], f'the 11th (the career club) not in group A\'s round: {list(places[:6])}', errs)
     elif cpo:                                                # 5th v 10th, 6th v 9th, 7th v 8th per group, 4ths, 3rds,
         check(list(places[:18]) == [4, 9, 5, 8, 6, 7] * 3 and list(places[18:24]) == [3] * 3 + [2] * 3 and places[24] == 10
               and list(places[25:]) == [1] * 3 and list(groups[:18]) == [g for g in (1, 2, 3) for _ in range(6)],
@@ -27469,6 +27488,9 @@ def world_dplay_out():
 
 
 @scenario
+@probe.red_twin(env={'CUPSEAT_TWIN': '1'}, why="the cup seat's geometry of world_dplay_cupw_low (a precluded 20th: the 4th in "
+                "the seat, group A scrolled) for group A's 11th - world_dplay_c's expectation from e350267 to MC 675",
+                expect=r'places \[')
 def world_dplay_c():
     """The career club's Serie C play-off, played (dplay step 3): as world_dplay_b with DPLAY_FORCE=105 at RENATE
     (Serie C group A, 5th at its league end): the other two groups simulated at once, PLAY-OFF SERIE C (28 clubs) in

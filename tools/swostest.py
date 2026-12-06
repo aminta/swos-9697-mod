@@ -26869,6 +26869,14 @@ def career_20seasons():
                 return False, f'season {season}: no save {nxt}; times {times}'
             car = os.path.join(RUNS, f'c20_after_s{season:02d}.CAR')
             shutil.copy(nxt, car)
+            for ext in ('.MKT', '.SWE'):                       # (MC 741: the save's sidecars travel with it - the CPU market's
+                sc = car[:-4] + ext                            #  NAME.MKT (4.3), the 5.0 STATE file; C20_LONECAR=1: the old
+                if os.path.exists(sc):                         #  .CAR-only copy, the red twin)
+                    os.remove(sc)
+                if os.path.exists(nxt[:-4] + ext) and os.environ.get('C20_LONECAR') != '1':
+                    shutil.copy(nxt[:-4] + ext, sc)
+            if season > 1 and 'market box closed' in msg:      # (MC 741: a resumed season loaded a lone .CAR - the market restarted)
+                return False, f'season {season}: loaded without its NAME.MKT ({msg[:200]}); times {times}'
             if probe.twin_on('C20_TWIN_CUT'):              # (red twin: the season's save cut in half)
                 d_ = open(car, 'rb').read()
                 open(car, 'wb').write(d_[:len(d_) // 2])

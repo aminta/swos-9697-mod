@@ -33123,17 +33123,17 @@ def cf_follow(name, team, pack, cid, gpforce, career_div, seasons=1, record=Fals
         s.wait()
         s.send(LOAD1 + ' dump:3')
         bx = mkt_box_err(s, 'world_cf_' + name, car)
-        if bx:                                          # (MC 681 (a): the load's code and the human it keyed, for the
-            try:                                        # FAIL-before run on rc2 - CF_BRANCH: MKT_E_PAIR, human 1151)
-                sy = mkt_syms(exe)
-                rd = lambda k, n: s.result.read(s.result.lin(sy[k]), n)
-                rc = struct.unpack('<i', rd('mkt_load_rc', 4))[0]
-                ctx = struct.unpack('<I', rd('mkt_ctx', 4))[0]
-                hum = struct.unpack('<H', s.result.read(ctx + 4 + 118, 2))[0] if ctx else None
-                en = {-21: 'MKT_E_NOMKT', -22: 'MKT_E_MKT', -23: 'MKT_E_PAIR', -24: 'MKT_E_LEG'}.get(rc, '')   # (mkthook.h)
-                bx += f' (mkt_load_rc {rc} {en}, human {hum})'
-            except Exception as e:
-                bx += f' (no load diagnostics: {e!r})'
+        if bx:                                          # (MC 681 (a): the load's error and the pair's human, for the
+            try:                                        # FAIL-before run on rc2: MKT_E_PAIR, NAME.MKT's human 1160 vs
+                sy = mkt_syms(exe)                      # rc2's row key 1151. mkt_err: mkt_start's code (mkt_load_rc
+                e = struct.unpack('<i', s.result.read(s.result.lin(sy['mkt_err']), 4))[0]   # stays 1 there; the
+                sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))                 # ctx is stopped)
+                import mkt as M
+                hm = M.parse(open(car[:-4] + '.MKT', 'rb').read())['head']['human']
+                en = {-21: 'MKT_E_NOMKT', -22: 'MKT_E_MKT', -23: 'MKT_E_PAIR', -24: 'MKT_E_LEG'}.get(e, '')   # (mkthook.h)
+                bx += f' (mkt_err {e} {en}; NAME.MKT human {hm})'
+            except Exception as ex:
+                bx += f' (no load diagnostics: {ex!r})'
             return False, bx
         d = s.result.read(s.result.base2, 0x100000)
         sl = bytes(s.result.obj2(slt + gbase, 256)) if slt is not None else bytes(256)

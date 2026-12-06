@@ -174,6 +174,15 @@ CT_READS = {   # S6a (c), MC 15/11: GP_MGR / GP_IN.mgr and split's 'SH' block + 
     # practice's GAME.* equates, which are constants and do not move: the nearest-label scan now reads gp_notin 1 -> 0,
     # GAME.BOTT_O 1 -> 0, gp_cdmem 0 -> 1, GAME.SET_O 0 -> 1 (total 60 = 60). C, as listed for the old labels.
     ('practice', 'GAME.SET_O'): (1, 'C'),
+    # MC 599 (Difficolta 06/12): two reads the nearest-label scan files under CONSTANT labels (equates / an extern address that happen to sit
+    # between two code labels), not under the code that holds them - the same effect as GAME.BOTT_O / GAME.SET_O above, found from the exe:
+    #  - practice.GAME.GT_O: obj1 0xbd911 = gplay gp_notin's own read (gp_notin 0xbd8a8 .. gp_cal1 0xbd92a; GAME.GT_O is practice's gameTime
+    #    equate, 0xbd904 by value): the same `mov dx, [CAREERTEAM]` as the gp_notin entry above, which now lists 0 + this one. C.
+    #  - trrb.X.GP_RUOLI: obj4 0x19f43 = r17.py r17_sq (R17 band 0x19f00, 4.2 row-17 hint, e252618): `cmp dword [SQT], CT` - careerTeam's
+    #    ADDRESS compared with the squad on show: the '+N' hint on SQUADRA only for the career club's squad. The label is trrb's extern
+    #    GP_RUOLI constant (0x18819) 0x172a before it. C: the manager's club (in a world SEASON careerTeam is not maintained: the hint
+    #    is a career feature; it never changes a game variable).
+    ('practice', 'GAME.GT_O'): (1, 'C'), ('trrb', 'X.GP_RUOLI'): (1, 'C'),
 }
 
 

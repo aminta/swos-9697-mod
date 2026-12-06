@@ -151,7 +151,8 @@ In a World 2026-27 career a computer club's squad screen shows its 16 best playe
 goalkeepers, the first one in goal; the others stay in the club and can come into the 16 later, for example when you
 buy one of its players. A player keeps his place in the list while he stays; a new one, such as a player you sell to
 that club, takes the place, and the shirt number, of the player he replaces. A new player in a place that was empty
-takes number 1 if he is a goalkeeper and 1 is free, otherwise the first free number from 12 up.
+takes number 1 if he is a goalkeeper and 1 is free, otherwise the first free number from 12 up. A club promoted or relegated
+between Serie C and Serie D keeps its own players.
 
 #### Friendlies and the bench (reported by Enzo De Luca)
 the pre-season friendlies of a career in the World 2026-27 now use the bench of the two clubs' leagues, as the friendlies of the main menu do; an injured or suspended reserve no longer stops PLAY MATCH, he is just left out of the match. Friendlies between Serie D clubs use the Serie D bench of 9 (they played with 5 before).
@@ -385,7 +386,8 @@ giocatori per ruolo, sempre con due portieri, il primo in porta; gli altri resta
 16 più avanti, per esempio quando compri uno dei suoi giocatori. Un giocatore tiene il suo posto nell'elenco finché
 resta; uno nuovo, come un giocatore che vendi a quella squadra, prende il posto, e il numero di maglia, di quello che
 sostituisce. Un giocatore nuovo in un posto che era vuoto prende il numero 1 se è un portiere e l'1 è libero,
-altrimenti il primo numero libero dal 12 in su.
+altrimenti il primo numero libero dal 12 in su. Una squadra promossa o retrocessa tra Serie C e Serie D tiene i suoi
+giocatori.
 
 #### L'età dei giocatori sullo schermo
 Negli elenchi del mercato, nelle rose delle altre squadre e nelle schermate delle offerte, l'età di un giocatore ora

@@ -459,14 +459,14 @@ static uint32_t mkt_kfnv(const uint8_t *r)  /* a record's identity: FNV-1a of it
 }
 
 
-/* the market club a team record t is (its file number t[0], ordinal t[1]; e: its file code's key index entry), or
+/* the market club whose home word is h (mkt_home: never MKT_NOHOME here; e: its file code's key index entry), or
    MKT_NOIDX: not one (no clubs of that file, an ordinal past them, the human's club or B team) */
-static uint32_t mkt_club_of(const MktCtx *x, const uint8_t *t, uint32_t e)
+static uint32_t mkt_club_of(const MktCtx *x, uint32_t h, uint32_t e)
 {
-    uint32_t c;
-    if (e == MKT_NOIDX || t[1] < (e >> 16 & 0xFF) || t[1] - (e >> 16 & 0xFF) > e >> 24)
+    uint32_t c, o = MKT_HORD(h);
+    if (e == MKT_NOIDX || o < (e >> 16 & 0xFF) || o - (e >> 16 & 0xFF) > e >> 24)
         return MKT_NOIDX;
-    c = (e & 0xFFFF) + t[1] - (e >> 16 & 0xFF);
+    c = (e & 0xFFFF) + o - (e >> 16 & 0xFF);
     return c >= x->w.nc || x->w.human == c + 1 || x->w.human2 == c + 1 ? MKT_NOIDX : c;
 }
 
@@ -523,22 +523,22 @@ int mkt_h3_team(uint8_t *t, const uint8_t *sr)
     MktCtx *x = mkt_ctx;
     MktCut cut[1];
     uint8_t e4[4], *dst[SM_SQUAD_CAP], *r, *o, cnt[8], face[MKT_GB], g[16];
-    uint32_t c, n, j, s, k, b, nb, where, here, got, fl, used[4], done = 0, gp[MKT_GB], ng = 0, nh = 0;
+    uint32_t c, n, j, s, k, b, nb, where, here, got, fl, used[4], done = 0, gp[MKT_GB], ng = 0, nh = 0, h;
     uint16_t gn[MKT_GB];
     const SmClub *cl;
     int rc;
-    if (!x || t[0] < 101 || t[0] >= 101 + MKT_NCODE)
-        return 0;
+    if (!x || (h = mkt_home(t)) == MKT_NOHOME)  /* (43-mktswap: the occupant's HOME; none - a pool club, not a world */
+        return 0;                               /*  team file - is no market club: its own record, untouched) */
     o = (uint8_t *)x->loc;                      /* (loc .. ent: free after the fetch) */
-    cut[0] = (MktCut){ MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS + 4 * x->nc + 4 * (t[0] - 101u), 4, e4 };
+    cut[0] = (MktCut){ MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS + 4 * x->nc + 4 * MKT_HCODE(h), 4, e4 };
     if ((rc = mkt_head(x, cut, 1)))
         return rc;
-    if ((c = mkt_club_of(x, t, mkt_rd32(e4))) == MKT_NOIDX)
+    if ((c = mkt_club_of(x, h, mkt_rd32(e4))) == MKT_NOIDX)
         return 0;
     if ((rc = mkt_locs(c, &where, x->hpid)) < 0)
         return rc;
     n = (uint32_t)rc;
-    if (where != ((uint32_t)(t[0] - 101u) << 16 | t[1]))
+    if (where != MKT_HWHERE(h))                 /* (the club map's own place of club c = the home looked up) */
         return MKT_E_SRC;
     here = (where & 0xFFFF0000u) | (where & 0xFFFF) << 5;
     cl = &x->w.cl[c];
@@ -697,9 +697,11 @@ __attribute__((noinline)) static int mkt_sr_file(MktCtx *x, const uint8_t *t, ui
 {
     MktCut cut[32];
     uint8_t b[32];
-    uint32_t s, o = 2u + MKT_TEAM * t[1] + 76u;
-    int rc;
-    cut[0] = (MktCut){ MKT_SMW5_HEADER + MKT_FILE_ENTRY * (1u + t[0] - 101u), MKT_FILE_ENTRY, x->ent[1] };
+    uint32_t s, h = mkt_home(t), o = 2u + MKT_TEAM * MKT_HORD(h) + 76u;   /* (43-mktswap: the occupant's shipped */
+    int rc;                                                                 /*  record = its HOME place) */
+    if (h == MKT_NOHOME)
+        return MKT_E_SRC;               /* (never: every caller has a market club, whose home is mapped) */
+    cut[0] = (MktCut){ MKT_SMW5_HEADER + MKT_FILE_ENTRY * (1u + MKT_HCODE(h)), MKT_FILE_ENTRY, x->ent[1] };
     if ((rc = mkt_head(x, cut, 1)))
         return rc;
     for (s = 0; s < 16; s++) {
@@ -748,7 +750,7 @@ int mkt_sweep(uint8_t *const *rec, uint32_t n, const uint8_t *ct, uint32_t fresh
 {
     MktCtx *x = mkt_ctx;
     uint8_t *z, sr[16], *t;
-    uint32_t *E, *K, *L = 0, k, j, c, m, tot = 0, npid = 0, one = MKT_SWEEP_ONE, done = 0, here, where, nz;
+    uint32_t *E, *K, *H, *L = 0, k, j, c, m, tot = 0, npid = 0, one = MKT_SWEEP_ONE, done = 0, here, where, nz;
     MktCut *cut;
     const SmClub *cl;
     int rc = 0;
@@ -764,25 +766,26 @@ int mkt_sweep(uint8_t *const *rec, uint32_t n, const uint8_t *ct, uint32_t fresh
         n = MKT_SW_MAX;
     z = x->a.base + ((x->a.used + 15) & ~15u);
     nz = x->a.size - (uint32_t)(z - x->a.base);    /* (no wrap: mkt_start keeps a.size a multiple of 16) */
-    if (nz < n * (8 + sizeof(MktCut)))
+    if (nz < n * (12 + sizeof(MktCut)))
         return x->swrc = MKT_E_ROOM;        /* (never: the arena keeps >= SM_ARENA_MAX - its live part) */
-    E = (uint32_t *)z, K = E + n, cut = (MktCut *)(K + n);
-    for (k = m = 0; k < n; k++) {           /* 1. the key index entries */
-        E[k] = MKT_NOIDX;
-        if (rec[k][0] >= 101 && rec[k][0] < 101 + MKT_NCODE && !(rec[k][0] == ct[0] && rec[k][1] == ct[1])
+    E = (uint32_t *)z, K = E + n, H = K + n, cut = (MktCut *)(H + n);
+    for (k = m = 0; k < n; k++) {           /* 1. the key index entries, by each occupant's HOME (43-mktswap: */
+        E[k] = MKT_NOIDX;                   /*  MKT_NOHOME - a pool club, no world file - no entry, no club) */
+        H[k] = mkt_home(rec[k]);
+        if (H[k] != MKT_NOHOME && !(rec[k][0] == ct[0] && rec[k][1] == ct[1])
             && (!x->only || (rec[k][0] | (uint32_t)rec[k][1] << 8) == x->only - 1))
-            cut[m++] = (MktCut){ MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS + 4 * x->nc + 4 * (rec[k][0] - 101u), 4,
+            cut[m++] = (MktCut){ MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS + 4 * x->nc + 4 * MKT_HCODE(H[k]), 4,
                                  (uint8_t *)&E[k] };
     }
     if (m && (rc = mkt_head(x, cut, m)))
         goto out;
     for (k = 0; k < n; k++) {
-        E[k] = mkt_club_of(x, rec[k], E[k]);
+        E[k] = H[k] == MKT_NOHOME ? MKT_NOIDX : mkt_club_of(x, H[k], E[k]);
         K[k] = tot;
         if (E[k] != MKT_NOIDX)
             tot += x->w.cl[E[k]].n;
     }
-    nz -= n * 8;
+    nz -= n * 12;
     if (!one && nz >= (tot + 1) * sizeof(MktCut) + 4 * tot) {   /* the locs of all in one PIDMAP pass */
         L = (uint32_t *)(cut + tot + 1);
         cut[0] = (MktCut){ SM_PIDMAP_O_NPID, 4, (uint8_t *)&npid };
@@ -807,7 +810,7 @@ int mkt_sweep(uint8_t *const *rec, uint32_t n, const uint8_t *ct, uint32_t fresh
         if ((c = E[k]) == MKT_NOIDX)
             continue;
         t = rec[k];
-        here = (uint32_t)(t[0] - 101u) << 16 | (uint32_t)t[1] << 5;
+        here = MKT_HHERE(H[k]);             /* (E[k] a club: H[k] its mapped home) */
         if (fresh) {
             const uint32_t *lp = L ? L + K[k] : x->loc;
             if (L)
@@ -846,14 +849,14 @@ out:
    swept (the old club now a CPU club: its SmWorld squad), dirty around it. During cseg_5DB56 the old club is still
    the human: H3-file rewrites the new club's record from SmWorld before careerTeam is copied from it. */
 static uint32_t mkt_club_any(const uint8_t *t)   /* careerTeam's club in SMW5's map (+ 1), 0: not a market club */
-{
+{                                               /* (43-mktswap: by the occupant's HOME; MKT_NOHOME: 0, no read) */
     MktCtx *x = mkt_ctx;
-    uint32_t e = MKT_NOIDX, c;
-    MktCut cut = { MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS + 4 * x->nc + 4 * (t[0] - 101u), 4, (uint8_t *)&e };
-    if (t[0] < 101 || t[0] >= 101 + MKT_NCODE || mkt_head(x, &cut, 1) || e == MKT_NOIDX
-        || t[1] < (e >> 16 & 0xFF) || t[1] - (e >> 16 & 0xFF) > e >> 24)
+    uint32_t e = MKT_NOIDX, c, h = mkt_home(t), o = MKT_HORD(h);
+    MktCut cut = { MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS + 4 * x->nc + 4 * MKT_HCODE(h), 4, (uint8_t *)&e };
+    if (h == MKT_NOHOME || mkt_head(x, &cut, 1) || e == MKT_NOIDX
+        || o < (e >> 16 & 0xFF) || o - (e >> 16 & 0xFF) > e >> 24)
         return 0;
-    c = (e & 0xFFFF) + t[1] - (e >> 16 & 0xFF);
+    c = (e & 0xFFFF) + o - (e >> 16 & 0xFF);
     return c < x->w.nc ? c + 1 : 0;
 }
 
@@ -1928,9 +1931,9 @@ int mkt_offer_ok(void)                  /* cseg_5B3B5 kept the club at A0: 1 kee
 {
     const MktCtx *x = mkt_ctx;
     const uint8_t *t = (const uint8_t *)(uintptr_t)MKT_REGS[8];
-    uint32_t c;
-    if (!mkt_win_gate() || !x->nh || t[0] < 101u || (c = t[0] - 101u) >= MKT_NCODE || x->codeh[c] == 0xFFu)
-        return 1;
+    uint32_t c, h;
+    if (!mkt_win_gate() || !x->nh || (h = mkt_home(t)) == MKT_NOHOME || x->codeh[c = MKT_HCODE(h)] == 0xFFu)
+        return 1;                       /* (43-mktswap: the club's window by its HOME file, as its club) */
     return mkt_win_open(x->codeh[c]);
 }
 

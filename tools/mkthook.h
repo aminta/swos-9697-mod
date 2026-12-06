@@ -41,6 +41,18 @@ enum { MKT_OK = 0, MKT_E_OPEN = -1, MKT_E_SHORT = -2, MKT_E_HEAD = -3, MKT_E_ABI
 #define MKT_H3BITS      128u                /* (H3-file's memo: ordinals 0..127 of the loaded team file; a file holds at
                                                most 64014 / 684 = 93 teams, a larger ordinal is never memoised) */
 #define MKT_NOKEY       0xFFFFFFFFu         /* mkt_start: no human club */
+/* 43-mktswap (MC 666 / 669, CONVENTIONS 14d: identity = home, place = current): a team record's club is its occupant's
+   HOME word, never its row. mkt_home(t) (mkthook.c) is the ONE row -> club step of the market: t's team word (t[0] file,
+   t[1] ordinal) through mkt_hptr (s7swap.py: s7_home_key; 0 = no S7 - the word itself), MKT_NOHOME for an occupant with
+   no home (an S7 pool club) or a file outside 101..218. Every SMW5 club-map use takes the home word's parts below; a
+   MKT_NOHOME never reaches them (each site returns "not a market club" first: no 0xFFFF-derived offset). */
+#define MKT_NOHOME      0xFFFFu
+#define MKT_HCODE(h)    (((h) & 0xFFu) - 101u)                          /* its SMW5 file code */
+#define MKT_HORD(h)     ((h) >> 8 & 0xFFu)                              /* its ordinal in that file */
+#define MKT_HKEY(h)     (MKT_HCODE(h) | MKT_HORD(h) << 16)              /* mkt_start's key (the club map's u8 code | u16 ord << 16) */
+#define MKT_HWHERE(h)   (MKT_HCODE(h) << 16 | MKT_HORD(h))              /* mkt_locs' where (code << 16 | ord) */
+#define MKT_HHERE(h)    (MKT_HCODE(h) << 16 | MKT_HORD(h) << 5)         /* PIDMAP's loc of its slot 0 (code << 16 | ord << 5) */
+uint32_t mkt_home(const uint8_t *t);
 
 typedef struct {
     const SmAbi *abi;

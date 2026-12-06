@@ -263,7 +263,7 @@ def patch(p):
                                       'mkt_h2', 'mkt_job', 'mkt_job_team', 'mkt_item', 'mkt_profile', 'mkt_seed_force',
                                       'mkt_save_rc', 'mkt_save_tail', 'mkt_save_car', 'mkt_rowseen', 'mkt_ageing',
                                       'mkt_dpmi', 'mkt_pass', 'mkt_car', 'mkt_car_name', 'mkt_from', 'mkt_wbuf',
-                                      'mkt_waitp', 'mkt_name', 'mkt_prevslot_in', 'mkt_ps_log']
+                                      'mkt_waitp', 'mkt_name', 'mkt_prevslot_in', 'mkt_ps_log', 'mkt_home', 'mkt_hptr']
                                      + (['mkt_tk', 'mkt_dfree'] if TEST else []))
     assert not bss, 'mkthook.c: no .bss (its state is in .data or in the DPMI block)'
     assert TEST or not {'mkt_tk', 'mkt_dfree'} & set(syms), 'mkthook: the tick / DPMI probes in a release build (MKT_TEST only, MC 14/11)'
@@ -339,7 +339,7 @@ def h3_patch(p, ext, flags, at):
     import swe
     import t3
     at = (at + 15) & ~15
-    ext = dict(ext, **{k: LABELS[k][:2] for k in ('mkt_ctx', 'mkt_pass', 'mkt_file_ok', 'mkt_name')})
+    ext = dict(ext, **{k: LABELS[k][:2] for k in ('mkt_ctx', 'mkt_pass', 'mkt_file_ok', 'mkt_name', 'mkt_home')})
     ts = t3.sites(p)                            # (cseg_567B5's tail: dseg_17A184 the 8 position masks, then dseg_17A1A4
     assert ts['tpl'] == ts['tpb'] + 32, ('mkth3: the skill tables not adjacent', hex(ts['tpb']), hex(ts['tpl']))
     ext['mkt_tmpl'] = (2, ts['tpb'])            #  the 16 x 8 templates: oracle_i's TMPL_SIZE bytes from the masks)
@@ -1095,7 +1095,7 @@ def load_patch(p, ext, flags):
                                            'mkt_name', 'mkt_profile', 'mkt_seed_force', 'mkt_rowseen', 'mkt_ageing',
                                            'mkt_h3_sweep', 'mkt_h3_sweep_w1', 'mkt_age_load',
                                            'mkt_prevslot_in', 'mkt_ps_log', 'mkt_head', 'mkt_same', 'mkt_hmatch',
-                                           'mkt_locs', 'mkt_file_ok')})   # (+ A3's: (c) 29/11)
+                                           'mkt_locs', 'mkt_file_ok', 'mkt_home')})   # (+ A3's: (c) 29/11; 43-mktswap's row -> club)
     if TEST:
         ext['mkt_tk'] = LABELS['mkt_tk'][:2]
     ext.update(MKT_LOADFILE=p.call_target(1, site), MKT_ERRTEXT=ins['ERRTEXT'], MKT_A6R=ins['A6R'],

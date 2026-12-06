@@ -4975,6 +4975,10 @@ ZBSKIP_GOLD = {   # (MC 20/11: literal rows per world data, one letter a row: l 
     # TPE: Div 2's play-off row since tpe_po cf5e8af (19/11): the 2nd eligible club green
     'world5tm-h3s7rl3-supc': {'ESP': 'plplggggpp', 'ESP BQ=1': 'llppggggpp', 'GER': 'plplgpp', 'POR': 'plplgpp',
                               'NED': 'plplggggggpp', 'TPE': 'plpgpp'},
+    # world5tm-43rx (the 4.3 rc2 data, suite-rc2-X1 06/12): the rows the exe gives are the 4.2 rc's, row for row, and zb_want's
+    # rule agrees (ESP SEC_BQ 1 too): the same golden, keyed to this data - no rule or exe change
+    'world5tm-43rx': {'ESP': 'plplggggpp', 'ESP BQ=1': 'llppggggpp', 'GER': 'plplgpp', 'POR': 'plplgpp',
+                      'NED': 'plplggggggpp', 'TPE': 'plpgpp'},
 }
 
 

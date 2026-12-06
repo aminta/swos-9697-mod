@@ -9746,6 +9746,63 @@ def squad_numgap():
 
 
 @scenario
+def r17_season():
+    """4.3 rc2 (MC 607 / 609, Difficolta): the row-17 hints in a SEASON with a STALE careerNumPlayers. FindTeamInCache hands out careerTeam for the
+    selected team in every mode; careerNumPlayers is kept only by a career, so after a career in the same session its old count (30) would be there:
+    forced here by a poke (SEASON Italy 1947-48, JUVENTUS, 16 real players; careerNumPlayers poked to 30 BEFORE the screens build). The pre-match
+    screen's "+N" (pm) and the tactics editor's (et) must not appear (their counts are the screens' own); SQUADRA (sq) is not reachable from a SEASON
+    here (reported). R17_BUILD = a build with r17.py (REL4x dir); the ungated build is the red twin (R17_EXPECT_SQ=1 flips the sq expectation)."""
+    b = os.environ.get('R17_BUILD')
+    if not b or not os.path.isdir(b):
+        return True, 'SKIP: R17_BUILD not set'
+    b = nop_league_int3('r17_season', b)
+    errs, info = [], []
+    with Session('r17_season', b, {}, 'dump:2', 300) as s:
+        s.wait()
+        for t in ('STAGIONE', 'STAG. STORICHE', 'ITALIA 1947-48', 'JUVENTUS'):
+            if press(s, s.screen(), t, 2) is None:
+                return False, f'{t} not reached ({s.result})'
+        for _ in range(14):
+            scr = s.screen()
+            if scr.entries[scr.selected][1] == 'STAGIONE':
+                break
+            s.send(('right' if scr.entries[scr.selected][1] == 'ABBANDONA' else 'down') + ' dump:0.5')
+        s.send('fire dump:3')
+        v, r = se_vars(), s.result
+        s.poke(r.base2 + v['CNP'][1], struct.pack('<H', 30))        # (the stale count of an earlier career)
+        n0 = struct.unpack('<H', r.read(r.base2 + v['CNP'][1], 2))[0]
+        check(n0 == 30, f'careerNumPlayers poke: {n0}', errs)
+        info.append('season menu: ' + ' / '.join(sorted(x for x in s.screen().texts() if x))[:200])
+        if press(s, s.screen(), 'SQUADRA', 2) is None:        # (the season's own SQUADRA: the selected team = careerTeam, whatever the mode)
+            errs.append('SQUADRA not reached in the season menu')
+        else:
+            s.send('dump:1')
+            s.shot('r17s_sq')
+            nsq = r17_px(s, 'r17s_sq', R17_BOX['sq'])
+            want = os.environ.get('R17_EXPECT_SQ') == '1'      # (the ungated build: the hint shows on a 16-player squad - the red twin)
+            info.append(f'SQUADRA: {nsq} yellow px (the ungated build draws it: R17_EXPECT_SQ=1)')
+            check(bool(nsq) == want and (not want or nsq >= 8), f'SQUADRA in a SEASON with careerNumPlayers 30: {nsq} yellow pixels in {R17_BOX["sq"]}, want {"the hint" if want else "none"}', errs)
+            for _ in range(4):
+                scr = s.screen()
+                if 'PARTITA' in scr.texts() and 'STAGIONE' in scr.texts():
+                    break
+                press(s, scr, 'ESCI', 2) or s.send('fire dump:2')
+        if se_to_playmatch(s) is None:
+            return False, f'no team screen ({s.screen()})'
+        s.shot('r17s_pm')
+        npm = r17_px(s, 'r17s_pm', R17_BOX['pm'])
+        info.append(f'pre-match: {npm} yellow px')
+        check(not npm, f'pre-match screen in a SEASON: {npm} yellow pixels of a "+N" in {R17_BOX["pm"]}', errs)
+        if press(s, s.screen(), 'MOD. TATTICA', 2) is not None:
+            s.send('dump:1')
+            s.shot('r17s_et')
+            net = r17_px(s, 'r17s_et', R17_BOX['et'])
+            info.append(f'tactics editor: {net} yellow px')
+            check(not net, f'tactics editor in a SEASON: {net} yellow pixels of a "+N" in {R17_BOX["et"]}', errs)
+    return not errs, '; '.join(errs + info)
+
+
+@scenario
 def shirt_edit_season():
     """4.0.2 editable shirt numbers in a SEASON (CLASSIC SEASONS Italy 1947-48, JUVENTUS played by the human): a row's
     number UP + typed 27, the pin bit; SALVA STAGIONE, reloaded (CARICA VECCHIA COMPETIZIONE): the team screen shows the

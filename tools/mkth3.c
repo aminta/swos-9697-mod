@@ -773,7 +773,7 @@ int mkt_sweep(uint8_t *const *rec, uint32_t n, const uint8_t *ct, uint32_t fresh
 {
     MktCtx *x = mkt_ctx;
     uint8_t *z, sr[16], *t;
-    uint32_t *E, *K, *H, *L = 0, k, j, c, m, tot = 0, npid = 0, one = MKT_SWEEP_ONE, done = 0, here, where, nz;
+    uint32_t *E, *K, *L = 0, k, j, c, m, tot = 0, npid = 0, one = MKT_SWEEP_ONE, done = 0, here, where, nz;
     MktCut *cut;
     const SmClub *cl;
     int rc = 0;
@@ -789,26 +789,26 @@ int mkt_sweep(uint8_t *const *rec, uint32_t n, const uint8_t *ct, uint32_t fresh
         n = MKT_SW_MAX;
     z = x->a.base + ((x->a.used + 15) & ~15u);
     nz = x->a.size - (uint32_t)(z - x->a.base);    /* (no wrap: mkt_start keeps a.size a multiple of 16) */
-    if (nz < n * (12 + sizeof(MktCut)))
+    if (nz < n * (8 + sizeof(MktCut)))
         return x->swrc = MKT_E_ROOM;        /* (never: the arena keeps >= SM_ARENA_MAX - its live part) */
-    E = (uint32_t *)z, K = E + n, H = K + n, cut = (MktCut *)(H + n);
+    E = (uint32_t *)z, K = E + n, cut = (MktCut *)(K + n);
     for (k = m = 0; k < n; k++) {           /* 1. the key index entries, by each occupant's HOME (43-mktswap: */
-        E[k] = MKT_NOIDX;                   /*  MKT_NOHOME - a pool club, no world file - no entry, no club) */
-        H[k] = mkt_home(rec[k]);
-        if (H[k] != MKT_NOHOME && !(rec[k][0] == ct[0] && rec[k][1] == ct[1])
+        E[k] = MKT_NOIDX;                   /*  MKT_NOHOME - a pool club, no world file - no entry, no club; */
+        K[k] = mkt_home(rec[k]);            /*  K holds the home until the club is known) */
+        if (K[k] != MKT_NOHOME && !(rec[k][0] == ct[0] && rec[k][1] == ct[1])
             && (!x->only || (rec[k][0] | (uint32_t)rec[k][1] << 8) == x->only - 1))
-            cut[m++] = (MktCut){ MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS + 4 * x->nc + 4 * MKT_HCODE(H[k]), 4,
+            cut[m++] = (MktCut){ MKT_SMW5_HEADER + MKT_FILE_ENTRY * MKT_SLOTS + 4 * x->nc + 4 * MKT_HCODE(K[k]), 4,
                                  (uint8_t *)&E[k] };
     }
     if (m && (rc = mkt_head(x, cut, m)))
         goto out;
     for (k = 0; k < n; k++) {
-        E[k] = H[k] == MKT_NOHOME ? MKT_NOIDX : mkt_club_of(x, H[k], E[k]);
+        E[k] = K[k] == MKT_NOHOME ? MKT_NOIDX : mkt_club_of(x, K[k], E[k]);
         K[k] = tot;
         if (E[k] != MKT_NOIDX)
             tot += x->w.cl[E[k]].n;
     }
-    nz -= n * 12;
+    nz -= n * 8;
     if (!one && nz >= (tot + 1) * sizeof(MktCut) + 4 * tot) {   /* the locs of all in one PIDMAP pass */
         L = (uint32_t *)(cut + tot + 1);
         cut[0] = (MktCut){ SM_PIDMAP_O_NPID, 4, (uint8_t *)&npid };
@@ -833,7 +833,7 @@ int mkt_sweep(uint8_t *const *rec, uint32_t n, const uint8_t *ct, uint32_t fresh
         if ((c = E[k]) == MKT_NOIDX)
             continue;
         t = rec[k];
-        here = MKT_HHERE(H[k]);             /* (E[k] a club: H[k] its mapped home) */
+        here = MKT_HHERE(mkt_home(t));      /* (E[k] a club: its mapped home) */
         if (fresh) {
             const uint32_t *lp = L ? L + K[k] : x->loc;
             if (L)

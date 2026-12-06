@@ -3510,6 +3510,41 @@ def world_data():
     return src
 
 
+SD_DATA_DEFAULT = 'world5tm-43rx'                      # (the Serie D / poule / reserve scenarios' data: the rc2 world; one line to move on a world change)
+
+
+def sd_data(*envs):
+    """(MC 657) the data of the Serie D gplay scenarios: the first set of `envs` (W2627D_DATA / W2627P_DATA), W2627REL_DATA, else
+    SD_DATA_DEFAULT - never an old snapshot (an old world fails conti's frozen-block check at the build)."""
+    for e in envs + ('W2627REL_DATA',):
+        if os.environ.get(e):
+            return os.environ[e].rstrip('/')
+    return os.path.join(MAIN, 'internal', 'world2526', SD_DATA_DEFAULT)
+
+
+def sd_geom(src, name='SERIE D GIRONE A'):
+    """(global division index, gplay code division) of a division of Italy's league, from the data's own pack (ita/pack.json:
+    competitions 'league' divisions' names, files.<struct>.divisions): gplay codes a club as division-in-ITS-STRUCT x GP_GT +
+    place, and a world with two league structs (S7: file 102 = divisions 0..4, file 144 = Serie D 5..13) numbers the second's
+    from 0. No hardcoded 5 / 6: the next world change cannot break the scenarios again (MC 657)."""
+    import json
+    pk = json.load(open(os.path.join(src, 'ita', 'pack.json')))
+    comp = next(c for c in pk['competitions'] if c.get('key') == 'league')
+    gi = next(i for i, d in enumerate(comp['divisions']) if d['names'].get('*', d['names'].get('it', ['']))[0] == name)
+    for f in pk['files'].values():
+        dv = f.get('divisions')
+        if dv and gi in dv:
+            return gi, gi - dv[0] + (1 if probe.twin_on('SDKEY_TWIN') else 0)     # (red twin: a wrong division index)
+    return gi, gi + (1 if probe.twin_on('SDKEY_TWIN') else 0)
+
+
+def sd_has_reserve(src):
+    """Italy's pack carries a reserve (a division below Serie D that the 20th / play-out losers fall into)"""
+    import json
+    pk = json.load(open(os.path.join(src, 'ita', 'pack.json')))
+    return bool(next(c for c in pk['competitions'] if c.get('key') == 'league').get('reserve'))
+
+
 def wd_hash(src):
     """Root fix F: a world-data snapshot's identity, 16 hex digits - sha256 over every country dir's files (name +
     bytes) and the order file <src>.txt; memoised per (dir, its files' mtimes and sizes)."""
@@ -28949,7 +28984,9 @@ def world_gplay_reserve(force='20', team='EUROPA,ITALIA,SERIE C GIRONE A,RENATE'
     src = src.rstrip('/')
     if not os.path.isdir(src):
         return True, f'SKIP: private data {src} missing'
-    if int(force) == direct and 'res' not in os.path.basename(src):
+    if div is None:                                     # (MC 657: a Serie D girone's code division from the data, not a literal 5)
+        div = sd_geom(src, team.split(',')[2])[1]
+    if int(force) == direct and not sd_has_reserve(src):
         return True, ('SKIP: the released data sends the 20th of a Serie C group down to Serie D, not into the reserve '
                       '(the direct drop is covered by world_gplay_seried_res on world5tm-res1; the play-outs by _out / _gap)')
     order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
@@ -28986,7 +29023,7 @@ def world_gplay_reserve(force='20', team='EUROPA,ITALIA,SERIE C GIRONE A,RENATE'
     car = os.path.join(RUNS, w84_tag() + '_1', 'SWOS', 'W84A.CAR')
     if int(force) == direct:
         check(sacked, f'forced {force}th: not sacked', errs)
-        if 'res1' in src and os.path.exists(car):            # (an off-file pool: the sacked manager's old club swapped)
+        if sd_has_reserve(src) and os.path.exists(car):         # (an off-file pool: the sacked manager's old club swapped)
             left, cnt = reserve_left(car, src)
             check(not left, f'clubs left in the reserve division: {left}', errs)
         return not errs, '; '.join(errs) or f'{msg}; {force}th: sacked ({how})'
@@ -29008,7 +29045,7 @@ def world_gplay_reserve(force='20', team='EUROPA,ITALIA,SERIE C GIRONE A,RENATE'
     into = lost and (reserve_next if reserve_next is not None else True)   # (4.0.5: the play-out's loser goes
     check(sacked == into, f'play-out {"lost" if lost else "won"}, sacked {sacked} '   # into the reserve only from
           f'({"into the reserve" if into else "not into the reserve"})', errs)    # the division above it)
-    if 'res1' in src and os.path.exists(car):                # (an off-file pool: no club left in the reserve)
+    if sd_has_reserve(src) and os.path.exists(car):             # (an off-file pool: no club left in the reserve)
         left, cnt = reserve_left(car, src)
         check(not left, f'clubs left in the reserve division: {left}', errs)
     return not errs, '; '.join(errs) or (f'{msg}; play-out ' + ('lost, into the reserve: sacked (' + how + ')' if into
@@ -41632,8 +41669,7 @@ def reserve_left(car, src, country='ita'):
 def world_gplay_seried_res():
     """world_gplay_reserve in Serie D (the data session's TM_RESERVE=1 snapshot internal/world2526/world5tm-res1: the
     Eccellenza reserve below Serie D): LIGORNA (girone A, 17 clubs, 2 down directly) forced 17th -> sacked"""
-    return world_gplay_reserve('17', 'EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA',
-                               os.path.join(MAIN, 'internal', 'world2526', 'world5tm-res1'), 5, 17)
+    return world_gplay_reserve('17', 'EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA', sd_data('W2627D_DATA'), None, 17)
 
 
 @scenario
@@ -41641,8 +41677,7 @@ def world_gplay_seried_out():
     """As world_gplay_seried_res with LIGORNA forced 13th: its Serie D play-out (13th v 14th, a single match at the
     better placed's, extra time, then the better placed stays) played and LOST (4.0.5: GPLAY_KOFORCE=1 - force, don't
     retry) -> into the reserve: sacked"""
-    return world_gplay_reserve('13', 'EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA',
-                               os.path.join(MAIN, 'internal', 'world2526', 'world5tm-res1'), 5, 17, koforce='1',
+    return world_gplay_reserve('13', 'EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA', sd_data('W2627D_DATA'), None, 17, koforce='1',
                                reserve_next=True)
 
 
@@ -41683,7 +41718,7 @@ def sd_bye_scan():
     """4.0.5 (Panchina's Serie D find): the draw at CareerInitVars for SDBYE_SEEDS (6-byte hex states of the two random
     generators, comma separated; W8485_RNG_EARLY) at LIGORNA (girone A, 17 clubs: two byes): per seed the league days
     (slot 0) the club sits out and whether the last one is such a day - to pin a draw for the bye-on-last-day case"""
-    src = os.environ.get('W2627D_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-e0b89822')
+    src = sd_data('W2627D_DATA')
     if not os.path.isdir(src):
         return True, f'SKIP: private data {src} missing'
     order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
@@ -41722,7 +41757,8 @@ def sd_bye_scan():
 
 
 @scenario
-def world_gplay_seried(force='3', team='EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA', div=5, ko='2'):
+@probe.red_twin(env={'SDKEY_TWIN': '1'}, why="fixture: Serie D girone A's code division off by one (a wrong division index)", expect=r'play-off kind')
+def world_gplay_seried(force='3', team='EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA', div=None, ko='2'):
     """A Serie D group play-off played (gplay 'placement', World 2026-27 with Serie D: the data session's snapshot
     internal/world2526/world5tm-e0b89822, W2627D_DATA): LIGORNA (girone A) forced 3rd at the league end -> the group
     play-off (2nd v 5th, 3rd v 4th, then the final; single matches at the better placed, extra time, then the better
@@ -41730,9 +41766,10 @@ def world_gplay_seried(force='3', team='EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA',
     LIGORNA wins its semi-final and the final (the play-off's winner); '1' it loses the semi-final - the final of the
     other two is then played by the game at the season end (FINISCI STAGIONE), before gp_season: read from GP_LOG"""
     ko_ = ko
-    src = os.environ.get('W2627D_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-e0b89822')
+    src = sd_data('W2627D_DATA')
     if not os.path.isdir(src):
         return True, f'SKIP: private data {src} missing'
+    div = sd_geom(src, team.split(',')[2])[1]            # (the girone's code division, from the data: MC 657)
     order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
     env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'GPLAY_FORCE': force,
            'GPLAY_KOFORCE': ko}
@@ -43317,7 +43354,7 @@ def world_gplay_poule(force='1', team='EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA'):
     tier's title earns no European place), whose first is a Serie A club (still in Serie A after the season)"""
     import json
     import shutil
-    src = os.environ.get('W2627P_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-poule')
+    src = sd_data('W2627P_DATA', 'W2627D_DATA')
     if not os.path.isdir(src):
         return True, f'SKIP: private data {src} missing (the data session\'s TM_POULE=1 snapshot)'
     order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
@@ -43358,7 +43395,8 @@ def world_gplay_poule(force='1', team='EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA'):
     st = gp_st_season(sts, kind=5)                            # (the season's Poule, not a rolled dump's K_FR: backlog-43)
     ko = gp_ko(st[GP_STKO:])
     t2 = st[GP_STKO + 570 + 7]
-    check(ko['kind'] == 5 and ko['n'] == 9 and ko['slot'] == 3 and t2 == 1 and 5 * GP_GT in ko['code'],
+    sdc = sd_geom(src, team.split(',')[2])[1]                       # (Serie D girone A's code division: from the data, MC 657)
+    check(ko['kind'] == 5 and ko['n'] == 9 and ko['slot'] == 3 and t2 == 1 and sdc * GP_GT in ko['code'],
           f"Poule kind {ko['kind']} n {ko['n']} slot {ko['slot']} t2 {t2} codes {ko['code']}", errs)
     logs = [bytes.fromhex(ln.split()[2]) for ln in lines if ln.startswith(f'HEX {log_at:x} ')]
     logs = [b for b in logs if b[:4] == b'GPLG']
@@ -43379,7 +43417,7 @@ def world_gplay_poule(force='1', team='EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA'):
     flags = [struct.unpack('<H', last.get(a, bytes(2))[:2])[0] for a in eu[1:4]]
     check(not any(flags), f'a European cup credited: flags {flags}', errs)
     rec = last.get(eu[4], bytes(106))                                     # (the season record: a Poule won by the
-    won = champ is not None and champ == kl['team'][kl['code'].index(5 * GP_GT)] if 5 * GP_GT in kl['code'] else False
+    won = champ is not None and champ == kl['team'][kl['code'].index(sdc * GP_GT)] if sdc * GP_GT in kl['code'] else False
     if won:                                                               # club -> its 4th line, WINNERS)
         check(struct.unpack_from('<I', rec, 34)[0] and rec[89] == 1, f'record line: {rec[34:38].hex()} {rec[89]}', errs)
     car = os.path.join(RUNS, w84_tag() + '_1', 'SWOS', 'W84A.CAR')    # (the 9 group winners: up into Serie C, the
@@ -43402,7 +43440,7 @@ def world_gplay_poule_save():
     """world_gplay_poule with a career save inside the Poule (W8485_MIDSAVE: once its slot-3 contest is built and a
     few match days on) and a fresh session loading it: the Poule goes on to its end and the title = its champion
     (GP_ST / GP_GS from the engine block, gp_sync's slot pointers)"""
-    src = os.environ.get('W2627P_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-poule')
+    src = sd_data('W2627P_DATA', 'W2627D_DATA')
     if not os.path.isdir(src):
         return True, f'SKIP: private data {src} missing'
     order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
@@ -45555,9 +45593,9 @@ def world_cup_prefix():
     2026-27 career at INTER (world5tm-poule) and a 1984-85 one at LIVERPOOL - VISUAL. COMPETIZ. lists 'UEFA CHAMPIONS
     LEAGUE' / the European cup with no leading space, its screen's title starts with it, the national contests keep
     their country ('ITALIA SERIE A')"""
-    src = os.environ.get('W2627P_DATA') or os.path.join(MAIN, 'internal', 'world2526', 'world5tm-poule')
+    src = sd_data('W2627P_DATA', 'W2627D_DATA')
     if not os.path.isdir(src):
-        return True, 'SKIP: private data (world5tm-poule) missing'
+        return True, f'SKIP: private data {src} missing'
     order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
     env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order])}
     errs, info = [], []

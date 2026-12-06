@@ -430,6 +430,8 @@ es_bd:                                  ; the stops' beforeDraw (A5 = the stop):
     je .x
     cmp esi, [SE_REC]
     jne .x
+    mov dword [ebx + 34h], SE_UNSH      ; (4.2, Marco: the digits on a solid square, no font shadow - shirtedit's
+    mov dword [SE_AD], 0                ;  afterDraw; the stop has none of its own to chain)
     jmp .lit
 .st:
     movzx eax, byte [esi + 32]          ; STARS: the price's star sprite (st_ad's, the game's cseg_3E04F)
@@ -1241,7 +1243,8 @@ def sites(p):
     assert pt and pt[0] < m[0], ('stars: playerPositionsStringTable', pt)   # (EPBD's own: before its jmp; the next one is
     pt = pt[:1]                                         #  the following function's)
     sym.update(INITETM=(1, ie[0]), POSTAB=p.target(1, pt[0] + 6), NUM0=(0, NUM0), STR0=(0, STR0), ROL0=(0, ROL0),
-               ESN=(0, ESN), SE_SKIP=(so, s['se_skip']), SE_REC=(so, s['se_rec']))
+               ESN=(0, ESN), SE_SKIP=(so, s['se_skip']), SE_REC=(so, s['se_rec']),
+               SE_UNSH=shirtedit.INFO['se_unsh'], SE_AD=shirtedit.INFO['se_ad'])
     ES_SITES[:] = ic
     return sym, (so, se), m[0]
 

@@ -6119,7 +6119,7 @@ def se_goto(s, i):
     return scr
 
 
-def se_box(s, tag, notes, errs, w=14):
+def se_box(s, tag, notes, errs, w=14, h=8):
     """4.2 (Marco 11/11, shirtbox): the lit number box in shot `tag` is a solid w x 8 square (the whole number column:
     14 px on the team / squad screens, 12 in EDIT CUSTOM TEAMS) with the number on it in white: no black (the font's
     shadow, se_unsh) inside, nothing of the box outside."""
@@ -6135,7 +6135,7 @@ def se_box(s, tag, notes, errs, w=14):
     inside = [im.getpixel((x, y)) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
     white = sum(c == (255, 255, 255) for c in inside)
     other = {c for c in inside if c != (255, 255, 255) and not G(c) and c != (68, 161, 0)}   # (a shade in the box too)
-    check((x1 - x0 + 1, y1 - y0 + 1) == (w, 8), f'{tag}: lit box {x1 - x0 + 1}x{y1 - y0 + 1} at ({x0},{y0}), want {w}x8', errs)
+    check((x1 - x0 + 1, y1 - y0 + 1) == (w, h), f'{tag}: lit box {x1 - x0 + 1}x{y1 - y0 + 1} at ({x0},{y0}), want {w}x{h}', errs)
     check(white >= 8 and not other, f'{tag}: box pixels white {white}, not green/white {sorted(other)[:4]}', errs)
     notes.append(f'{tag} box ({x0},{y0}) {x1 - x0 + 1}x{y1 - y0 + 1} white {white}')
 
@@ -6954,8 +6954,8 @@ def edteam_right():
         check(s.screen().selected == num, f'RIGHT on the face: selected {s.screen().selected} (NUMBER {num})', errs)
         s.send('fire dump:1')
         s.shot('lit')
-        se_box(s, 'lit', notes, errs, w=12)
-        s.send('8 8 dump:1')
+        se_box(s, 'lit', notes, errs, w=8, h=6)         # (row 116: the NUMBER stop's 10x8 box under the cursor's frame;
+        s.send('8 8 dump:1')                            #  inside it solid, the digits without shadow, as 4.2)
         s.send('enter dump:1')
         n1 = [r[2] for r in et_team(s)[1]]
         check(n1[k] == 88, f'FIRE, 8 8, ENTER: row {k} {n0[k]} -> {n1[k]} ({n0} -> {n1})', errs)
@@ -7020,12 +7020,14 @@ def edstops_page(s, mode, errs):
         return et_open(s, '90 MINUTES XI', errs)
     set_world(s, 0)
     press(s, s.screen(), et_label('edit'), 2, exact=False)
+    import dbsc
+    dbl = dbsc.TEXTS[UI][0].decode('latin-1')          # (the language's DATABASE: BASE DE DONNEES, DATENBANK)
     for _ in range(4):
-        if 'DATABASE' in s.screen().texts():
+        if dbl in s.screen().texts():
             break
         s.send('dump:1')
-    if press(s, s.screen(), 'DATABASE', 3) is None:
-        errs.append(f'DATABASE not on the chooser ({s.screen()})')
+    if press(s, s.screen(), dbl, 3) is None:
+        errs.append(f'{dbl} not on the chooser ({s.screen()})')
         return False
     sc = s.screen()
     ce = next((i for i, t, inv, _ in sc.entries if t and 'CLUB' in t and not inv), None)
@@ -7236,7 +7238,7 @@ def stars_editor():
         s.send('dump:3')
         s.send('dump:3')
         check(s.screen().selected == name, f'back on the name: selected {s.screen().selected}', errs)
-        s.send('right dump:2')
+        s.send('fire dump:2')                         # (row 116: FIRE on the STARS stop lights the box)
         s.send('up dump:2')
         s.send('enter dump:2')
         kept = stars.step(r0, 1)
@@ -7294,7 +7296,7 @@ def stars_editor():
         same(rec(s, k), kept, 'panel RIGHT + ENTER')
         s.send('dump:2')
         notes.append(f'panel price {p0[32]} -> {edited}, ESC {p0[32]}, kept {kept[32]}')
-        se_goto(s, 39)                                # the keeper's panel: LEFT / RIGHT = the price
+        se_goto(s, ES_STR0)                           # the keeper's panel: LEFT / RIGHT = the price (his STARS stop)
         s.send('dump:3')
         s.send('dump:3')
         g2 = rec(s, 0)
@@ -59169,6 +59171,9 @@ def kk_bytes(recs, ver=2):
     return bytes(b)
 
 
+KT_PAL = (1, 2, 3, 6, 10, 11, 12, 13, 14, 15, 12, 12)     # kits.py KT_CODE: kit colour -> palette entry (HS)
+
+
 def kk_counters(s):
     """kits.py KK_CNT (4.3 row 116): {'KK_MIGR', 'KK_HCALLS'} from page 17"""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
@@ -59245,7 +59250,7 @@ def kits_s7cross():
                 import kitcolors                        #  kk_club / kk_fill / kk_rec by identity, the name poked)
                 gt = {k_: v.decode('latin-1') for k_, v in kitcolors.GK_TEXTS[UI].items()}
                 scr = walk(s, 68, 3)
-                if scr.entries[1][1] != 'UNION BRESCIA':
+                if scr.entries[1][1] != 'RENAMED FC':        # (the page opens on either team: the club's own)
                     scr = walk(s, 1, 2)
                 check(scr.entries[24][1] == gt['gk'] + gt['gset'], f'ren: SELECT KITS keeper {scr.entries[24][1]!r} '
                       f'(want the stored kit, SCELTO) - {scr.texts()[:4]}', errs)
@@ -59255,7 +59260,7 @@ def kits_s7cross():
             s.shot(f'ks7_{case}_match')
             hs = [h for h in (k['hs1'], k['hs2']) if h[3]]
             c = kk_counters(s)
-            want = [] if case == 'cur' else [kit + (1,)]
+            want = [] if case == 'cur' else [tuple(KT_PAL[c] for c in kit) + (1,)]   # (HS: palette entries)
             check(hs == want, f'{case}: kick-off keeper HS {hs} (want {want})', errs)
             check(c['KK_HCALLS'] > 0, f'{case}: s7_home_word never called {c}', errs)
             if case == 'v1':

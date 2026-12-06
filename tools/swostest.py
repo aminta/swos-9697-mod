@@ -35554,7 +35554,7 @@ def _vr_build(tag, extra):
 
 
 @probe.red_twin(env={'VROWS_TWIN': 'leak'}, id='leak', why="fixture: gplay.c VR_TWIN 1 - every merge writes one byte of the "
-                "real slot-4 template entry (a leaking row): the resave with the rows differs from the one without",
+                "team cache's first record (saved in the .CAR): the resave with the rows differs from the one without",
                 expect=r'save bytes differ')
 @probe.red_twin(env={'VROWS_TWIN': 'noltf'}, id='noltf', why="fixture: gplay.c VR_TWIN 2 - no ltf_undo after GetTeamPointer: "
                 "teamsLoaded / lastLoadedExtNumber left as the uncached club's file load set them (the stale buffer)",
@@ -35573,7 +35573,8 @@ def world_friendlies_vrows():
     on = _vr_build('world_friendlies' if not tw else 'world_friendlies_vrows_' + tw, {'VROWS_TWIN': tw} if tw else {})
     if on is None:
         return True, 'SKIP: private data missing'
-    off = _vr_build('world_friendlies_vroff', {'VROWS_OFF': '1'})
+    off = _vr_build('world_friendlies_vroff', {'VROWS_OFF': '1', 'VROWS_TWIN': ''})   # (a twin's VROWS_TWIN is the ON
+                                                                     #  exe's only: the OFF exe is the clean reference)
     sy = fr_syms(on)
     if sy is None:
         return False, f'no frnd test symbols in {on}'

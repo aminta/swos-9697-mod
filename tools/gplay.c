@@ -5202,7 +5202,8 @@ void gp_vrmerge(void) {                 /* gp_scgl, before every draw of the lis
     for (u32 i = n; i < VR_NPAIR; i++) gla[2 * i] = gla[2 * i + 1] = 0;
     const u8 *t = vr_tmpl(S);
 #if VR_TWIN == 1
-    if (t) ((u8 *)t)[16]++;             /* (red twin: a real calendar byte written - the save compare must see it) */
+    if (S->x[0]) (*(u8 *const *)((const VR_PTR *)S->x[1])[VR_CX_SEL])[VR_REC - 1]++;   /* (red twin: a byte of the team
+                                           cache's first record - saved in the .CAR - written at every merge) */
 #endif
     if (S->pvrows && t && *(u8 *const *)VR_A(S, VD_S4P)) m = S->pvrows(S->vr, VR_MAX);
     if (m > VR_MAX) m = VR_MAX;

@@ -32832,6 +32832,84 @@ def gp_cb(exe):
     return struct.unpack_from('<I', d1, k + 8)[0] if k >= 0 else None
 
 
+def squad_team_off():
+    """obj2 offset of dseg_16F486: the team record the squad screen shows (its pointer; xtra_squad_views' search)"""
+    from le import LE
+    d1o = LE(open(os.path.join(ROOT, 'orig', 'ITALIAN.EXE'), 'rb').read()).obj_bytes(1)     # (the original's addresses)
+    at = None
+    for x in re.finditer(rb'\x66\xc7\x05(....)\x10\x00\xeb.\x66\xa1....\x66\xa3\1\x66\xa1\1\x66\xa3(....)', d1o, re.S):
+        cnt = struct.unpack('<I', x.group(2))[0]
+        if re.search(rb'\xa1' + re.escape(struct.pack('<I', cnt + 2)), d1o[x.end():x.end() + 0x30]):
+            at = cnt + 2
+    assert at, 'dseg_16F486'
+    return at
+
+
+def cf_squads(s, exe, pk, errs, info):
+    """43-mktswap (MC 666 c / f, the rc2 BLOCKER): after the reload of a career past an S7 crossing (Serie C <-> Serie D),
+    the CPU market keys a club by its HOME word. The human (MktCtx.w.human, +4+118): a Serie D club promoted into a Serie C
+    row is no market club - 0, as at its start (row keying: the row's Serie C club, MKT_E_PAIR at the reload). The world
+    view (VISUALIZZA MONDO > EUROPA > ITALIA > each SERIE C group, then SERIE D GIRONE A > STAT > VIS. SQUADRE > a club:
+    GetTeamPointer -> H3-file, the squad screen's record) of every club whose home file is the other one: a promoted
+    Serie D club shows its OWN shipped 16 (its record, H3-file leaves it: no market club), a relegated Serie C club its
+    own players (its market squad = its shipped 16 in 4.3: no CPU window); row keying showed the row's other club's
+    players (red twin: the same run on a build before 43-mktswap)."""
+    sy = mkt_syms(exe)
+    if 'mkt_ctx' not in sy:
+        info.append('squads: no market in this build')
+        return
+    ctx = struct.unpack('<I', s.result.read(s.result.lin(sy['mkt_ctx']), 4))[0]
+    hum = struct.unpack('<H', s.result.read(ctx + 4 + 118, 2))[0] if ctx else None
+    check(ctx and hum == 0, f'human {hum} (want 0: the career club\'s home is a Serie D row, no market club; ctx {ctx:#x})',
+          errs)
+    sq = squad_team_off()
+    ship = {}
+    for f in (102, 144):
+        b = open(os.path.join(exe, 'DATA', f'TEAM.{f}'), 'rb').read()
+        for o in range((b[0] << 8 | b[1])):
+            r = b[2 + 684 * o:2 + 684 * (o + 1)]
+            ship[r[5:22].rstrip(b'\0').decode('latin-1')] = (f, o, r)
+    nm = lambda r: sorted(r[76 + 38 * j + 3:76 + 38 * j + 25].rstrip(b'\0').decode('latin-1') for j in range(16)
+                          if r[76 + 38 * j + 3])
+    for _ in range(8):
+        if 'VISUALIZZA MONDO' in s.screen().texts():
+            break
+        press(s, s.screen(), 'ESCI', 3) or s.send('esc dump:2')
+    seen = []
+    for t in ('VISUALIZZA MONDO', 'EUROPA', 'ITALIA'):
+        if press(s, s.screen(), t, 3) is None:
+            check(False, f'squads: {t} not reached ({s.screen().texts()[:8]})', errs)
+            return
+    groups = [t for t in s.screen().texts() if t.startswith('SERIE C')] + ['SERIE D GIRONE A']
+    for g in groups:
+        if press(s, s.screen(), g, 3) is None or press(s, s.screen(), 'STAT', 3) is None \
+                or press(s, s.screen(), 'VIS. SQUADRE', 3) is None:
+            check(False, f'squads: {g} > STAT > VIS. SQUADRE not reached ({s.screen().texts()[:8]})', errs)
+            return
+        want = 144 if g.startswith('SERIE C') else 102          # (the other file's clubs here: the crossed ones)
+        clubs = [t for t in s.screen().texts() if t in ship and ship[t][0] == want]
+        for c in clubs:
+            if press(s, s.screen(), c, 3) is None:
+                check(False, f'squads: {c} not reached', errs)
+                continue
+            ptr = struct.unpack('<I', bytes(s.result.obj2(sq, 4)))[0]
+            r = s.result.read(ptr, 684)
+            own = nm(ship[c][2])
+            got = nm(r)
+            s.shot(f'squad_{c[:12]}')
+            seen.append(f'{c} ({g}, home {ship[c][0]}/{ship[c][1]}): {len(set(got) & set(own))}/{len(own)} own')
+            check(r[5:22].rstrip(b'\0').decode('latin-1') == c and got == own,
+                  f'{c} in {g}: the squad shown is not its own ({len(set(got) & set(own))}/{len(own)} of its names; '
+                  f'others {sorted(set(got) - set(own))[:4]})', errs)
+            press(s, s.screen(), 'ESCI', 3) or s.send('esc dump:2')
+        for _ in range(3):                                      # (back to ITALIA's divisions)
+            if g in s.screen().texts():
+                break
+            press(s, s.screen(), 'ESCI', 3) or s.send('esc dump:2')
+    check(len(seen) >= 2, f'squads: fewer than 2 crossed clubs seen ({seen})', errs)
+    info.append(f'human {hum}; squads: ' + '; '.join(seen))
+
+
 def cf_follow(name, team, pack, cid, gpforce, career_div, seasons=1, record=False):
     """World 2026-27 cups follow promotions (cupsf.py, gplay.c cf_list_c): a new career at team (its last path entry)
     forced to place gpforce (GPLAY_FORCE) in its division, season 1 played, the next season saved and reloaded:
@@ -32883,7 +32961,7 @@ def cf_follow(name, team, pack, cid, gpforce, career_div, seasons=1, record=Fals
     #                                                          next_season_save: season 1 -> W84A, season 2 -> W84B)
     if not ok or not os.path.exists(car):
         return False, f'season: {msg}'
-    errs = []
+    errs, sqi = [], []
     with Session('world_cf_' + name, exe, dict(mf, **car_pair('W84A', car)), 'dump:2', 300) as s:
         s.wait()
         s.send(LOAD1 + ' dump:3')
@@ -32898,6 +32976,9 @@ def cf_follow(name, team, pack, cid, gpforce, career_div, seasons=1, record=Fals
         selw = struct.unpack('<H', bytes(s.result.obj2(fr_career_sites(exe)[1], 2)))[0] if slt is not None else 0xFFFF
         walk(s, s.screen().find('VISUAL. COMPETIZ.', exact=True), 3)
         vc = [e[1] for e in s.screen().entries if e[1] and not e[2]]
+        if name in ('italy', 'siracusa') and mf:            # (43-mktswap: the crossed clubs' squads + the human, MC 666)
+            s.send('esc dump:2')
+            cf_squads(s, exe, pk, errs, sqi)
     if me is None or (selw & 0xFF == lfile and selw >> 8 != me):
         # (S7: a club crossing league files takes over a row of the other file - N7 registry swap, s7swap.c - and its
         # season-2 word is that row's: selTeamNumber. The pack's name / word of the club no longer names it.)
@@ -32978,7 +33059,7 @@ def cf_follow(name, team, pack, cid, gpforce, career_div, seasons=1, record=Fals
         rec = f'; season {seasons + 1} record: {rl[-1][9:300] if rl else "-"}'
     return not errs, '; '.join(errs) or (f'season {seasons + 1} cup {cid:#x}: {n} clubs by current division {got}, {club} '
                                          f'in (word {selw:#06x}); clubs that changed division: {moved}; best placed '
-                                         f'{tops}; competitions {vc}{rec}')
+                                         f'{tops}; competitions {vc}{rec}') + ('; ' + '; '.join(sqi) if sqi else '')
 
 
 @scenario

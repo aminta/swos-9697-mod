@@ -31185,8 +31185,14 @@ def mkt_box_err(s, tag, car):
         return None
     s.log.append(f'[mktbox] {box} (unexpected)')
     mk = car[:-4] + '.MKT'
-    return (f'{tag}: market box {box!r} after loading ' + (f'the pair {os.path.basename(car)} + {os.path.basename(mk)}'
-            if os.path.exists(mk) else f'{os.path.basename(car)} alone (no NAME.MKT: the build ships no market DATA?)'))
+    cn, mn = os.path.basename(car), os.path.basename(mk)
+    if not os.path.exists(mk):
+        how = f'{cn} alone (no NAME.MKT: the build ships no market DATA?)'
+    elif os.environ.get('MKTBOX_TWIN', '') not in ('', '0'):
+        how = f'{cn} alone ({mn} left out by car_pair: MKTBOX_TWIN, the old load)'
+    else:
+        how = f'the pair {cn} + {mn}'
+    return f'{tag}: market box {box!r} after loading {how}'
 
 
 def foreign_buy(exe, mode, market='STRANIERO'):

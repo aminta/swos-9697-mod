@@ -1370,6 +1370,7 @@ UI_EN = {'CAREER': 'CARRIERA', 'CHOOSE TEAM': 'SCEGLI SQUADRA', 'CLASSIC CAREERS
 
 
 UI = os.environ.get('SWOSTEST_UI') or os.environ.get('SWOSTEST_LANG') or 'it'   # (SWOSTEST_LANG: an alias)
+ES_NUM0, ES_STR0, ES_ROL0 = 61, 77, 93   # (4.3 row 116, stars.py's stops: NUMBER / STARS / ROLE, 16 rows each)
 if UI != 'it':
     os.environ['SWOSTEST_UI'] = UI                 # (one switch for every check below)
 # en / fr / de: tools/swostest_lang.json, the REL40 menus' labels per language collected from the same screens by
@@ -6975,6 +6976,72 @@ def edteam_right():
         s.shot('after')
         notes.append(f'row {k}: {n0[k]} -> {n1[k]} -> {n2[k]}')
     return not errs, '; '.join(errs + notes)
+
+
+
+
+def stars_build(lang='it'):
+    """The stars_editor scenarios' own build when STARS_BUILD is unset (Shaved 26/11): the release recipe's packs (the three
+    fixed packs + Europe 1984-85 + world5tm-h2's files, as mkfixtures.sh) with STARS=1 - the main menu's world switch
+    (set_world) and the run base's CUSTOMS.EDT (the release's, md5 38e18dd0) are there, so it passes without STARS_BUILD."""
+    eu = sorted(glob.glob(os.path.join(ROOT, 'packs', 'europe-1984-85', '*', '')))
+    w = os.path.join(MAIN, 'internal', 'world2526', 'world5tm-h2')
+    wf = [os.path.join(w, ln.split()[0].lower()) for ln in open(w + '.txt') if ' file ' in ln]
+    packs = ['ddr-1988-89', 'italia-1947-48', 'world-cup-1934'] + [e.rstrip('/') for e in eu] + wf
+    nr = os.environ.get('STARS_NOREST') == '1'          # (MC 572: stars_nameptr's game-side red twin build)
+    return build('stars' + ('' if lang == 'it' else '_' + lang) + ('_norest' if nr else ''),
+                 env={'STARS': '1', 'SEASON_PACKS': ','.join(packs), **({'STARS_NOREST': '1'} if nr else {})}, lang=lang)
+
+
+def edstops_build(lang='it'):
+    """Row 116's own build when EDSTOPS_BUILD is unset: STARS DBEDIT DBSC (the release's editor) on stars_build's packs."""
+    eu = sorted(glob.glob(os.path.join(ROOT, 'packs', 'europe-1984-85', '*', '')))
+    w = os.path.join(MAIN, 'internal', 'world2526', 'world5tm-h2')
+    wf = [os.path.join(w, ln.split()[0].lower()) for ln in open(w + '.txt') if ' file ' in ln]
+    packs = ['ddr-1988-89', 'italia-1947-48', 'world-cup-1934'] + [e.rstrip('/') for e in eu] + wf
+    return build('r116db' + ('' if lang == 'it' else '_' + lang),
+                 env={'STARS': '1', 'DBEDIT': '1', 'DBSC': '1', 'SEASON_PACKS': ','.join(packs)}, lang=lang)
+
+
+def edstops_fields(k):
+    """{stop: the page offsets it may change} for row k (EDIT CUSTOM TEAMS page = editTeamsTeam's 684 B)."""
+    r = 76 + 38 * k
+    return {'face': {r + 25, r + 26}, 'number': {r + 2, 23}, 'name': set(range(r + 3, r + 25)),
+            'stars': set(range(r + 26, r + 33)), 'role': {r + 26}, 'team': set(range(5, 22)), 'coach': set(range(36, 59))}
+
+
+def edstops_diff(a, b):
+    return {i for i in range(len(a)) if a[i] != b[i]}
+
+
+def edstops_page(s, mode, errs):
+    """Main menu -> the editor: mode 'custom' = 90 MINUTES XI (SQUADRE ORIGINALI), 'db' = DATABASE > 2026-27 > INTER."""
+    if mode == 'custom':
+        return et_open(s, '90 MINUTES XI', errs)
+    set_world(s, 0)
+    press(s, s.screen(), et_label('edit'), 2, exact=False)
+    for _ in range(4):
+        if 'DATABASE' in s.screen().texts():
+            break
+        s.send('dump:1')
+    if press(s, s.screen(), 'DATABASE', 3) is None:
+        errs.append(f'DATABASE not on the chooser ({s.screen()})')
+        return False
+    sc = s.screen()
+    ce = next((i for i, t, inv, _ in sc.entries if t and 'CLUB' in t and not inv), None)
+    press(s, sc, ce, 3)
+    for opts in (('EUROPA', 'EUROPE'), ('ITALIA', 'ITALY', 'ITALIE', 'ITALIEN'), ('SERIE A',), ('INTER',)):
+        sc = s.screen()
+        t = next((o for o in opts if sc.find(o) is not None), None)
+        if t is None or press(s, sc, t, 3) is None:
+            errs.append(f'{opts[0]} not reached ({sc})')
+            return False
+    for _ in range(4):
+        if et_editor(s):
+            return True
+        s.send('dump:1')
+    errs.append('DB: no editor page')
+    return False
 
 
 @scenario

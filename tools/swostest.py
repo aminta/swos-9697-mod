@@ -24025,8 +24025,12 @@ def swospp_menu():
                 s.send(pth[0] + ' dump:0.5')
             s.send('fire up:0.05 dump:3')
         s.send('dump:1')                                        # (3) a career loaded - one pause first: back from
+        e0 = menu(s, 'pre-load')                                # (MC 720: the career flag at every step of the load)
+        info.append(f'pre-load: 10 {e0[10]} 11 {e0[11]}')
         spp_go(s, 'CARICA VECCHIA COMPETIZIONE', 3)   # SWOS++'s menu the selection read stale
+        info.append(f'after spp_go: {str(s.screen())[:90]}')
         s.send('fire dump:3')                                   # and the fire reopened it (M3 05/11, 1 in 3)
+        info.append(f'after fire: {str(s.screen())[:90]}')
         for _ in range(20):                                     # (13/11: a 4.2 load of an old save takes ~6 s of
             if {'TRASFERIMENTI', 'TRANSFERS', 'CONTINUA CARRIERA'} & set(s.screen().texts()):   # game time - 42-c23's
                 break                                           # gp_repoint_c scan - and the timer feed's 3 s

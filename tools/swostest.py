@@ -26823,6 +26823,7 @@ def squad_order_xtra():
 
 @scenario
 @probe.red_twin(env={'C20_TWIN_CUT': '1'}, why='fixture: season 1 save cut in half before the reload (the season-end save path broken)', expect=r'season 2 of')
+@probe.red_twin(env={'C20_TWIN_HUMAN': '1'}, id='t2', why='fixture: the expected market human one off (MC 742: the per-season human assert fires)', expect=r'season 1: market human \d+ \(want \d+')
 def career_20seasons():
     """Release check (Davide, 4.0): a World 2026-27 career through 20 seasons, the most a career allows (an old mod
     froze at the 7th): season 1 new, then each season from the previous one's save (world8485 with W8485_FROM: load,
@@ -26835,7 +26836,10 @@ def career_20seasons():
             'W8485_FROM', 'SWOSTEST_TAG', 'W8485_SMALL')
     keep = {k: os.environ.get(k) for k in keys}
     exe = ui_dir(os.environ.get('W8485_BUILD') or builds()['it'])
-    times, notes, car = [], [], None
+    times, notes, car, humans = [], [], None, []
+    mkt_on = os.environ.get('C20_WORLD') != '1996-97' and 'mkt_ctx' in mkt_syms(exe)   # (MC 742: a market build's 2026-27)
+    if probe.twin_on('C20_TWIN_HUMAN') and not mkt_on:     # (t2 needs a market build's 2026-27: not its FAIL - twin-wrong)
+        return False, 'market human not checked: no market in this build / world (t2 needs W8485_BUILD=c/RELxx, 4.3+)'
     try:
         if os.environ.get('C20_WORLD') == '1996-97':   # (team cache 1b gate 2: a 1996-97 career in the big cache; its
             os.environ.update(W8485_BUILD=exe, W8485_WORLD='1996-97', W8485_TEAM=os.environ.get(   # save has no W1
@@ -26877,6 +26881,17 @@ def career_20seasons():
                     shutil.copy(nxt[:-4] + ext, sc)
             if season > 1 and 'market box closed' in msg:      # (MC 741: a resumed season loaded a lone .CAR - the market restarted)
                 return False, f'season {season}: loaded without its NAME.MKT ({msg[:200]}); times {times}'
+            if mkt_on:                                     # (MC 742: each season's pair carries the career club's human)
+                mk = nxt[:-4] + '.MKT'
+                if not os.path.exists(mk):
+                    return False, f'season {season}: no NAME.MKT beside its save {os.path.basename(nxt)}; times {times}'
+                want, club, home = mkt_human_want(exe, nxt)
+                want += probe.twin_on('C20_TWIN_HUMAN')   # (red twin: the expected human one off)
+                h = mkt_human_head(mk)
+                if not want or h['human'] != want:
+                    return False, (f'season {season}: market human {h["human"]} (want {want}: {club}\'s home entry {home} '
+                                   f'+ 1; .MKT season {h["season"]}); times {times}')
+                humans.append(f'{h["human"]}/s{h["season"]}')
             if probe.twin_on('C20_TWIN_CUT'):              # (red twin: the season's save cut in half)
                 d_ = open(car, 'rb').read()
                 open(car, 'wb').write(d_[:len(d_) // 2])
@@ -26886,6 +26901,8 @@ def career_20seasons():
                 os.environ.pop(k, None)
             else:
                 os.environ[k] = v
+    if humans:
+        notes.append(f'market human = the club\'s home entry + 1 every season ({", ".join(humans)})')
     return True, f'{n} seasons, save + reload each; seconds per season {times} (total {sum(times)}); ' + '; '.join(notes)
 
 
@@ -48778,6 +48795,40 @@ def mkt_item_of(car):
     d = open(car, 'rb').read()
     k = d.find(struct.pack('<HH', zlib.crc32(b'MKT0') & 0xFFFF, 8))
     return struct.unpack_from('<IBB', d, k + 4) if k >= 0 else None
+
+
+def mkt_human_want(exe, car):
+    """MC 742: the market human a market career's save must carry - its NAME.MKT head.human = the career club's HOME
+    entry in SMW5's club map + 1 (cf_squads' rule, by the shipped file's ordinal: a club crossing S7 keeps its key).
+    The club = careerTeam's name (.CAR + 0DB80h: the 76-B team header, name at +5) found in exe's shipped team files
+    (TMW5.nnn, or TEAM.nnn in a single-world build; 101..218); two clubs of one name: the one at careerTeam's own word
+    (+0 file, +1 ordinal). Returns (want, club, (file, ordinal) or None); want 0 = not in the club map (no human)."""
+    d = open(car, 'rb').read()
+    ct = d[0xDB80:0xDB80 + 76]
+    club = ct[5:22].split(b'\0')[0].decode('latin-1')
+    data = os.path.join(exe, 'DATA')
+    names = {f.upper(): f for f in os.listdir(data)}
+    pre = 'TMW5.' if any(n.startswith('TMW5.') for n in names) else 'TEAM.'
+    hits = []
+    for n in sorted(names):
+        if n.startswith(pre) and n[5:].isdigit() and 101 <= int(n[5:]) <= 218:
+            b = open(os.path.join(data, names[n]), 'rb').read()
+            for o in range(b[0] << 8 | b[1]):
+                if b[2 + 684 * o + 5:2 + 684 * o + 22].split(b'\0')[0].decode('latin-1') == club:
+                    hits.append((int(n[5:]), o))
+    home = (tuple(ct[:2]) if tuple(ct[:2]) in hits else None) if len(hits) > 1 else (hits[0] if hits else None)
+    smw = open(mkt_files(exe)[os.path.join('DATA', 'SMW5.DAT')], 'rb').read()
+    slots, nc = struct.unpack_from('<II', smw, 12)
+    cmap = list(struct.unpack_from(f'<{nc}I', smw, 32 + 20 * slots))
+    key = (home[0] - 101) | home[1] << 16 if home else None
+    return (cmap.index(key) + 1 if key in cmap else 0), club, home
+
+
+def mkt_human_head(mk):
+    """NAME.MKT's head (mkt.py parse): {'human', 'season', ...}"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
+    import mkt
+    return mkt.parse(open(mk, 'rb').read())['head']
 
 
 def mkt_check_pair(car, profile, errs, tag):

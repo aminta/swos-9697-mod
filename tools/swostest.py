@@ -26079,7 +26079,7 @@ def cup_seat_places(cupw, n=20):
     return seat, rnd + [4, 9, 5, 8, 6, 7] * 2 + [rest[0], 3, 3] + [2] * 3 + [seat] + [1] * 3
 
 
-def dplay_case(force='5', team='EUROPA,ITALIA,SERIE B,MODENA', cupw='', fill=False, gforce=''):
+def dplay_case(force='5', team='EUROPA,ITALIA,SERIE B,MODENA', cupw='', fill=False, gforce='', cupf=''):
     """(43-harn: no longer a scenario - the Serie C cases' runner; its Serie B use needs data without b_po in
     ko_playoffs.) The career club's Serie B play-off, played (dplay step 2): the world 2026-27 (private data internal/world2526/
     world5tm, 'playoffs': 'ita'; W2627D_DATA: another snapshot) built with DPLAY_FORCE=5 (at the league end the
@@ -26093,9 +26093,11 @@ def dplay_case(force='5', team='EUROPA,ITALIA,SERIE B,MODENA', cupw='', fill=Fal
     env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'DPLAY_FORCE': force}
     if cupw:                                                 # (4.1: the Coppa Italia Serie C winner forced, DPLAY_CUPW)
         env['DPLAY_CUPW'] = cupw
+    if cupf:                                                 # (4.2 S3: the other finalist forced, DPLAY_CUPF = group * 100 +
+        env['DPLAY_CUPF'] = cupf                             #  place - with real dates the cup is played: a finalist is known)
     if gforce:                                               # (rc4 gate: gplay's tables forced too, GPLAY_FORCE - the
         env['GPLAY_FORCE'] = gforce                          # club out of gplay's play-out, whose contest comes first)
-    exe = build('world_dplay_' + force + ('_w' + cupw if cupw else '') + ('_g' + gforce if gforce else '')
+    exe = build('world_dplay_' + force + ('_w' + cupw if cupw else '') + ('_f' + cupf if cupf else '') + ('_g' + gforce if gforce else '')
                 + ('' if UI == 'it' else '_' + UI)
                 + ('_' + os.path.basename(src) if os.environ.get('W2627D_DATA') else ''),
                 env=env, lang=UI)                            # (the UI lane's exe: SWOSTEST_UI)                                     # (another snapshot: its own build dir)
@@ -27514,9 +27516,11 @@ def world_dplay_cupw_low():
     DPLAY_FORCE=111 (RENATE 11th of Serie C group A) and DPLAY_CUPW=20 (group A's 20th the cup winner): RENATE plays
     the PLAY-OFF SERIE C in the cup winner's place (index 24: place 11, group A). Before 4.1 the 20th kept the place
     (RENATE played nothing: no log), and a 20th or a play-out club winning the play-off went up and down at once"""
-    return dplay_case('111', 'EUROPA,ITALIA,SERIE C GIRONE A,*', cupw='20', fill=True, gforce='11')   # (MC 676: GPLAY_FORCE
-    # =11 too, as world_dplay_c's rc4 gforce - on world5tm-43rx the club's natural place put it in gplay's PLAY-OUT SERIE C
-    # GIRONE A, played before dplay: no play-off, 'no dplay log in W84A.CAR', remote/suite-dplayc-B 06/12)
+    return dplay_case('111', 'EUROPA,ITALIA,SERIE C GIRONE A,*', cupw='20', fill=True, gforce='11', cupf='202')   # (MC 676:
+    # GPLAY_FORCE=11 too, as world_dplay_c's rc4 gforce - on world5tm-43rx the club's natural place put it in gplay's
+    # PLAY-OUT SERIE C GIRONE A, played before dplay (suite-dplayc-B). DPLAY_CUPF=202: the other finalist group B's 2nd,
+    # precluded too, as world_s3_c_exact_fourth - since row 23's real dates the cup is played and a real finalist was
+    # known: the seat went to it, its group scrolled, RENATE stayed out, 'no dplay log' (suite-dplayc-C 06/12))
 
 @scenario
 def world_leaguecup():

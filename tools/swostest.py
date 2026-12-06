@@ -30261,6 +30261,9 @@ def winner_blocks(lines):
 def winners_page(s, pages=None):
     """Career menu -> VISUAL. COMPETIZ. -> the first competition (the career league) -> STAT: the SEASON WINNERS entry
     (its index, invisible flag) and, opened, the page's title and lines (then back to the statistics)."""
+    scr0 = s.screen()                                   # (MC 724: these scenarios load a lone .CAR the harness saved on a test build with no
+    if any(str(t).startswith('DATI MERCATO CPU ASSENTI') for t in scr0.texts()):          # market DATA (no NAME.MKT): the designed fallback
+        walk(s, scr0.find('CONTINUA', exact=True), 3)   # box (mkthook.BOX) opens the load; CONTINUA, as a player does, then the winners page
     walk(s, s.screen().find('VISUAL. COMPETIZ.', exact=True), 3)
     walk(s, 1, 3)
     walk(s, s.screen().find('STAT', exact=True), 3)

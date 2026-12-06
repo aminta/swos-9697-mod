@@ -59192,7 +59192,10 @@ def kits_s7cross():
     (cur)  RED TWIN: a v2 record keyed by the CURRENT word (144 row): not found - the automatic keeper (a careerTeam
            +0/+1 key loses the kit at the crossing);
     (v1)   a 4.2 / rc1 record (version 1, by name, file 102): found and converted once (KK_MIGR 1), worn;
-    (ren)  the home-word record, careerTeam's name poked to 'RENAMED FC' after the load: still worn (no name key).
+    (ren)  the home-word record, careerTeam's name poked to 'RENAMED FC' after the load, SELECT KITS opened (the
+           keeper slots carry the team word): PORTIERE: SCELTO, cancelled, the kick-off wears it (identity, no name key).
+    (home / cur / v1 never open SELECT KITS: kk_rec takes the club by careerTeam's name - a live copy of the same record
+    as the TeamGame's - and the kit by the home word.)
     KS7_CASES (default all). S7_BUILD as the s7cross family."""
     import json
     errs, notes = [], []
@@ -59238,6 +59241,16 @@ def kits_s7cross():
                 s.poke(ct + 5, b'RENAMED FC'.ljust(17, b'\0'))
             if kk_prematch(s, errs, case) is None:
                 continue
+            if case == 'ren':                           # (SELECT KITS opened: the keeper slots carry the team word -
+                import kitcolors                        #  kk_club / kk_fill / kk_rec by identity, the name poked)
+                gt = {k_: v.decode('latin-1') for k_, v in kitcolors.GK_TEXTS[UI].items()}
+                scr = walk(s, 68, 3)
+                if scr.entries[1][1] != 'UNION BRESCIA':
+                    scr = walk(s, 1, 2)
+                check(scr.entries[24][1] == gt['gk'] + gt['gset'], f'ren: SELECT KITS keeper {scr.entries[24][1]!r} '
+                      f'(want the stored kit, SCELTO) - {scr.texts()[:4]}', errs)
+                s.shot('ks7_ren_kits')
+                walk(s, 20, 3)                          # ANNULLA
             k = kk_kick(s, kb)
             s.shot(f'ks7_{case}_match')
             hs = [h for h in (k['hs1'], k['hs2']) if h[3]]

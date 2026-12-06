@@ -438,11 +438,12 @@ kk_rec:                                 ; kick-off, esi -> TeamGame: the career 
     push esi
     push edi
     push ebp
-    call kk_club                        ; (4.3 row 116: the club's slot by its word; its name = the live TeamGame's)
-    jc .o
     add esi, 16h
-    mov edi, ebp
-    call kk_same
+    call kk_club                        ; 4.3 row 116: the club's keeper slot by its word (SELECT KITS opened this
+    mov edi, ebp                        ; match), its name = the live TeamGame's; no slot (SELECT KITS never opened):
+    jnc .c                              ; careerTeam's name - the same overlaid record as the TeamGame's, a live copy
+    mov edi, CAREER_TEAM + 5            ; (kk_human splits two sides of one name); the record by the HOME word
+.c: call kk_same
     jne .o
     call kk_mine
     test edi, edi

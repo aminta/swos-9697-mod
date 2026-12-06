@@ -1663,11 +1663,49 @@ gp_scgl:                                ; 4.0.5: the career menu's fixture list 
 .x: popad
 %endif
 %if FR_ON                               ; 4.3 VROWS (MC 554/558): the virtual rows merged into gameListArray before every
-    pushad                              ; draw (gp_vrmerge: strip the last merge's, insert again - idempotent)
+    pushad                              ; draw (gp_vrmerge: strip the last merge's, insert again - idempotent; the same
+    push es                             ; list again: nothing). V1b: GetTeamPointer may run in it (an uncached club's
+    push ds                             ; record) - the game's D0..A6 kept, as gp_sc above
+    pop es
+    cld
+    mov esi, D0R                        ; (one absolute reference: MC 585, the LE padding)
+    push esi
+    sub esp, 60
+    mov edi, esp
+    mov ecx, 15
+    rep movsd
     call gp_vrmerge
+    mov esi, esp
+    mov edi, [esp + 60]
+    mov ecx, 15
+    rep movsd
+    add esp, 64
+    pop es
     popad
 %endif
     jmp CGLC_
+
+gp_vrvtl:                               ; 4.3 VROWS V1b (MC 581/582): CareerGameListCommon's two `call VerifyTeamLoaded`
+%if FR_ON                               ; (top / bottom club of a row): a blob row's uncached club -> A0 = its 22 B record
+    pushad                              ; (gp_vrrec; CGLC reads A0 +4 / +5 only), anything else the game's call (int 3
+    push es                             ; included)
+    push ds
+    pop es
+    cld
+    mov ebx, A0R                        ; (one absolute reference: D0 = A0 - 32, A4 = A0 + 16)
+    push dword [ebx - 32]
+    push dword [ebx + 16]
+    call gp_vrrec
+    add esp, 8
+    pop es
+    test eax, eax
+    jz .n
+    mov [ebx], eax
+    popad
+    ret
+.n: popad
+%endif
+    jmp VTL_
 
 gp_fin:                                 ; 4.0.5 (Panchina): replaces PlayMatchMenu's `call CareerPlayMatch` (FINISH SEASON:
     cmp word [DB3E4], 0                 ; the season's days simulated to its end) - the same loop, but after each day's
@@ -2980,6 +3018,21 @@ def _vc5(p, a6):
     return '\n'.join(lines) + '\n', syms, a6sites
 
 
+VRS_FIELDS = {'GP_PVROWS': 0, 'GP_FRTURNS': 4, 'GP_VRNEXT_FR': 8, 'GP_VRX': 12, 'VR_FP': 56, 'GP_VRN': 60, 'VR_TEAM': 64}
+VRS_O2, VRS_D = 20, 24
+
+
+def _vtl_sites(p, cgl):
+    """4.3 VROWS V1b: VerifyTeamLoaded (`call FindTeamInCache; jnz +1; ret; int 3`, one in obj1) and CareerGameListCommon's
+    two calls of it (top / bottom club of a row; E8 rel32, no fixup)."""
+    d1 = bytes(p.le.obj_bytes(1))
+    v = [m.start() for m in re.finditer(rb'\xe8.{4}\x75\x01\xc3\xcc', d1, re.S)]
+    assert len(v) == 1, ('VerifyTeamLoaded', v)
+    sites = [i for i in range(cgl, cgl + 0x400) if d1[i] == 0xE8 and i + 5 + struct.unpack_from('<i', d1, i + 1)[0] == v[0]]
+    assert len(sites) == 2, ('CareerGameListCommon: VerifyTeamLoaded calls', sites)
+    return v[0], sites
+
+
 def _cgl_site(p, d8caa):
     """4.0.5: CareerGameListCommon (the career menu's fixture list: `mov A1, offset dseg_D8CAA` in its slot loop) and
     the menu data's pointer to it (obj2: the one fixup from obj2 to the nearest obj1 target at or before that load)."""
@@ -3328,6 +3381,12 @@ def _c_funcs(obj):
     return out
 
 
+def _byptr(src):
+    """the functions gplay.c marks GP_BYPTR: bound only as a pointer (a gphooks provider, a bound dword), never called
+    from obj1 - no GP_CT slot, no gpx_ thunk (MC 585: 2 LE fixups each); entry() gives their own address"""
+    return set(re.findall(r'^GP_BYPTR\s+[\w \t*]*?\b(\w+)\s*\(', open(src).read(), re.M))
+
+
 def ct_asm(asm, symbols, syms, room, funcs):
     """4.2 x3all: the glue's calls into gplay.c (room = (obj, at, end), not obj1) go through one table of bound dwords,
     GP_CT. The table is GENERATED from the object's own symbol table (MC 17/11: nothing hand-listed): one slot
@@ -3434,6 +3493,8 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
                                                                                    #  test builds only - release 0)
                                 f"-DGP_FRNM_TWIN={int(bool(os.environ.get('FRNM_TWIN')))}",   # (4.2.1: world_friendlies_loadnames' red twin,
                                                                                                 #  a loaded friendly's saved names kept)
+                                f"-DVR_TWIN={ {'leak': 1, 'noltf': 2, 'a4': 3}.get(os.environ.get('VROWS_TWIN', ''), 0)}",   # (4.3 VROWS red twins,
+                                                                                                #  test builds only - release 0)
                                 f"-DGP_GSON={int(GS_ON[0])}",
                                 f"-DCF_SEED={__import__('cupsf').SEED}",
                                 f"-DGP_S7={gp_s7()}",
@@ -3485,6 +3546,19 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
                                                                    'GP_GLA': (2, _gla_site(p, ps['d8caa']))},   # (4.3 VROWS: gameListArray)
                                 **(dict(limit=limit) if c_room is None else
                                    dict(limit=c_room[2] - X3ALL_FLOOR, text_obj=c_room[0])))
+    if 'VRS' in syms:                                # (4.3 VROWS one base, MC 585: the names bound at patch time = VRS + offset;
+        o_, a_ = syms['VRS'][:2]                     #  gplay.c's _Static_assert pins the layout)
+        for k_, d_ in VRS_FIELDS.items():
+            syms[k_] = (o_, a_ + d_)
+        ext_ = {'GP_GLA': (2, _gla_site(p, ps['d8caa'])), 'GP_S4CAL': (2, ps['cal']), 'GP_S4CUR': (2, ps['cal_cur']),
+                'GP_S4P': (2, ps['d8caa'] + 16)}
+        sc_ = syms['SC_ST'][:2]
+        ds_ = [ext_['GP_GLA'], ext_['GP_S4CAL'], ext_['GP_S4CUR'], ext_['GP_S4P'], (sc_[0], sc_[1] + 12 + 12 * 14),
+               tuple(syms['GP_SEAS'][:2]), tuple(syms['GP_MGR'][:2])]
+        assert all(x[0] == 2 for x in ds_), ('VRS: obj2 addresses', ds_)
+        assert tuple(syms['GP_FRNM'][:2])[0] == o_, ('VRS: GP_FRNM beside VRS', syms['GP_FRNM'], o_)
+        cobj.add_ptr(p, a_ + VRS_O2, 2, 0, o_)        # (the one fixup: obj2's base; the offsets are plain numbers)
+        p.put(o_, a_ + VRS_D, struct.pack('<8I', *[x[1] for x in ds_], (syms['GP_FRNM'][1] - a_) & 0xFFFFFFFF))
     c_end = cend                                     # (the C's end in its own object)
     if c_room is not None:
         cend = at                                    # (obj1: the glue right after the tables)
@@ -3578,6 +3652,8 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
                     'CAREERFIN': (2, fin['careerfin']), 'DB3E4': (2, fin['db3e4'])})
     cgl, cgl_ptr = _cgl_site(p, ps['d8caa'])
     symbols['CGLC_'] = (1, cgl)
+    vtl, vtl_sites = _vtl_sites(p, cgl)
+    symbols['VTL_'] = (1, vtl)                # (4.3 VROWS V1b: VerifyTeamLoaded, gp_vrvtl's native path)
     symbols.update({k: (2, sk[k]) for k in ('CURMSG', 'SACKED')})
     symbols.update({'MSG_NORENEW': (0, sk['msg']), 'SHOWCHAIR': (1, sk['show']), 'C3C07C': (1, sk['c3c07c'])})
     symbols.update({f'EUW{i}': (2, a) for i, a in enumerate(sk['euw'])})
@@ -3591,7 +3667,7 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
     symbols['ADDJOB'] = (1, addjob)
     symbols.update({k: syms[k] for k in ('GP_CFB', 'GP_LG', 'GP_RST', 'GP_RIT', 'GP_SEL', 'GP_MGR', 'GP_WORLD', 'GP_SLT',
                                          'gp_sack_c', 'gp_forcecfb', 'gp_pwin_c', 'gp_rlines_c', 'GP_RLN', 'GP_RLC', 'GP_RLPOULE', 'GP_REC', 'GP_CMB', 'gp_adv_c', 'GP_ADVWK', 'GP_WK', 'GP_TH', 'GP_RN',
-                                         'gp_defer_c', 't2_force', 'gf_step_c', 'gf_drop_c', 'gf_place_c', 'gf_hide_c', 'gp_hrest_c', 'gf_unhide_c', 'gf_anchor_c', 'GP_S3', 'GP_S3B', 'GP_GFT', 'cd_step_c', 'sc_step_c', 'gp_scrow_c', *(('gp_vrmerge',) if 'gp_vrmerge' in syms else ()), 'sc_rlines_c', 'GP_SCT', 'GP_SCFIRST', 'SC_ST', 'SC_TRACE', 'cd_fixload_c', 'gp_scal_c', 'gp_repoint_c', 'gp_fixload_c', 'gp_strmap_c', 'CD_ST', 'GP_CDT', 'GP_CDNM', 'GP_CDD',
+                                         'gp_defer_c', 't2_force', 'gf_step_c', 'gf_drop_c', 'gf_place_c', 'gf_hide_c', 'gp_hrest_c', 'gf_unhide_c', 'gf_anchor_c', 'GP_S3', 'GP_S3B', 'GP_GFT', 'cd_step_c', 'sc_step_c', 'gp_scrow_c', *(('gp_vrmerge', 'gp_vrrec') if 'gp_vrmerge' in syms else ()), 'sc_rlines_c', 'GP_SCT', 'GP_SCFIRST', 'SC_ST', 'SC_TRACE', 'cd_fixload_c', 'gp_scal_c', 'gp_repoint_c', 'gp_fixload_c', 'gp_strmap_c', 'CD_ST', 'GP_CDT', 'GP_CDNM', 'GP_CDD',
                                          'GP_CDFIRST')})
     symbols['CD_MEMBER'] = syms['cd_member_c']
     symbols['GP_CDS1'] = syms['GP_CDS1']
@@ -3751,7 +3827,10 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
     glue = (cend + 15) & ~15
     ct_names = []
     if c_room is not None:
-        asm, ct_names = ct_asm(asm, symbols, syms, (c_room[0], c_room[1], c_end), _c_funcs(obj))
+        byptr = _byptr(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'gplay.c'))
+        asm, ct_names = ct_asm(asm, symbols, syms, (c_room[0], c_room[1], c_end), _c_funcs(obj) - byptr)
+        for k in byptr:                              # (MC 585: a GP_BYPTR function is no CT entry - the glue never calls it)
+            assert not re.search(rf'\b(call|jmp)[ \t]+{k}\b', asm), f'gplay: the glue calls GP_BYPTR {k}'
     code, fix = nasmcave.assemble(asm, glue, symbols)
     lab = nasmcave.labels(asm, glue, symbols)
     assert glue + len(code) <= limit, ('gplay pages full', hex(glue + len(code)), hex(limit))
@@ -3864,6 +3943,12 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
     for cs in cal_site or []:                                 # (6 bytes, no address: no fixup)
         assert bytes(p.get(1, cs, 6)) == b'\x66\xc7\x46\x04\x01\x00'
         p.put(1, cs, b'\xe8' + struct.pack('<i', lab['gp_cal'] - (cs + 5)) + b'\x90')
+    if symbols['FR_ON'][1] and 'gp_vrrec' in syms and not os.environ.get('VROWS_NOVTL'):   # (4.3 VROWS V1b: CGLC's two VerifyTeamLoaded calls -> gp_vrvtl
+                                                              #  (VROWS_NOVTL: the red twin - the int 3 at obj1+0x17064 again),
+        for cs in vtl_sites:                                  #  rel32 inside obj1: no fixup)
+            assert bytes(p.get(1, cs, 5)) == b'\xe8' + struct.pack('<i', vtl - (cs + 5)), ('VTL site hooked', cs)
+            p.put(1, cs + 1, struct.pack('<i', lab['gp_vrvtl'] - (cs + 5)))
+        LABELS['VTL_SITES'] = tuple(vtl_sites)
     import uefaq
     if uefaq.LABELS.get('UQ_EPP') and tables:              # a league-phase world: its European play-offs (uefaq.c ep_run)
         p.add_ptr(1, uefaq.LABELS['UQ_EPP'], 1, lab['GP_EPT'])
@@ -3911,7 +3996,7 @@ def patch(p, at, limit, tables, bss_at, area=None, lang='it', c_room=None):
         LABELS.update({k: syms[k] for k in ('GP_PAPI', 'GP_PSTEP', 'GP_PDONE', 'GP_PLEG', 'GP_PSEAS', 'GP_PNAMES', 'GP_WK', 'GP_PMID', 'GP_SCT',
                                             'GP_SEAS', 'GP_K')})
         LABELS.update({k: syms[k] for k in ('GP_PNEED', 'GP_PLEND', 'GP_PEND', 'GP_PRLINE') if k in syms})   # (fpml.c's hooks: only when the port is linked)
-        LABELS.update({k: syms[k] for k in ('GP_PROW', 'GP_PVROWS', 'fr_vrows', 'GP_VRNEXT_FR', 'GP_FRTURNS', 'GP_VRN') if k in syms})   # (4.2 friendlies: gp_scrow_c's hook)
+        LABELS.update({k: syms[k] for k in ('GP_PROW', 'GP_PVROWS', 'fr_vrows', 'GP_VRNEXT_FR', 'GP_FRTURNS', 'GP_VRN', 'GP_VRX', 'VR_TEAM', 'VR_FP', 'gp_vrrec', 'VRS') if k in syms})   # (4.2 friendlies: gp_scrow_c's hook)
         LABELS.update({k: symbols[k] for k in ('D1R', 'A1R', 'A2R', 'CAL_CUR')}, GP_CFLAGS=gp_cflags)
         LABELS['SC_ON'] = bool(sct)   # (GP_S7: s7swap.py points them at s7ri.c's s7ri_pool / s7ri_cdstr)
     LABELS.update({k: symbols[k] for k in ('VC_VIEW', 'VC_CALC', 'SLOT4') if k in symbols})   # (4.0.6 P3: ctview's rounds

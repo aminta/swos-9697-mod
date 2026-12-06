@@ -160,6 +160,12 @@ def patch(p, at, end):
         p.add_ptr(1, at + o, t_obj, t_off)
     assert len(fix) == 20, ('frview: absolute references (FV_CTX 16 + its 4 loads)', len(fix))
     p.add_ptr(1, gl['FV_GO'], 1, lab['fv_go'])   # (gplay glue labels: obj1 offsets)
+    ctx = ASM[ASM.index('FV_CTX: dd') + 10:].split('\n')[0].replace(' ', '').split(',')
+    assert [ctx.index(k) for k in ('SELPTR', 'NUMSEL', 'TLOADED', 'LASTEXT')] == [2, 3, 13, 14], 'FV_CTX order: gplay.c VR_CX_*'
+    if 'GP_VRX' in gl:                  # (4.3 VROWS V1b, MC 581/582: gplay's uncached-club records take fv_gtp and the
+        x = gl['GP_VRX']                #  cache / LoadTeamFile variables from here - 5 dwords in gplay's obj3 data)
+        for i, t in enumerate(((1, gtp), (1, lab['FV_CTX']))):   # (MC 585: two fixups - gplay reads FV_CTX's SELPTR,
+            cobj.add_ptr(p, x[1] + 4 * i, t[0], t[1], x[0])        #  NUMSEL, TLOADED, LASTEXT at FV_CTX_VR below)
     LABELS.clear()
     LABELS.update(fv_go=(1, lab['fv_go']), fv_gtp=(1, lab['fv_gtp']), FV_CTX=(1, lab['FV_CTX']), fv_prep=sym['fv_prep'], fv_done=sym['fv_done'],
                   end=(1, c_end), fixups=len(fix), SLOT4=tuple(sym['SLOT4']), WORK=sym['WORK'], FR_FG=sym['FR_FG'],

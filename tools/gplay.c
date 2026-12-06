@@ -5065,21 +5065,116 @@ GP_X3S int usc_live(void) {             /* 4.0.6: slot 4's supercup tie this sea
 #define VR_BL 22
 #define VR_UNK 0xFFFFu
 #define VR_NPAIR 14
+#ifndef GP_BYPTR
+#define GP_BYPTR    /* (a function bound only as a pointer - gphooks / a bound dword -, never called from obj1:
+                       gplay.py gives it no GP_CT slot and no gpx_ thunk - 2 fixups each, MC 585) */
+#endif
+#ifndef VR_TWIN
+#define VR_TWIN 0                       /* (gplay.py VROWS_TWIN, test builds only: 1 leak - the real template entry written
+                                           (world_friendlies_vrows' save compare), 2 no ltf_undo, 3 A4 < A6 (Mercato's twin)) */
+#endif
+#ifndef VR_PTR
+#define VR_PTR u32                      /* (a pointer held in an integer: the game is 32-bit; the host test widens it) */
+#endif
+#define VR_NT 3                         /* V1b (MC 581/582): uncached clubs' mini records, at most 3 (the friendlies' opponents) */
+#define VR_TREC 22                      /* TeamFile up to the name: +0 team word (ours), +4 teamControls, +5 teamName (17 B) */
+#define VR_REC 684                      /* the team cache's records (selTeamsPtr) */
+enum { VR_CX_SEL = 2, VR_CX_NSEL = 3, VR_CX_TL = 13, VR_CX_LE = 14 };   /* frview.py FV_CTX's dwords (asserted there) */
 typedef struct { u8 week, state, owner, pad; u16 home, away; u32 name; } VRow;   /* name: STR_BASE-relative, 0 = the slot's */
-u32 (*GP_PVROWS)(VRow *out, u32 room) GP_DATA_SECTION;   /* providers' chain head (gphooks; 0 = none) */
-u32 (*GP_FRTURNS)(const u8 *cal, u8 *out) GP_DATA_SECTION;
-u32 (*GP_VRNEXT_FR)(VRow *out, u32 room) GP_DATA_SECTION;   /* (gphooks: GP_PVROWS's next after fr_vrows, 0 = none) */   /* frnd.py: frstep.c's fr_turns (the friendlies' one rule) */
-extern u32 GP_GLA[];                    /* gameListArray: VR_NPAIR pairs (calendar entry, game), 0 after the last */
-static VRow VR[VR_MAX];
-static u8 VR_BLOB[VR_MAX][VR_BL];
-u32 GP_VRN;                             /* (harness: rows inserted at the last merge << 16 | provider rows << 8 | refused) */
-static const VRow *vr_of(const u8 *row) {
-    if (row < VR_BLOB[0] || row >= VR_BLOB[0] + sizeof VR_BLOB) return 0;
-    return &VR[(u32)(row - VR_BLOB[0]) / VR_BL];
+/* ONE BASE (MC 585: the LE padding - every absolute reference is a fixup, one per instruction site): all of VROWS' state
+   and the addresses of the game / gplay variables it reads are in VRS, each exported function loads &VRS once (vr_s:
+   the asm barrier keeps it one register) and hands it to the helpers. The first 8 dwords are bound by name at patch time
+   (gplay.py VRS_FIELDS: GP_PVROWS etc. = VRS + 4 i): gphooks, frnd.py, frview.py. */
+struct vrs {
+    u32 (*pvrows)(VRow *out, u32 room); /* GP_PVROWS: providers' chain head (gphooks; 0 = none) */
+    u32 (*frturns)(const u8 *cal, u8 *out);   /* GP_FRTURNS: frnd.py, frstep.c's fr_turns (the friendlies' one rule) */
+    u32 (*vrnext)(VRow *out, u32 room); /* GP_VRNEXT_FR: gphooks, GP_PVROWS's next after fr_vrows (0 = none) */
+    VR_PTR x[2];                        /* GP_VRX: frview.py - fv_gtp, FV_CTX (its dwords VR_CX_*: &selTeamsPtr, &numSelTeams
+                                           (u16), &teamsLoaded (u16), &lastLoadedExtNumber - two fixups, MC 585) */
+    VR_PTR o2;                          /* obj2's base (gplay.py: one fixup) */
+    VR_PTR d[8];                        /* gplay.py, plain numbers (no fixups): obj2 offsets of [VD_GLA] gameListArray (VR_NPAIR
+                                           pairs: calendar entry, game; 0 after the last), [VD_CAL] the career calendar (count
+                                           word at -4), [VD_CUR] its current entry's offset (u16), [VD_S4P] slot 4's contest
+                                           pointer (dseg_D8CAA[4]), [VD_FRST] FR_ST (SC_ST + SC_H + 12 FR_E), [VD_SEAS] GP_SEAS,
+                                           [VD_MGR] GP_MGR (u16); [VD_FRNM] GP_FRNM - &VRS (obj3 data, the same section) */
+    u32 fp, vrn;                        /* VR_FP (the list our last merge left), GP_VRN (harness: inserted << 16 | provider
+                                           rows << 8 | refused) */
+    u8 team[VR_NT][VR_TREC];            /* VR_TEAM: the uncached clubs' mini records */
+    VRow vr[VR_MAX];
+    u8 blob[VR_MAX][VR_BL];
+};
+extern VR_PTR GP_GLA[];
+enum { VD_GLA, VD_CAL, VD_CUR, VD_S4P, VD_FRST, VD_SEAS, VD_MGR, VD_FRNM };
+struct vrs VRS GP_DATA_SECTION;
+#define VR_A(S, i) ((S)->o2 + (S)->d[i])     /* (an obj2 address: base + offset) */
+#define VR_GLA(S) ((VR_PTR *)VR_A(S, VD_GLA))
+#define VR_CAL(S) ((const u8 *)VR_A(S, VD_CAL))
+#define VR_CUR(S) (*(const u16 *)VR_A(S, VD_CUR))
+#if !defined(VR_HOST) && __SIZEOF_POINTER__ == 4   /* (the exe layout gplay.py binds; a native 64-bit host build of gplay.c has 8 B pointers) */
+_Static_assert(__builtin_offsetof(struct vrs, pvrows) == 0 && __builtin_offsetof(struct vrs, frturns) == 4 &&
+               __builtin_offsetof(struct vrs, vrnext) == 8 && __builtin_offsetof(struct vrs, x) == 12 &&
+               __builtin_offsetof(struct vrs, o2) == 20 && __builtin_offsetof(struct vrs, d) == 24 &&
+               __builtin_offsetof(struct vrs, fp) == 56 && __builtin_offsetof(struct vrs, vrn) == 60 &&
+               __builtin_offsetof(struct vrs, team) == 64, "VRS layout: gplay.py VRS_FIELDS");
+#endif
+static struct vrs *vr_s(void) { struct vrs *s = &VRS; __asm__("" : "+r"(s)); return s; }
+static void vr_cpy(u8 *d, const u8 *s, u32 n) {   /* (no memcpy in the exe: byte by byte, as ko_copy) */
+    volatile u8 *o = d;
+    while (n--) *o++ = *s++;
 }
-static const u8 *vr_tmpl(void) {        /* a real slot-4 entry of the career calendar with one game (the template), 0 = none */
-    const u8 *e = GP_S4CAL;
-    u32 n = *(const u16 *)(GP_S4CAL - 4);
+/* V1b (MC 581/582, Mercato 06/12): CareerGameListCommon calls VerifyTeamLoaded (FindTeamInCache, else int 3 at obj1+0x17064)
+   on A4+12 / A4+14 of every row and reads A0+4 (teamControls) and A0+5 (teamName, a pointer kept for the row's draw).
+   A friendly's opponent is not in the team cache before fr_step installs it: its first 22 B from the game's GetTeamPointer
+   (frview's fv_gtp; the cache and the pool never written; teamsLoaded = 0 / lastLoadedExtNumber back at once, frview's
+   ltf_undo) into VRS.team; gp_vrvtl (the glue, CGLC's two calls) hands A0 = that record for a blob row's uncached club
+   only - anything else is the game's call, int 3 included. In obj3 data (MC 582: the .bss floor). The records are
+   dropped whenever the list is rebuilt (VRS.fp: gameListArray + the current entry differ from our last merge's), filled
+   once per rebuilt list; the same list again (every draw of the screen) = no work at all. */
+static int vr_team(struct vrs *S, u32 w) {   /* club w drawable by CGLC: cached, or a mini record (filled here) - 0 = drop */
+    if (!S->x[0]) return 0;
+    const VR_PTR *cx = (const VR_PTR *)S->x[1];
+    const u8 *c = *(u8 *const *)cx[VR_CX_SEL];
+    for (u32 i = 0, n = *(const u16 *)cx[VR_CX_NSEL]; i < n; i++) if (*(const u16 *)(c + VR_REC * i) == w) return 1;
+    u8 *f = 0;
+    for (u32 i = 0; i < VR_NT; i++) {
+        if (*(const u16 *)S->team[i] == w) return 1;
+        if (!f && *(const u16 *)S->team[i] == VR_UNK) f = S->team[i];
+    }
+    if (!f) return 0;
+    u16 *tl = (u16 *)cx[VR_CX_TL];
+    u8 *le = (u8 *)cx[VR_CX_LE];
+    u16 t0 = *tl;
+    u8 l0 = *le;
+    const u8 *r = (const u8 *)((VR_PTR (*)(u32))S->x[0])(w);
+#if VR_TWIN != 2
+    if (*tl != t0 || *le != l0) { *le = l0; *tl = 0; }   /* (ltf_undo: the next LoadTeamFile reads its file again) */
+#else
+    (void)t0; (void)l0;
+#endif
+    if (!r) return 0;
+    vr_cpy(f, r, VR_TREC);
+    *(u16 *)f = (u16)w;
+    return 1;
+}
+static const VRow *vr_of(const struct vrs *S, const u8 *row) {
+    if (row < S->blob[0] || row >= S->blob[0] + sizeof S->blob) return 0;
+    return &S->vr[(u32)(row - S->blob[0]) / VR_BL];
+}
+VR_PTR gp_vrrec(VR_PTR a4, u32 d0) {    /* gp_vrvtl: A0 for VerifyTeamLoaded's club d0 on row a4; 0 = the game's call */
+    struct vrs *S = vr_s();
+    if (!vr_of(S, (const u8 *)a4)) return 0;
+    for (u32 i = 0; i < VR_NT; i++) if (*(const u16 *)S->team[i] == (u16)d0) return (VR_PTR)S->team[i];
+    return 0;
+}
+static u32 vr_fp(const struct vrs *S) {
+    u32 h = VR_CUR(S) + 1;
+    const VR_PTR *gla = VR_GLA(S);
+    for (u32 i = 0; i < 2 * VR_NPAIR; i++) h = h * 31 + (u32)gla[i];
+    return h;
+}
+static const u8 *vr_tmpl(const struct vrs *S) {   /* a real slot-4 entry of the career calendar with one game (the template) */
+    const u8 *e = VR_CAL(S);
+    u32 n = *(const u16 *)(e - 4);
     for (u32 i = 0; i < n; i++) {
         u32 len = *(const u16 *)(e + 2);
         if (!len) break;
@@ -5088,67 +5183,79 @@ static const u8 *vr_tmpl(void) {        /* a real slot-4 entry of the career cal
     }
     return 0;
 }
-static int vr_real(const u8 *blob, u32 n) {   /* a real pair of the same slot / week / teams */
+static int vr_real(const struct vrs *S, const u8 *blob, u32 n) {   /* a real pair of the same slot / week / teams */
     for (u32 i = 0; i < n; i++) {
-        const u8 *e = (const u8 *)GP_GLA[2 * i], *g = (const u8 *)GP_GLA[2 * i + 1];
+        const u8 *e = (const u8 *)VR_GLA(S)[2 * i], *g = (const u8 *)VR_GLA(S)[2 * i + 1];
         if (e[0] == blob[0] && e[1] == blob[1] && *(const u16 *)(g + 12) == *(const u16 *)(blob + 12) &&
             *(const u16 *)(g + 14) == *(const u16 *)(blob + 14)) return 1;
     }
     return 0;
 }
 void gp_vrmerge(void) {                 /* gp_scgl, before every draw of the list (idempotent: strip, then insert again) */
+    struct vrs *S = vr_s();
+    VR_PTR *gla = VR_GLA(S);
     u32 n = 0, m = 0, k = 0, bad = 0;
-    for (u32 i = 0; i < VR_NPAIR && GP_GLA[2 * i]; i++)   /* strip the last merge's blobs */
-        if (!vr_of((const u8 *)GP_GLA[2 * i])) { GP_GLA[2 * n] = GP_GLA[2 * i]; GP_GLA[2 * n + 1] = GP_GLA[2 * i + 1]; n++; }
-    for (u32 i = n; i < VR_NPAIR; i++) GP_GLA[2 * i] = GP_GLA[2 * i + 1] = 0;
-    const u8 *t = vr_tmpl();
-    u32 s4 = (u32)GP_S4P;               /* (slot 4's contest: dseg_D8CAA[4] = dseg_D8CBA) */
-    if (GP_PVROWS && t && s4) m = GP_PVROWS(VR, VR_MAX);
+    if (vr_fp(S) == S->fp) return;      /* (the list as our last merge left it: nothing rebuilt it) */
+    for (u32 i = 0; i < VR_NT; i++) *(u16 *)S->team[i] = VR_UNK;   /* (a rebuilt list: the records again, MC 582 c) */
+    for (u32 i = 0; i < VR_NPAIR && gla[2 * i]; i++)   /* strip the last merge's blobs */
+        if (!vr_of(S, (const u8 *)gla[2 * i])) { gla[2 * n] = gla[2 * i]; gla[2 * n + 1] = gla[2 * i + 1]; n++; }
+    for (u32 i = n; i < VR_NPAIR; i++) gla[2 * i] = gla[2 * i + 1] = 0;
+    const u8 *t = vr_tmpl(S);
+#if VR_TWIN == 1
+    if (t) ((u8 *)t)[16]++;             /* (red twin: a real calendar byte written - the save compare must see it) */
+#endif
+    if (S->pvrows && t && *(u8 *const *)VR_A(S, VD_S4P)) m = S->pvrows(S->vr, VR_MAX);
     if (m > VR_MAX) m = VR_MAX;
-    const u8 *cur = GP_S4CAL + GP_S4CUR;   /* (the current entry: its week = the list's present) */
+    const u8 *cur = VR_CAL(S) + VR_CUR(S);   /* (the current entry: its week = the list's present) */
     for (u32 i = 0; i < m; i++) {       /* VR[] by week (insertion sort; a few rows) */
-        VRow v = VR[i];
+        VRow v = S->vr[i];
         u32 j = i;
-        for (; j && VR[j - 1].week > v.week; j--) VR[j] = VR[j - 1];
-        VR[j] = v;
+        for (; j && S->vr[j - 1].week > v.week; j--) S->vr[j] = S->vr[j - 1];
+        S->vr[j] = v;
     }
     for (u32 i = 0; i < m; i++) {
-        const VRow *v = &VR[i];
-        u8 *b = VR_BLOB[i];
+        const VRow *v = &S->vr[i];
+        u8 *b = S->blob[i];
         if (v->home == VR_UNK || v->away == VR_UNK) { bad++; continue; }   /* (V1: no '?' row - gp_vrdraw is 5.0's) */
         if (v->week < cur[1]) continue;
-        __builtin_memcpy(b, t, VR_BL);
+        vr_cpy(b, t, VR_BL);
         b[1] = v->week; *(u16 *)(b + 2) = VR_BL; b[5] = 1; b[11] = 0;
         *(u16 *)(b + 12) = v->home; *(u16 *)(b + 14) = v->away;
         __builtin_memset(b + 16, 0, VR_BL - 16);
-        if (vr_real(b, n)) continue;
+        if (vr_real(S, b, n)) continue;
         u32 at = 0;                     /* its place among the pairs: after every pair of a week <= its own */
-        while (at < n && ((const u8 *)GP_GLA[2 * at])[1] <= v->week) at++;
-        if (at == 0 && n && (const u8 *)GP_GLA[0] != cur) continue;   /* (scrolled: before the first shown row - not ours to show) */
-        if (at == n && n == VR_NPAIR) continue;                       /* (past the 14 pairs: cut) */
-        for (u32 j = (n < VR_NPAIR ? n : VR_NPAIR - 1); j > at; j--) { GP_GLA[2 * j] = GP_GLA[2 * j - 2]; GP_GLA[2 * j + 1] = GP_GLA[2 * j - 1]; }
-        GP_GLA[2 * at] = GP_GLA[2 * at + 1] = (u32)b;
+        while (at < n && ((const u8 *)gla[2 * at])[1] <= v->week) at++;
+        if (at == 0 && n && (const u8 *)gla[0] != cur) continue;   /* (scrolled: before the first shown row - not ours to show) */
+        if (at == n && n == VR_NPAIR) continue;                    /* (past the 14 pairs: cut) */
+        if (!vr_team(S, v->home) || !vr_team(S, v->away)) { bad++; continue; }   /* (V1b: a club CGLC cannot name - never 'ERROR') */
+        for (u32 j = (n < VR_NPAIR ? n : VR_NPAIR - 1); j > at; j--) { gla[2 * j] = gla[2 * j - 2]; gla[2 * j + 1] = gla[2 * j - 1]; }
+        gla[2 * at] = gla[2 * at + 1] = (VR_PTR)b;
+#if VR_TWIN == 3
+        gla[2 * at + 1] = (VR_PTR)b - 12;   /* (red twin: A4 < A6 - CGLC's A4 - A6 path) */
+#endif
         if (n < VR_NPAIR) n++;
         k++;
     }
-    GP_VRN = k << 16 | m << 8 | bad;
+    S->vrn = k << 16 | m << 8 | bad;
+    S->fp = vr_fp(S);
 }
-u32 fr_vrows(VRow *out, u32 room) {     /* the friendlies' provider (MC 554: here, in gplay's room; frstep.c's rule through
+GP_BYPTR u32 fr_vrows(VRow *out, u32 room) {     /* the friendlies' provider (MC 554: here, in gplay's room; frstep.c's rule through
                                            GP_FRTURNS): every friendly of this season not played yet, at its turn - the
                                            installed one too (its real entry wins at the merge) */
-    const u8 *st = SC_ST + SC_H + 12 * FR_E;
+    const struct vrs *S = vr_s();
+    const u8 *st = (const u8 *)VR_A(S, VD_FRST);
     u8 wk[4];
-    u32 n = 0;
-    if (FR_HELD() && GP_FRTURNS && GP_MGR && GP_FRTURNS(GP_S4CAL, wk)) {
+    u32 n = 0, mgr = *(const u16 *)VR_A(S, VD_MGR);
+    if (st[0] == *(const u8 *)VR_A(S, VD_SEAS) && (st[1] & FR_OPEN) && S->frturns && mgr && S->frturns(VR_CAL(S), wk)) {   /* (FR_HELD) */
         int k = 0;
         while (k < 4 && wk[k] == 0xFF) k++;
         for (k += st[1] & 7; k < 4 && n < room; k++, n++) {
             u16 opp = *(const u16 *)(st + 2 + 2 * k);
             int home = st[10] >> k & 1;
-            out[n] = (VRow){ wk[k], 0, 1, 0, home ? GP_MGR : opp, home ? opp : GP_MGR, GP_FRNM[1] };
+            out[n] = (VRow){ wk[k], 0, 1, 0, home ? mgr : opp, home ? opp : mgr, ((const u32 *)((VR_PTR)S + S->d[VD_FRNM]))[1] };
         }
     }
-    return n < room && GP_VRNEXT_FR ? n + GP_VRNEXT_FR(out + n, room - n) : n;   /* (the chain: the next provider) */
+    return n < room && S->vrnext ? n + S->vrnext(out + n, room - n) : n;   /* (the chain: the next provider) */
 }
 #endif
 u32 GP_SCROW;                            /* (4.2 supercups-s1: gp_scrow_c's trace - week << 16 | count) */
@@ -5157,7 +5264,7 @@ u32 gp_scrow_c(const u8 *row) {        /* 4.2 supercups-s1 (MC 15/11): the fixtu
                                            winner) - its short name (STR_BASE-relative), not the label of the national
                                            supercup slot 4 holds now; 0 = the slot's label */
 #if GP_FRND
-    if (vr_of(row)) return vr_of(row)->name;   /* (4.3 VROWS: a virtual row - its provider's name) */
+    { const VRow *v = vr_of(vr_s(), row); if (v) return v->name; }   /* (4.3 VROWS: a virtual row - its provider's name) */
     if (GP_PROW) { u32 r = GP_PROW(row); if (r) return r; }   /* (4.2 friendlies: their weeks keep AMICHEVOLE after slot 4
                                                                moves on to the supercup) */
 #endif

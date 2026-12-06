@@ -96,6 +96,8 @@ RELEASE_ON_LOG = {'DBEDIT': r'exe: DATABASE editor db_ovl ', 'STARS': r'exe: sta
 RELEASE_ON_BAND = {'DBEDIT': 'DBED', 'STARS': 'STARS', 'DBSC': 'DBSC', 'STYLE': 'STYLE', 'GKSK': 'GKSK'}   # (the obj4 band each one links into: swreg)
 assert not set(RELEASE_ON) & set(BUILD_SWITCHES), 'modver: a RELEASE_ON switch is a BUILD_SWITCH (buildrel clears those)'
 BUILD_SWITCHES += ('TRRB_OFF', 'TRRB_XROW')         # 4.2 traits (4), trrb.py: the exe without it (structural OFF); one more table row (the build must refuse it)
+TEST_VARS += ('VROWS_OFF', 'VROWS_TWIN', 'VROWS_NOVTL')   # 4.3 VROWS (world_friendlies_vrows): no providers / the red twins
+BUILD_SWITCHES += ('VROWS_OFF', 'VROWS_TWIN', 'VROWS_NOVTL')
 
 
 def is_test():

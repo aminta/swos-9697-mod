@@ -5470,7 +5470,9 @@ def world8485():
                         hexseen[o] = v
                         s.log.append(f'HEX {o} {v}')
 
-            mid = os.environ.get('W8485_MIDSAVE', '').split(':') if season == 1 else ['']   # obj2 off:byte:dumps:
+            mid = os.environ.get('W8485_MIDSAVE', '').split(':') if season == 1 or (
+                first and os.environ.get('W8485_MIDSAVE_FROM')) else ['']   # obj2 off:byte:dumps: (W8485_MIDSAVE_FROM:
+                                                                        #  also the W8485_FROM career's loaded season - VROWS)
             midc = [0]                                 # a career save mid-season once the byte held that long
             midt = (os.environ.get('W8485_MIDTEXT', '').split(':') + [''])[:2] + [None, 0] if season == 1 or first \
                 else ['']                              # (W8485_FROM: its one season, the loaded one)
@@ -32815,7 +32817,7 @@ def sc_season(team, extra, runs_tag=1):
     """world8485 on a World 2026-27 career at team with extra env; the session log's lines."""
     keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_ONE',
             'W8485_MIDSAVE', 'W8485_FROM', 'W8485_HEX', 'W8485_RECSHOT', 'W8485_RLDBG', 'W8485_FILL', 'W8485_MIDTEXT',
-            'W8485_RNGSTEP')
+            'W8485_RNGSTEP', 'W8485_MIDSAVE_FROM')
     keep = {k: os.environ.get(k) for k in keys}
     os.environ.update(dict(W8485_WORLD='MONDO 2026-27', W8485_TEAM=team, W8485_WNUM='5', W8485_K='108+', W8485_NOSACK='1',
                            W8485_ONE='1'), **extra)    # (extra may name another world: 4.2 friendlies in 1984-85)
@@ -34867,6 +34869,38 @@ def world_friendlies():
         miss = [w for w in sorted(closed_fw) if not rowc >> fw.index(w) & 1]
         check(not miss, f'friendly rows drawn after the close but not relabelled by fr_row: weeks {miss} '
               f'(FR_ROWC {rowc:02x})', errs)
+    # (a'') 4.3 VROWS (B50-085, Davide's rc1 item 8, MC 566): from day 0 every friendly not played yet has its row - the
+    # installed one its real entry, the others the virtual rows (gplay gp_vrmerge); after each match the rest; never a
+    # row twice (the real entry wins); at the first menu all four. Per drawn list (step): FR_ST's played count then.
+    vr_steps, vr_errs = {}, []
+    for i, ln in enumerate(lines):
+        m = re.match(r'\[slot4row\] step (\d+) week (\d+) plays \d+ cur \d+ teams (\w+) (\w+)', ln)
+        if not m:
+            continue
+        sn = st_at(i).get('st', b'')
+        if not sn or sn[0] != season0 or not sn[1] & 8:
+            continue                                # (friendlies not open: the rows after the close are (a')'s)
+        stp = vr_steps.setdefault(int(m.group(1)), {'played': sn[1] & 7, 'rows': [], 'labels': {}})
+        stp['rows'].append((int(m.group(2)), m.group(3), m.group(4)))
+        stp['labels'].setdefault(int(m.group(2)), set()).add(ln.rsplit(' ', 1)[-1] if ln.endswith(' ' + lab) else ln[-24:])
+    for stn, stp in sorted(vr_steps.items()):
+        if len(fw) != 4:
+            break
+        want = fw[stp['played']:]
+        got = [w for w, _, _ in stp['rows']]
+        miss = [w for w in want if w not in got]
+        dup = sorted({r for r in stp['rows'] if stp['rows'].count(r) > 1})
+        badl = {w: sorted(stp['labels'][w]) for w in want if w in stp['labels'] and stp['labels'][w] != {lab}}
+        if miss or dup or badl:
+            vr_errs.append(f'step {stn} (played {stp["played"]}): missing weeks {miss}, twice {dup}, labels {badl}')
+    check(not vr_errs, f'VROWS: friendly rows {vr_errs[:3]}', errs)
+    first = min(vr_steps) if vr_steps else None
+    check(first is not None and vr_steps[first]['played'] == 0 and
+          sorted(w for w, _, _ in vr_steps[first]['rows'] if w in fw) == fw,
+          f'VROWS: the first fixture list (step {first}) does not show all 4 friendlies {fw}: '
+          f'{vr_steps.get(first, {}).get("rows")}', errs)
+    info.append(f'VROWS: {len(vr_steps)} lists with the friendlies open, first step {first} rows '
+                f'{sorted(w for w, _, _ in vr_steps[first]["rows"]) if first is not None else "-"}')
     sc_own = sorted(set(scw) - set(fw))
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import supercup                     # (4.3 row 23: the Supercoppa's week from the data - 93, or 94 with real Serie A
@@ -35506,6 +35540,100 @@ def world_friendlies_view_byte():
         check(not d, f'{nm}: {len(d)} bytes differ (first {[hex(i) for i in d[:8]]}: copy {x[d[0]:d[0] + 4].hex() if d else ""} '
               f'native {y[d[0]:d[0] + 4].hex() if d else ""})', errs)
     return not errs, '; '.join(errs) or f'slot 4 and the work area equal after the view (443h each; +49h {a[0][0x49:0x4B].hex()})'
+
+
+def _vr_build(tag, extra):
+    """4.3 VROWS: the world_friendlies test build (FRND=1 FRND_TEST=1 HOSTTEST_SYMS=1) with extra switches; None = no data"""
+    src = world_data()
+    if not os.path.isdir(src):
+        return None
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    env = {'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'FRND': '1',
+           'HOSTTEST_SYMS': '1', 'FRND_TEST': '1', **extra}
+    return build(tag + ('' if UI == 'it' else '_' + UI), env=env, lang=UI)
+
+
+@probe.red_twin(env={'VROWS_TWIN': 'leak'}, id='leak', why="fixture: gplay.c VR_TWIN 1 - every merge writes one byte of the "
+                "real slot-4 template entry (a leaking row): the resave with the rows differs from the one without",
+                expect=r'save bytes differ')
+@probe.red_twin(env={'VROWS_TWIN': 'noltf'}, id='noltf', why="fixture: gplay.c VR_TWIN 2 - no ltf_undo after GetTeamPointer: "
+                "teamsLoaded / lastLoadedExtNumber left as the uncached club's file load set them (the stale buffer)",
+                expect=r'LoadTeamFile state')
+@scenario
+def world_friendlies_vrows():
+    """4.3 VROWS (B50-085, MC 558 (2) / 566 / 581 (4)): the virtual rows leave no trace. A LAZIO career, MONDO 2026-27,
+    saved at the first career menu (day 0: friendly 1 installed, its fixture list drawn with the rows 50 / 52 / 54 -
+    opponents NOT in the team cache, their names through GetTeamPointer). That save loaded on the VROWS exe and on the same
+    exe built with VROWS_OFF (no row provider: 4.3 rc1's list) and saved again at once - the first menu drawn by each:
+    the two saves byte for byte equal (the calendar, the team cache, the pool, selTeams - all of the career file);
+    LoadTeamFile's state after the draw: lastLoadedExtNumber as the OFF exe's, teamsLoaded the OFF exe's or 0 (ltf_undo:
+    the next LoadTeamFile reads its file again); the ON load really merged rows (GP_VRN: 3 inserted, 0 refused).
+    Red twins: a leaking row (a real calendar byte written - the saves differ) and no ltf_undo."""
+    tw = os.environ.get('VROWS_TWIN', '')
+    on = _vr_build('world_friendlies' if not tw else 'world_friendlies_vrows_' + tw, {'VROWS_TWIN': tw} if tw else {})
+    if on is None:
+        return True, 'SKIP: private data missing'
+    off = _vr_build('world_friendlies_vroff', {'VROWS_OFF': '1'})
+    sy = fr_syms(on)
+    if sy is None:
+        return False, f'no frnd test symbols in {on}'
+    jsy = json.load(open(os.path.join(on, next(x for x in os.listdir(on) if x.endswith('.syms.json')))))
+    fv, gp = jsy.get('frview', {}), jsy.get('gplay', {})
+    if not fv.get('TLOADED') or not gp.get('GP_VRN'):
+        return False, f'no frview TLOADED / gplay GP_VRN symbols in {on}'
+    hx = lambda a, n: (f'{a[1]:x}' if a[0] == 2 else f'o{a[0]}/{a[1]:x}') + f':{n}'
+    st = sy['FR_ST']
+    mid = (f'{st[1] + 1:x}' if st[0] == 2 else f'o{st[0]}/{st[1] + 1:x}') + ':8:1'   # (FR_ST[1] = 08h: open, none played)
+    keys = {'tl': (fv['TLOADED'], 2), 'le': (fv['LASTEXT'], 1), 'vrn': (gp['GP_VRN'], 4), 'st': (tuple(st), 12)}
+    hexs = ','.join(hx(a, n) for a, n in keys.values())
+    errs, info = [], []
+    ok, msg, l0 = sc_season('EUROPA,ITALIA,SERIE A,LAZIO', dict(W8485_BUILD=on, W8485_MIDSAVE=mid, W8485_HEX=hexs))
+    if not ok or 'saved mid-season' not in msg:
+        return False, f'part 1: no day-0 save: {msg[:300]}'
+    s0 = os.path.join(RUNS, f'vrows_day0{"_" + tw if tw else ""}.CAR')
+    shutil.copy(msg.split(': ', 1)[1], s0)
+    res = {}
+    for nm, exe in (('on', on), ('off', off)):
+        ok, msg, ln = sc_season('EUROPA,ITALIA,SERIE A,LAZIO', dict(W8485_BUILD=exe, W8485_FROM=s0, W8485_MIDSAVE=mid,
+                                                                    W8485_MIDSAVE_FROM='1', W8485_HEX=hexs), runs_tag=2)   # (world8485 names its dir by season: a W8485_FROM
+                                                                    #  load is season 2 - read at once, the next run reuses it)
+        if not ok or 'saved mid-season' not in msg:
+            return False, f'{nm}: no resave after the load: {msg[:300]}'
+        car = os.path.join(RUNS, f'vrows_{nm}{"_" + tw if tw else ""}.CAR')
+        shutil.copy(msg.split(': ', 1)[1], car)
+        last = {}
+        for x in ln:
+            if x.startswith('HEX '):
+                _, o, v = x.split()
+                for k, (a, n) in keys.items():
+                    if hx(a, n).split(':')[0] == o:
+                        last[k] = bytes.fromhex(v)
+        res[nm] = (open(car, 'rb').read(), last, ln)
+    a, b = res['on'][0], res['off'][0]
+    d = [i for i in range(min(len(a), len(b))) if a[i] != b[i]]
+    check(len(a) == len(b) and not d, f'save bytes differ: sizes {len(a)} / {len(b)}, {len(d)} bytes (first '
+          f'{[hex(i) for i in d[:8]]})', errs)
+    la, lb = res['on'][1], res['off'][1]
+    tl = lambda x: struct.unpack('<H', x['tl'])[0] if 'tl' in x else None
+    check(la.get('le') == lb.get('le') and tl(la) in (tl(lb), 0),
+          f'LoadTeamFile state after the draw: ON teamsLoaded {tl(la)} lastLoadedExt {la.get("le", b"").hex()} v OFF '
+          f'{tl(lb)} / {lb.get("le", b"").hex()}', errs)
+    vrn = struct.unpack('<I', la['vrn'])[0] if 'vrn' in la else 0
+    check(vrn >> 16 == 3 and not vrn & 0xFF, f'GP_VRN {vrn:#x} on the ON load (want 3 rows inserted, 0 refused)', errs)
+    d0 = open(s0, 'rb').read()                          # (MC 601 (2): the 3 kinds of opponent - in the team cache,
+    nc = struct.unpack_from('<H', d0, CAR_FIXED)[0]    #  in the tmd only (rc1's fv_gtp wrote there), in neither)
+    cache = {struct.unpack_from('<H', d0, CAR_FIXED + 2 + 684 * i)[0] for i in range(nc)}
+    tmd = set(_w1_words(d0)) - {0}
+    opp = [struct.unpack_from('<H', la['st'], 4 + 2 * i)[0] for i in range(4)] if 'st' in la else []
+    kinds = {w: 'cache' if w in cache else 'tmd' if w in tmd else 'file' for w in opp}
+    check({'cache', 'tmd', 'file'} <= set(kinds.values()) or {'tmd', 'file'} <= set(kinds.values()),
+          f'opponent kinds {dict((hex(w), k) for w, k in kinds.items())}: want a tmd club and a file club (and the cache)', errs)
+    info.append(f'opponents {dict((hex(w), k) for w, k in kinds.items())}')
+    vro = struct.unpack('<I', lb['vrn'])[0] if 'vrn' in lb else 0
+    check(vro == 0, f'GP_VRN {vro:#x} on the OFF exe (want 0: no provider)', errs)
+    info.append(f'saves {len(a)} B equal: {not d and len(a) == len(b)}; ON GP_VRN {vrn:#x}, teamsLoaded {tl(la)}, lastLoadedExt '
+                f'{la.get("le", b"").hex()}; OFF {tl(lb)} / {lb.get("le", b"").hex()}')
+    return not errs, '; '.join(errs + info)
 
 
 @probe.red_twin(env={'FRNM_TWIN': '1'}, why="fixture: gplay.c's K_FR names refresh in gp_fixload_c compiled out "

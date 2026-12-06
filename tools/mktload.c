@@ -46,7 +46,8 @@ void mkt_car_hash(const uint8_t *p, uint32_t n)
 
 static uint32_t mkt_key(const uint8_t *ct)  /* careerTeam -> SMW5's club map key (mkt_new_in's rule) */
 {
-    return ct[0] - 101u < MKT_NCODE ? (uint32_t)(ct[0] - 101) | (uint32_t)ct[1] << 16 : 0xFFFFFFFFu;
+    uint32_t h = mkt_home(ct);          /* (43-mktswap: the career club's HOME - a crossed club keeps its own key) */
+    return h == MKT_NOHOME ? MKT_NOKEY : MKT_HKEY(h);
 }
 
 /* NAME.CAR's FNV-1a read back through a 4 KB DPMI block of its own (mkt_pass' window; no market block yet): 0, or

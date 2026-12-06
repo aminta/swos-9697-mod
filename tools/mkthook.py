@@ -245,7 +245,8 @@ def patch(p):
         flags.append('-DMKT_H4')
     red = [v for v in os.environ.get('MKT_RED', '').split(',') if v]   # (MC 30/11: red twins = THIS tree's build with a
     if red:                                                             #  red switch, e.g. MKT_RED=NOC -> -DMKT_RED_NOC)
-        assert TEST and modver.is_test() and all(v.isalnum() and v.isupper() for v in red), 'MKT_RED: MKT_TEST test builds only'
+        assert modver.is_test() and (TEST or red == ['ROWCPU']) and all(v.isalnum() and v.isupper() for v in red), \
+            'MKT_RED: MKT_TEST test builds only (ROWCPU: any test build - world_cf\'s GPLAY_FORCE, 43-mktswap\'s red twin)'
         flags += [f'-DMKT_RED_{v}' for v in red]
     ext = {k: swefile.LABELS[k] for k in FILE_LAYER}
     ext.update(MKT_D0=(2, site['D0']), MKT_ACPP=p.call_target(1, site['acpp']))
@@ -316,7 +317,7 @@ def check_layout(linked, names, release):
 
 
 H3_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkth3.c')
-H3_ROOTS = ['mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mkt_names', 'mkt_h3_team', 'mkt_h3_file',
+H3_ROOTS = ['mkt_home', 'mkt_hptr', 'mkt_records', 'mkt_locs', 'mkt_fetch', 'mkt_hpid', 'mkt_frame', 'mkt_names', 'mkt_h3_team', 'mkt_h3_file',
             'mkt_h3_load', 'mkt_h3_sweep', 'mkt_h3_sweep_w1', 'mkt_h1', 'mkt_h3job', 'mkt_job_begin', 'mkt_job_end',
             'mkt_sold', 'mkt_sale_s', 'mkt_rm_s', 'mkt_pick_s', 'mkt_buy', 'mkt_buy_end', 'mkt_sale', 'mkt_sale_pick',
             'mkt_deal_s', 'mkt_deal_b', 'mkt_xtb_s', 'mkt_xlr_s', 'mkt_xwr_s', 'mkt_age', 'mkt_age_nf',
@@ -1095,7 +1096,7 @@ def load_patch(p, ext, flags):
                                            'mkt_name', 'mkt_profile', 'mkt_seed_force', 'mkt_rowseen', 'mkt_ageing',
                                            'mkt_h3_sweep', 'mkt_h3_sweep_w1', 'mkt_age_load',
                                            'mkt_prevslot_in', 'mkt_ps_log', 'mkt_head', 'mkt_same', 'mkt_hmatch',
-                                           'mkt_locs', 'mkt_file_ok')})   # (+ A3's: (c) 29/11)
+                                           'mkt_locs', 'mkt_file_ok', 'mkt_home')})   # (+ A3's: (c) 29/11; 43-mktswap's row -> club)
     if TEST:
         ext['mkt_tk'] = LABELS['mkt_tk'][:2]
     ext.update(MKT_LOADFILE=p.call_target(1, site), MKT_ERRTEXT=ins['ERRTEXT'], MKT_A6R=ins['A6R'],

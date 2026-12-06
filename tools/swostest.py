@@ -3382,8 +3382,9 @@ def advance(s, stop, max_steps=400):
         elif 'SCEGLI SQUADRA' in texts and 'VISUALIZZA MONDO' in texts and \
                 scr.entries[scr.find('PARTITA', exact=True)][3]:   # national team menu: squad first
             press(s, scr, 'SCEGLI SQUADRA') or s.send('fire dump:2')
-        elif ('TRASFERIMENTI' in texts or 'VISUALIZZA MONDO' in texts) and 'PARTITA' in texts:
-            press(s, scr, 'PARTITA') or s.send('fire dump:2')
+        elif ('TRASFERIMENTI' in texts or 'VISUALIZZA MONDO' in texts) and ('PARTITA' in texts or 'PROSS. PARTITA' in texts):
+            press(s, scr, 'PARTITA' if 'PARTITA' in texts else 'PROSS. PARTITA') or s.send('fire dump:2')   # (MC 743: a career
+            #  menu with the human's PARTITA hidden (Pergola's ISCHIA.CAR) offers PROSS. PARTITA, after ESCI: by label, never 'down down')
         elif '- RISULTATO -' in texts:                   # cup round screen: -> squad screen
             press(s, scr, '- RISULTATO -') or s.send('fire dump:2')
         elif 'ESCI' in texts:

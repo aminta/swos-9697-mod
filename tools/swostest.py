@@ -24004,7 +24004,7 @@ def swospp_menu():
         check(is_main(s), f'not back on the main menu: {s.screen()}', errs)
         e = menu(s, 'back')
         check(e[11][0] == b'SWOS++' and not e[4][1], f'after SWOS++ menu: {e}', errs)
-        def go(s, target):                                      # (select target, fire, then UP at once: test menus
+        def go(s, target, slow=False):                          # (select target, fire, then UP at once: test menus
             for _ in range(20):                                 # read the latched last key, and a latched fire would
                 sc = s.screen()                                 # be read again by the menu we come back to)
                 i = sc.find(target, exact=True) if isinstance(target, str) else target
@@ -24023,23 +24023,35 @@ def swospp_menu():
                     if pth is None:
                         raise AssertionError(f'no path from <selected> to {target}: {sc}')
                 s.send(pth[0] + ' dump:0.5')
-            s.send('fire up:0.05 dump:3')
+            if not slow:
+                s.send('fire up:0.05 dump:3')
+                return
+            before = list(sc.texts())                           # (MC 722: a 'fire' of no duration is lost / latched on a loaded Mac; one
+            for _try in range(4):                               #  fire of 0.15 s, then wait for the NEW screen before any further input;
+                s.send('fire:0.15 dump:1.5')                    #  a screen that did not change = the fire was not taken: fire again)
+                if list(s.screen().texts()) != before:
+                    break
+            s.send('up:0.05 dump:3')
         s.send('dump:1')                                        # (3) a career loaded - one pause first: back from
         e0 = menu(s, 'pre-load')                                # (MC 720: the career flag at every step of the load)
         info.append(f'pre-load: 10 {e0[10]} 11 {e0[11]}')
         spp_go(s, 'CARICA VECCHIA COMPETIZIONE', 3)   # SWOS++'s menu the selection read stale
         info.append(f'after spp_go: {str(s.screen())[:90]}')
-        s.send('fire dump:3')                                   # and the fire reopened it (M3 05/11, 1 in 3)
+        s.send('fire up:0.05 dump:3')                           # and the fire reopened it (M3 05/11, 1 in 3). MC 722: ends with UP
         info.append(f'after fire: {str(s.screen())[:90]}')
+        prev_t = None
         for _ in range(20):                                     # (13/11: a 4.2 load of an old save takes ~6 s of
-            if {'TRASFERIMENTI', 'TRANSFERS', 'CONTINUA CARRIERA'} & set(s.screen().texts()):   # game time - 42-c23's
-                break                                           # gp_repoint_c scan - and the timer feed's 3 s
+            cur_t = list(s.screen().texts())                    # (MC 722: the career menu must also be STABLE - the same on two
+            if {'TRASFERIMENTI', 'TRANSFERS', 'CONTINUA CARRIERA'} & set(cur_t) and cur_t == prev_t:   # reads 1 s apart: the first
+                break                                           # match can be the half-drawn screen, ESCI then fires too early)
+            prev_t = cur_t                                      # game time - 42-c23's gp_repoint_c scan - and the timer feed's 3 s
                                                                 # caught it mid-load, the main
             s.send('dump:1')                                    # menu half-drawn: poll up to 20 s more)
         try:
-            go(s, 'ESCI')
+            go(s, 'ESCI', slow=True)                            # (the first ESCI after a load: the held-fire rule, MC 722)
             for _ in range(8):                                  # (MC 716: wait for the main menu; a fire taken while the
-                s.send('dump:1')                                #  load was still drawing is lost - ESCI again, as a player would)
+                s.send('dump:1')
+                info.append(f'post-ESCI {_}: {str(s.screen())[:60]}')                                #  load was still drawing is lost - ESCI again, as a player would)
                 if is_main(s):
                     break
                 if _ % 3 == 2 and s.screen().find('ESCI', exact=True) is not None:

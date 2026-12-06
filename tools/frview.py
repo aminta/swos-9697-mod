@@ -55,7 +55,11 @@ fv_gtp:                                 ; cdecl u32 (u32 team word): GetTeamPoin
     mov dword [edi], 0
     mov eax, [esp + 44]
     mov [esi], eax
-    call GTP
+    push esi                            ; 4.3 rc2 (MC 601 / 604, COMPETIZ view save corruption): GetTeamPointer does
+    push edi                            ; not keep esi / edi (FindTeamInCache / SearchTeamInTmdFile scan with esi = A0,
+    call GTP                            ; LoadTeamFile copies): the two pops below wrote the saved D0 / A0 into the
+    pop edi                             ; team record the scan stopped on (a tmd record = the career save). pushad /
+    pop esi                             ; popad keep the caller's registers; these two keep OUR pointers
     mov eax, [edi]
     mov [esp + 36], eax                 ; (popad's eax)
     pop dword [edi]
@@ -134,7 +138,13 @@ def patch(p, at, end):
            'A0R': (2, sacups.regs(p.le.obj_bytes(1))['A0']), 'D0R': (2, sacups.regs(p.le.obj_bytes(1))['A0'] - 32),
            'VC_VIEW': gl['VC_VIEW'], 'GTP': (1, frchoose.sites(p)['gtp']), **ltf_vars(p)}
     plb = bytes(16) if os.environ.get('FRVIEW_NOPL') == '1' else bytes(gl.get('FR_PLB') or bytes(16))   # (FRVIEW_NOPL: the red twin, the singular title)
-    asm = ASM + 'align 4\nFV_PL: db ' + ', '.join(str(b) for b in plb) + '\n'
+    asm = ASM
+    if os.environ.get('FVGTP_OLD'):                 # (red twin, MC 604: rc1's fv_gtp - our pointers through GTP)
+        import re
+        asm, n = re.subn(r'    push esi[^\n]*\n    push edi[^\n]*\n(    call GTP[^\n]*\n)    pop edi[^\n]*\n    pop esi[^\n]*\n',
+                         r'\1', asm)
+        assert n == 1, 'FVGTP_OLD: fv_gtp pattern'
+    asm = asm + 'align 4\nFV_PL: db ' + ', '.join(str(b) for b in plb) + '\n'
     dry = dict(sym, fv_prep=(1, at), fv_done=(1, at))
     code0, _, _ = nasmcave.assemble_obj(asm, at, dry, 1)
     c_at = (at + len(code0) + 15) & ~15
@@ -151,7 +161,7 @@ def patch(p, at, end):
     assert len(fix) == 20, ('frview: absolute references (FV_CTX 16 + its 4 loads)', len(fix))
     p.add_ptr(1, gl['FV_GO'], 1, lab['fv_go'])   # (gplay glue labels: obj1 offsets)
     LABELS.clear()
-    LABELS.update(fv_go=(1, lab['fv_go']), FV_CTX=(1, lab['FV_CTX']), fv_prep=sym['fv_prep'], fv_done=sym['fv_done'],
+    LABELS.update(fv_go=(1, lab['fv_go']), fv_gtp=(1, lab['fv_gtp']), FV_CTX=(1, lab['FV_CTX']), fv_prep=sym['fv_prep'], fv_done=sym['fv_done'],
                   end=(1, c_end), fixups=len(fix), SLOT4=tuple(sym['SLOT4']), WORK=sym['WORK'], FR_FG=sym['FR_FG'],
                   GP_ST=tuple(sym['GP_ST']), TLOADED=sym['TLOADED'], LASTEXT=sym['LASTEXT'], SELPTR=sym['SELPTR'],
                   NUMSEL=tuple(sym['NUMSEL']), FR_BUF=sym['FR_BUF'])      # (the harness: frview_* scenarios, ITALIAN.syms.json 'frview')

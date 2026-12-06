@@ -220,3 +220,5 @@ def patch(p, at, lang, omm=None):
     p.put(2, s['menu'] + 8, struct.pack('<I', lab['mv_draw']))
     print(f"exe: main menu version line {t.decode()!r} (bottom left x {X} y {Y}, grey {COLOR}): on-draw obj1+{at:#x} ({len(code)} B), menu obj2+{s['menu']:#x}")
     return at + len(code)
+TEST_VARS += ('FVGTP_OLD',)                        # 4.3 rc2 (MC 604): frview's rc1 fv_gtp (the save-corruption red twin)
+BUILD_SWITCHES += ('FVGTP_OLD',)

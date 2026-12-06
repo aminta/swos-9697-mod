@@ -59196,7 +59196,10 @@ def kits_s7cross():
     (home) a v2 record keyed by the home word (102, ord + 1), kit (6, 3, 3): worn; KK_HCALLS > 0 (the S7 home lookup ran);
     (cur)  RED TWIN: a v2 record keyed by the CURRENT word (144 row): not found - the automatic keeper (a careerTeam
            +0/+1 key loses the kit at the crossing);
-    (v1)   a 4.2 / rc1 record (version 1, by name, file 102): found and converted once (KK_MIGR 1), worn;
+    (v1)   a 4.2 / rc1 record (version 1, by name, file 102): found and converted once (KK_MIGR 1), worn; MC 588 (b):
+           the converted record in memory carries the HOME file / ordinal - the migration's lookup ran after the load
+           restored the swap state (a lookup before it would have written the current word: the (cur) case's key,
+           never worn - the red twin);
     (ren)  the home-word record, careerTeam's name poked to 'RENAMED FC' after the load, SELECT KITS opened (the
            keeper slots carry the team word): PORTIERE: SCELTO, cancelled, the kick-off wears it (identity, no name key).
     (home / cur / v1 never open SELECT KITS: kk_rec takes the club by careerTeam's name - a live copy of the same record
@@ -59265,8 +59268,134 @@ def kits_s7cross():
             check(c['KK_HCALLS'] > 0, f'{case}: s7_home_word never called {c}', errs)
             if case == 'v1':
                 check(c['KK_MIGR'] == 1, f'v1: KK_MIGR {c["KK_MIGR"]} (want 1)', errs)
+                import kits                             # (MC 588 (b): the migration's lookup ran AFTER the load restored
+                import swreg                            #  the swap state - it wrote the HOME word, never careerTeam's)
+                r0 = s.result.read(s.result.lin((4, swreg.KITS_PAGE16_END + kits.KK_OFF['KK_FILE'] + kits.KK_HDR)), 24)
+                check((r0[1], r0[20]) == (hf, ho + 1), f'v1: the converted record +1 / +20 = {r0[1]:#x} / {r0[20]} '
+                      f'(want the home {hf:#x} / {ho + 1}; the current {cur & 0xFF:#x} / {(cur >> 8) + 1})', errs)
             notes.append(f'{case}: HS {hs} {c}')
     return not errs, '; '.join(errs) or (f'crossed {native:#x} -> 144: ' + '; '.join(notes))
+
+
+@scenario
+def kits_kkv1():
+    """4.3 row 116 (MC 588 (c)): a 4.2 / 4.3 rc1 KEEPKIT.DAT (version 1, by name) read by a career with NO S7 swap, in
+    the other worlds: each save of KKV1_SAVES (default VAN1.CAR = 1996-97 HAMBURG, W84A.CAR = Europe 1984-85
+    LIVERPOOL, JUV412_S1.CAR = a real 4.1.2 release save, World 2026-27 JUVENTUS)
+    loaded in a NEW session; careerTeam's word / name and the career's world byte (careerworld's SLT + WORLD_BYTE) read
+    after the load; KEEPKIT.DAT = version-1 records of that name: the career's world + file, kit (3, 2, 2), and a decoy
+    of the next world, kit (5, 2, 2); to the next match's kick-off: the club's keeper wears (3, 2, 2) (HS = KT_CODE's
+    palette entries), KK_MIGR 1 (converted once), KK_HCALLS 0 (no S7: the home word = careerTeam's +0 / +1). Red twin:
+    the decoy alone (KKV1_RED=1) = the automatic keeper. KKV1_BUILD (else the release editor build edstops_build)."""
+    import json
+    import careerworld
+    errs, notes = [], []
+    b0 = ui_dir(os.environ.get('KKV1_BUILD')) or edstops_build(UI)
+    slt = json.load(open(os.path.join(b0, 'ITALIAN.syms.json')))['careerworld']['sites.slt']
+    kb, _ = kits_sites(b0)
+    b = nop_league_int3('kits_kkv1', b0)
+    red = os.environ.get('KKV1_RED') == '1'
+    sd = os.path.join(MAIN, 'internal', 'swostest', 'saves')
+    saves = os.environ.get('KKV1_SAVES') or 'VAN1.CAR,W84A.CAR,JUV412_S1.CAR'     # (mid-season, no job offer)
+    for sv in saves.split(','):
+        car = sv if os.path.isabs(sv) else next((x for x in (os.path.join(sd, sv), os.path.join(SAVES, sv))
+                                                 if os.path.exists(x)), None)
+        if not car:
+            errs.append(f'{sv}: no such save')
+            continue
+        tag = os.path.splitext(os.path.basename(sv))[0].split('-')[0]
+        with Session(f'kits_kkv1_{tag}', b, {'W84A.CAR': car}, 'dump:2', 900, match=True) as s:
+            if s.wait().outcome != 'dump':
+                errs.append(f'{tag}: START ({s.result})')
+                continue
+            s.send(LOAD1 + ' dump:3')
+            ct = s.result.base2 + se_vars()['CT'][1]
+            w = struct.unpack('<H', s.result.read(ct, 2))[0]
+            nm = s.result.read(ct + 5, 17).split(b'\0')[0].decode('latin-1')
+            cwb = s.result.obj2(slt[1] + careerworld.WORLD_BYTE, 1)[0]
+            recs = ([] if red else [(cwb, w & 0xFF, 0, nm, (3, 2, 2))]) + [((cwb + 1) & 0xFF, w & 0xFF, 0, nm, (5, 2, 2))]
+            open(os.path.join(s.run, 'SWOS', 'KEEPKIT.DAT'), 'wb').write(kk_bytes(recs, 1))
+            check(kk_counters(s)['KK_LOADED'] & 0xFF == 0, f'{tag}: KEEPKIT.DAT read before the copy', errs)
+            if kk_prematch(s, errs, tag) is None:
+                continue
+            k = kk_kick(s, kb)
+            s.shot(f'kkv1_{tag}_match')
+            hs = [h for h in (k['hs1'], k['hs2']) if h[3]]
+            c = kk_counters(s)
+            want = [] if red else [tuple(KT_PAL[x] for x in (3, 2, 2)) + (1,)]
+            check(hs == want, f'{tag}: kick-off keeper HS {hs} (want {want}; {nm} {w:#x} world {cwb})', errs)
+            check(c['KK_MIGR'] == (0 if red else 1), f'{tag}: KK_MIGR {c["KK_MIGR"]}', errs)
+            check(c['KK_HCALLS'] == 0, f'{tag}: s7_home_word called in a no-S7 career {c}', errs)
+            notes.append(f'{tag}: {nm} {w:#x} world {cwb}: HS {hs} {c}')
+    return not errs, '; '.join(errs + notes)
+
+
+@scenario
+def kits_s7kitfix():
+    """4.3 row 116 PROOF (MC 588: KITFIX season-end twin after a crossing): careerworld w_kits (DATA\\KITFIX.DAT, the
+    career club's kits refreshed at the season end when they are still a shipped pair) keys the club by its HOME word
+    (s7_home_word via KF_HP -> S7_HPTR), no name. The s7cross build copied with one more KITFIX.DAT record for UNION
+    BRESCIA: its home word (file 102 + ordinal, from the build's team file), name, old kits = the build's, new kits =
+    the home shirt's two colours changed; season 1 played (s7cross_save: relegated 102 -> 144, the crossing at the same
+    season end), the season-2 save loaded in a NEW session: careerTeam's kits (+1Ah, 10 B) = the new kits. Red twin:
+    KS7KF_KEY = a hex word (the club's crossed word, e.g. its 144 row): the record keyed by it is never applied - the
+    old kits. S7_BUILD as the s7cross family."""
+    import json
+    errs, notes = [], []
+    env = s7cross_env({'GPLAY_FORCE': '20'})
+    if env is None:
+        return True, 'SKIP: S7_PACK / world5tm-h2 missing (as world_s7cross_down)'
+    exe0 = os.environ.get('S7_BUILD') or build('s7cross', env=env)
+    red = os.environ.get('KS7KF_KEY')
+    exe = xdir('kits_s7kitfix' + ('_red' if red else ''))
+    shutil.rmtree(exe, ignore_errors=True)
+    shutil.copytree(exe0, exe)
+    data = os.path.join(exe, 'DATA')
+    home = None
+    for fn in sorted(os.listdir(data)):
+        st, _, ext = fn.upper().partition('.')
+        if not (st == 'TEAM' or st.startswith('TMW')) or not ext.isdigit():
+            continue
+        d = open(os.path.join(data, fn), 'rb').read()
+        for k in range(struct.unpack('>H', d[:2])[0]):
+            r = d[2 + 684 * k:2 + 684 * k + 0x24]
+            if r[0] == 102 and r[5:5 + 17].split(b'\0')[0] == b'UNION BRESCIA':
+                home = (r[0] | r[1] << 8, r[5:5 + 17], bytes(r[0x1A:0x24]))
+    if home is None:
+        return False, f'{exe0}: no UNION BRESCIA in file 102'
+    w, nm, old = home
+    new = bytearray(old)
+    new[1], new[2] = (old[1] + 3) % 10, (old[2] + 5) % 10
+    if bytes(new) == old:
+        new[1] = (new[1] + 1) % 10
+    key = int(red, 16) if red else w
+    kf = os.path.join(data, 'KITFIX.DAT')
+    cur = open(kf, 'rb').read() if os.path.exists(kf) else b''
+    keep = b''.join(cur[i:i + 39] for i in range(0, len(cur) - 38, 39) if cur[i + 2:i + 19] != nm)
+    open(kf, 'wb').write(keep + bytes((key & 0xFF, key >> 8)) + nm + old + bytes(new))
+    sy = json.load(open(os.path.join(exe, 'ITALIAN.syms.json')))
+    s7 = sy.get('s7swap', {})
+    if 'S7_CLOG' not in s7:
+        return False, f'{exe}: no S7 swap builder'
+    car, native = s7cross_save(exe, 'EUROPA,ITALIA,SERIE C GIRONE A,UNION BRESCIA', lambda k: s7[k][1],
+                               s7['S7_SELTEAM'][1], errs)
+    if not car:
+        return False, '; '.join(errs)
+    check(native == w, f'the crossed native word {native:#x} != the team file\'s {w:#x}', errs)
+    with Session('kits_s7kitfix_load', exe, {'W84A.CAR': car}, 'dump:2', 600) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START ({s.result})'
+        s.send(LOAD1 + ' dump:3')
+        ct = s.result.base2 + se_vars()['CT'][1]
+        cw = struct.unpack('<H', s.result.read(ct, 2))[0]
+        kits = bytes(s.result.read(ct + 0x1A, 10))
+        s.shot('kitfix_loaded')
+    want = old if red else bytes(new)
+    check(cw & 0xFF == 144, f'careerTeam {cw:#x}: not a 144 row (no crossing)', errs)
+    check(kits == want, f'careerTeam kits {kits.hex()} (want {want.hex()}: {"old - the red key" if red else "new"}; '
+          f'old {old.hex()}, new {bytes(new).hex()}, key {key:#x})', errs)
+    notes.append(f'home {w:#x} -> {cw:#x}: key {key:#x}, kits {old.hex()} -> {kits.hex()}')
+    return not errs, '; '.join(errs + notes)
 
 
 @scenario

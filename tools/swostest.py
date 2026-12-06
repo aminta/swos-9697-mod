@@ -28993,8 +28993,48 @@ def world_state_career():
 
 
 @scenario
+def gap_poke_hook(exe, force, gap, seen):
+    """W84_HOOK for a play-out decided by its gap (MC 672: poke, never hope - world_gplay_reserve_gap): with one match day
+    to go (every row on 2(n-1) - 1 played), the points of places force+1..n in the league's table (competitionFileBuffer
+    rows, pts = 7th word; world_title_ita's poke) set to pts(force) - gap - 3 - k: the order kept, and after the last day
+    (3 points at most) the place-`force` club still >= gap ahead of place force+3 (its play-out opponent). Records the
+    final table (seen['final']: (row offset, team, played, pts)) and the poke (seen['poked'])."""
+    import json
+    cfb = json.load(open(os.path.join(exe, 'ITALIAN.syms.json')))['gplay']['CFB'][1]
+
+    def table(r):
+        d = r.obj2(cfb, 0x2B3 + 18 * 24)
+        n = struct.unpack_from('<H', d, 0x31)[0]
+        if not 2 <= n <= 24:
+            return []
+        out = []
+        for i in range(n):
+            off = struct.unpack_from('<H', d, 0x6D + 2 * i)[0]
+            if off % 18 or off // 18 >= n:
+                return []
+            w = struct.unpack_from('<7H', d, 0x2B3 + off + 4)
+            out.append((off, struct.unpack_from('<H', d, 0x12D + 2 * (off // 18))[0], w[1] + w[2] + w[3], w[6]))
+        return out
+
+    def hook(s, season, scr):
+        t = table(s.result)
+        if t and all(x[2] == 2 * (len(t) - 1) for x in t):
+            seen['final'] = t
+        if not t or seen.get('poked') or len(t) < force + 3 or any(x[2] != 2 * (len(t) - 1) - 1 for x in t):
+            return
+        top = t[force - 1][3]
+        pk = [(x[0], top - gap - 3 - k) for k, x in enumerate(t[force:])]
+        assert pk[-1][1] >= 0, f'gap poke: place {force} has {top} points, too few under the gap {gap}'
+        for off, v in pk:
+            s.poke(s.result.base2 + cfb + 0x2B3 + off + 16, struct.pack('<H', v))
+        seen['poked'] = 1
+        s.log.append(f'GAPPOKE place {force} {top} pts; places {force + 1}..{len(t)} -> {[v for _, v in pk]} (before: '
+                     + ' '.join(str(x[3]) for x in t) + ')')
+    return hook
+
+
 def world_gplay_reserve(force='20', team='EUROPA,ITALIA,SERIE C GIRONE A,RENATE', src=None, div=2, direct=20,
-                       koforce=None, reserve_next=None, extra=None, w84=None):
+                       koforce=None, reserve_next=None, extra=None, w84=None, gap=None):
     """The career club relegated into the reserve is sacked (gplay gp_sack, SeasonFinished's contract check): the
     world 2026-27 with Italy's reserve (private data internal/world2526/world5tm-reserve: Serie C groups, 20th down
     directly, play-outs 16th-19th into the reserve) built with GPLAY_FORCE (the career club's place in its group at
@@ -29026,9 +29066,14 @@ def world_gplay_reserve(force='20', team='EUROPA,ITALIA,SERIE C GIRONE A,RENATE'
                       W8485_NOSACK='1', W8485_HEX=f'{log_at:x}:{log_n},{st_at:x}:{st_n}', W8485_ONE='1')
     if w84:                                      # (registro_sack: the record at the season-end menu, then a save)
         os.environ.update({k: v(exe, log_at, log_n, st_at, st_n) if callable(v) else v for k, v in w84.items()})
+    global W84_HOOK
+    seen = {}
+    if gap:                                      # (MC 672: the gap premise POKED, never hoped for - with one match day
+        W84_HOOK = gap_poke_hook(exe, int(force), gap, seen)   # to go, places force+1.. lowered under the gap)
     try:
         ok, msg = world8485()
     finally:
+        W84_HOOK = None
         for k, v in keep.items():
             if v is None:
                 os.environ.pop(k, None)
@@ -29065,6 +29110,15 @@ def world_gplay_reserve(force='20', team='EUROPA,ITALIA,SERIE C GIRONE A,RENATE'
     how = how + ('' if ko['slot'] else '; the club\'s tie decided by the gap, no contest')
     check(koforce != '1' or lost, f'GPLAY_KOFORCE=1 but the play-out was not lost (losers {ko["tl"]})', errs)
     into = lost and (reserve_next if reserve_next is not None else True)   # (4.0.5: the play-out's loser goes
+    if gap:                                      # (the premise: poked, the club's tie decided by the gap, no contest)
+        fin = seen.get('final') or []
+        f = int(force)
+        check(bool(seen.get('poked')), 'gap premise not met: the points never poked (no step with one match day to go)', errs)
+        check(len(fin) >= f + 3 and fin[f - 1][3] - fin[f + 2][3] >= gap,
+              f'gap premise not met: final points {[x[3] for x in fin]} - {f}th vs {f + 3}th under {gap}', errs)
+        check(not ko['slot'] and i is not None and not lost and any(ko['tw'][t] == i for t in mine),
+              f"gap premise not met: the club's tie not decided by the gap (slot {ko['slot']}, winners {ko['tw']}, "
+              f"losers {ko['tl']}, club {i})", errs)
     check(sacked == into, f'play-out {"lost" if lost else "won"}, sacked {sacked} '   # into the reserve only from
           f'({"into the reserve" if into else "not into the reserve"})', errs)    # the division above it)
     if sd_has_reserve(src) and os.path.exists(car):             # (an off-file pool: no club left in the reserve)
@@ -41823,8 +41877,13 @@ def world_gplay_seried_out():
                 expect=r'kind 13|K_FR|kind')
 def world_gplay_reserve_gap():
     """world_gplay_reserve with the career club forced 16th: the 19th 8+ points behind, its play-out tie is not played
-    (the gap rule) and no contest is built (the season went on; a slot-4 contest without the club stopped it)"""
-    return world_gplay_reserve('16')
+    (the gap rule) and no contest is built (the season went on; a slot-4 contest without the club stopped it).
+    A LOST tie -> down to Serie D, the job kept (MC 667, as world_gplay_reserve_out: the data's 'cA_playout' has
+    'loser_div': 5 = Serie D - on file in world5tm-h2, league_b of the S7 pack in world5tm-43rx - and the reserve
+    is below Serie D; the old reserve_next default read 'lost, sacked False' on 43rx as a FAIL). MC 672: the premise
+    POKED (gap_poke_hook: places 17.. lowered with one match day to go - the 43rx run had played and lost its tie) and
+    asserted - the points read back, no contest, the club's tie won by the gap, not sacked"""
+    return world_gplay_reserve('16', reserve_next=False, gap=8)
 
 
 def cal_entries(b):

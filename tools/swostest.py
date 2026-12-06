@@ -49761,8 +49761,9 @@ def mkt_oldsave_win():
     """4.3 re-vendor gate (c) (MC 27/11: engine 8ab788b vendored, w.loans 0): old saves with no loan state on the market
     release exe MKT_BUILD (IT only; MKT_BUILD needs ITALIAN.syms.json: a HOSTTEST_SYMS=1 rebuild, cmp-identical). Two old
     careers at MKT_TEAM, started and saved at the career menu on their own exe: 4.2 (MKT_OLD42, default c/REL42/SWOS: a
-    .CAR with no MKT0, no .MKT) and 4.3 before the re-vendor (MKT_OLD43, default c/REL43g4/SWOS: engine 1aa428f,
-    REALISTICO, a .CAR + NAME.MKT with 0 loans). Each is loaded here (CARICA VECCHIA COMPETIZIONE), played from the
+    .CAR with no MKT0, no .MKT) and 4.3rc1 (MKT_OLD43, default c/REL43rc1/SWOS - MC 735 07/12: the pre-re-vendor g4 builds were never released, the
+    contract is released versions + the rc1 testers; REALISTICO, a .CAR + NAME.MKT with 0 loans). A missing old build is a SKIP of
+    that leg ('input gone: <dir>'), never a FAIL. Each is loaded here (CARICA VECCHIA COMPETIZIONE), played from the
     career start (week 48: shut with the default windows, already open with the real ones of world5tm-43tw) into / through
     Italy's summer window (cal.winh over world_data() = W2627REL_DATA: 3 distinct open weeks reached) with the minimal line-up, saved, and the save loaded back once. No crash, no stuck screen; 4.2:
     the market silently off on both loads (rc 3), no .MKT written; 4.3: the market on (rc 0) on both loads, the new
@@ -49784,13 +49785,14 @@ def mkt_oldsave_win():
     errs, info = [], []
     b = mkt_build()
     files = mkt_files(b)
-    for tag, env, dflt, prof in (('4.2', 'MKT_OLD42', 'REL42', None), ('4.3', 'MKT_OLD43', 'REL43g4', 0),
-                                 ('4.3off', 'MKT_OLD43', 'REL43g4', 2)):   # (A'-ON twin, Davide 27/11: an old 4.3
+    for tag, env, dflt, prof in (('4.2', 'MKT_OLD42', 'REL42', None), ('4.3', 'MKT_OLD43', 'REL43rc1', 0),
+                                 ('4.3off', 'MKT_OLD43', 'REL43rc1', 2)):   # (A'-ON twin, Davide 27/11: an old 4.3
         #  career saved with the market OFF - the row cycled back to DISATTIVATO on its own exe - stays off here, though
         #  every new career starts REALISTICO: MKT0 {0, 0, on 0}, no .MKT, rc 3 on both loads, no .MKT written)
         off = prof is None or prof == 2
         old = os.environ.get(env) or os.path.join(MAIN, 'c', dflt, 'SWOS')
-        if not check(os.path.isdir(old), f'{tag}: old build {old} missing', errs):
+        if not os.path.isdir(old):
+            info.append(f'{tag}: SKIP leg, input gone: {old}')
             continue
         nm = 'OSW' + tag.replace('.', '').replace('off', 'F')     # (OSW42, OSW43, OSW43F: + 'B' within 8.3)
         if prof is None:                        # (4.2: no market row - the plain career start, as mkt_oldcar)

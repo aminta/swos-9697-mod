@@ -49826,7 +49826,7 @@ def mkt_oldsave_win():
             check(h['nln'] == 0, f'{tag}: the old NAME.MKT already holds {h["nln"]} loans', errs)
             info.append(f'{tag} old save: .MKT format {h["format"]}, nln {h["nln"]}')
         load = dict(files, **{f'{nm}.CAR': car}, **({f'{nm}.MKT': mk} if not off else {}))
-        want_rc = 2 if off else 0               # ((c), Davide 29/11: a .CAR with no MKT0 / a pre-DV MKT0 {on 0} - no
+        want_rc = 2 if prof is None else 3 if prof == 2 else 0   # (MC 743/744, mktload.c 296-308: 4.2 = 2, 4.3off = 3 (explicitly off), 4.3 on = 0) ((c), Davide 29/11: a .CAR with no MKT0 / a pre-DV MKT0 {on 0} - no
         #  release had the latter - waits, on 2, silently: the market at its next season end; never reached here)
         with Session(f'mkt_oldsave_{nm}_play', b, load, 'dump:3', 3600) as s:
             if s.wait().outcome != 'dump':

@@ -20,5 +20,6 @@ def test_r17_gate():
     assert gated == ['r17_sq'], gated
     sq = body['r17_sq']
     assert sq.index('cmp dword [SQT], CT') < sq.index('cmp word [GT], 4') < sq.index('movzx eax, word [CNP]'), 'the gate sits between the club test and the count'
-    assert "'GT': gt" in open(os.path.join(HERE, '..', '..', 'r17.py')).read()
-    return True, 'r17_sq: the club test, then g_gameType == 4 (career), then the count; r17_pm / r17_et not gated; GT resolved by benchx.sites7'
+    src = open(os.path.join(HERE, '..', '..', 'r17.py')).read()
+    assert "'GT': gt" in src and "benchx.INFO['S7']['gametype']" in src
+    return True, 'r17_sq: the club test, then g_gameType == 4 (career), then the count; r17_pm / r17_et not gated; GT = benchx.INFO[S7].gametype (found on the original exe)'

@@ -173,8 +173,7 @@ def patch(p):
     for k, j in jmps.items():                           # (a chained hook: its target; the original: DrawMenuItem)
         assert p.get(1, j, 1) == b'\xe9', ('r17: the tail of the', k, 'AfterDraw is not a jmp any more', p.get(1, j, 5).hex())
         tg[k] = p.call_target(1, j)
-    import sacups
-    gt = benchx.sites7(p, sacups.regs(p.le.obj_bytes(1)))['gametype']           # (g_gameType, found as benchx does)
+    gt = benchx.INFO['S7']['gametype']                   # (g_gameType, found by benchx on the ORIGINAL exe: sites7's patterns are gone once benchx has patched)
     sym = {'GT': gt, 'A5': (2, s['A5']), 'DMI': (1, s['DMI']), 'NPS': sy['NPS'], 'ETNP': sy['ETNP'], 'CNP': sy['CNP'], 'CT': sy['CT'],
            'VOPP': sy['VOPP'], 'SQT': (sy['SQCNT'][0], sy['SQCNT'][1] + 2),
            'TGT_PM': tg['pm'], 'TGT_SQ': tg['sq'], 'TGT_ET': tg['et'],

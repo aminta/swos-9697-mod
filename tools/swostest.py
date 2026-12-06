@@ -24034,6 +24034,12 @@ def swospp_menu():
             s.send('dump:1')                                    # menu half-drawn: poll up to 20 s more)
         try:
             go(s, 'ESCI')
+            for _ in range(8):                                  # (MC 716: wait for the main menu; a fire taken while the
+                s.send('dump:1')                                #  load was still drawing is lost - ESCI again, as a player would)
+                if is_main(s):
+                    break
+                if _ % 3 == 2 and s.screen().find('ESCI', exact=True) is not None:
+                    go(s, 'ESCI')
         except AssertionError as x:                             # (the earlier steps' checks and the menu as it is)
             menu(s, 'load')
             errs.append(f'(3) career not loaded: {x}')
@@ -24045,7 +24051,10 @@ def swospp_menu():
         check(not e[10][1] and not e[11][1] and e[11][0] != b'SWOS++' and e[11][2:4] != (93, 21),
               f'CONTINUE / SAVE with a contest: {e[10]} {e[11]}', errs)
         check(e[4][0] in mainbtn.WORLD['en'] and not e[4][1], f'entry 4 with a contest: {e[4]}', errs)
-        go(s, 11)                                               # SAVE opens its screen
+        try:
+            go(s, 11)                                           # SAVE opens its screen
+        except AssertionError as x:                             # (MC 716: the earlier checks say which screen we were on)
+            return False, '; '.join(errs + info + [f'(SAVE) {x}'])
         check(not is_main(s), f'SAVE did not open: {s.screen()}', errs)
         info.append(f'SAVE: {[t for _, t, inv, *_ in s.screen().entries if not inv][-3:]}')
         for _ in range(3):                                      # (the save screen: ABANDON = cancel)

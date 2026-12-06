@@ -27514,7 +27514,9 @@ def world_dplay_cupw_low():
     DPLAY_FORCE=111 (RENATE 11th of Serie C group A) and DPLAY_CUPW=20 (group A's 20th the cup winner): RENATE plays
     the PLAY-OFF SERIE C in the cup winner's place (index 24: place 11, group A). Before 4.1 the 20th kept the place
     (RENATE played nothing: no log), and a 20th or a play-out club winning the play-off went up and down at once"""
-    return dplay_case('111', 'EUROPA,ITALIA,SERIE C GIRONE A,*', cupw='20', fill=True)
+    return dplay_case('111', 'EUROPA,ITALIA,SERIE C GIRONE A,*', cupw='20', fill=True, gforce='11')   # (MC 676: GPLAY_FORCE
+    # =11 too, as world_dplay_c's rc4 gforce - on world5tm-43rx the club's natural place put it in gplay's PLAY-OUT SERIE C
+    # GIRONE A, played before dplay: no play-off, 'no dplay log in W84A.CAR', remote/suite-dplayc-B 06/12)
 
 @scenario
 def world_leaguecup():

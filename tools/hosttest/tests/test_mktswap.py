@@ -12,8 +12,9 @@ market club, no SMW5 read.
   (mkt_h3_sweep over the cached records) - the Serie D club in the Serie C row keeps its own record (untouched), the
   relegated Serie C club in the Serie D row shows its OWN market squad (= its squad at its home row, by name); red twin
   = the same with mkt_hptr 0 (row keying, rc2): both FAIL, the bug's proof printed per row;
-- the human (mkt_job_end's mkt_club_any): a Serie D club in a Serie C row (LIGORNA in CAVESE's 102/91) is no market
-  club - human 0, as at its start; CAVESE in LIGORNA's 144/0 is still CAVESE's club; a pool club in a mapped row (home
+- the human (mkt_job_end's mkt_club_any): a Serie D club in a Serie C row (LIGORNA in CAVESE's 102/91) keys by its
+  home - the same club as at its start in 144/0 (this host map has no Serie D file: 0 both; the release map's Serie D
+  clubs are market clubs: LIGORNA's own 1160, world_cf_italy asserts it in DOSBox); CAVESE in LIGORNA's 144/0 is still CAVESE's club; a pool club in a mapped row (home
   0xFFFF) no club, its record untouched (MC 669 a)."""
 import os
 import re
@@ -43,7 +44,7 @@ def _funcs(src):
     """{function name: body text} of a C file's top-level functions (a line at column 0 with `name(`, then `{`)"""
     out, name, body = {}, None, []
     for ln in src.splitlines():
-        m = re.match(r'^[A-Za-z_][\w\s\*\(\)]*?\b(\w+)\s*\(', ln)
+        m = re.match(r'^[A-Za-z_][\w\s\*\(\)]*?\b(\w+)\s*\(', re.sub(r'__attribute__\(\(\w+\)\)\s*', '', ln))
         if m and not ln.startswith(('#', 'typedef', 'extern', 'struct ')) and not ln.rstrip().endswith(';'):
             if name:
                 out[name] = '\n'.join(body)
@@ -198,17 +199,17 @@ def test_mktswap_cross():
     sw = [h.rd(p, 684) for p in ptrs]
     for i in range(len(ptrs)):
         assert _names(sw[i]) == _names(want[i]), (i, 'sweep != H3-file', nm(recs[i]))
-    # the human (mkt_job_end -> mkt_club_any): LIGORNA in CAVESE's row = no club; CAVESE in LIGORNA's row = CAVESE's
+    # the human (mkt_job_end -> mkt_club_any): LIGORNA in CAVESE's row = LIGORNA's club (its start's); CAVESE in LIGORNA's row = CAVESE's
     hum, hrc2 = {}, {}
     for tag, r_ in (('LIGORNA@102/91', _row(rec(t144, 0), rec(t102, 91))), ('CAVESE@144/0', _row(rec(t102, 91), rec(t144, 0))),
-                    ('CAVESE@102/91', rec(t102, 91)), ('pool@102/99', rec(t102, 99))):
+                    ('CAVESE@102/91', rec(t102, 91)), ('LIGORNA@144/0', rec(t144, 0)), ('pool@102/99', rec(t102, 99))):
         for hp, d in ((stub, hum), (0, hrc2)):
             h.uc.mem_write(h.lsyms['mkt_hptr'], struct.pack('<I', hp))
             h.uc.mem_write(ct, r_)
             h.call(h.lsyms['mkt_job_end'], ct)
             d[tag] = struct.unpack('<H', h.rd(x + 4 + HUMAN_AT, 2))[0]
             h.uc.mem_write(x + 4 + HUMAN_AT, struct.pack('<H', 0))
-    assert hum['LIGORNA@102/91'] == 0 and hum['pool@102/99'] == 0, hum
+    assert hum['LIGORNA@102/91'] == hrc2['LIGORNA@144/0'] and hum['pool@102/99'] == 0, (hum, hrc2)   # (by home = its start's, no S7)
     assert hum['CAVESE@144/0'] == hrc2['CAVESE@102/91'] != 0, (hum, hrc2)   # (CAVESE's club as before the crossing)
     assert hrc2['LIGORNA@102/91'] == hrc2['CAVESE@102/91'] and hrc2['CAVESE@144/0'] == 0 and hrc2['pool@102/99'], \
         ('red twin: row keying did not give LIGORNA CAVESE\'s club', hrc2)

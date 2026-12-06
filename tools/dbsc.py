@@ -86,8 +86,10 @@ dbs_d0:                                 ; ChooseTeamsDialog's world choice (main
 """
 BX, BW, BY, BDY = 52, 200, 60, 21               # the column (continueAbortMenu's 52..252), first y, step
 EX, EY, EW = 204, 185, 96                       # ESCI (fmtpage's page menus)
-RX, RW = 144, 68                                # step 3: RESET TEAM = entry 20 widened left (IMPORT: 164, 40; the coach
-                                                # name ends at 142, UNDO starts at 214): a 60-px label + the 8-px margin
+RX, RW = 152, 60                                # step 3: RESET TEAM = entry 20 widened left (IMPORT: 164, 40; UNDO starts
+                                                # at 214). MC 631: the COACH box (editable since row 116) ends with its
+                                                # border at 149 - 2 px of background on each side; the widest label (EN
+                                                # RESET TEAM) is 56 px
 ED_ASM = r'''
 dbs_mcc:                                ; step 3 - se_ctl's first call (stars' st_mcc, chained): the edit page in
     call PREV                           ; DB mode (dbs_ed, and face 0's before-draw = EditTeamsPlayersBeforeDraw)

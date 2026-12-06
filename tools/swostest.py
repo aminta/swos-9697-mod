@@ -7057,6 +7057,28 @@ def edstops_page(s, mode, errs):
     return False
 
 
+def edstops_gap(png, ys=range(186, 197)):
+    """MC 631 (row 116): the background between the COACH box (entry 3) and the button at its right (custom: IMPORT,
+    DB: RESET TEAM) on the edit page's shot: per row y the coach box's red run from x 9, its border pixel, then the dark
+    background pixels before the button; returns (min gap, the red run's end x, the row). >= 1 px wanted."""
+    from PIL import Image
+    im = Image.open(png).convert('RGB')
+    best = None
+    for y in ys:
+        x = 9
+        while x < 319 and im.getpixel((x, y))[0] >= 0xF0 and im.getpixel((x, y))[1] < 0x40:
+            x += 1
+        if x - 9 < 60:                                  # (not a row of the box)
+            continue
+        e, x = x - 1, x + 1                             # (the box's border pixel)
+        g = 0
+        while x < 319 and max(im.getpixel((x, y))[:2]) < 0x30:
+            g, x = g + 1, x + 1
+        if best is None or g < best[0]:
+            best = (g, e, y)
+    return best or (0, None, None)
+
+
 @scenario
 @spp_restore
 def edstops():
@@ -7215,6 +7237,10 @@ def edstops():
                 check(d and d <= F[what], f'{mode}: {what}: changed {sorted(d)} (allowed {min(F[what])}..{max(F[what])})', errs)
                 notes.append(f'{mode} {what} {len(d)} B')
             s.shot(f'{mode}_edited')
+            g_ = edstops_gap(os.path.join(s.run, 'shots', f'{mode}_edited.png'))
+            check(g_[0] >= 1, f'{mode}: COACH box / the button at its right: {g_[0]} px of background (row {g_[2]}, '
+                  f'red to x {g_[1]}; >= 1 wanted, MC 631)', errs)
+            notes.append(f'{mode} coach gap {g_[0]} px (red to {g_[1]})')
             for what, e in (('team', 0), ('coach', 3)):
                 se_goto(s, e)
                 s.send('dump:1')
@@ -59416,7 +59442,10 @@ def kits_kkv1():
     after the load; KEEPKIT.DAT = version-1 records of that name: the career's world + file, kit (3, 2, 2), and a decoy
     of the next world, kit (5, 2, 2); to the next match's kick-off: the club's keeper wears (3, 2, 2) (HS = KT_CODE's
     palette entries), KK_MIGR 1 (converted once), KK_HCALLS 0 (no S7: the home word = careerTeam's +0 / +1). Red twin:
-    the decoy alone (KKV1_RED=1) = the automatic keeper. KKV1_BUILD (else the release editor build edstops_build)."""
+    the decoy alone (KKV1_RED=1) = the automatic keeper. KKV1_BUILD (else the release editor build edstops_build).
+    KKV1_KK (MC 631 (2)): a KEEPKIT.DAT the 4.3 rc1 exe wrote itself (kits_keepkit KITS_KKCASES=uru on
+    KITS_BUILD=c/REL43rc1: SEMPRE, by name) used as it is, with KKV1_SAVES = that run's KKUR.CAR (rc1's save): the
+    kick-off wears its record's kit, KK_MIGR 1."""
     import json
     import careerworld
     errs, notes = [], []
@@ -59443,8 +59472,19 @@ def kits_kkv1():
             w = struct.unpack('<H', s.result.read(ct, 2))[0]
             nm = s.result.read(ct + 5, 17).split(b'\0')[0].decode('latin-1')
             cwb = s.result.obj2(slt[1] + careerworld.WORLD_BYTE, 1)[0]
-            recs = ([] if red else [(cwb, w & 0xFF, 0, nm, (3, 2, 2))]) + [((cwb + 1) & 0xFF, w & 0xFF, 0, nm, (5, 2, 2))]
-            open(os.path.join(s.run, 'SWOS', 'KEEPKIT.DAT'), 'wb').write(kk_bytes(recs, 1))
+            kkf = os.environ.get('KKV1_KK')
+            if kkf:                                     # (MC 631 (2): the rc1-written file, as it is)
+                rk = kk_file(kkf) or []
+                mine = [x for x in rk if x[3] == nm]
+                check(len(mine) == 1 and open(kkf, 'rb').read()[4] == 1, f'{tag}: {kkf}: not one version-1 record of '
+                      f'{nm} ({rk})', errs)
+                kit_ = mine[0][4] if mine else (3, 2, 2)
+                shutil.copy(kkf, os.path.join(s.run, 'SWOS', 'KEEPKIT.DAT'))
+                notes.append(f'{tag}: rc1 KEEPKIT.DAT {rk}, world byte {cwb}')
+            else:
+                kit_ = (3, 2, 2)
+                recs = ([] if red else [(cwb, w & 0xFF, 0, nm, kit_)]) + [((cwb + 1) & 0xFF, w & 0xFF, 0, nm, (5, 2, 2))]
+                open(os.path.join(s.run, 'SWOS', 'KEEPKIT.DAT'), 'wb').write(kk_bytes(recs, 1))
             check(kk_counters(s)['KK_LOADED'] & 0xFF == 0, f'{tag}: KEEPKIT.DAT read before the copy', errs)
             if kk_prematch(s, errs, tag) is None:
                 continue
@@ -59452,10 +59492,10 @@ def kits_kkv1():
             s.shot(f'kkv1_{tag}_match')
             hs = [h for h in (k['hs1'], k['hs2']) if h[3]]
             c = kk_counters(s)
-            want = [] if red else [tuple(KT_PAL[x] for x in (3, 2, 2)) + (1,)]
+            want = [] if red else [tuple(KT_PAL[x] for x in kit_) + (1,)]
             check(hs == want, f'{tag}: kick-off keeper HS {hs} (want {want}; {nm} {w:#x} world {cwb})', errs)
             check(c['KK_MIGR'] == (0 if red else 1), f'{tag}: KK_MIGR {c["KK_MIGR"]}', errs)
-            check(c['KK_HCALLS'] == 0, f'{tag}: s7_home_word called in a no-S7 career {c}', errs)
+            check(c['KK_HCALLS'] == 0 or kkf, f'{tag}: s7_home_word called in a no-S7 career {c}', errs)
             notes.append(f'{tag}: {nm} {w:#x} world {cwb}: HS {hs} {c}')
     return not errs, '; '.join(errs + notes)
 

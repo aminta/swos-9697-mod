@@ -1370,6 +1370,7 @@ UI_EN = {'CAREER': 'CARRIERA', 'CHOOSE TEAM': 'SCEGLI SQUADRA', 'CLASSIC CAREERS
 
 
 UI = os.environ.get('SWOSTEST_UI') or os.environ.get('SWOSTEST_LANG') or 'it'   # (SWOSTEST_LANG: an alias)
+ES_NUM0, ES_STR0, ES_ROL0 = 61, 77, 93   # (4.3 row 116, stars.py's stops: NUMBER / STARS / ROLE, 16 rows each)
 if UI != 'it':
     os.environ['SWOSTEST_UI'] = UI                 # (one switch for every check below)
 # en / fr / de: tools/swostest_lang.json, the REL40 menus' labels per language collected from the same screens by
@@ -6128,7 +6129,7 @@ def se_goto(s, i):
     return scr
 
 
-def se_box(s, tag, notes, errs, w=14):
+def se_box(s, tag, notes, errs, w=14, h=8):
     """4.2 (Marco 11/11, shirtbox): the lit number box in shot `tag` is a solid w x 8 square (the whole number column:
     14 px on the team / squad screens, 12 in EDIT CUSTOM TEAMS) with the number on it in white: no black (the font's
     shadow, se_unsh) inside, nothing of the box outside."""
@@ -6144,7 +6145,7 @@ def se_box(s, tag, notes, errs, w=14):
     inside = [im.getpixel((x, y)) for y in range(y0, y1 + 1) for x in range(x0, x1 + 1)]
     white = sum(c == (255, 255, 255) for c in inside)
     other = {c for c in inside if c != (255, 255, 255) and not G(c) and c != (68, 161, 0)}   # (a shade in the box too)
-    check((x1 - x0 + 1, y1 - y0 + 1) == (w, 8), f'{tag}: lit box {x1 - x0 + 1}x{y1 - y0 + 1} at ({x0},{y0}), want {w}x8', errs)
+    check((x1 - x0 + 1, y1 - y0 + 1) == (w, h), f'{tag}: lit box {x1 - x0 + 1}x{y1 - y0 + 1} at ({x0},{y0}), want {w}x{h}', errs)
     check(white >= 8 and not other, f'{tag}: box pixels white {white}, not green/white {sorted(other)[:4]}', errs)
     notes.append(f'{tag} box ({x0},{y0}) {x1 - x0 + 1}x{y1 - y0 + 1} white {white}')
 
@@ -6724,6 +6725,11 @@ def et_open(s, team, errs, edited=False):
     if edited:
         led = et_label('edited')
         sc = s.screen()
+        if not any(t and led in t for _, t, _, _ in sc.entries):   # (DBSC: its chooser first - the custom teams' button,
+            ce = [i for i, t, inv, _ in sc.entries if t == lab and not inv and i > 0]   #  not the title)
+            if ce:
+                press(s, sc, ce[0], 3)
+                sc = s.screen()
         ie = next((i for i, t, inv, _ in sc.entries if t and led in t and not inv), None)
         if ie is None and UI == 'de' and sc.find('ESCI', exact=True):   # (GEAENDERTE...: its umlaut, no text read; the
             ie = sc.find('ESCI', exact=True) - 1                         #  entry before ESCI, as edit_custom_teams)
@@ -6936,11 +6942,12 @@ def joy_names():
 @scenario
 def edteam_right():
     """4.0.6 (Davide, RC3 on the MiSTer) EDIT CUSTOM TEAMS: the shirt number is reached the way it is drawn - right of
-    the face: on row 5's face (NUMFIX_BUILD, else the harness build) RIGHT lights the number (the cursor stays on the
-    face), 8 8 + ENTER gives that player 88; the next RIGHT moves to his name; LEFT back to the face; LEFT on the face
-    goes nowhere and opens no box (a typed 5 + ENTER changes no number). RC3: RIGHT went to the name at once, LEFT
-    opened the box."""
-    b = os.environ.get('NUMFIX_BUILD') or builds()['it']
+    the face. 4.3 row 116 (the stops, stars.py es_*): on row 5's face RIGHT moves to the row's NUMBER stop (entry
+    ES_NUM0 + 4), FIRE lights its box, 8 8 + ENTER gives that player 88; the next RIGHT moves to his name; LEFT back to
+    the NUMBER stop, LEFT again to the face; LEFT on the face goes nowhere and opens no box (a typed 5 + ENTER changes
+    no number). On EDSTOPS_BUILD / NUMFIX_BUILD (else edstops_build(UI): the release editor). (RC3: RIGHT went to the
+    name at once, LEFT opened the box; 4.0.6..4.3 rc1: RIGHT lit the number in place, the cursor on the face.)"""
+    b = ui_dir(os.environ.get('EDSTOPS_BUILD') or os.environ.get('NUMFIX_BUILD')) or edstops_build(UI)
     team = '90 MINUTES XI'
     errs, notes = [], []
     with Session('edteam_right', b, {}, 'dump:3', 300) as s:
@@ -6949,23 +6956,27 @@ def edteam_right():
         if not et_open(s, team, errs):
             return False, '; '.join(errs)
         k = 4
-        face, name = 23 + k, 39 + k
+        face, num, name = 23 + k, ES_NUM0 + k, 39 + k
         se_goto(s, face)
         s.send('dump:1')
         n0 = [r[2] for r in et_team(s)[1]]
         s.send('right dump:1')
-        check(s.screen().selected == face, f'RIGHT on the face: selected {s.screen().selected} (face {face}, name {name})',
-              errs)
+        check(s.screen().selected == num, f'RIGHT on the face: selected {s.screen().selected} (NUMBER {num})', errs)
+        s.send('fire dump:1')
         s.shot('lit')
-        se_box(s, 'lit', notes, errs, w=12)
-        s.send('8 8 dump:1')
+        se_box(s, 'lit', notes, errs, w=8, h=6)         # (row 116: the NUMBER stop's 10x8 box under the cursor's frame;
+        s.send('8 8 dump:1')                            #  inside it solid, the digits without shadow, as 4.2)
         s.send('enter dump:1')
         n1 = [r[2] for r in et_team(s)[1]]
-        check(n1[k] == 88, f'RIGHT, 8 8, ENTER: row {k} {n0[k]} -> {n1[k]} ({n0} -> {n1})', errs)
+        check(n1[k] == 88, f'FIRE, 8 8, ENTER: row {k} {n0[k]} -> {n1[k]} ({n0} -> {n1})', errs)
+        check([x for i, x in enumerate(n1) if i != k] == [x for i, x in enumerate(n0) if i != k],
+              f'other rows changed: {n0} -> {n1}', errs)
         s.send('right dump:1')
         check(s.screen().selected == name, f'the next RIGHT: selected {s.screen().selected} (name {name})', errs)
         s.send('left dump:1')
-        check(s.screen().selected == face, f'LEFT from the name: selected {s.screen().selected} (face {face})', errs)
+        check(s.screen().selected == num, f'LEFT from the name: selected {s.screen().selected} (NUMBER {num})', errs)
+        s.send('left dump:1')
+        check(s.screen().selected == face, f'LEFT from the NUMBER: selected {s.screen().selected} (face {face})', errs)
         s.send('left dump:1')
         check(s.screen().selected == face, f'LEFT on the face: selected {s.screen().selected}', errs)
         s.send('5 dump:2')
@@ -6975,6 +6986,7 @@ def edteam_right():
         s.shot('after')
         notes.append(f'row {k}: {n0[k]} -> {n1[k]} -> {n2[k]}')
     return not errs, '; '.join(errs + notes)
+
 
 
 
@@ -6989,6 +7001,274 @@ def stars_build(lang='it'):
     nr = os.environ.get('STARS_NOREST') == '1'          # (MC 572: stars_nameptr's game-side red twin build)
     return build('stars' + ('' if lang == 'it' else '_' + lang) + ('_norest' if nr else ''),
                  env={'STARS': '1', 'SEASON_PACKS': ','.join(packs), **({'STARS_NOREST': '1'} if nr else {})}, lang=lang)
+
+
+def edstops_build(lang='it'):
+    """Row 116's own build when EDSTOPS_BUILD is unset: STARS DBEDIT DBSC (the release's editor) on stars_build's packs."""
+    eu = sorted(glob.glob(os.path.join(ROOT, 'packs', 'europe-1984-85', '*', '')))
+    w = os.path.join(MAIN, 'internal', 'world2526', 'world5tm-h2')
+    wf = [os.path.join(w, ln.split()[0].lower()) for ln in open(w + '.txt') if ' file ' in ln]
+    packs = ['ddr-1988-89', 'italia-1947-48', 'world-cup-1934'] + [e.rstrip('/') for e in eu] + wf
+    return build('r116db' + ('' if lang == 'it' else '_' + lang),
+                 env={'STARS': '1', 'DBEDIT': '1', 'DBSC': '1', 'SEASON_PACKS': ','.join(packs)}, lang=lang)
+
+
+def edstops_fields(k):
+    """{stop: the page offsets it may change} for row k (EDIT CUSTOM TEAMS page = editTeamsTeam's 684 B)."""
+    r = 76 + 38 * k
+    return {'face': {r + 25, r + 26}, 'number': {r + 2, 23}, 'name': set(range(r + 3, r + 25)),
+            'stars': set(range(r + 26, r + 33)), 'role': {r + 26}, 'team': set(range(5, 22)), 'coach': set(range(36, 59))}
+
+
+def edstops_diff(a, b):
+    return {i for i in range(len(a)) if a[i] != b[i]}
+
+
+def edstops_page(s, mode, errs):
+    """Main menu -> the editor: mode 'custom' = 90 MINUTES XI (SQUADRE ORIGINALI), 'db' = DATABASE > 2026-27 > INTER."""
+    if mode == 'custom':
+        return et_open(s, '90 MINUTES XI', errs)
+    set_world(s, 0)
+    press(s, s.screen(), et_label('edit'), 2, exact=False)
+    import dbsc
+    dbl = dbsc.TEXTS[UI][0].decode('latin-1')          # (the language's DATABASE: BASE DE DONNEES, DATENBANK)
+    for _ in range(4):
+        if dbl in s.screen().texts():
+            break
+        s.send('dump:1')
+    if press(s, s.screen(), dbl, 3) is None:
+        errs.append(f'{dbl} not on the chooser ({s.screen()})')
+        return False
+    sc = s.screen()
+    ce = next((i for i, t, inv, _ in sc.entries if t and 'CLUB' in t and not inv), None)
+    press(s, sc, ce, 3)
+    for opts in (('EUROPA', 'EUROPE'), ('ITALIA', 'ITALY', 'ITALIE', 'ITALIEN'), ('SERIE A',), ('INTER',)):
+        sc = s.screen()
+        t = next((o for o in opts if sc.find(o) is not None), None)
+        lf = int(os.environ.get('EDSTOPS_LONGFIRE', '0')) if opts == ('INTER',) else 0
+        if lf:                                          # (MC 621: a long press on the pick, held across the page change
+            s.poke(s.result.base1 + s.info['holdn'], struct.pack('<H', lf))   #  and released on the edit page)
+        r_ = None if t is None else press(s, sc, t, 3)
+        if lf:
+            s.poke(s.result.base1 + s.info['holdn'], struct.pack('<H', HOLD))
+        if t is None or r_ is None:
+            errs.append(f'{opts[0]} not reached ({sc})')
+            return False
+    for _ in range(4):
+        if et_editor(s):
+            if os.environ.get('EDSTOPS_LONGFIRE'):      # (MC 621: the team name not in its InputText - its text on the page)
+                tx = s.screen().texts()
+                check('INTER' in tx, f'long fire ({os.environ["EDSTOPS_LONGFIRE"]} ticks/calls) on INTER: the team name '
+                      f'not on the page at the first dump (InputText?): {tx[:4]}', errs)
+                s.shot('db_longfire_open')
+            return True
+        s.send('dump:1')
+    errs.append('DB: no editor page')
+    return False
+
+
+def edstops_gap(png, ys=range(186, 197)):
+    """MC 631 (row 116): the background between the COACH box (entry 3) and the button at its right (custom: IMPORT,
+    DB: RESET TEAM) on the edit page's shot: per row y the coach box's red run from x 9, its border pixel, then the dark
+    background pixels before the button; returns (min gap, the red run's end x, the row). >= 1 px wanted."""
+    from PIL import Image
+    im = Image.open(png).convert('RGB')
+    best = None
+    for y in ys:
+        x = 9
+        while x < 319 and im.getpixel((x, y))[0] >= 0xF0 and im.getpixel((x, y))[1] < 0x40:
+            x += 1
+        if x - 9 < 60:                                  # (not a row of the box)
+            continue
+        e, x = x - 1, x + 1                             # (the box's border pixel)
+        g = 0
+        while x < 319 and max(im.getpixel((x, y))[:2]) < 0x30:
+            g, x = g + 1, x + 1
+        if best is None or g < best[0]:
+            best = (g, e, y)
+    return best or (0, None, None)
+
+
+@scenario
+@spp_restore
+def edstops():
+    """4.3 row 116 GATE (Davide via Regia 05/12, MC 551/560; stars.py es_*, dbsc.py): EDIT CUSTOM TEAMS / DATABASE page,
+    every player field its OWN cursor stop. For both modes (EDSTOPS_MODES, default 'custom,db': 90 MINUTES XI; DATABASE >
+    World 2026-27 > INTER) on EDSTOPS_BUILD (else edstops_build(UI)):
+    (1) links on row K: face RIGHT number RIGHT name RIGHT stars RIGHT role, then LEFT back the same way; the face's
+        LEFT goes nowhere; UP from row 0's stops = the team name, DOWN from row 15's = the coach;
+    (2) each stop, reached with the stick (se_goto), edited alone, and ONLY its bytes of the 684-B page changed (and
+        something did): FACE FIRE = the next look (+25/+26 look bits); NUMBER FIRE 7 7 ENTER = 77 (+2); NAME FIRE
+        BSPACE Q ENTER (+3..+24); STARS FIRE UP ENTER = one half-star (+28..+32, price/skills); ROLE FIRE = the next
+        role (+26 bits 5-7, the keeper row never; NUMBER may set +23 bit 7, 4.2 benchnum's PIN_BIT); TEAM NAME FIRE BSPACE Q ENTER (+5..+21); COACH the same (+36..+58);
+    (3) red cases (es_nm): TEAM NAME emptied (BSPACE x 17, ENTER) = the error box with the language's BADNAME_T, the
+        page unchanged after it; the same for the coach.
+    Red twin: a 4.3 rc1 build (no stops): (1) fails (RIGHT on the face lights the number box in place)."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import stars
+    b = ui_dir(os.environ.get('EDSTOPS_BUILD')) or edstops_build(UI)
+    modes = os.environ.get('EDSTOPS_MODES', 'custom,db').split(',')
+    K = 4
+    errs, notes = [], []
+    bad_t = stars.BADNAME_T[UI]
+    extra, timer = {}, False
+    if os.environ.get('SWOSPP_BUILD'):                # (SWOS++ 1.9.2.2, English only: SWOSPP_BUILD = the EN row 116 build;
+        if UI != 'en':                                #  as stars_editor)
+            return True, 'SKIP: SWOS++ is English only (SWOSTEST_UI=en)'
+        import swospp
+        pp = os.path.join(MAIN, 'internal', 'swospp-test')
+        b = xdir('edstops')
+        shutil.rmtree(b, ignore_errors=True)
+        shutil.copytree(os.environ['SWOSPP_BUILD'], b)
+        swospp.install(os.path.join(os.environ['SWOSPP_BUILD'], 'ITALIAN.EXE'), os.path.join(b, 'ITALIAN.EXE'))
+        extra = {'LOADER.BIN': os.path.join(pp, 'loader.bin'), 'SWOSPP.BIN': os.path.join(pp, 'swospp.bin')}
+        timer = True
+        if os.environ.get('EDSTOPS_SPP_LATCH') != '1':  # (keys as a player presses them, bench_world's feed: no latch read,
+            global SPP_STEP, HOLD                       #  every key held SPP_HOLD ticks then released - the latched feed
+            SPP_STEP, HOLD = True, SPP_HOLD             #  reads a plain fire again in the next menu: the picker's fire on
+            os.environ['SWOSTEST_SPP_NOLATCH'] = '1'    #  INTER opened the team name's InputText, MC 603; @spp_restore)
+    for mode in modes:
+        with Session(f'edstops_{mode}', b, dict(extra, **({'SETUP.DAT': setup_file(f'edstops_{mode}', 2)} if mode == 'db' else {})),
+                     'dump:3', 600, timer=timer, stale_ok=os.environ.get('EDSTOPS_STALE_OK') == '1') as s:   # (red twins: an
+            if s.wait().outcome != 'dump':                                                     #  old commit's build)
+                errs.append(f'{mode}: START: no first pause ({s.result})')
+                continue
+            if timer:
+                on, why = swospp_on(s.result, os.path.join(b, 'ITALIAN.EXE'))
+                check(on, f'{mode}: SWOS++ not running: {why}', errs)
+                notes.append(f'{mode}: SWOS++ on' if on else why)
+            if not edstops_page(s, mode, errs):
+                continue
+            if os.environ.get('EDSTOPS_DIAG'):
+                r_ = s.result
+                sy_ = json.load(open(os.path.join(b, 'ITALIAN.syms.json')))
+                v_ = se_vars()
+                eh_ = sy_.get('stars', {}).get('es_hold')
+                notes.append(f"{mode} DIAG open: es_hold {r_.read(r_.base4 + eh_[1], 1)[0] if eh_ else None} "
+                             f"{ {k_: r_.read(r_.base2 + v_[k_][1], 2).hex() for k_ in ('FIRE', 'SHORTFIRE') if k_ in v_} } "
+                             f"sel {s.screen().selected} texts {s.screen().texts()[:2]}")
+                s.shot(f'{mode}_open')
+            sel0 = s.screen().selected                  # (MC 603: the stick moves the cursor from the page's first frame -
+            s.send('down dump:1')                       #  a page opened in a held FIRE's InputText stays put)
+            check(s.screen().selected != sel0, f'{mode}: the page opened frozen: DOWN left the cursor on {sel0}', errs)
+            if s.screen().selected == sel0 and os.environ.get('EDSTOPS_DIAG'):   # (diag: why frozen)
+                r_ = s.result
+                sy_ = json.load(open(os.path.join(b, 'ITALIAN.syms.json')))
+                eh_ = sy_.get('stars', {}).get('es_hold')
+                eh = r_.read(r_.base4 + eh_[1], 1)[0] if r_.base4 and eh_ else None
+                v_ = se_vars()
+                fw = {k_: r_.read(r_.base2 + v_[k_][1], 2).hex() for k_ in ('FIRE', 'SHORTFIRE', 'LASTKEY') if k_ in v_}
+                notes.append(f'{mode} DIAG frozen: es_hold {eh} {fw} texts {s.screen().texts()[:8]}')
+                s.shot(f'{mode}_frozen')
+            pg = lambda: bytes(et_team(s)[0])           # noqa: E731
+
+            def tap(key):                               # (one stick move = one cursor step: under SWOS++'s player feed
+                if not SPP_STEP:                        #  a tap held SPP_HOLD ticks ran into the menu's auto-repeat -
+                    return s.send(f'{key} dump:1')      #  two stops; 6 ticks none; 10 (EDSTOPS_SPP_TAP) one, now and
+                c_ = s.screen().selected                #  then none: a tap that moved nothing is tapped again, up to 3)
+                for _t in range(3):                     # (a run's taps all start at one phase of SWOS++'s key sampling
+                    if _t:                              #  - after a dump -: one that falls between its samples misses
+                        s.send(('dump:0.07', 'dump:0.13')[_t - 1])   # every time; the retry shifted, same short hold)
+                    s.poke(s.result.base1 + s.info['holdn'], struct.pack('<H', int(os.environ.get('EDSTOPS_SPP_TAP', '10'))))
+                    r_ = s.send(f'{key} dump:1')
+                    s.poke(s.result.base1 + s.info['holdn'], struct.pack('<H', HOLD))
+                    if s.screen().selected != c_:
+                        break
+                    if _t < 2:
+                        notes.append(f'{mode} tap {key} on {c_} again')
+                    elif os.environ.get('EDSTOPS_DIAG'):
+                        s.shot(f'{mode}_stuck_{key}_{c_}')
+                        sy_ = json.load(open(os.path.join(b, 'ITALIAN.syms.json'))).get('stars', {})
+                        r_ = s.result
+                        st_ = {k_: r_.read(r_.base4 + sy_[k_][1], 1)[0] for k_ in ('st_hold', 'st_on', 'st_dwell', 'es_hold')
+                               if k_ in sy_ and sy_[k_][0] == 4 and r_.base4}
+                        v_ = se_vars()
+                        st_.update({k_: r_.read(r_.base2 + v_[k_][1], 2).hex() for k_ in ('FIRE', 'LEFT', 'RIGHT', 'MCD')
+                                    if k_ in v_})
+                        m_ = r_.base2 + s.info['menu']
+                        ce_ = struct.unpack('<I', r_.read(m_ + 0x0C, 4))[0]
+                        e27 = r_.read(m_ + 0x16 + c_ * 0x38, 0x38)
+                        st_.update(cur=hex(ce_), cur_i=(ce_ - m_ - 0x16) // 0x38 if ce_ else None, n=struct.unpack('<H', r_.read(m_ + 0x10, 2))[0],
+                                   links=list(e27[6:10]), ent=e27[:16].hex())
+                        notes.append(f'{mode} DIAG stuck {key} on {c_}: {st_}')
+                return r_
+            F = edstops_fields(K)
+            face, num, name, st, rol = 23 + K, ES_NUM0 + K, 39 + K, ES_STR0 + K, ES_ROL0 + K
+            se_goto(s, face)
+            s.send('dump:1')
+            walk = []
+            for key in ['right'] * 4 + ['left'] * 4 + ['left']:
+                tap(key)
+                walk.append(s.screen().selected)
+            want = [num, name, st, rol, st, name, num, face, face]
+            check(walk == want, f'{mode}: links row {K}: {walk} != {want}', errs)
+            stuck = [k_ for k_ in range(len(walk) - 1) if walk[k_] == ([face] + walk)[k_]]
+            check(not stuck, f'{mode}: stick moves that left the cursor in place: {stuck} ({walk})', errs)
+            if SPP_STEP:                                # (SWOS++'s timer feed: a single UP / DOWN tap on a column end
+                r_ = s.result                           #  moved 0 or 2 entries at random (76 -> 3 -> 22); the stick
+                m_ = r_.base2 + s.info['menu']          #  follows the entries' links, read here: UP +0Ah, DOWN +0Bh)
+                for c0 in (ES_NUM0, ES_STR0, ES_ROL0):
+                    u_ = r_.read(m_ + 0x16 + c0 * 0x38 + 0x0A, 1)[0]
+                    d_ = r_.read(m_ + 0x16 + (c0 + 15) * 0x38 + 0x0B, 1)[0]
+                    check(u_ == 0, f'{mode}: UP link of stop {c0}: {u_} (team name 0)', errs)
+                    check(d_ == 3, f'{mode}: DOWN link of stop {c0 + 15}: {d_} (coach 3)', errs)
+                notes.append(f'{mode} column ends: links read (SWOS++)')
+            for c0 in (() if SPP_STEP else (ES_NUM0, ES_STR0, ES_ROL0)):
+                sc = se_goto(s, c0)
+                tap('up')
+                check(s.screen().selected == 0, f'{mode}: UP from stop {c0}: {s.screen().selected} (team name 0)', errs)
+                se_goto(s, c0 + 15)
+                tap('down')
+                check(s.screen().selected == 3, f'{mode}: DOWN from stop {c0 + 15}: {s.screen().selected} (coach 3)', errs)
+            steps = [('face', face, ['fire dump:2']),
+                     ('number', num, ['fire dump:1', '7 7 dump:1', 'enter dump:2']),
+                     ('name', name, ['fire dump:1', 'bspace q dump:1', 'enter dump:2']),
+                     ('stars', st, ['fire dump:1', 'up dump:1', 'enter dump:2']),
+                     ('role', rol, ['fire dump:2']),
+                     ('team', 0, ['fire dump:1', 'bspace q dump:1', 'enter dump:2']),
+                     ('coach', 3, ['fire dump:1', 'bspace q dump:1', 'enter dump:2'])]
+            for what, e, keys in steps:
+                sc = se_goto(s, e)
+                if sc.selected != e:
+                    errs.append(f'{mode}: {what}: stop {e} not reached ({sc.selected})')
+                    continue
+                s.send('dump:1')
+                a = pg()
+                for try_ in range(3 if SPP_STEP else 1):  # (SWOS++'s timer feed: a fire / ENTER now and then not seen -
+                    for k_ in keys:                     #  nothing changed: the step again, noted; still nothing = FAIL)
+                        s.send(k_)
+                    d = edstops_diff(a, pg())
+                    if d or not SPP_STEP:
+                        break
+                    notes.append(f'{mode} {what}: nothing changed, again ({s.screen().texts()[:3]})')
+                    s.send(('dump:0.07', 'dump:0.13', 'dump:0.1')[try_])   # (the next try at another phase of SWOS++'s
+                    if et_editor(s) and s.screen().selected != e:
+                        se_goto(s, e)
+                check(d and d <= F[what], f'{mode}: {what}: changed {sorted(d)} (allowed {min(F[what])}..{max(F[what])})', errs)
+                notes.append(f'{mode} {what} {len(d)} B')
+            s.shot(f'{mode}_edited')
+            g_ = edstops_gap(os.path.join(s.run, 'shots', f'{mode}_edited.png'))
+            check(g_[0] >= 1, f'{mode}: COACH box / the button at its right: {g_[0]} px of background (row {g_[2]}, '
+                  f'red to x {g_[1]}; >= 1 wanted, MC 631)', errs)
+            notes.append(f'{mode} coach gap {g_[0]} px (red to {g_[1]})')
+            for what, e in (('team', 0), ('coach', 3)):
+                se_goto(s, e)
+                s.send('dump:1')
+                a = pg()
+                s.send('fire dump:1')
+                s.send(' '.join(['bspace'] * 24) + ' dump:1')
+                s.send('enter dump:2')
+                tx = s.screen().texts()
+                check(any(t and bad_t in t for t in tx), f'{mode}: empty {what}: no {bad_t!r} box ({tx[:6]})', errs)
+                s.shot(f'{mode}_bad_{what}')
+                for _ in range(3):                      # (et_editor is True under the box too: its text decides)
+                    if not any(t and bad_t in t for t in s.screen().texts()):
+                        break
+                    s.send('fire dump:2')
+                check(et_editor(s), f'{mode}: empty {what}: not back on the page', errs)
+                d = edstops_diff(a, pg())
+                check(not d, f'{mode}: empty {what}: page changed {sorted(d)}', errs)
+    return not errs, '; '.join(errs + notes)
 
 
 @scenario
@@ -7048,27 +7328,27 @@ def stars_editor():
         s.shot('editor')
         names0 = bytes(et_team(s)[0])
         r = s.result
-        e58 = r.read(r.base2 + s.info['menu'] + 0x16 + 58 * 0x38, 0x38)
+        e58 = r.read(r.base2 + s.info['menu'] + 0x16 + (ES_STR0 + 15) * 0x38, 0x38)
         last = rec(s, 15)                             # (SWOS++ redraws single rows: the last drawn one is any row's)
         ok58 = {stars.STAR0 + stars.level(rec(s, i)[32]) for i in range(16)} if timer else {stars.STAR0 + stars.level(last[32])}
         waits = 0                                     # (SWOS++: its timer redraws the rows after the editor opens - 3 of 4 runs on
-        while timer and e58[4] != 1 and waits < 4:    #  42-int 900681f read entry 58 one frame early, the screen right; 20/11)
+        while timer and struct.unpack_from('<H', e58, 0x26)[0] not in ok58 and waits < 4:    #  42-int 900681f read entry 58 one frame early, the screen right; 20/11)
             s.send('dump:1')
             waits += 1
             r = s.result
-            e58 = r.read(r.base2 + s.info['menu'] + 0x16 + 58 * 0x38, 0x38)
+            e58 = r.read(r.base2 + s.info['menu'] + 0x16 + (ES_STR0 + 15) * 0x38, 0x38)
         if waits:
-            notes.append(f'entry 58 lit after {waits} more dump(s)' if e58[4] == 1 else f'entry 58 still unlit after {waits} more dumps')
-        check(struct.unpack_from('<H', e58, 0x26)[0] in ok58 and e58[4] == 1,
-              f'entry 58 after the draw: sprite {struct.unpack_from("<H", e58, 0x26)[0]:#x} invisible {e58[4]} (row 15 price '
+            notes.append(f'row 15 STARS stop drawn after {waits} more dump(s)')
+        check(struct.unpack_from('<H', e58, 0x26)[0] in ok58 and not e58[4],     # (4.3 row 116: the STARS stops
+              f'row 15 STARS stop {ES_STR0 + 15} after the draw: sprite {struct.unpack_from("<H", e58, 0x26)[0]:#x} invisible {e58[4]} (row 15 price '
               f'{last[32]} -> {stars.STAR0 + stars.level(last[32]):#x}; ok {sorted(ok58)})', errs)
-        name = 39 + k
+        name = ES_STR0 + k                            # (4.3 row 116: the row's STARS stop, FIRE lights its box)
         se_goto(s, name)
         s.send('dump:3')
         s.send('dump:3')
         r0 = rec(s, k)
-        s.send('right dump:2')
-        check(s.screen().selected == name, f'RIGHT on the name: selected {s.screen().selected} (name {name})', errs)
+        s.send('fire dump:2')
+        check(s.screen().selected == name, f'FIRE on the STARS stop: selected {s.screen().selected} (stop {name})', errs)
         s.shot('lit')
         from PIL import Image
         im = Image.open(os.path.join(s.run, 'shots', 'lit.png')).convert('RGB')
@@ -7096,23 +7376,23 @@ def stars_editor():
         s.send('dump:3')
         s.send('dump:3')
         check(s.screen().selected == name, f'back on the name: selected {s.screen().selected}', errs)
-        s.send('right dump:2')
+        s.send('fire dump:2')                         # (row 116: FIRE on the STARS stop lights the box)
         s.send('up dump:2')
         s.send('enter dump:2')
         kept = stars.step(r0, 1)
         same(rec(s, k), kept, 'UP + ENTER')
         s.send('dump:2')
         s.send('right dump:2')
-        check(s.screen().selected != name, f'RIGHT after the box: still on the name {name}', errs)
+        check(s.screen().selected != name, f'RIGHT after the box: still on the STARS stop {name}', errs)
         notes.append(f'row {k} price {" -> ".join(map(str, trail))}, ESC {r0[32]}, kept {kept[32]}, '
                      f'then RIGHT -> {s.screen().selected}')
         # the keeper (row 0): the price only
         g0 = rec(s, 0)
         check(g0[26] >> 5 == 0, f'row 0 is not a keeper ({g0[26] >> 5})', errs)
-        se_goto(s, 39)
+        se_goto(s, ES_STR0)
         s.send('dump:3')
         s.send('dump:3')
-        s.send('right dump:2')
+        s.send('fire dump:2')
         s.send('up dump:2')
         s.send('enter dump:2')
         g1 = rec(s, 0)
@@ -7125,7 +7405,7 @@ def stars_editor():
         s.send('dump:3')
         s.send('dump:3')
         p0 = rec(s, k)
-        s.send('right dump:2')
+        s.send('fire dump:2')
         s.send('fire dump:3')
         s.shot('panel')
         im = Image.open(os.path.join(s.run, 'shots', 'panel.png')).convert('RGB')
@@ -7154,11 +7434,11 @@ def stars_editor():
         same(rec(s, k), kept, 'panel RIGHT + ENTER')
         s.send('dump:2')
         notes.append(f'panel price {p0[32]} -> {edited}, ESC {p0[32]}, kept {kept[32]}')
-        se_goto(s, 39)                                # the keeper's panel: LEFT / RIGHT = the price
+        se_goto(s, ES_STR0)                           # the keeper's panel: LEFT / RIGHT = the price (his STARS stop)
         s.send('dump:3')
         s.send('dump:3')
         g2 = rec(s, 0)
-        s.send('right dump:2')
+        s.send('fire dump:2')
         s.send('fire dump:3')
         s.send('right dump:2')
         s.send('right dump:2')
@@ -7172,10 +7452,10 @@ def stars_editor():
         check(not gkskill.rated(g3), f'row 0 keeper already rated {list(g3[28:33])}', errs)
         s.send('down dump:1')                     # (off the used name and back, as for row 3: the box opens again)
         s.send('up dump:1')
-        check(s.screen().selected == 39, f'keeper: back on name 39: selected {s.screen().selected}', errs)
+        check(s.screen().selected == ES_STR0, f'keeper: back on STARS stop {ES_STR0}: selected {s.screen().selected}', errs)
         s.send('dump:3')
         s.send('dump:3')
-        s.send('right dump:2')
+        s.send('fire dump:2')
         s.send('fire dump:3')
         s.send('down dump:2')
         s.send('right dump:2')
@@ -7205,7 +7485,7 @@ def stars_editor():
         s.send('up dump:1')
         s.send('dump:3')
         s.send('dump:3')
-        s.send('right dump:2')
+        s.send('fire dump:2')
         s.send('up dump:2')
         s.send('enter dump:2')
         g5 = rec(s, 0)
@@ -7222,7 +7502,7 @@ def stars_editor():
         se_goto(s, name)
         s.send('dump:3')
         s.send('dump:3')
-        s.send('right dump:2')
+        s.send('fire dump:2')
         s.send('enter dump:2')
         s.shot('after')
         final = et_team(s)[0]
@@ -8650,10 +8930,10 @@ def dbsc_edit():
     """4.3 DB editor SCREEN step 3 (dbsc.py dbs_mcc / dbs_pos / dbs_rst; DBSC_BUILD = a DBSC=1 STARS=1 release dir):
     1996-97 setting, dbedit_fixture's good overlay; EDIT CUSTOM TEAMS > DATABASE > ... > LAZIO: the page in DB mode.
     (1) the header's DB marker (entry 1 shown, 'DB'); entry 20 = RESET TEAM (the language's label, x 144 w 68, fits);
-    (2) locks: FIRE on the team name, the coach, every reachable kit / colour / shirt-type entry and the keeper's face
-        leaves the page record unchanged (no input field, no look); RIGHT on a face after a pause moves to the name (no
-        number box), the number unchanged;
-    (3) the role: FIRE on an outfield row's face 7 times = TD TS D AD AS C A cycled from its role, each step = the next
+    (2) locks: FIRE on every reachable kit / colour / shirt-type entry leaves the page record unchanged (4.3 row 116:
+        the team name, the coach and the faces are editable - edstops); RIGHT on a face moves to its NUMBER stop, the
+        next RIGHT to the name, the page unchanged;
+    (3) the role: FIRE on an outfield row's ROLE stop (row 116; was its face) 7 times = TD TS D AD AS C A cycled from its role, each step = the next
         outfield role, skills / price / stars untouched (MC 24/11: no reprice), every other byte unchanged (a move under
         the floor: its group's first role, the box dismissed); the keeper row (0) never changes;
         (3b) the role floor (< 2 per DF / MF / FW, MC 24/11), roles poked to 4 DF: the 3rd-to-last DF leaves = ok, the
@@ -8715,9 +8995,9 @@ def dbsc_edit():
         t20, (x, y, w, h) = scr.raw_texts[20], scr.geom[20]
         check(t20 == rlab and (x, w) == (144, 68) and complist.px(t20.encode()) <= w - 8 and
               not complist.font_odd(t20), f'(1) entry 20: {t20!r} x {x} w {w} px {complist.px(t20.encode())}', errs)
-        # (2) locks
+        # (2) locks (4.3 row 116: the team name, the coach and the faces are editable - edstops; the kits stay locked)
         locked = []
-        for k in [0, 3] + list(range(4, 20)) + [23]:
+        for k in list(range(4, 20)):
             if k < len(scr.entries) and scr.entries[k][2]:
                 continue
             b0 = bytes(et_team(s)[0])
@@ -8733,9 +9013,10 @@ def dbsc_edit():
         s.send('dump:3')
         s.send('dump:3')
         s.send('right dump:2')
-        check(sel(s) == 39 + r_, f'(2) RIGHT on face {r_}: selected {sel(s)} (want the name {39 + r_})', errs)
-        s.send('5 dump:2')
-        check(bytes(et_team(s)[0]) == b0, '(2) the number box lit (the page changed)', errs)
+        check(sel(s) == ES_NUM0 + r_, f'(2) RIGHT on face {r_}: selected {sel(s)} (want its NUMBER stop {ES_NUM0 + r_})', errs)
+        s.send('right dump:2')
+        check(sel(s) == 39 + r_, f'(2) RIGHT on the NUMBER stop: selected {sel(s)} (want the name {39 + r_})', errs)
+        check(bytes(et_team(s)[0]) == b0, '(2) moving changed the page', errs)
         # (3) the role (MC 24/11: no reprice; the role floor)
         grp = lambda x: 2 if x >= 7 else 1 if x >= 4 else 0       # noqa: E731
         ettad = s.result.base2 + et_vars()['ETT'][1]
@@ -8747,7 +9028,7 @@ def dbsc_edit():
             pre = bytearray(cur)
             allr = [p_[26] >> 5 for p_ in et_team(s)[1]]
             other_ = [p_ for k, p_ in enumerate(et_team(s)[1]) if k != r_]
-            press(s, s.screen(), 23 + r_, 2)
+            press(s, s.screen(), ES_ROL0 + r_, 2)         # (4.3 row 116: the ROLE stop, no longer the face)
             s.send('dump:1')
             pos = pre[26] >> 5
             nw = pos % 7 + 1
@@ -8763,7 +9044,7 @@ def dbsc_edit():
             roles.append(cur[26] >> 5)
         notes.append(f'roles {pos0} -> {roles}')
         k0 = bytes(et_team(s)[1][0])
-        press(s, s.screen(), 23, 2)
+        press(s, s.screen(), ES_ROL0, 2)
         s.send('dump:1')
         check(bytes(et_team(s)[1][0]) == k0 and k0[26] >> 5 == 0, '(3) the keeper row changed', errs)
         # (3b) the floor twin: roles poked to 4 DF (rows 1 2 3 11); FIRE on rows 1, 2 (D -> AD): ok; row 3: refused,
@@ -8778,7 +9059,7 @@ def dbsc_edit():
         msg = DS.TEXTS[UI][7].decode()
         got = []
         for row in (1, 2, 3):
-            press(s, s.screen(), 23 + row, 2)
+            press(s, s.screen(), ES_ROL0 + row, 2)
             s.send('dump:1')
             box = s.screen().find(msg) is not None
             if box:
@@ -8836,7 +9117,7 @@ def dbsc_edit():
 def dbsc_ok(only4=False):
     """4.3 DB editor SCREEN step 4 (dbsc.c dbs_okdiff, dbsc.py dbs_ok; DBSC_BUILD = a DBSC=1 STARS=1 HOSTTEST_SYMS release
     dir): LAZIO with dbedit_fixture's good overlay (slot 2 name, slot 5 skills, slot 7 a guard miss); FIRE once on row 4's
-    face (the next role), OK: (1) DBO_BUF in memory = format 4, n 3, length + FNV right, LAZIO's entries = the page's diff
+    ROLE stop (the next role; 4.3 row 116: was its face), OK: (1) DBO_BUF in memory = format 4, n 3, length + FNV right, LAZIO's entries = the page's diff
     against TEAM.020's record (this model: slot 2 mask 1 name, slot 4 the role (bit 2, + bit 1 when rescaled), slot 5 mask 2;
     guard = dbedit.guard of the pristine player, pid FFFFFFFF, unused fields 0); slot 7's dead entry gone; (2) LAZIO again
     from the picker: the page = the edited one; (3) RESET TEAM + OK: DBO_N 0; (4) DBEDIT.EDT on disk unchanged (no SAVE
@@ -9046,7 +9327,7 @@ def dbsc_ok(only4=False):
         set_world(s, 1)
         if not open_lazio(s, True):
             return False, '; '.join(errs)
-        press(s, s.screen(), 23 + 4, 2)
+        press(s, s.screen(), ES_ROL0 + 4, 2)
         s.send('dump:1')
         r_ = s.result
         sc = json.load(open(js)).get('dbsc', {})
@@ -9084,7 +9365,7 @@ def dbsc_ok(only4=False):
             for _ in range(4):
                 if mf is None or et_team(s)[1][mf][26] >> 5 == 7:
                     break
-                press(s, s.screen(), 23 + mf, 2)
+                press(s, s.screen(), ES_ROL0 + mf, 2)
                 s.send('dump:1')
             check(mf is not None and et_team(s)[1][mf][26] >> 5 == 7, f'(5) row {mf}: not made a forward', errs)
             et_team_pre = [bytes(x) for x in et_team(s)[1]]
@@ -9189,7 +9470,7 @@ def dbsc_ok(only4=False):
         return seen
 
     def role_ok(s):                                       # one role step on row 4 + OK (the page as fired)
-        press(s, s.screen(), 23 + 4, 2)
+        press(s, s.screen(), ES_ROL0 + 4, 2)
         s.send('dump:1')
         return ok_fire(s)
 
@@ -9224,7 +9505,7 @@ def dbsc_ok(only4=False):
         s.wait()
         set_world(s, 1)
         if open_lazio(s, True):
-            press(s, s.screen(), 23 + 4, 2)
+            press(s, s.screen(), ES_ROL0 + 4, 2)
             s.send('dump:1')
             ok_fire(s, stay=True)
             box = 'DATABASE PIENO' in ' '.join(s.screen().texts())
@@ -59273,14 +59554,42 @@ def kits_gkpage():
     (default set,reset,clash). Shots gk_<case>_*."""
     import kitcolors
     errs, notes = [], []
-    b = os.environ.get('KITS_BUILD') or builds()['it']
+    b = ui_dir(os.environ.get('KITS_BUILD')) or builds()['it']
     kb, sgp = kits_sites(b)
     T = {k: v.decode('latin-1') for k, v in kitcolors.GK_TEXTS[UI].items()}
+    away, files = os.environ.get('KITS_AWAY', 'SCHALKE'), {}
+    if os.environ.get('KITS_RENAME') == '1':           # (4.3 row 116, MC 598: a CPU club renamed in the DB editor - a
+        sys.path.insert(0, os.path.join(ROOT, 'tools'))  #  DBEDIT.EDT team-name entry, world 0 - and the keeper kit set on
+        import dbedit as D                              #  it: kg_match finds it by the live name, the renamed one)
+        rec = None
+        own = {os.path.basename(x): x for x in glob.glob(os.path.join(b, 'DATA', 'TEAM.0*'))}   # (a build carries the team
+        own.update({os.path.basename(x): x for x in glob.glob(os.path.join(ROOT, 'orig', 'DATA', 'TEAM.0*'))   # files it
+                    if os.path.basename(x) not in own})                                                       # changes)
+        for fn in sorted(own.values()):
+            d = open(fn, 'rb').read()
+            for t_ in range(struct.unpack('>H', d[:2])[0]):
+                r_ = d[2 + 684 * t_:2 + 684 * (t_ + 1)]
+                if r_[5:22].split(b'\0')[0] == away.encode():
+                    rec = r_
+        if rec is None:
+            return False, f'{away} not in the team files ({b}/DATA, orig/DATA)'
+        away = (away + ' DBX')[:16]
+        pg = bytearray(rec)
+        pg[5:22] = away.encode().ljust(17, b'\0')
+        f = os.path.join(WORK, 'saves', 'KITS_RENAME.EDT')
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        open(f, 'wb').write(D.pack(D.diff(rec, bytes(pg), 0, rec[0], rec[1])))
+        files = {'DBEDIT.EDT': f}
+        notes.append(f'renamed {rec[5:22].split(bytes(1))[0].decode()} -> {away} (DBEDIT.EDT)')
     for case in os.environ.get('KITS_GKCASES', 'set,reset,clash').split(','):
-        with Session(f'kits_gk_{case}_{UI}', b, {}, 'dump:3', 600, match=True) as s:
+        with Session(f'kits_gk_{case}_{UI}', b, files, 'dump:3', 600, match=True) as s:
             s.wait()
-            friendly_prematch(s, os.environ.get('KITS_HOME', 'HAMBURG'), os.environ.get('KITS_AWAY', 'SCHALKE'))
+            friendly_prematch(s, os.environ.get('KITS_HOME', 'HAMBURG'), away)
             scr = walk(s, 68, 3)
+            if files and scr.entries[1][1] != away:     # (the renamed club's own page)
+                scr = walk(s, 1, 2)
+            if files:
+                check(scr.entries[1][1] == away, f'{case}: SELECT KITS on {scr.entries[1][1]!r} (want the renamed {away!r})', errs)
             t24 = scr.entries[24][1] if len(scr.entries) > 24 else None
             check(t24 == T['gk'] + T['gauto'], f'{case}: entry 24 {t24!r} (want {T["gk"] + T["gauto"]!r})', errs)
             kg_fits(scr, 24, f'{case} auto', errs)
@@ -59377,6 +59686,262 @@ def kk_file(path):
     n = struct.unpack_from('<H', d, 6)[0] if d[:4] == b'KEEP' else 0
     return [(r[0], r[1], struct.unpack('<H', r[2:4])[0], r[4:21].split(b'\0')[0].decode('latin-1'), tuple(r[21:24]))
             for r in (d[12 + 24 * i:36 + 24 * i] for i in range(n))]
+
+
+def kk_bytes(recs, ver=2):
+    """KEEPKIT.DAT from [(world, file, ord1, name, (shirt, shorts, socks))] (ord1: +20, the home ordinal + 1; 0 = a
+    version-1 record by name)"""
+    b = bytearray(b'KEEP' + struct.pack('<HHHH', ver, len(recs), len(recs) + 1, 0))
+    for i, (w, f, o1, nm, kit) in enumerate(recs):
+        r = bytearray(24)
+        r[0], r[1] = w, f
+        r[2:4] = struct.pack('<H', i + 1)
+        r[4:4 + len(nm)] = nm.encode('latin-1')[:16]
+        r[20] = o1
+        r[21:24] = bytes(kit)
+        b += r
+    return bytes(b)
+
+
+KT_PAL = (1, 2, 3, 6, 10, 11, 12, 13, 14, 15, 12, 12)     # kits.py KT_CODE: kit colour -> palette entry (HS)
+
+
+def kk_counters(s):
+    """kits.py KK_CNT (4.3 row 116): {'KK_MIGR', 'KK_HCALLS'} from page 17"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import kits
+    import swreg
+    t = swreg.KITS_PAGE16_END + kits.KK_OFF['KK_FILE'] + kits.KK_HDR + kits.KK_N * kits.KK_
+    c = {k: struct.unpack('<I', s.result.read(s.result.lin((4, t + v)), 4))[0] for k, v in kits.KK_CNT.items()}
+    k17 = swreg.KITS_PAGE16_END + kits.KK_OFF['KK_LOADED']
+    c['KK_LOADED'] = struct.unpack('<I', s.result.read(s.result.lin((4, k17)), 4))[0]
+    return c
+
+
+@scenario
+def kits_s7cross():
+    """4.3 row 116 PROOF (MC 587 / 588): the SEMPRE keeper kit (KEEPKIT.DAT) follows the career club across an S7
+    crossing, keyed by world + its HOME word (s7_home_word), never the current word nor the name. s7cross_save: UNION
+    BRESCIA relegated 102 -> 144 (season 1 played, saved: careerTeam's word = the 144 row, the home word = 102's);
+    each case a NEW session loading that save (MC 588 (b): the load path restores the swap state before any lookup)
+    with its own KEEPKIT.DAT, to the next match's kick-off:
+    (home) a v2 record keyed by the home word (102, ord + 1), kit (6, 3, 3): worn; KK_HCALLS > 0 (the S7 home lookup ran);
+    (cur)  RED TWIN: a v2 record keyed by the CURRENT word (144 row): not found - the automatic keeper (a careerTeam
+           +0/+1 key loses the kit at the crossing);
+    (v1)   a 4.2 / rc1 record (version 1, by name, file 102): found and converted once (KK_MIGR 1), worn; MC 588 (b):
+           the converted record in memory carries the HOME file / ordinal - the migration's lookup ran after the load
+           restored the swap state (a lookup before it would have written the current word: the (cur) case's key,
+           never worn - the red twin);
+    (ren)  the home-word record, careerTeam's name poked to 'RENAMED FC' after the load, SELECT KITS opened (the
+           keeper slots carry the team word): PORTIERE: SCELTO, cancelled, the kick-off wears it (identity, no name key).
+    (home / cur / v1 never open SELECT KITS: kk_rec takes the club by careerTeam's name - a live copy of the same record
+    as the TeamGame's - and the kit by the home word.)
+    KS7_CASES (default all). S7_BUILD as the s7cross family."""
+    import json
+    errs, notes = [], []
+    env = s7cross_env({'GPLAY_FORCE': '20'})
+    if env is None:
+        return True, 'SKIP: S7_PACK / world5tm-h2 missing (as world_s7cross_down)'
+    exe = os.environ.get('S7_BUILD') or build('s7cross', env=env)
+    sy = json.load(open(os.path.join(exe, 'ITALIAN.syms.json')))
+    s7 = sy.get('s7swap', {})
+    if 'S7_CLOG' not in s7:
+        return False, f'{exe}: no S7 swap builder'
+    at = lambda k: s7[k][1]                             # noqa: E731
+    sel = s7['S7_SELTEAM'][1]
+    car, native = s7cross_save(exe, 'EUROPA,ITALIA,SERIE C GIRONE A,UNION BRESCIA', at, sel, errs)
+    if not car:
+        return False, '; '.join(errs)
+    kb, sgp = kits_sites(exe)
+    b = nop_league_int3('kits_s7cross', exe)
+    hf, ho = native & 0xFF, native >> 8
+    kit = (6, 3, 3)
+    cases = os.environ.get('KS7_CASES', 'home,cur,v1,ren').split(',')
+    for case in cases:
+        d = os.path.join(WORK, 'saves', f'KS7_{case}.DAT')
+        os.makedirs(os.path.dirname(d), exist_ok=True)
+        with Session(f'kits_s7cross_{case}', b, {'W84A.CAR': car}, 'dump:2', 900, match=True) as s:
+            if s.wait().outcome != 'dump':
+                errs.append(f'{case}: START ({s.result})')
+                continue
+            s.send(LOAD1 + ' dump:3')
+            cur = struct.unpack('<H', s.result.obj2(sel, 2))[0]
+            check(cur & 0xFF == 144 and cur != native, f'{case}: the loaded career at {cur:#x} (want a 144 row, home {native:#x})', errs)
+            recs = {'home': [(5, hf, ho + 1, 'UNION BRESCIA', kit)],
+                    'cur': [(5, cur & 0xFF, (cur >> 8) + 1, 'UNION BRESCIA', kit)],
+                    'v1': [(5, hf, 0, 'UNION BRESCIA', kit)],
+                    'ren': [(5, hf, ho + 1, 'UNION BRESCIA', kit)]}[case]
+            open(d, 'wb').write(kk_bytes(recs, 1 if case == 'v1' else 2))
+            shutil.copy(d, os.path.join(s.run, 'SWOS', 'KEEPKIT.DAT'))   # (read once, at the first lookup: kk_load)
+            check(kk_counters(s)['KK_LOADED'] & 0xFF == 0, f'{case}: KEEPKIT.DAT read before the copy', errs)
+            ct = s.result.base2 + se_vars()['CT'][1]    # (careerTeam)
+            ctw = struct.unpack('<H', s.result.read(ct, 2))[0]
+            check(ctw == cur, f'{case}: careerTeam word {ctw:#x} != selTeamNumber {cur:#x}', errs)
+            if case == 'ren':
+                s.poke(ct + 5, b'RENAMED FC'.ljust(17, b'\0'))
+            if kk_prematch(s, errs, case) is None:
+                continue
+            if case == 'ren':                           # (SELECT KITS opened: the keeper slots carry the team word -
+                import kitcolors                        #  kk_club / kk_fill / kk_rec by identity, the name poked)
+                gt = {k_: v.decode('latin-1') for k_, v in kitcolors.GK_TEXTS[UI].items()}
+                scr = walk(s, 68, 3)
+                if scr.entries[1][1] != 'RENAMED FC':        # (the page opens on either team: the club's own)
+                    scr = walk(s, 1, 2)
+                check(scr.entries[24][1] == gt['gk'] + gt['gset'], f'ren: SELECT KITS keeper {scr.entries[24][1]!r} '
+                      f'(want the stored kit, SCELTO) - {scr.texts()[:4]}', errs)
+                s.shot('ks7_ren_kits')
+                walk(s, 20, 3)                          # ANNULLA
+            k = kk_kick(s, kb)
+            s.shot(f'ks7_{case}_match')
+            hs = [h for h in (k['hs1'], k['hs2']) if h[3]]
+            c = kk_counters(s)
+            want = [] if case == 'cur' else [tuple(KT_PAL[c] for c in kit) + (1,)]   # (HS: palette entries)
+            check(hs == want, f'{case}: kick-off keeper HS {hs} (want {want})', errs)
+            check(c['KK_HCALLS'] > 0, f'{case}: s7_home_word never called {c}', errs)
+            if case == 'v1':
+                check(c['KK_MIGR'] == 1, f'v1: KK_MIGR {c["KK_MIGR"]} (want 1)', errs)
+                import kits                             # (MC 588 (b): the migration's lookup ran AFTER the load restored
+                import swreg                            #  the swap state - it wrote the HOME word, never careerTeam's)
+                r0 = s.result.read(s.result.lin((4, swreg.KITS_PAGE16_END + kits.KK_OFF['KK_FILE'] + kits.KK_HDR)), 24)
+                check((r0[1], r0[20]) == (hf, ho + 1), f'v1: the converted record +1 / +20 = {r0[1]:#x} / {r0[20]} '
+                      f'(want the home {hf:#x} / {ho + 1}; the current {cur & 0xFF:#x} / {(cur >> 8) + 1})', errs)
+            notes.append(f'{case}: HS {hs} {c}')
+    return not errs, '; '.join(errs) or (f'crossed {native:#x} -> 144: ' + '; '.join(notes))
+
+
+@scenario
+def kits_kkv1():
+    """4.3 row 116 (MC 588 (c)): a 4.2 / 4.3 rc1 KEEPKIT.DAT (version 1, by name) read by a career with NO S7 swap, in
+    the other worlds: each save of KKV1_SAVES (default VAN1.CAR = 1996-97 HAMBURG, W84A.CAR = Europe 1984-85
+    LIVERPOOL, JUV412_S1.CAR = a real 4.1.2 release save, World 2026-27 JUVENTUS)
+    loaded in a NEW session; careerTeam's word / name and the career's world byte (careerworld's SLT + WORLD_BYTE) read
+    after the load; KEEPKIT.DAT = version-1 records of that name: the career's world + file, kit (3, 2, 2), and a decoy
+    of the next world, kit (5, 2, 2); to the next match's kick-off: the club's keeper wears (3, 2, 2) (HS = KT_CODE's
+    palette entries), KK_MIGR 1 (converted once), KK_HCALLS 0 (no S7: the home word = careerTeam's +0 / +1). Red twin:
+    the decoy alone (KKV1_RED=1) = the automatic keeper. KKV1_BUILD (else the release editor build edstops_build).
+    KKV1_KK (MC 631 (2)): a KEEPKIT.DAT the 4.3 rc1 exe wrote itself (kits_keepkit KITS_KKCASES=uru on
+    KITS_BUILD=c/REL43rc1: SEMPRE, by name) used as it is, with KKV1_SAVES = that run's KKUR.CAR (rc1's save): the
+    kick-off wears its record's kit, KK_MIGR 1."""
+    import json
+    import careerworld
+    errs, notes = [], []
+    b0 = ui_dir(os.environ.get('KKV1_BUILD')) or edstops_build(UI)
+    slt = json.load(open(os.path.join(b0, 'ITALIAN.syms.json')))['careerworld']['sites.slt']
+    kb, _ = kits_sites(b0)
+    b = nop_league_int3('kits_kkv1', b0)
+    red = os.environ.get('KKV1_RED') == '1'
+    sd = os.path.join(MAIN, 'internal', 'swostest', 'saves')
+    saves = os.environ.get('KKV1_SAVES') or 'VAN1.CAR,W84A.CAR,JUV412_S1.CAR'     # (mid-season, no job offer)
+    for sv in saves.split(','):
+        car = sv if os.path.isabs(sv) else next((x for x in (os.path.join(sd, sv), os.path.join(SAVES, sv))
+                                                 if os.path.exists(x)), None)
+        if not car:
+            errs.append(f'{sv}: no such save')
+            continue
+        tag = os.path.splitext(os.path.basename(sv))[0].split('-')[0]
+        with Session(f'kits_kkv1_{tag}', b, {'W84A.CAR': car}, 'dump:2', 900, match=True) as s:
+            if s.wait().outcome != 'dump':
+                errs.append(f'{tag}: START ({s.result})')
+                continue
+            s.send(LOAD1 + ' dump:3')
+            ct = s.result.base2 + se_vars()['CT'][1]
+            w = struct.unpack('<H', s.result.read(ct, 2))[0]
+            nm = s.result.read(ct + 5, 17).split(b'\0')[0].decode('latin-1')
+            cwb = s.result.obj2(slt[1] + careerworld.WORLD_BYTE, 1)[0]
+            kkf = os.environ.get('KKV1_KK')
+            if kkf:                                     # (MC 631 (2): the rc1-written file, as it is)
+                rk = kk_file(kkf) or []
+                mine = [x for x in rk if x[3] == nm]
+                check(len(mine) == 1 and open(kkf, 'rb').read()[4] == 1, f'{tag}: {kkf}: not one version-1 record of '
+                      f'{nm} ({rk})', errs)
+                kit_ = mine[0][4] if mine else (3, 2, 2)
+                shutil.copy(kkf, os.path.join(s.run, 'SWOS', 'KEEPKIT.DAT'))
+                notes.append(f'{tag}: rc1 KEEPKIT.DAT {rk}, world byte {cwb}')
+            else:
+                kit_ = (3, 2, 2)
+                recs = ([] if red else [(cwb, w & 0xFF, 0, nm, kit_)]) + [((cwb + 1) & 0xFF, w & 0xFF, 0, nm, (5, 2, 2))]
+                open(os.path.join(s.run, 'SWOS', 'KEEPKIT.DAT'), 'wb').write(kk_bytes(recs, 1))
+            check(kk_counters(s)['KK_LOADED'] & 0xFF == 0, f'{tag}: KEEPKIT.DAT read before the copy', errs)
+            if kk_prematch(s, errs, tag) is None:
+                continue
+            k = kk_kick(s, kb)
+            s.shot(f'kkv1_{tag}_match')
+            hs = [h for h in (k['hs1'], k['hs2']) if h[3]]
+            c = kk_counters(s)
+            want = [] if red else [tuple(KT_PAL[x] for x in kit_) + (1,)]
+            check(hs == want, f'{tag}: kick-off keeper HS {hs} (want {want}; {nm} {w:#x} world {cwb})', errs)
+            check(c['KK_MIGR'] == (0 if red else 1), f'{tag}: KK_MIGR {c["KK_MIGR"]}', errs)
+            check(c['KK_HCALLS'] == 0 or kkf, f'{tag}: s7_home_word called in a no-S7 career {c}', errs)
+            notes.append(f'{tag}: {nm} {w:#x} world {cwb}: HS {hs} {c}')
+    return not errs, '; '.join(errs + notes)
+
+
+@scenario
+def kits_s7kitfix():
+    """4.3 row 116 PROOF (MC 588: KITFIX season-end twin after a crossing): careerworld w_kits (DATA\\KITFIX.DAT, the
+    career club's kits refreshed at the season end when they are still a shipped pair) keys the club by its HOME word
+    (s7_home_word via KF_HP -> S7_HPTR), no name. The s7cross build copied with one more KITFIX.DAT record for UNION
+    BRESCIA: its home word (file 102 + ordinal, from the build's team file), name, old kits = the build's, new kits =
+    the home shirt's two colours changed; season 1 played (s7cross_save: relegated 102 -> 144, the crossing at the same
+    season end), the season-2 save loaded in a NEW session: careerTeam's kits (+1Ah, 10 B) = the new kits. Red twin:
+    KS7KF_KEY = a hex word (the club's crossed word, e.g. its 144 row): the record keyed by it is never applied - the
+    old kits. S7_BUILD as the s7cross family."""
+    import json
+    errs, notes = [], []
+    env = s7cross_env({'GPLAY_FORCE': '20'})
+    if env is None:
+        return True, 'SKIP: S7_PACK / world5tm-h2 missing (as world_s7cross_down)'
+    exe0 = os.environ.get('S7_BUILD') or build('s7cross', env=env)
+    red = os.environ.get('KS7KF_KEY')
+    exe = xdir('kits_s7kitfix' + ('_red' if red else ''))
+    shutil.rmtree(exe, ignore_errors=True)
+    shutil.copytree(exe0, exe)
+    data = os.path.join(exe, 'DATA')
+    home = None
+    for fn in sorted(os.listdir(data)):
+        st, _, ext = fn.upper().partition('.')
+        if not (st == 'TEAM' or st.startswith('TMW')) or not ext.isdigit():
+            continue
+        d = open(os.path.join(data, fn), 'rb').read()
+        for k in range(struct.unpack('>H', d[:2])[0]):
+            r = d[2 + 684 * k:2 + 684 * k + 0x24]
+            if r[0] == 102 and r[5:5 + 17].split(b'\0')[0] == b'UNION BRESCIA':
+                home = (r[0] | r[1] << 8, r[5:5 + 17], bytes(r[0x1A:0x24]))
+    if home is None:
+        return False, f'{exe0}: no UNION BRESCIA in file 102'
+    w, nm, old = home
+    new = bytearray(old)
+    new[1], new[2] = (old[1] + 3) % 10, (old[2] + 5) % 10
+    if bytes(new) == old:
+        new[1] = (new[1] + 1) % 10
+    key = int(red, 16) if red else w
+    kf = os.path.join(data, 'KITFIX.DAT')
+    cur = open(kf, 'rb').read() if os.path.exists(kf) else b''
+    keep = b''.join(cur[i:i + 39] for i in range(0, len(cur) - 38, 39) if cur[i + 2:i + 19] != nm)
+    open(kf, 'wb').write(keep + bytes((key & 0xFF, key >> 8)) + nm + old + bytes(new))
+    sy = json.load(open(os.path.join(exe, 'ITALIAN.syms.json')))
+    s7 = sy.get('s7swap', {})
+    if 'S7_CLOG' not in s7:
+        return False, f'{exe}: no S7 swap builder'
+    car, native = s7cross_save(exe, 'EUROPA,ITALIA,SERIE C GIRONE A,UNION BRESCIA', lambda k: s7[k][1],
+                               s7['S7_SELTEAM'][1], errs)
+    if not car:
+        return False, '; '.join(errs)
+    check(native == w, f'the crossed native word {native:#x} != the team file\'s {w:#x}', errs)
+    with Session('kits_s7kitfix_load', exe, {'W84A.CAR': car}, 'dump:2', 600) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START ({s.result})'
+        s.send(LOAD1 + ' dump:3')
+        ct = s.result.base2 + se_vars()['CT'][1]
+        cw = struct.unpack('<H', s.result.read(ct, 2))[0]
+        kits = bytes(s.result.read(ct + 0x1A, 10))
+        s.shot('kitfix_loaded')
+    want = old if red else bytes(new)
+    check(cw & 0xFF == 144, f'careerTeam {cw:#x}: not a 144 row (no crossing)', errs)
+    check(kits == want, f'careerTeam kits {kits.hex()} (want {want.hex()}: {"old - the red key" if red else "new"}; '
+          f'old {old.hex()}, new {bytes(new).hex()}, key {key:#x})', errs)
+    notes.append(f'home {w:#x} -> {cw:#x}: key {key:#x}, kits {old.hex()} -> {kits.hex()}')
+    return not errs, '; '.join(errs + notes)
 
 
 @scenario

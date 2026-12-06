@@ -107,7 +107,11 @@ CT_READS = {   # S6a (c), MC 15/11: GP_MGR / GP_IN.mgr and split's 'SH' block + 
     # club from SELTEAMS (teamControls != 1, survives .SEA) or 0. Proof: swostest world_season_mgr (gp_gf / gp_adv /
     # Coppa D identical with CAREERTEAM 0 / two stale clubs, all-CPU + one-human, .SEA reload before the GF).
     ('?obj2', ''): (1, 'C'), ('?obj3', ''): (4, 'C'), ('careerworld', 'w_kits'): (1, 'C'),
-    ('ctview', 'cv_init'): (1, 'C'), ('difficulty', 'SYMS.BU_ENTRY'): (6, 'C'),
+    # 4.3 row 116 (Shaved, MC 631): SYMS.BU_ENTRY 6 -> 7 = kits.py's page-17 KEEPKIT code (the kits labels are obj 0,
+    # so the scan files its obj4 reads here): the club by its WORD, never its name - kk_home (movzx eax, word
+    # [CAREER_TEAM] + mov dl, [CAREER_TEAM]: the home word / file of a KEEPKIT v2 record; callers kk_keep = SEMPRE in a
+    # career, kk_rec after kk_club's GAMETYPE 4 gate) and kk_club (gated); the two old mov ah, [CAREER_TEAM] gone. C.
+    ('ctview', 'cv_init'): (1, 'C'), ('difficulty', 'SYMS.BU_ENTRY'): (7, 'C'),
     ('difficulty', 'SYMS.PREV_RET'): (4, 'C'), ('dplay', 'dp_end'): (1, 'C'), ('dplay', 'dp_lend'): (1, 'C'),
     ('gplay', 'cf_a6'): (1, 'C'), ('gplay', 'cf_mem'): (1, 'C'), ('gplay', 'gp_cdmem'): (1, 'C'),
     ('gplay', 'gp_mgr'): (1, 'C'), ('gplay', 'gp_notin'): (1, 'C'), ('gplay', 'gp_sack'): (1, 'C'),
@@ -128,7 +132,11 @@ CT_READS = {   # S6a (c), MC 15/11: GP_MGR / GP_IN.mgr and split's 'SH' block + 
     # until tc1b exported the tails labels and benchnum its own. w_save_tail 1 is new (a346737): the inverse of w_loadcopy
     # on SaveCareerFile (the canonical file: careerTeam - NEWSEL -> careerTeam - OLDSEL).
     ('careerworld', 'tails.w_save_tail'): (1, 'C'), ('careerworld', 'tails.w_loadcopy'): (2, 'C'),
-    ('benchnum', 'BN_TEAMS'): (2, 'C'),
+    # 4.3 row 116 (Shaved, MC 631): BN_TEAMS 2 -> 4 = kitcolors' career-cave km_mode / km_keep (no syms of their own:
+    # filed under the label before them), the edited / slot team's word compared with careerTeam's (cmp ax/dx,
+    # [CAREER_TEAM]) instead of the name at CAREER_TEAM + 5 - a renamed club keeps SEMPRE. km_mode after its
+    # GAMETYPE 4 gate, km_keep only with KM_ALWAYS (set in a career only). C.
+    ('benchnum', 'BN_TEAMS'): (4, 'C'),
     # 4.3 shirt-16 (f95ea78 / 602a16c, MC item): bn_buy's and bn_new's `mov ebx, CT` = careerTeam's ADDRESS for bn_big
     # (the career club's 16 places: real squad numbers 17..99) - C. bn_buy runs after the career purchase only
     # (cseg_56379); bn_new (MC 137: its own label - extern aliases EXT.* are skipped by the scan) frees only a record inside

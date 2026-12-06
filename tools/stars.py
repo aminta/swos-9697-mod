@@ -143,6 +143,22 @@ st_mcc:                                 ; se_ctl's first `call MenuCheckControls
     call st_clear
     jmp .out
 .idle:
+    call es_on                          ; (row 116: with the stops, FIRE on a STARS stop opens it, RIGHT is a move)
+    jne .iold
+    cmp byte [SE_ON], 0
+    jne .out
+    test ebx, ebx
+    jz .out
+    cmp word [FIRE], 0
+    jne .if
+    cmp word [SHORTFIRE], 0
+    je .out
+.if:
+    call es_star
+    jc .out
+    mov byte [st_fl], 1                 ; (the opening fire: its release first, then FIRE = panel B)
+    jmp .open2
+.iold:
     cmp word [MCD], 2                   ; RIGHT on a name opens the box
     jne .out
     cmp byte [SE_ON], 0                 ; (the number box lit)
@@ -158,6 +174,8 @@ st_mcc:                                 ; se_ctl's first `call MenuCheckControls
 .open:
     call st_row
     jc .out
+    mov byte [st_fl], 0
+.open2:
     mov [st_rec], esi
     mov [st_ent], ebx
     mov eax, [esi + 28]                 ; ESC's copy: skills + price
@@ -196,6 +214,15 @@ st_mcc:                                 ; se_ctl's first `call MenuCheckControls
     call st_step
     jmp .eaten
 .fire:                                  ; FIRE on the lit box: panel B (the 7 skills one by one)
+    cmp byte [st_fl], 0                 ; (row 116: the box opened by FIRE - wait for its release)
+    je .fok
+    cmp word [FIRE], 0
+    jne .eaten
+    cmp word [SHORTFIRE], 0
+    jne .eaten
+    mov byte [st_fl], 0
+    jmp .out
+.fok:
     cmp word [FIRE], 0
     jne .popen
     cmp word [SHORTFIRE], 0
@@ -297,6 +324,339 @@ st_mcc:                                 ; se_ctl's first `call MenuCheckControls
     popad
     ret
 
+; ---- 4.3 row 116 (Davide via Regia 05/12, MC 551/560): every player field its own cursor stop. The editor's menu
+; (61 entries) gets 48 more after every InitEditTeamsMenu (es_init: the editor's onReturn and UNDO): NUMBER 61..76
+; (x 11), STARS 77..92 (x SX), ROLE 93..108 (x 174), copies of the row's name entry; links per row face -> number ->
+; name -> stars -> role -> kits, up / down in each column (row 0 up = the team name, row 15 down = the coach).
+; FIRE on a NUMBER stop = shirtedit's box (es_dir / es_row ahead of edteam's et_dir / et_row), on a STARS stop =
+; st_mcc's box, on a ROLE stop = es_rsel (dbsc's dbs_pos when linked: the next role, the floor). Entries 55 (the
+; row's number) and 57 (its position text) are hidden while the stops are there (st_bd), st_ad draws no star.
+es_on:                                  ; ZF = 1: the current menu is the editor with its stops
+    cmp word [CURMENU + 10h], ESN
+    jne .r
+    cmp dword [CURMENU + 16h + 23 * 38h + 30h], EPBD
+.r: ret
+
+es_star:                                ; ebx = entry: a STARS stop? -> CF clear, esi = its record
+    cmp dword [ebx + 30h], es_bd
+    jne .no
+    movzx esi, word [ebx + 2]
+    sub esi, STR0
+    jb .no
+    cmp esi, 16
+    jae .no
+    imul esi, esi, 38
+    add esi, ETT + 76
+    clc
+    ret
+.no:
+    stc
+    ret
+
+es_dir:                                 ; se_ctl's idle box test (edteam's et_dir after it): with the stops, FIRE
+    call es_on                          ; on a NUMBER stop opens the box (ZF = 1), nothing else does
+    je .on
+    jmp ETDIR
+.on:
+    push ebx
+    push eax
+    mov ebx, [CURMENU + 0Ch]
+    test ebx, ebx
+    jz .no
+    cmp dword [ebx + 30h], es_bd
+    jne .no
+    movzx eax, word [ebx + 2]
+    sub eax, NUM0
+    cmp eax, 16
+    jae .no
+    cmp word [FIRE], 0
+    jne .yes
+    cmp word [SHORTFIRE], 0
+    jne .yes
+.no:
+    pop eax
+    test esp, esp
+    pop ebx
+    ret
+.yes:
+    pop eax
+    cmp eax, eax
+    pop ebx
+    ret
+
+es_row:                                 ; se_ctl's `call se_row` (edteam's et_row after it): a NUMBER stop's record
+    call es_on
+    jne .p
+    cmp dword [ebx + 30h], es_bd
+    je .s
+.p: jmp ETROW
+.s:
+    movzx eax, word [ebx + 2]
+    sub eax, NUM0
+    cmp eax, 16
+    jae .no
+    imul edi, eax, 38
+    mov ebp, ETT
+    lea edi, [ebp + 76 + edi]
+    mov byte [SE_SKIP], 1
+    clc
+    ret
+.no:
+    stc
+    ret
+
+es_bd:                                  ; the stops' beforeDraw (A5 = the stop): its content from the record, the
+    pushad                              ; name bar's background, shirtedit's / the stars box's lit background
+    mov ebx, [A5]
+    movzx eax, word [ebx + 2]
+    sub eax, NUM0
+    cmp eax, 48
+    jae .x
+    mov ecx, eax
+    and ecx, 15
+    shr eax, 4
+    imul esi, ecx, 38
+    add esi, ETT + 76                   ; the record
+    imul edx, ecx, 38h
+    mov edx, [CURMENU + 16h + 39 * 38h + edx + 1Ch]   ; the row's name bar background (type, colour)
+    mov [ebx + 1Ch], edx
+    mov dword [ebx + 34h], 0
+    cmp eax, 1
+    je .st
+    ja .rl
+    movzx edx, byte [esi + 2]           ; NUMBER
+    mov [ebx + 26h], dx
+    cmp byte [SE_ON], 0
+    je .x
+    cmp esi, [SE_REC]
+    jne .x
+    mov dword [ebx + 34h], SE_UNSH      ; (4.2, Marco: the digits on a solid square, no font shadow - shirtedit's
+    mov dword [SE_AD], 0                ;  afterDraw; the stop has none of its own to chain)
+    jmp .lit
+.st:
+    movzx eax, byte [esi + 32]          ; STARS: the price's star sprite (st_ad's, the game's cseg_3E04F)
+    call st_level
+    add eax, STAR0
+    mov [ebx + 26h], ax
+    mov word [ebx + 28h], 0
+    cmp byte [st_on], 0
+    je .x
+    cmp esi, [st_rec]
+    jne .x
+.lit:
+    mov word [ebx + 1Ch], 2
+    mov word [ebx + 1Eh], HL
+    jmp .x
+.rl:
+    movzx eax, byte [esi + 26]          ; ROLE: the game's position text (playerPositionsStringTable)
+    shr eax, 5
+    mov eax, [POSTAB + 4 * eax]
+    mov [ebx + 26h], eax
+.x: popad
+    ret
+
+es_init:                                ; InitEditTeamsMenu's two calls (EditTeamsFinish, EditTeamsUndo)
+    call INITETM
+    pushad
+    cmp word [CURMENU + 10h], 61
+    jne .x
+    cmp dword [CURMENU + 16h + 23 * 38h + 30h], EPBD
+    jne .x
+    mov ebp, CURMENU + 16h
+    xor ecx, ecx                        ; the kits' (and IMPORT's) LEFT to a name -> that row's ROLE stop
+.k: cmp ecx, 23
+    jb .kl
+    cmp ecx, 55
+    jb .kn
+.kl:
+    imul esi, ecx, 38h
+    movzx eax, byte [ebp + esi + 8]
+    sub eax, 39
+    cmp eax, 16
+    jae .kn
+    add byte [ebp + esi + 8], ROL0 - 39
+.kn:
+    inc ecx
+    cmp ecx, 61
+    jb .k
+    xor ecx, ecx                        ; the 48 stops: k = kind * 16 + row
+.n: mov eax, ecx
+    and eax, 15                         ; the row
+    mov edx, ecx
+    shr edx, 4                          ; the kind: 0 NUMBER, 1 STARS, 2 ROLE
+    imul esi, eax, 38h
+    lea esi, [ebp + esi + 39 * 38h]     ; the row's name entry: the template
+    lea edi, [ecx + 61]
+    imul edi, edi, 38h
+    add edi, ebp
+    push ecx
+    push esi
+    push edi
+    mov ecx, 0Eh
+    cld
+    rep movsd
+    pop edi
+    pop esi
+    pop ecx
+    lea ebx, [ecx + 61]
+    mov [edi + 2], bx                   ; ordinal
+    mov word [edi + 4], 0
+    mov dword [edi + 2Ah], 0            ; no on-select (FIRE: the boxes; ROLE: es_rsel below)
+    mov dword [edi + 30h], es_bd
+    mov dword [edi + 34h], 0
+    mov bx, [es_k + 8 * edx]            ; x, width
+    mov [edi + 14h], bx
+    mov bx, [es_k + 8 * edx + 2]
+    mov [edi + 18h], bx
+    mov bl, [es_k + 8 * edx + 4]        ; LEFT: the face / the name / the stars of the row
+    add bl, al
+    mov [edi + 8], bl
+    cmp edx, 2
+    je .rr
+    mov bl, [es_k + 8 * edx + 5]        ; RIGHT: the name / the role
+    add bl, al
+    mov [edi + 9], bl
+    jmp .ud
+.rr:                                    ; (ROLE: RIGHT = the name's own, the kits; copied with the template)
+    mov ebx, [es_rsel]
+    mov [edi + 2Ah], ebx
+.ud:
+    push ecx
+    mov ebx, edx
+    shl ebx, 4
+    add ebx, 61                         ; the column's first ordinal (61 + 16 * kind)
+    mov cl, 0                           ; UP: row 0 -> the team name
+    test eax, eax
+    jz .u0
+    lea ecx, [ebx + eax - 1]
+.u0:
+    mov [edi + 0Ah], cl
+    mov cl, 3                           ; DOWN: row 15 -> the coach
+    cmp eax, 15
+    je .d0
+    lea ecx, [ebx + eax + 1]
+.d0:
+    mov [edi + 0Bh], cl
+    pop ecx
+.ct:
+    mov ebx, 3                          ; content (type, string flags): a sprite for STARS, entry 55's (the number) /
+    xor esi, esi                        ; entry 57's (the position text) for the others
+    cmp edx, 1
+    je .cs
+    mov esi, 55 * 38h
+    jb .cc
+    mov esi, 57 * 38h
+.cc:
+    mov ebx, [ebp + esi + 22h]
+.cs:
+    mov [edi + 22h], ebx
+    inc ecx
+    cmp ecx, 48
+    jb .n
+    xor ecx, ecx                        ; the rows' own links: face RIGHT = NUMBER, name LEFT = NUMBER, RIGHT = STARS
+.r: imul esi, ecx, 38h
+    lea ebx, [ecx + NUM0]
+    mov [ebp + esi + 23 * 38h + 9], bl
+    mov [ebp + esi + 39 * 38h + 8], bl
+    add bl, STR0 - NUM0
+    mov [ebp + esi + 39 * 38h + 9], bl
+    inc ecx
+    cmp ecx, 16
+    jb .r
+    mov eax, es_nm                      ; the team name (0) / coach (3): es_nm around their InputText (the name check)
+    cmp [ebp + 2Ah], eax
+    je .nm
+    mov ebx, [ebp + 2Ah]
+    mov [es_osel], ebx
+    mov [ebp + 2Ah], eax
+.nm:
+    cmp [ebp + 3 * 38h + 2Ah], eax
+    je .nm3
+    mov ebx, [ebp + 3 * 38h + 2Ah]
+    mov [es_osel + 4], ebx
+    mov [ebp + 3 * 38h + 2Ah], eax
+.nm3:
+    lea eax, [ebp + 61 * 38h]           ; (the menu's end pointer: moved past the stops when it was the entries' end)
+    cmp [CURMENU + 12h], eax
+    jne .c
+    add dword [CURMENU + 12h], 48 * 38h
+.c: mov word [CURMENU + 10h], ESN
+.x: popad
+    ret
+es_nm:                                  ; the team name / coach on-select (both modes): the game's InputText, then -
+    pushad                              ; when the text changed - the name check: at least one character that is not
+    push es
+    push ds
+    pop es
+    mov ebx, [A5]                       ; a space, every character in the menu fonts (InputText also takes '#': no
+    mov esi, [ebx + 26h]                ; glyph). The length caps keep the width (16 x 6 = 96 px < the 100-px club
+    mov edi, es_nbuf                    ; buttons; coach 22 x 6 = 132 px). A bad name: the error box, the old text back.
+    mov ecx, 6
+    cld
+    rep movsd
+    xor eax, eax
+    cmp word [ebx + 2], 0
+    je .o
+    mov al, 4
+.o: push ebx
+    call [es_osel + eax]
+    pop ebx
+    mov [esp + 4 + 28], eax             ; (InputText's eax for the caller; es pushed above the frame)
+    mov esi, [ebx + 26h]
+    mov edi, es_nbuf
+    mov ecx, 24
+    repe cmpsb
+    je .ok
+    mov esi, [ebx + 26h]
+    xor edx, edx                        ; edx = the non-space characters
+.c: lodsb
+    test al, al
+    jz .e
+    cmp al, ' '
+    je .c
+    inc edx
+    cmp al, 'A'
+    jb .d
+    cmp al, 'Z'
+    jbe .c
+.d: cmp al, '0'
+    jb .p
+    cmp al, '9'
+    jbe .c
+.p: mov edi, es_okch
+.pl:
+    cmp byte [edi], 0
+    je .bad
+    scasb
+    jne .pl
+    jmp .c
+.e: test edx, edx
+    jnz .ok
+.bad:
+    mov edi, [ebx + 26h]
+    mov esi, es_nbuf
+    mov ecx, 6
+    rep movsd
+    mov dword [ERRTEXT], es_badt
+    mov dword [A6R], CONTMENU
+    call SHOWMENU
+    call DRAWMENU
+.ok:
+    pop es
+    popad
+    ret
+align 4
+es_osel: dd 0, 0                        ; the game's team name / coach on-select (EditTeamsSelectTeamName / CoachName)
+es_nbuf: times 24 db 0                  ; the text before InputText
+es_okch: db "'()-./:,?+_", 0            ; the menu fonts' other characters ('_': the hidden joiner)
+es_rsel: dd 0                           ; ROLE's on-select (dbsc: dbs_pos)
+es_k:   dw 11, 10                       ; NUMBER: x, width; LEFT = face, RIGHT = name
+        db 23, 39, 0, 0
+        dw SX, SW                       ; STARS: LEFT = name, RIGHT = role
+        db 39, ROL0, 0, 0
+        dw 174, 14                      ; ROLE: LEFT = stars
+        db STR0, 0, 0, 0
+
 st_clear:                               ; no move, no fire this frame
     mov word [MCD], -1
     mov word [FIRE], 0
@@ -338,6 +698,12 @@ st_bd:                                  ; EditTeamsPlayersBeforeDraw's `jmp Draw
     mov [st_obf + 4 * ecx], eax
     mov dword [esi + 30h], st_bn
 .bn:
+    call es_on                          ; (row 116: the NUMBER / ROLE stops draw the row's number and position text)
+    jne .nh
+    mov esi, [A5]
+    mov word [esi + 4], 1               ; entry 55
+    mov word [esi + 2 * 38h + 4], 1     ; entry 57
+.nh:
     popad
     jmp DMI
 
@@ -418,12 +784,15 @@ st_ad:                                  ; a name entry's afterDraw (A5 = it): en
     jne .d
     mov word [esi + 1Ch], 2             ; the lit box: shirtedit's background
     mov word [esi + 1Eh], HL
-.d: mov [A5], esi
+.d: call es_on                          ; (row 116: the STARS stop draws it)
+    je .pz
+    mov [A5], esi
     push ecx
     push esi
     call DMIT
     pop esi
     pop ecx                             ; (DrawMenuItem: ecx not kept)
+.pz:
     cmp byte [st_on], 2
     jne .h
     cmp ecx, [st_rec]
@@ -563,6 +932,8 @@ st_dwell: db 0
 PX, PY, PW, RH = 201, 21, 119, 9            # panel B: over the first kit and its title (x 201..319: the position letters end at 188); 7 skill rows
 PH = 13 + 7 * RH + 2
 SX, SW = 134, 28                        # the box: x 134..161 (the face background starts at x 164), sprite centred, opaque (4.3)
+NUM0, STR0, ROL0, ESN = 61, 77, 93, 109     # row 116: the stops' first ordinals (NUMBER, STARS, ROLE) and the menu's entries
+ES_SITES = []                           # InitEditTeamsMenu's two calls (sites)
 NPAD = 6                                # rc2: a name's room = SX - NPAD - the entry's x: the first star's ink starts at SX - 2, the name ends 2 px before it (gate stars_namegap)
 
 
@@ -857,10 +1228,48 @@ def sites(p):
                SE_ON=(shirtedit.INFO.get('obj', 1), shirtedit.INFO['se_on']), HL=(0, shirtedit.HL_COLOR),
                DWELL=(0, shirtedit.DWELL), STAR0=(0, STAR0), SX=(0, SX), SW=(0, SW), NPAD=(0, NPAD), NFFIT=(4, namefit.ring_off('nf_fit')),
                PX=(0, PX), PY=(0, PY), PW=(0, PW), PH=(0, PH), RH=(0, RH))
+    # row 116: InitEditTeamsMenu (mov word [D0], 20; call CalcMenuEntryAddress; mov esi, [A0]; mov word [esi+4], 0)
+    # and its two calls (EditTeamsFinish, EditTeamsUndo); playerPositionsStringTable (EPBD's `mov [A2], offset`)
+    pk = lambda x: re.escape(struct.pack('<I', x))
+    a0 = e['A0'][1]
+    ie = [x.start() for x in re.finditer(rb'\x66\xc7\x05' + pk(e['D0'][1]) + rb'\x14\x00\xe8....\x8b\x35' + pk(a0)
+                                          + rb'\x66\xc7\x46\x04\x00\x00\x66\xa1', d1, re.S)]   # (+ mov ax, [teamIsImported])
+    calls = lambda t: [i for i in range(len(d1) - 5) if d1[i] == 0xE8 and i + 5 + struct.unpack_from('<i', d1, i + 1)[0] == t]
+    ie = [t for t in ie if len(calls(t)) == 2]
+    assert len(ie) == 1, ('stars: InitEditTeamsMenu', ie)
+    ic = calls(ie[0])
+    assert len(ic) == 2, ('stars: InitEditTeamsMenu calls', [hex(x) for x in ic])
+    pt = [bd + x.start() for x in re.finditer(rb'\xc7\x05' + pk(a0 + 8) + rb'....', d1[bd:bd + 0x300], re.S)]
+    assert pt and pt[0] < m[0], ('stars: playerPositionsStringTable', pt)   # (EPBD's own: before its jmp; the next one is
+    pt = pt[:1]                                         #  the following function's)
+    sym.update(INITETM=(1, ie[0]), POSTAB=p.target(1, pt[0] + 6), NUM0=(0, NUM0), STR0=(0, STR0), ROL0=(0, ROL0),
+               ESN=(0, ESN), SE_SKIP=(so, s['se_skip']), SE_REC=(so, s['se_rec']),
+               SE_UNSH=shirtedit.INFO['se_unsh'], SE_AD=shirtedit.INFO['se_ad'])
+    ES_SITES[:] = ic
     return sym, (so, se), m[0]
 
 
 SK_ANCHOR = (b'PASSING*', b'PASSARE*', b'PASSER\0', b'PASSEN*')   # skill 0's name in the 4 exes (EN IT FR DE)
+
+
+BADNAME_T = {'it': 'NOME NON VALIDO', 'en': 'INVALID NAME', 'fr': 'NOM NON VALIDE', 'de': 'UNGUELTIGER NAME'}
+assert all(set(t) <= set(" '()-./0123456789:,?+ABCDEFGHIJKLMNOPQRSTUVWXYZ") for t in BADNAME_T.values()), BADNAME_T
+
+
+def es_syms(p):
+    """es_nm's game parts: ShowErrorMenu's (instcheck) and DrawMenu (InputTextCancel's `mov eax, [A6]; mov esi, [A5];
+    mov [esi + 26h], eax; call DrawMenu`, one copy in each exe)."""
+    import struct
+    import edteam
+    import instcheck
+    e = edteam.sites(p)
+    d1 = p.le.obj_bytes(1)
+    pk = lambda x: re.escape(struct.pack('<I', x))
+    m = [x.end() for x in re.finditer(rb'\xa1' + pk(e['A6'][1]) + rb'\x8b\x35' + pk(e['A0'][1] + 20) + rb'\x89\x46\x26\xe8', d1)]
+    assert len(m) == 1, ('stars: InputTextCancel', m)
+    sym = {k: v for k, v in instcheck.sites(p).items() if k in ('ERRTEXT', 'CONTMENU', 'SHOWMENU', 'A6R')}
+    sym['DRAWMENU'] = (1, m[0] + 4 + struct.unpack_from('<i', d1, m[0])[0])
+    return sym
 
 
 def lang_of(p):
@@ -918,6 +1327,8 @@ def patch(p):
     if 'se_row' in shirtedit.INFO:                      # (the editor's hooks: only with shirtedit / edteam)
         sym, mcc, bdj = sites(p)
         src += CTL_ASM + names_asm(skill_names(p)) + gkskill.names_asm(lang_of(p))
+        src += f'es_badt: db "{BADNAME_T[lang_of(p)]}", 0\n'    # row 116: es_nm's error box
+        sym.update(es_syms(p))
         sw = gkskill.switch(p)                          # keeper skills' GAMEPLAY switch (gray rows when OFF)
         if sw:
             sym.update(GKSW=sw[0], GKBIT=(0, sw[1]))
@@ -925,6 +1336,9 @@ def patch(p):
         src += gkskill.RATED_ASM
     else:
         sym['gk_rated'] = gkskill.rated_label()
+    if mcc:                                             # (row 116: es_dir / es_row chain to edteam's)
+        si = shirtedit.INFO
+        sym.update(ETDIR=p.call_target(si['obj'], si['dir_at']), ETROW=p.call_target(si['obj'], si['row_call']))
     code, fix, rel = nasmcave.assemble_obj(src, at, sym, 4)
     lab = nasmcave.labels(src, at, sym)
     end = at + len(code)
@@ -938,8 +1352,14 @@ def patch(p):
     if mcc:
         p.branch(mcc[0], mcc[1], 0xE8, 4, lab['st_mcc'])
         p.branch(1, bdj, 0xE9, 4, lab['st_bd'])
+        for c in ES_SITES:                              # row 116: the stops after every InitEditTeamsMenu
+            p.branch(1, c, 0xE8, 4, lab['es_init'])
+        si = shirtedit.INFO                             # se_ctl's box test and row call: es_dir / es_row ahead of
+        so = si['obj']                                  #  edteam's et_dir / et_row (their previous targets)
+        p.branch(so, si['dir_at'], 0xE8, 4, lab['es_dir'])
+        p.branch(so, si['row_call'], 0xE8, 4, lab['es_row'])
     LABELS.clear()
-    LABELS.update({k: (4, v) for k, v in lab.items() if k.startswith('st_')})
+    LABELS.update({k: (4, v) for k, v in lab.items() if k.startswith(('st_', 'es_'))})
     print(f'exe: stars: obj4+{at:#x}..{end:#x} ({len(code)} B, {swreg.STARS_END - end} B left in STARS)'
           + (f', se_ctl obj4+{mcc[1]:#x}, BeforeDraw obj1+{bdj:#x}' if mcc else ''))
     return end

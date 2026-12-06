@@ -117,7 +117,7 @@ def _run(L, ovl, n, page, raw, name=b'data/team.nnn'):
 def test_dbsc_okdiff():
     L = _lib(5)
     r = random.Random(4343)
-    bad, ents, resets = [], 0, 0
+    bad, ents, resets, teams = [], 0, 0, 0
     for it in range(400):
         f, o = r.randrange(256), r.randrange(256)
         raw = _team(r, f, o)
@@ -136,6 +136,12 @@ def test_dbsc_okdiff():
                 break
         ents += mine
         resets += not mine and bool(old_team)
+        for k in range(nn if nn > 0 else 0):               # (MC 590: 4.3 writes cid 0 in the team entries, B50-062
+            e = buf[D.HDR + 44 * k:D.HDR + 44 * k + 44]     #  backfills it; rc1's reader sees the same bytes)
+            if e[3] in (0xFD, 0xFE) and e[4:7] != b'\0\0\0':
+                bad.append(f'it {it}: team entry {k} slot {e[3]:#x} cid {e[4:7].hex()} (want 0)')
+                break
+            teams += e[3] in (0xFD, 0xFE)
     # M2: an imported format 4 team (look / number / coach / team name + PIN), OK with no change -> byte-identical
     same = 0
     for it in range(100):
@@ -187,7 +193,8 @@ def test_dbsc_okdiff():
     if bad:
         return False, '; '.join(bad)
     return True, (f'400 teams: C == dbedit.merge(diff) packed ({ents} entries, {resets} resets removing the team\'s '
-                  f'entries); 1984-85 -> -8 untouched; cap 2048 + 1 -> -11 untouched, own entry replaced at 2048 fits; '
+                  f'entries; {teams} 0xFD / 0xFE entries all cid 0 (MC 590); '
+                  f'1984-85 -> -8 untouched; cap 2048 + 1 -> -11 untouched, own entry replaced at 2048 fits; '
                   f'DBO_N 0 over garbage -> a fresh format 4 file (lineage 0); {same} imported format 4 teams (look, number, coach, '
                   f'team name + PIN) + OK with no change -> byte-identical, dbs_chg 0')
 

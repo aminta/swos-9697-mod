@@ -185,6 +185,11 @@ kk_same:                                ; ZF = 1: the names at esi / edi are equ
 ; that club shares it). Table on obj4 page 17 (KK_FILE = the file's image): header 'KEEP', u16 1, u16 count, u16 next
 ; stamp, u16 0; KK_N records of KK_ B: world byte, country, u16 stamp (the OK that wrote it), name 17, shirt, shorts,
 ; socks (kit colours 0..11). Key: world + country + name (a club clubmap moves between files keeps its country).
+; 4.3 row 116 (MC 587 / 588): u16 2; the key = world + the club's HOME word (s7_home_word via S7_HPTR, else careerTeam's
+; +0/+1: a crossing - s7swap put_slot - rewrites careerTeam's word, the home word stays): +1 = the home file, +20 (the
+; name's terminator in 1) = the home ordinal + 1; the name (16 chars) kept for the migration only. A version-1 record
+; (+20 = 0) is converted once, at its club's first lookup (world + name + file = the home or the current one): +1 / +20
+; set, written with the next save; a second load finds it converted. A renamed club keeps its kit.
 kk_load:                                ; once: KEEPKIT.DAT -> KK_FILE (swe_recover first); none / short / bad = empty
     cmp byte [KK_LOADED], 0
     jne .x
@@ -213,8 +218,10 @@ kk_load:                                ; once: KEEPKIT.DAT -> KK_FILE (swe_reco
     jl .empty
     cmp dword [KK_FILE], 'KEEP'
     jne .empty
-    cmp word [KK_FILE + 4], 1
-    jne .empty
+    cmp word [KK_FILE + 4], 1           ; (1: 4.2 / 4.3 rc1 by name, converted per record; 2: by home word)
+    jb .empty
+    cmp word [KK_FILE + 4], KK_VER
+    ja .empty
     movzx ecx, word [KK_FILE + 6]
     cmp ecx, KK_N
     ja .empty
@@ -235,60 +242,123 @@ kk_load:                                ; once: KEEPKIT.DAT -> KK_FILE (swe_reco
     jmp .v
 .empty:
     mov dword [KK_FILE], 'KEEP'
-    mov dword [KK_FILE + 4], 1
+    mov dword [KK_FILE + 4], KK_VER
     mov dword [KK_FILE + 8], 1
 .ok:
     popad
 .x: ret
 
-kk_find:                                ; esi -> a name, al = world, ah = country: edi -> its record, or 0
-    push ecx
+kk_find:                                ; esi -> the club's name, al = world, bx = its home word, dl = its current
+    push ecx                            ; file: edi -> its record, or 0 (a version-1 record of that world, name and
+    push eax                            ; file - home or current - converted: +1 / +20 the home word); dh lost
+    mov ah, bl
+    mov dh, bh
+    inc dh                              ; (+20's form: the home ordinal + 1; 0 = a version-1 record)
     movzx ecx, word [KK_FILE + 6]
     mov edi, KK_FILE + KK_HDR
-.l: jecxz .no
+.l: jecxz .v1
     cmp [edi], ax
     jne .n
-    add edi, 4
-    call kk_same
-    lea edi, [edi - 4]
+    cmp [edi + 20], dh
     je .x
 .n: add edi, KK_
     dec ecx
     jmp .l
+.v1:movzx ecx, word [KK_FILE + 6]       ; the migration: an unconverted record of this club
+    mov edi, KK_FILE + KK_HDR
+.m: jecxz .no
+    cmp byte [edi + 20], 0
+    jne .mn
+    cmp [edi], al
+    jne .mn
+    mov ah, [edi + 1]
+    cmp ah, bl
+    je .mf
+    cmp ah, dl
+    jne .mn
+.mf:add edi, 4
+    call kk_same
+    lea edi, [edi - 4]
+    jne .mn
+    mov [edi + 1], bl                   ; converted (deterministic: the first such record)
+    mov [edi + 20], dh
+    inc dword [KK_MIGR]
+    jmp .x
+.mn:add edi, KK_
+    dec ecx
+    jmp .m
 .no:
     xor edi, edi
-.x: pop ecx
+.x: pop eax
+    pop ecx
     ret
 
-kk_club:                                ; a career: ebp -> the career club's keeper slot, CF = 0; else CF = 1
-    cmp word [GAMETYPE], 4
-    jne .no
-    push esi
-    push edi
-    mov esi, CAREER_TEAM + 5
-    mov edi, KS
-    call kk_same
-    je .y
-    add edi, KS_
-    call kk_same
-    je .y
+kk_name:                                ; kg_new: keeper slot edi <- kit slot esi's name (18) and, 4.3 row 116, +22 =
+    push edi                            ; its TeamFile's word (kk_club's key; none: FFFF); esi / edi end past the name
+    mov ecx, KS_ / 4
+    xor eax, eax
+    rep stosd
     pop edi
-    pop esi
+    mov word [edi + 22], 0FFFFh
+    mov eax, [esi + 32]
+    test eax, eax
+    jz .n
+    mov ax, [eax]
+    mov [edi + 22], ax
+.n: mov ecx, 18
+    rep movsb
+    ret
+
+kk_home:                                ; bx = careerTeam's home word (S7: s7_home_word of its word), dl = its file
+    push eax
+    push ecx
+    push edx
+    movzx eax, word [CAREER_TEAM]
+%ifdef KK_S7
+    cmp dword [S7_HPTR], 0
+    je .h
+    push eax
+    call [S7_HPTR]
+    pop edx
+    inc dword [KK_HCALLS]
+%endif
+.h: mov ebx, eax
+    pop edx
+    pop ecx
+    pop eax
+    mov dl, [CAREER_TEAM]
+    ret
+
+kk_club:                                ; a career: ebp -> the career club's keeper slot, CF = 0; else CF = 1 (4.3
+    cmp word [GAMETYPE], 4              ; row 116: by the slot's team word, +22 = its kit slot's TeamFile word, never
+    jne .no                             ; the name - a renamed club is still found)
+    push eax
+    mov ax, [CAREER_TEAM]
+    mov ebp, KS
+    cmp [ebp + 22], ax
+    je .y
+    add ebp, KS_
+    cmp [ebp + 22], ax
+    je .y
+    pop eax
 .no:
     stc
     ret
-.y: mov ebp, edi
-    pop edi
-    pop esi
+.y: pop eax
     clc
     ret
 
-kk_mine:                                ; esi = CAREER_TEAM's name, ax = world, country; kk_find
-    call kk_load
+kk_mine:                                ; edi -> the career club's record (kk_find by its home word), or 0; esi =
+    call kk_load                        ; CAREER_TEAM's name, al = world; ebx / edx / ebp kept (kk_rec's [ebx])
+    push ebx
+    push edx
     mov esi, CAREER_TEAM + 5
     mov al, [CWB]
-    mov ah, [CAREER_TEAM]
-    jmp kk_find
+    call kk_home
+    call kk_find
+    pop edx
+    pop ebx
+    ret
 
 kk_fill:                                ; a career's new match: the club's keeper slot <- its record (SET)
     call kk_club
@@ -367,16 +437,21 @@ kk_rec:                                 ; kick-off, esi -> TeamGame: the career 
     jc .x
     push esi
     push edi
+    push ebp
     add esi, 16h
-    mov edi, CAREER_TEAM + 5
-    call kk_same
+    call kk_club                        ; 4.3 row 116: the club's keeper slot by its word (SELECT KITS opened this
+    mov edi, ebp                        ; match), its name = the live TeamGame's; no slot (SELECT KITS never opened):
+    jnc .c                              ; careerTeam's name - the same overlaid record as the TeamGame's, a live copy
+    mov edi, CAREER_TEAM + 5            ; (kk_human splits two sides of one name); the record by the HOME word
+.c: call kk_same
     jne .o
     call kk_mine
     test edi, edi
     jz .o
     lea esi, [edi + 3]                  ; (kk_kit reads +18..20: the record's 21..23)
     call kk_kit
-.o: pop edi
+.o: pop ebp
+    pop edi
     pop esi
 .x: ret
 
@@ -425,9 +500,16 @@ kk_keep:                                ; OK with SEMPRE in a career: the club's
     mov ecx, KK_ / 4
     rep stosd
     pop edi
+    push ebx
+    push edx
+    call kk_home
     mov al, [CWB]
-    mov ah, [CAREER_TEAM]
+    mov ah, bl
     mov [edi], ax
+    inc bh
+    mov [edi + 20], bh                  ; (the home ordinal + 1)
+    pop edx
+    pop ebx
     mov ax, [KK_FILE + 8]
     mov [edi + 2], ax
     inc word [KK_FILE + 8]              ; (no renormalisation at the u16 wrap, MC 13/11: one step per OK with SEMPRE
@@ -440,7 +522,7 @@ kk_keep:                                ; OK with SEMPRE in a career: the club's
     jz .nd
     mov [edi + 4 + ecx], al
     inc ecx
-    cmp ecx, 17
+    cmp ecx, 16                         ; (16: +20 is the home ordinal)
     jb .nm
 .nd:
     mov ax, [ebp + 18]
@@ -448,6 +530,7 @@ kk_keep:                                ; OK with SEMPRE in a career: the club's
     mov al, [ebp + 20]
     mov [edi + 23], al
 .save:
+    mov word [KK_FILE + 4], KK_VER
     movzx eax, word [KK_FILE + 6]
     imul eax, eax, KK_
     add eax, KK_HDR
@@ -924,14 +1007,7 @@ kg_hook:                                ; eax = op, eax out; the rest kept
     call kk_fill                        ; (a career: the club's KEEPKIT.DAT record, SET)
     jmp .out
 .name:
-    push edi
-    mov ecx, KS_ / 4
-    xor eax, eax
-    rep stosd
-    pop edi
-    mov ecx, 18
-    rep movsb
-    ret
+    jmp kk_name                         ; (4.3 row 116: on page 17, with the slot's team word)
 .open:
     mov byte [KG_MODE], 0
     jmp .out
@@ -1193,6 +1269,8 @@ KK_, KK_N, KK_HDR = 24, 128, 12         # 4.2 KEEPKIT.DAT (MC 13/11): record, re
 KK_NAME = b'KEEPKIT.DAT'                # (the game folder: a user file, never shipped - mkpatcher asserts it)
 # obj4 page 17 (swreg.KITS_PAGE16_END): 'KKST', the harness / host test block, then the file's image KK_FILE
 KK_OFF = {'KK_LOADED': 4, 'KK_ERR': 8, 'KK_SAVES': 12, 'KK_EVICT': 16, 'KK_NAME': 72, 'KK_FILE': 88}
+KK_VER = 2                              # 4.3 row 116 (MC 587 / 588): records keyed by the HOME word (1: by name, migrated)
+KK_CNT = {'KK_MIGR': 0, 'KK_HCALLS': 4}  # (harness counters right after the table: migrated records, s7_home_word calls)
 KK_PTRS = ('kk_keep', 'kk_load', 'kg_match', 'kg_new', 'CWB', 'GAMETYPE', 'CAREER_TEAM', 'KM_ALWAYS', 'KS', 'KG_ARM',
            'kk_fill', 'kk_rec')           # (dd at +20.., in this order)
 
@@ -1203,8 +1281,8 @@ def kk_page():
     b[0:4] = b'KKST'
     assert 20 + 4 * len(KK_PTRS) <= KK_OFF['KK_NAME']
     b[KK_OFF['KK_NAME']:KK_OFF['KK_NAME'] + len(KK_NAME)] = KK_NAME
-    b[KK_OFF['KK_FILE']:KK_OFF['KK_FILE'] + 12] = b'KEEP' + bytes((1, 0, 0, 0, 1, 0, 0, 0))
-    return bytes(b)
+    b[KK_OFF['KK_FILE']:KK_OFF['KK_FILE'] + 12] = b'KEEP' + bytes((KK_VER, 0, 0, 0, 1, 0, 0, 0))
+    return bytes(b) + bytes(4 * len(KK_CNT))
 
 
 def gk_texts():
@@ -1254,17 +1332,26 @@ def patch(p):
     sym.update(SWE_RECOVER=swefile.LABELS['swe_recover'], SWE_FOPEN_R=swefile.LABELS['swe_fopen_r'],
                SWE_FREAD=swefile.LABELS['swe_fread'], SWE_FCLOSE=swefile.LABELS['swe_fclose'],
                SWE_SAVE=swefile.LABELS['swe_save_atomic'], KK_=(0, KK_), KK_N=(0, KK_N), KK_HDR=(0, KK_HDR),
-               **{k: (4, k17 + v) for k, v in KK_OFF.items()})
+               KK_VER=(0, KK_VER), **{k: (4, k17 + v) for k, v in KK_OFF.items()})
+    t_end = KK_OFF['KK_FILE'] + KK_HDR + KK_N * KK_
+    sym.update({k: (4, k17 + t_end + v) for k, v in KK_CNT.items()})
+    import ripool
+    kk_asm = KK_ASM
+    if 'S7_HPTR' in ripool.LABELS:                      # (4.3 row 116: S7 worlds key by the home word)
+        sym['S7_HPTR'] = ripool.LABELS['S7_HPTR']
+        kk_asm = '%define KK_S7 1\n' + KK_ASM
+        if isinstance(careerworld.LABELS.get('KF_HP'), int):   # (w_kits' home word: careerworld is patched before ripool)
+            p.add_ptr(1, careerworld.LABELS['KF_HP'], *ripool.LABELS['S7_HPTR'])
     kat = k17 + (len(kk_page()) + 15 & ~15)            # (4.2 KEEPKIT's code on page 17 after the table: page 16 is
-    kk_names = re.findall(r'^(kk_\w+):', KK_ASM, re.M)  #  full; the two blocks call each other: labels first)
+    kk_names = re.findall(r'^(kk_\w+):', kk_asm, re.M)  #  full; the two blocks call each other: labels first)
     dummy = {**sym, **{k: (4, 0) for k in ('KS', 'KT_CODE')}}     # (sym has no kk_* yet)
-    klab = nasmcave.labels(KK_ASM, kat, dummy)
+    klab = nasmcave.labels(kk_asm, kat, dummy)
     sym.update({k: (4, klab[k]) for k in kk_names})
     code, fix, rel = nasmcave.assemble_obj(src, at, sym, 4)
     lab = nasmcave.labels(src, at, sym)
     ksym = {**{k: v for k, v in sym.items() if k not in kk_names}, 'KS': (4, lab['KS']), 'KT_CODE': (4, lab['KT_CODE'])}
-    kcode, kfix, krel = nasmcave.assemble_obj(KK_ASM, kat, ksym, 4)
-    assert nasmcave.labels(KK_ASM, kat, ksym) == klab
+    kcode, kfix, krel = nasmcave.assemble_obj(kk_asm, kat, ksym, 4)
+    assert nasmcave.labels(kk_asm, kat, ksym) == klab
     assert kat + len(kcode) <= swreg.KITS_NOX_AT, ('kits: KEEPKIT code past page 17 (KITS_NOX_AT)', hex(kat + len(kcode)))
     lab.update(klab)
     end = at + len(code)

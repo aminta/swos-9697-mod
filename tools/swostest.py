@@ -24076,6 +24076,8 @@ def swospp_bench():
         over, near, known = [], [], []
         import formwide                                 # (4.0.6: the bench rows' four width / x immediates, the ones
         fwi = {x for x, _, _ in formwide._bytes(formwide.sites(orig))}   # SWOS++ writes its own values into: by design)
+        import re as _re
+        dbsc_hil = [m.start() for m in _re.finditer(rb'\x81\x3d....LIH\.\x75', o0, _re.S) if o0[m.start() - 6:m.start() - 1] == b'CAT.\x74']
         for a, z in spp:
             if a == z and a in fwi and exe[a - 7:a - 4] == o0[a - 7:a - 4]:   # (still the game's instruction)
                 known.append(hex(a) + ' formwide')
@@ -24084,6 +24086,11 @@ def swospp_bench():
                     and exe[a + 7] == 0xe8):            # (shirtnum, 3.2.6: SWOS++'s DrawControlledPlayerNumbers+0x184
                 known.append(hex(a))                    # hook takes our `call num_sprite; nop; nop` = the game's add,
                 continue                                # fix_d0 after it reads SWOS++'s 9000 + n mark: by design)
+            h0 = next((h for h in dbsc_hil if h <= a and z < h + 10), None)
+            if h0 is not None and exe[h0] == 0xe8 and mem[h0] == 0x68:   # (4.3 dbsc: the two dialogs' `cmp D1, '.HIL'` -> call dbs_ext;
+                known.append(hex(a) + ' dbsc')                          # SWOS++'s own .HIL hook (push / ret over its 6 bytes) wins: the dialogs
+                continue                                                # list no .EDT under SWOS++, by design - IMPORT / MERGE show the NOT AVAILABLE
+                                                                        # WITH SWOS++ box, EXPORT writes the file: scenario dbsc_io DBSC_SPP=1, MC 29/11)
             for c, e in mr:
                 if a <= e and c <= z:
                     over.append((hex(a), hex(z), hex(c), hex(e)))

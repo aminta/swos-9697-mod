@@ -2297,6 +2297,7 @@ def patch(p, worlds, at, nasmcave, comp, ct, cont_rec):
     LABELS.update(labels)
     nasmcave.GLOBAL['W_GT'] = (1, labels['w_gt'])    # (S6a: the modules' W sites; careerworld's call w_gt)
     LABELS['big'] = anybig
+    LABELS['year0'] = {w['n']: w['year'] - 1900 for w in worlds}   # (WTAB +42 per world; MC 653: mkthook's MKT_Y0 check)
     LABELS['sites'] = s
     LABELS['end'] = (at + len(code) + 3) & ~3
     return LABELS['end']

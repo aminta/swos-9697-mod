@@ -115,6 +115,8 @@ def a1_model(g, plan=None, tr=A1_TEST_REGION, bss=A1_BSS_AT):
             m[k + '_AT'], m[k + '_END'] = a, e
     for k, (a, e) in (plan or A1).items():
         m[k + '_AT'], m[k + '_END'] = a, e
+    if bss != A1M_BSS_AT:                           # (MC 704 (A): MKTT sits under A1M's BSS_AT 0x44000, after CDKN - the
+        m.pop('MKTT_AT', None), m.pop('MKTT_END', None)   #  models with an older BSS_AT predate it)
     return m
 
 
@@ -132,6 +134,10 @@ def test_swreg_bands():
     assert any('past BSS_AT' in b for b in bands_check(red)), bands_check(red)
     red = dict(g, ZZ_AT=0x3E000, ZZ_END=0x3E000)
     assert any('empty' in b for b in bands_check(red)), bands_check(red)
+    red = dict(g, MKTT_AT=g['CDKN_END'] - 0x10)                    # MC 704 (A): the MKT_TEST band into CDKN
+    assert any('CDKN' in b and 'MKTT' in b for b in bands_check(red)), bands_check(red)
+    red = dict(g, MKTT_END=g['BSS_AT'] + 0x10)                     # ... past BSS_AT
+    assert any('MKTT' in b and 'past BSS_AT' in b for b in bands_check(red)), bands_check(red)
     red = dict(g, BU_END=g['DIFF_END'] + 0x10)                     # a sub-band poking out of its owner
     assert any('BU' in b and 'overlaps' in b for b in bands_check(red)), bands_check(red)
 

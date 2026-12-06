@@ -133,8 +133,8 @@ int mkt_from_mkt(MktCtx *x)
 __attribute__((section(".data"))) char mkt_wtxt[3][40] = { { 0 }, { 0 }, { 0 } };
 #define MKT_STRIP (10 * 320)
 #ifdef MKT_H4
-__attribute__((section(".data"))) uint8_t mkt_wsnap[MKT_STRIP / 8 + 4] = { 0 };    /* (+ the line's k + 1, 0 none) */
-__attribute__((section(".data"))) uint32_t mkt_wvirt = 0;       /* (the virtual screen's address: the harness's compare) */
+extern uint8_t mkt_wsnap[MKT_STRIP / 8 + 4];   /* (+ the line's k + 1, 0 none; MC 704 (A): mkttest.c's, in the MKTT band) */
+extern uint32_t mkt_wvirt;                      /* (the virtual screen's address: the harness's compare) */
 #endif
 #ifdef MKT_BOX
 extern uint8_t *MKT_LINADR;             /* linAdr384k: the virtual screen (320 x 200) */
@@ -223,8 +223,8 @@ static void mkt_box(void)
 /* (MC 16/11, MKT_TEST builds only - compiled out of a release) mkt_test_mv = { pid + 1, to club }: right after a new
    career's start and sweep, player pid moves to club `to` through sm_note_move (price 0, as the host's own move) and
    the sweep is withheld - MKT0.dirty 1: a save now carries an unswept SmWorld change, its load must sweep */
-__attribute__((section(".data"))) uint32_t mkt_test_mv[2] = { 0, 0 };
-__attribute__((section(".data"))) int mkt_test_rc = 1;
+extern uint32_t mkt_test_mv[2];                 /* (MC 704 (A): mkttest.c's, in the MKTT band) */
+extern int mkt_test_rc;
 
 static void mkt_test_move(void)
 {

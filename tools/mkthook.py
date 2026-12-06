@@ -19,9 +19,12 @@ import re
 SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkthook.c')
 LOAD_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mktload.c')   # the load half (MKTLOAD band)
 TEST = os.environ.get('MKT_TEST') == '1'
-TEST_SPILL = 0x100 if TEST else 0      # (P-1 29/11: an MKT_TEST build's MKTLOAD ends 0x100 into MKTAGE - its probes, mkt_wsnap
-#                                        404 B + the ticks - and its bands keep only their ends, no floors; never released:
+TEST_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mkttest.c')   # MKT_TEST's probes (MKTT band)
+TEST_SPILL = 0                          # (P-1 29/11: an MKT_TEST build's MKTLOAD ended 0x100 into MKTAGE - its probes, mkt_wsnap
+#                                        404 B + the ticks; MC 704 (A): those probes are mkttest.c's in the test region's MKTT
+#                                        band, so no spill - the bands keep the release's starts, only their floors dropped;
 #                                        a release build's layout is swreg's exactly)
+TEST_DATA = ('mkt_wsnap', 'mkt_wvirt', 'mkt_test_mv', 'mkt_test_rc')   # (mkttest.c's, mktload.c's MKT_H4 externs)
 LABELS = {}
 FILE_LAYER = ('swe_fopen_r', 'swe_fread', 'swe_fclose', 'swe_fwrite', 'swe_save_atomic_cb')
 
@@ -44,8 +47,34 @@ def on():
 
 def page_end():
     import swreg
-    return (swreg.MKTAGE_END + 0xFFF) & ~0xFFF    # (MKTAGE, the last linked band: the NEW CAREER rows + mkth3.c, 15/11;
-                                                  #  OBJ4_PAGES; trim_tail drops the pages past the code, MC 20/11 A)
+    return ((swreg.MKTT_END if TEST else swreg.MKTAGE_END) + 0xFFF) & ~0xFFF    # (MKTAGE, the last linked band: the NEW
+    #  CAREER rows + mkth3.c, 15/11; OBJ4_PAGES; trim_tail drops the pages past the code, MC 20/11 A. MKT_TEST: up to the
+    #  MKTT band, MC 704 (A))
+
+
+def test_patch(p):
+    """(MC 704 (A), MKT_TEST builds only) links mkttest.c - the probes mktload.c's MKT_H4 code reads and writes - at
+    obj4+swreg.MKTT_AT, the test region's last band (after CDKN, up to BSS_AT): no byte of it may overlap another band
+    (swreg.bands(): CDKN or any other test band), the range must be free; returns {name: (obj, offset)} for the externs"""
+    import cobj
+    import modver
+    import swreg
+    assert TEST and modver.is_test(), 'mkttest: MKT_TEST test builds only'
+    a, e = swreg.MKTT_AT, swreg.MKTT_END
+    assert p.le.obj(4).npages * 0x1000 >= page_end() >= e, 'mkttest: obj4 pages (patch.py)'
+    hit = [(n, hex(x), hex(y)) for x, y, n in swreg.bands() if n != 'MKTT' and x < e and y > a]
+    assert not hit, ('mkttest: the MKTT band overlaps', hit)
+    assert not any(p.get(4, a, e - a)), 'mkttest: obj4+MKTT_AT not free'
+    syms, end, bss = cobj.link(p, cobj.compile_c(TEST_SRC, [], sections=True), a, (4, 0), externs={}, limit=e,
+                               text_obj=4, roots=list(TEST_DATA))
+    assert not bss, 'mkttest.c: no .bss'
+    hit = [(n, hex(x), hex(y)) for x, y, n in swreg.bands() if n != 'MKTT' and x < end and y > a]
+    assert a < end <= e and not hit, ('mkttest: linked past MKTT / over a band', hex(end), hit)
+    LINKED['MKTT'] = (a, e, 0)
+    LABELS.update(syms)
+    print(f'exe: CPU market test probes (mkttest.c): obj4+{a:#x}..{end:#x} ({end - a} B, {e - end} B left to MKTT_END '
+          f'{e:#x}); MKT_TEST only')
+    return {k: syms[k][:2] for k in TEST_DATA}
 
 
 ITEM = 'MKT0'                                   # the save item {seed u32, profile u8, on u8, pad 2} (MC 13/11 S1)
@@ -1099,6 +1128,7 @@ def load_patch(p, ext, flags):
                                            'mkt_locs', 'mkt_file_ok', 'mkt_home')})   # (+ A3's: (c) 29/11; 43-mktswap's row -> club)
     if TEST:
         ext['mkt_tk'] = LABELS['mkt_tk'][:2]
+        ext.update(test_patch(p))               # (MC 704 (A): the MKT_H4 probes in the MKTT band, not in MKTLOAD)
     ext.update(MKT_LOADFILE=p.call_target(1, site), MKT_ERRTEXT=ins['ERRTEXT'], MKT_A6R=ins['A6R'],
                MKT_CONTMENU=ins['CONTMENU'], MKT_SHOWMENU=ins['SHOWMENU'], MKT_REGS=(2, d7 - 28), MKT_D1=(2, d7 - 24), MKT_A1=(2, d7 + 8),
                MKT_FONTW=(ins['CONTMENU'][0], ins['CONTMENU'][1] + instcheck.FONT_FLAG))
@@ -1118,10 +1148,11 @@ def load_patch(p, ext, flags):
     drawtext, smallt, delta, linadr, _ = quietend.draw_sites(p)
     ext.update(MKT_DRAWTEXT=(1, drawtext), MKT_SMALLT=smallt, MKT_DELTA=delta, MKT_LINADR=linadr)
     syms, end, bss = cobj.link(p, cobj.compile_c(LOAD_SRC, flags + ['-DMKT_BOX'], sections=True), at, (4, 0), externs=ext,
-                               limit=swreg.MKTLOAD_END + TEST_SPILL, text_obj=4, roots=LOAD_ROOTS + (['mkt_wsnap', 'mkt_wvirt', 'mkt_test_mv', 'mkt_test_rc'] if TEST else []))
+                               limit=swreg.MKTLOAD_END + TEST_SPILL, text_obj=4, roots=LOAD_ROOTS)
     assert not bss, 'mktload.c: no .bss'
-    assert TEST or not {'mkt_wsnap', 'mkt_test_mv', 'mkt_test_rc'} & set(syms), \
-        'mktload: the harness snapshot / forced move in a release (MKT_TEST only, MC 16/11)'
+    assert all(tuple(syms[k][:2]) == tuple(ext[k]) for k in TEST_DATA if k in syms) if TEST else \
+        not set(TEST_DATA) & set(syms), \
+        'mktload: the harness snapshot / forced move are mkttest.c\'s (MKT_TEST only, MC 16/11; MKTT band, MC 704 (A))'
     LINKED['MKTLOAD'] = (at, swreg.MKTLOAD_END + TEST_SPILL, 0 if TEST else 256)
     assert end + (0 if TEST else 256) <= swreg.MKTLOAD_END + TEST_SPILL, ('mktload: under the 256 B floor of MKTLOAD_END', hex(end))
     fr = LABELS['mkt_from'][:2]

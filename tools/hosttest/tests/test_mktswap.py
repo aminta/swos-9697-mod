@@ -239,6 +239,58 @@ def _h3_size(src, extra):
     return at
 
 
+class _LinkP:
+    """cobj.link's p for a size-only link (MC 704 (A)): no exe, the bytes and fixups dropped"""
+    class le:
+        page_size = 1 << 30
+
+    def put(self, *a):
+        pass
+
+    def add_ptr(self, *a):
+        pass
+
+    def add_rel(self, *a):
+        pass
+
+
+class _AnyExt(dict):
+    """every extern resolves (obj4 offset 0: the values do not change a section's size)"""
+    def __contains__(self, k):
+        return True
+
+    def __getitem__(self, k):
+        return (4, 0)
+
+
+def _link_end(src, flags, at, roots):
+    """the end cobj.link gives src's sections reachable from roots, linked at obj4+at (no limit: the caller compares)"""
+    import cobj
+    _, end, bss = cobj.link(_LinkP(), cobj.compile_c(src, flags, sections=True), at, (4, 0), externs=_AnyExt(_=(4, 0)),
+                            text_obj=4, roots=roots)
+    assert not bss, (src, bss)
+    return end
+
+
+def _mkt_test_layout(load_src, spill, data_roots):
+    """(MC 704 (A)) an MKT_TEST build's three market links as mkthook.patch makes them (-DMKT_H4, MKTHOOK_AT ->
+    MKTLOAD_AT -> MKTAGE_AT + spill; the same -D lists): {band: (start, end, limit)} + MKTT (mkttest.c) when the
+    probes are not in load_src. Checked against the real mkt43 build's log lines (0x28b94 / 0x2d704 / 0x43da4, 6/12)"""
+    import difficulty
+    import mkthook
+    import swreg
+    base = ['-I' + TOOLS, '-DMKT_SITES', '-DMKT_PROFILE0=0'] + swreg.mkt_flags() + ['-DMKT_H4']
+    h3f = base + [f'-DMKT_OPT_SRCP={difficulty.SRCP}u', f'-DMKT_OPT_NB={difficulty.NB}u', '-DMKT_GM']
+    out = {'MKTLOAD': (swreg.MKTLOAD_AT, _link_end(load_src, base + ['-DMKT_Y0=126u', '-DMKT_BOX'], swreg.MKTLOAD_AT,
+                                                   mkthook.LOAD_ROOTS + data_roots), swreg.MKTLOAD_END + spill),
+           'MKTAGE': (swreg.MKTAGE_AT + spill, _link_end(os.path.join(TOOLS, 'mkth3.c'), h3f, swreg.MKTAGE_AT + spill,
+                                                         mkthook.H3_ROOTS + ['mkt_sweep_one']), swreg.MKTAGE_END)}
+    if not data_roots:
+        out['MKTT'] = (swreg.MKTT_AT, _link_end(os.path.join(TOOLS, 'mkttest.c'), [], swreg.MKTT_AT,
+                                                list(mkthook.TEST_DATA)), swreg.MKTT_END)
+    return out
+
+
 def _rel_h3_end():
     """the release's mkth3.c end: the highest 'CPU market h3 (mkth3.c): obj4+0x28c00..END' of its build.log (MKTFIT_REL =
     a release dir or its build.log, else fixroot.release_dir()'s)"""
@@ -275,6 +327,35 @@ def test_mktswap_fit():
         red = _h3_size(red_src, ['-DMKT_RED_ROWCPU']) - base
     assert u + cost <= room, (f'ROWCPU: release mkth3 end {u:#x} + {cost} B > {room:#x} (MKTAGE_END - 256 - {MARGIN})', log)
     assert u + red > room, (f'red twin: ROWCPU inlined costs {red} B, fits ({u:#x} + {red} <= {room:#x})', log)
+    # (MC 704 (A)) the MKT_TEST layout, linked (cobj.link, size only): the probes in the MKTT band (mkttest.c), no spill ->
+    # every band fits; MKTT inside the test region after CDKN, over no other band. Red twin: d7a5dce / fe48a24 (the
+    # probes in mktload.c, TEST_SPILL 0x100) -> MKTLOAD 0x28d38 > 0x28d00 and h3 0x2d804 > 0x2d800
+    import mkthook
+    lay = _mkt_test_layout(os.path.join(TOOLS, 'mktload.c'), mkthook.TEST_SPILL, [])
+    over = {k: (hex(e), hex(lim)) for k, (a, e, lim) in lay.items() if e > lim}
+    assert mkthook.TEST_SPILL == 0 and not over, ('MKT_TEST layout: past a band end', over)
+    a, e, _ = lay['MKTT']
+    hit = [n for x, y, n in swreg.bands() if n != 'MKTT' and x < e and y > a]
+    assert swreg.CDKN_END <= a and not hit, ('MKTT over another band', hit)
+    with tempfile.TemporaryDirectory() as t:     # (the red twin: the probes' definitions back in mktload.c)
+        red_src = os.path.join(t, 'mktload.c')
+        s = open(os.path.join(TOOLS, 'mktload.c')).read()
+        nm = lambda ln: (re.search(r'\b(mkt_\w+)', ln) or [None, None])[1]
+        defs = {nm(ln): ln for ln in open(os.path.join(TOOLS, 'mkttest.c')) if ln.startswith('__attribute__')}
+        assert set(defs) == set(mkthook.TEST_DATA), defs
+        n = 0
+        for ln in s.splitlines(True):
+            if ln.startswith('extern ') and nm(ln) in defs:
+                s, n = s.replace(ln, defs[nm(ln)]), n + 1
+        assert n == len(defs), ('red twin: the externs in mktload.c', n)
+        for h in ('mkthook.h',):
+            os.symlink(os.path.join(TOOLS, h), os.path.join(t, h))
+        open(red_src, 'w').write(s)
+        rlay = _mkt_test_layout(red_src, 0x100, list(mkthook.TEST_DATA))
+    rover = {k: (hex(e), hex(lim)) for k, (a, e, lim) in rlay.items() if e > lim}
+    assert 'MKTAGE' in rover, ('red twin: the probes in MKTLOAD + TEST_SPILL 0x100 fit', rlay)
+    fmt = lambda d: ', '.join(f'{k} {a:#x}..{e:#x} ({lim - e} B left)' for k, (a, e, lim) in d.items())
     return True, (f'ROWCPU cost {cost} B (noinline; inlined {red} B), release mkth3 end {u:#x} ({os.path.basename(os.path.dirname(log))}): '
                   f'{u + cost:#x} <= {room:#x} (MKTAGE_END {swreg.MKTAGE_END:#x} - 256 - {MARGIN}); red twin inlined '
-                  f'{u + red:#x} > it')
+                  f'{u + red:#x} > it; MKT_TEST layout linked: {fmt(lay)}; red twin (probes in mktload.c, spill 0x100): '
+                  + ', '.join(f'{k} {e} > {lim}' for k, (e, lim) in rover.items()))

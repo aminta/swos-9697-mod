@@ -48006,11 +48006,20 @@ def ns_new_career(s, path, club, tag, save, info, errs):
     return car if os.path.exists(car) else f'{save}.CAR not written ({s.result})'
 
 
-def ns_load(s, name):
-    """Main menu -> CARICA VECCHIA COMPETIZIONE -> name -> the career menu; returns its texts."""
+def ns_load(s, name, boxes=None):
+    """Main menu -> CARICA VECCHIA COMPETIZIONE -> name -> the career menu; returns its texts. boxes (a list): the CPU
+    market's fallback box seen on the way is appended there (MC 653: counted, never closed unnoticed - the caller
+    decides whether it is expected); CONTINUA closes it as any other note."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import mkthook
     press(s, s.screen(), 'CARICA VECCHIA COMPETIZIONE')
     for _ in range(8):
         scr = s.screen()
+        bx = next((b for b in mkthook.BOX.values() if b in scr.texts()), None)
+        if bx:
+            s.log.append(f'[mktbox] {bx} ({name})')
+            if boxes is not None:
+                boxes.append(name)
         if 'TRASFERIMENTI' in scr.texts():
             return scr.texts()
         if scr.texts()[:1] == ['CARICA VECCHIA COMPETIZIONE'] and scr.find(name, exact=True) is not None:
@@ -48075,9 +48084,16 @@ def world_ns():
         with Session(f'world_ns_{tag}', b, cars, 'dump:2', 240) as s:
             if s.wait().outcome != 'dump':
                 return False, f'START: no first pause ({s.result})'
-            ns_load(s, os.path.basename(first)[:-4])
+            boxes = []
+            ns_load(s, os.path.basename(first)[:-4], boxes)
             press(s, s.screen(), 'ESCI', wait=3)
-            texts = ns_load(s, tag)
+            texts = ns_load(s, tag, boxes)
+            for nm in boxes:                    # (MC 653: world 5 here is the 2025-26 test world - no market DATA can
+                c = {'NSW5': car5, 'NSW4': car4}.get(nm, '')   # match it, its .CAR is saved alone: the box expected,
+                check(not os.path.exists(c[:-4] + '.MKT'),     # counted; after a pair it is a FAIL)
+                      f'{tag}: market box after loading the pair {nm}.CAR + {nm}.MKT', errs)
+            if boxes:
+                info.append(f'{tag}: market box closed at {"/".join(boxes)} (the 2025-26 test world: no market DATA, a lone .CAR)')
             check('TRASFERIMENTI' in texts, f'{tag}: career menu not reached after the other world ({texts[:4]})', errs)
             view = ns_view(s)
             check(want in view and other not in view, f'{tag} after the other world: VIEW WORLD {view[:8]}', errs)

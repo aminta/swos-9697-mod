@@ -19,7 +19,7 @@ __attribute__((noinline)) uint32_t mkt_home(const uint8_t *t)   /* (noinline: MK
                                            of it: every CPU-side lookup below keyed by the ROW as rc2, the human's start
                                            key (mktload.c mkt_key: the real mkt_home) by home - no MKT_E_PAIR at the
                                            reload, so world_cf's squad check sees the crossed clubs' swapped squads) */
-static uint32_t mkt_home_row(const uint8_t *t)
+static __attribute__((noinline)) uint32_t mkt_home_row(const uint8_t *t)   /* (noinline: MKTAGE floor, as mkt_home) */
 {
     uint32_t w = t[0] | (uint32_t)t[1] << 8;
     return w != MKT_NOHOME && MKT_HCODE(w) < MKT_NCODE ? w : MKT_NOHOME;

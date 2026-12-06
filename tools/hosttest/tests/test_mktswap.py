@@ -2,20 +2,21 @@
 (CONVENTIONS 14d: identity = home, place = current), never by its row. An S7 crossing (Serie C <-> Serie D) puts each
 club's shipped record into its new row (s7swap.c load_run's rec_copy: all but the row's own bytes 0..4, 23, 25), so the
 row key gave a promoted Serie D club the relegated Serie C club's SmWorld squad, the relegated club none, and a human
-career past a crossing MKT_E_PAIR at its reload. mkthook.c mkt_home(t) is the ONE row -> club step: mkt_hptr
+career past a crossing MKT_E_PAIR at its reload. mkth3.c mkt_home(t) is the ONE row -> club step: mkt_hptr
 (s7swap.py: s7_home_key) or the word itself; MKT_NOHOME (an S7 pool club with no home, a file outside 101..218) = not a
 market club, no SMW5 read.
 - source: no row-key arithmetic (`- 101`) left in mkthook.c / mkth3.c / mktload.c (mkthook.h's MKT_H* macros only);
   the macros used only by the listed sites, each with its MKT_NOHOME check before them (mkt_club_of: its callers');
 - the 9 + 9 crossing rows of cf_italy's W84A.CAR (Shaved's row -> ident -> home walk, Unicorn on the save's own exe:
   internal/handoff/shaved-cf_italy-W84A-rows.txt) on the host market: per pair, H3-file (mkt_h3_team) and the sweep
-  (mkt_h3_sweep over the cached records) - the Serie D club in the Serie C row keeps its own record (untouched), the
-  relegated Serie C club in the Serie D row shows its OWN market squad (= its squad at its home row, by name); red twin
+  (mkt_h3_sweep over the cached records) - the Serie D club in the Serie C row keeps its own record (untouched: this
+  host map has no Serie D file; the release's maps it, its own market squad there), the relegated Serie C club in the Serie D row shows its OWN market squad (= its squad at its home row, by name); red twin
   = the same with mkt_hptr 0 (row keying, rc2): both FAIL, the bug's proof printed per row;
 - the human (mkt_job_end's mkt_club_any): a Serie D club in a Serie C row (LIGORNA in CAVESE's 102/91) keys by its
   home - the same club as at its start in 144/0 (this host map has no Serie D file: 0 both; the release map's Serie D
-  clubs are market clubs: LIGORNA's own 1160, world_cf_italy asserts it in DOSBox); CAVESE in LIGORNA's 144/0 is still CAVESE's club; a pool club in a mapped row (home
-  0xFFFF) no club, its record untouched (MC 669 a)."""
+  clubs are market clubs: LIGORNA's own 1160, world_cf_italy asserts it in DOSBox); CAVESE in LIGORNA's 144/0 is still
+  CAVESE's club; a pool club in a mapped row (home 0xFFFF) no club, its record untouched (MC 669 a);
+- fit (MC 673 2): the MKT_RED=ROWCPU red twin on the release's MKTAGE room, test_mktswap_fit."""
 import os
 import re
 import struct
@@ -217,3 +218,63 @@ def test_mktswap_cross():
     assert team(pool, stub) == pool, 'a pool club in a mapped row rewritten'
     return True, ('; '.join(lines) + f'; sweep = H3-file on all {len(ptrs)}; human (club + 1) {hum}, row keying {hrc2}; '
                   'a pool club in 102/99 untouched')
+
+
+MARGIN = 32             # (this measure vs cobj.link's real end - the sections' order and the band's 16-B start)
+
+
+def _h3_size(src, extra):
+    """mkth3.c's linked bytes (alloc PROGBITS sections, each at its alignment - test_gp3_testfit's _size) with the
+    release build's -D list (mkthook.patch / h3_patch: the values do not change the code's size) + extra"""
+    import cobj
+    import difficulty
+    import swreg
+    flags = ['-I' + TOOLS, '-DMKT_SITES', '-DMKT_PROFILE0=0'] + swreg.mkt_flags() + \
+        [f'-DMKT_OPT_SRCP={difficulty.SRCP}u', f'-DMKT_OPT_NB={difficulty.NB}u', '-DMKT_GM'] + extra
+    at = 0
+    for s in cobj._elf(cobj.compile_c(src, flags, sections=True)):
+        if s['flags'] & 2 and s['type'] == 1 and s['size']:
+            al = max(s['align'], 1)
+            at = (at + al - 1) // al * al + s['size']
+    return at
+
+
+def _rel_h3_end():
+    """the release's mkth3.c end: the highest 'CPU market h3 (mkth3.c): obj4+0x28c00..END' of its build.log (MKTFIT_REL =
+    a release dir or its build.log, else fixroot.release_dir()'s)"""
+    p = os.environ.get('MKTFIT_REL')
+    if not p:
+        sys.path.insert(0, os.path.join(TOOLS, 'hosttest'))
+        import fixroot
+        p = os.path.dirname(fixroot.release_dir().rstrip('/'))
+    log = p if p.endswith('.log') else os.path.join(p, 'build.log')
+    ends = [int(m, 16) for m in re.findall(r'CPU market h3 \(mkth3\.c\): obj4\+0x[0-9a-f]+\.\.0x([0-9a-f]+)', open(log).read())]
+    assert ends, ('no mkth3 line in', log)
+    return max(ends), log
+
+
+def test_mktswap_fit():
+    """(MC 673 2) MKT_RED=ROWCPU - 43-mktswap's red twin, mkth3.c only (#ifdef MKT_RED_ROWCPU: mkt_home_row + every
+    mkth3 site keyed by the row; any test build, world_cf_*'s GPLAY_FORCE ones) - fits MKTAGE on the release's room: the
+    release's mkth3 end + ROWCPU's cost (mkth3.c with -DMKT_RED_ROWCPU minus without) <= MKTAGE_END - 256 (h3_patch's
+    floor: a non-MKT_TEST build keeps it) - MARGIN. A release compiles none of it (REL43swp = the no-switch REL43swq, 8
+    exes' md5). Red twin: ROWCPU inlined (2eafc81's mkt_home_row, not noinline) - its cf build stopped at 0x2d708."""
+    import swreg
+    u, log = _rel_h3_end()
+    src = os.path.join(TOOLS, 'mkth3.c')
+    base = _h3_size(src, [])
+    cost = _h3_size(src, ['-DMKT_RED_ROWCPU']) - base
+    room = swreg.MKTAGE_END - 0x100 - MARGIN
+    with tempfile.TemporaryDirectory() as t:     # (the red twin: the same source with mkt_home_row inlined)
+        red_src = os.path.join(t, 'mkth3.c')
+        s = open(src).read()
+        k = s.index('static __attribute__((noinline)) uint32_t mkt_home_row(')
+        open(red_src, 'w').write(s[:k] + 'static uint32_t mkt_home_row(' + s[k + len('static __attribute__((noinline)) uint32_t mkt_home_row('):])
+        for h in ('mkthook.h',):
+            os.symlink(os.path.join(TOOLS, h), os.path.join(t, h))
+        red = _h3_size(red_src, ['-DMKT_RED_ROWCPU']) - base
+    assert u + cost <= room, (f'ROWCPU: release mkth3 end {u:#x} + {cost} B > {room:#x} (MKTAGE_END - 256 - {MARGIN})', log)
+    assert u + red > room, (f'red twin: ROWCPU inlined costs {red} B, fits ({u:#x} + {red} <= {room:#x})', log)
+    return True, (f'ROWCPU cost {cost} B (noinline; inlined {red} B), release mkth3 end {u:#x} ({os.path.basename(os.path.dirname(log))}): '
+                  f'{u + cost:#x} <= {room:#x} (MKTAGE_END {swreg.MKTAGE_END:#x} - 256 - {MARGIN}); red twin inlined '
+                  f'{u + red:#x} > it')

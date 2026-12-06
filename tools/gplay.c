@@ -307,7 +307,7 @@ static int series(int a, int b, int level) {   /* best of three: games 1 and 3 a
 #define GP_KOFORCE 0                    /* (test builds, GPLAY_KOFORCE: 1 the career club loses its played knockout ties,
                                            2 wins them - gp_perm_c / gp_rec_c, the game told so through the next round) */
 #endif
-#if GP_KOFORCE                          /* (4.0.5: gp_season compiled for size in KOFORCE builds only - their forcing code */
+#if GP_KOFORCE || GP_FORCE             /* (4.0.5: gp_season compiled for size in KOFORCE builds only - their forcing code */
 #define GP_KOSIZE __attribute__((minsize))  /* left longtable no room in gplay's pages; a release build is unchanged) */
 #else
 #define GP_KOSIZE

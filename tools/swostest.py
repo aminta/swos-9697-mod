@@ -25614,6 +25614,72 @@ def stadium_world():
     return not errs, '; '.join(errs + info)
 
 
+@scenario
+@probe.red_twin(env={'STADSD_TWIN': '1'}, expect=r'LASCARIS|no name|ink', why='the build\'s STADTMW5.DAT without the club (as rc2c had it): the versus screen shows no name')
+def stadium_serie_d():
+    """4.3 rc2d (Regia / Davide 06/12): a Serie D club's stadium name from the build's OWN DATA\\STADTMW5.DAT (file 144,
+    the second team file of the Italy world: stadium_world overwrites the file with a test one, so it never reads the
+    shipped records). A World 2026-27 career at LASCARIS (SERIE D GIRONE A, 144/17, added in rc2d) -> TRAINING -> GIOCA
+    PARTITA: the versus screen shows GIOVANNI SOFFIETTI (stadium_vs_check: gap, centred). Red twin (STADSD_TWIN): the
+    same file without that record (rc2c's) -> no name on the screen -> the check fails."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import lepatch
+    import stadium
+    b = os.environ.get('STADIUM_BUILD') or os.environ.get('BENCH_BUILD')
+    if not b or not os.path.isdir(b):
+        return True, 'SKIP: STADIUM_BUILD not set'
+    b = nop_league_int3('stadium_serie_d_' + os.path.basename(RUNS.rstrip('/')), b)
+    p = lepatch.LEPatch(os.path.join(b, 'ITALIAN.EXE'))
+    at = p.le.obj_bytes(3).find(b'STNM')
+    if at < 0:
+        return True, 'SKIP: no stadium.py in this build (no STNM in obj3)'
+    at = Off3(at)
+    import csv
+    row = [r for r in csv.DictReader(open(stadium.CLUBS_CSV, encoding='utf-8')) if r['name'] == 'LASCARIS']
+    if len(row) != 1:
+        return False, f'LASCARIS in the club list: {row}'
+    key, want = (int(row[0]['file']), int(row[0]['ordinal'])), row[0]['stadium']
+    d = open(os.path.join(b, 'DATA', 'TMW5.%03d' % key[0]), 'rb').read()
+    nm = d[2 + 684 * key[1] + 5:2 + 684 * key[1] + 22].split(b'\0')[0]
+    if nm != b'LASCARIS':
+        return False, f'{key} is {nm!r} in this build, not LASCARIS'
+    files = {}
+    if probe.twin_on('STADSD_TWIN'):                # (the file as rc2c shipped it: this club's record missing)
+        raw = open(os.path.join(b, 'DATA', 'STADTMW5.DAT'), 'rb').read()
+        recs = {}
+        for f in range(256):
+            o, c = struct.unpack_from('<IH', raw, 12 + 6 * f)
+            for i in range(c):
+                r_ = raw[o + 50 * i:o + 50 * i + 50]
+                recs[(f, r_[0])] = r_[1:].split(b'\0')[0].decode('latin-1')
+        recs.pop(key, None)
+        w5 = os.path.join(WORK, 'saves', 'STADTMW5_TWIN.DAT')
+        os.makedirs(os.path.dirname(w5), exist_ok=True)
+        open(w5, 'wb').write(stadium.build(recs, stadium.venues()))
+        files = {'DATA/STADTMW5.DAT': w5}
+    errs, info = [], []
+    os.environ['CORE'] = 'normal'               # (the versus breakpoint)
+    with Session('stadium_serie_d', b, files, 'dump:2', 900, match=True) as s:
+        if s.wait().outcome != 'dump':
+            return False, f'START: no first pause ({s.result})'
+        if train_start(s, 'EUROPA,ITALIA,SERIE D GIRONE A,LASCARIS'.split(','), errs) is None:
+            return False, '; '.join(errs)
+        q = s.screen()
+        i = q.find(TRAIN_TXT[UI][2])
+        if i is None or se_goto(s, i).selected != i:
+            return False, f'training: {TRAIN_TXT[UI][2]} not reached ({q.texts()[:12]})'
+        got = stadium_vs(s, at)
+        s.send('fire dump:2')
+        check(len(got) == 1, f'versus breakpoint hits {len(got)}', errs)
+        if got:
+            g = got[0]['log']
+            check(g['key'] == key, f'key {g["key"]}, want {key}', errs)
+            stadium_vs_check(got[0], want, errs, info, 'LASCARIS', s)
+        r = s.send('dump:3')
+        check(r.outcome == 'dump', f'after the versus screen: {r}', errs)
+    return not errs, '; '.join(errs + info)
+
+
 def stadium_code(r, at):
     """stadium.py's st_find in the running game: (its first byte, its `.no` end: cmp byte [st_name], 0 / ret) linear,
     found by the runtime address of st_name (at = the STNM mark's Off3) in obj3's code."""

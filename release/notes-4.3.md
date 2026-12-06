@@ -287,6 +287,7 @@ Foreign transfer list (World 2026-27): the players you can sign from abroad at t
 
 #### Stadium names (World 2026-27)
 153 clubs, mostly Serie D (for example Ischia, reported by Francesco Pergola), had no stadium name on the versus screen because their team-file position had changed since the list was made; the list now follows the current team files, so every club with a known ground shows it (2016 clubs).
+Stadium names added for 5 more Serie D clubs.
 
 
 #### 1996-97: the Intercontinental Cup and the UEFA Super Cup
@@ -521,6 +522,7 @@ Lista degli stranieri sul mercato (Mondo 2026-27): i giocatori che puoi comprare
 
 #### Nomi degli stadi (Mondo 2026-27)
 153 club, per lo più di Serie D (per esempio l'Ischia, segnalato da Francesco Pergola), non avevano il nome dello stadio nella schermata della partita perché la loro posizione nei file squadra era cambiata dopo aver fatto la lista; ora la lista segue i file squadra attuali, così ogni club con uno stadio noto lo mostra (2016 club).
+Aggiunti i nomi degli stadi di altri 5 club di Serie D.
 
 
 #### 1996-97: Coppa Intercontinentale e Supercoppa UEFA

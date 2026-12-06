@@ -41573,8 +41573,11 @@ def world_gplay_seried_out():
                 expect=r'kind 13|K_FR|kind')
 def world_gplay_reserve_gap():
     """world_gplay_reserve with the career club forced 16th: the 19th 8+ points behind, its play-out tie is not played
-    (the gap rule) and no contest is built (the season went on; a slot-4 contest without the club stopped it)"""
-    return world_gplay_reserve('16')
+    (the gap rule) and no contest is built (the season went on; a slot-4 contest without the club stopped it).
+    A LOST tie -> down to Serie D, the job kept (MC 667, as world_gplay_reserve_out: the data's 'cA_playout' has
+    'loser_div': 5 = Serie D - on file in world5tm-h2, league_b of the S7 pack in world5tm-43rx - and the reserve
+    is below Serie D; the old reserve_next default read 'lost, sacked False' on 43rx as a FAIL)"""
+    return world_gplay_reserve('16', reserve_next=False)
 
 
 def cal_entries(b):

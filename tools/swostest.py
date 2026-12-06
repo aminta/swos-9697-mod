@@ -35365,6 +35365,108 @@ def _frv_after(tag, exe, car, at):
         return bytes(r.read(r.lin(at['SLOT4']), 0x443)), bytes(r.read(r.lin(at['WORK']), 0x443))
 
 
+def _frv_resave(tag, exe, car, view, st=None):
+    """Save car loaded on exe and saved again at once (ESCI -> SALVA CARRIERA -> W84A), after VISUAL. COMPETIZ. > the
+    friendlies' entry > ESCI when view: the new .CAR's bytes, or a string; st = FR_ST's (obj, offset): (bytes, the 4
+    friendly opponents' words read after the load)."""
+    lab = __import__('frtext').LABEL[UI]
+    with Session(tag, exe, {'W84A.CAR': car}, 'dump:2', 300) as s:
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        for _ in range(4):
+            if 'VISUAL. COMPETIZ.' in s.screen().texts():
+                break
+            s.send('fire dump:2')
+        if 'VISUAL. COMPETIZ.' not in s.screen().texts():
+            return f'no career menu ({s.screen().texts()[:8]})'
+        os.remove(os.path.join(s.run, 'SWOS', 'W84A.CAR'))
+        opp = None
+        if st is not None:
+            r = s.result
+            raw = r.read(r.lin(tuple(st)), 12) if st[0] != 2 else r.obj2(st[1], 12)
+            opp = [struct.unpack_from('<H', raw, 4 + 2 * i)[0] for i in range(4)]
+        if view:
+            if press(s, s.screen(), 'VISUAL. COMPETIZ.', 2) is None:
+                return f'no VISUAL. COMPETIZ. ({s.screen().texts()[:8]})'
+            scr = s.screen()
+            k = next((i for i, e in enumerate(scr.entries) if lab in e[1] or (UI == 'en' and 'AMICHEVOLE' in e[1])), None)
+            if k is None:
+                return f'no {lab} entry ({scr.texts()[:12]})'
+            walk(s, k, 2)
+            press(s, s.screen(), 'ESCI', 2)            # (the view -> the competitions list)
+        for _ in range(5):                             # (the list / the career menu -> the main menu's SALVA CARRIERA)
+            if s.screen().find('SALVA CARRIERA', exact=True) is not None:
+                break
+            press(s, s.screen(), 'ESCI', 3)
+        if press(s, s.screen(), 'SALVA CARRIERA') is None:
+            return f'no SALVA CARRIERA ({s.screen().texts()[:8]})'
+        s.send(name_entry('W84A') + ' dump:3')
+        path = os.path.join(s.run, 'SWOS', 'W84A.CAR')
+        if not os.path.exists(path):
+            return f'no W84A.CAR after the save ({s.screen().texts()[:8]})'
+        return (open(path, 'rb').read(), opp) if st is not None else open(path, 'rb').read()
+
+
+def _w1_words(car):
+    """The .CAR's W1 block (careerworld w_save_tail, big worlds): the tmd records' team words (0 = a free record)"""
+    import careerworld
+    assert struct.unpack_from('<H', car, 2)[0] == careerworld.WMARK, 'no W1 block'
+    st = 2 + 2 + 344
+    n = 2 + len(careerworld.VAROFF)
+    return [struct.unpack_from('<H', car, st + i * n)[0] for i in range(128)]
+
+
+@probe.red_twin(env={'FVGTP_OLD': '1'}, why="fixture: frview's rc1 fv_gtp (our D0R / A0R pointers kept in esi / edi "
+                "across GetTeamPointer, which scans with them): the pops write into the tmd record the scan stopped on",
+                expect=r'saves differ')
+@scenario
+def world_friendlies_view_save():
+    """4.3 rc2 (MC 601 / 604, COMPETIZ view save corruption): opening the friendlies' view leaves the career untouched.
+    A TORINO career (MONDO 2026-27) saved on day 0 (W8485_MIDSAVE on FR_ST[1] = 08h: the 4 friendlies open, every
+    opponent not in the team cache named through GetTeamPointer) loaded and saved again at once, twice: once after VISUAL. COMPETIZ. > the friendlies > ESCI,
+    once without the view: the two .CAR files byte for byte equal (the W1 block's tmd words - what rc1's fv_gtp
+    overwrote - included). At least one of the 4 opponents is in the tmd (the path that wrote). FVGTP_BUILD: an exe to
+    test instead (4.3 rc1: the saves of the test build loaded on it - the proof of the shipped bug)."""
+    twin = bool(os.environ.get('FVGTP_OLD'))
+    exe = _frv_build('world_friendlies_view_save' + ('_old' if twin else ''), {'FVGTP_OLD': '1'} if twin else None)
+    if exe is None:
+        return True, 'SKIP: private data missing'
+    sy = fr_syms(exe)
+    if sy is None:
+        return False, f'no frnd test symbols in {exe}'
+    st = sy['FR_ST']                                    # (day 0: FR_ST[1] = 08h, open, none played - every opponent
+    mid = (f'{st[1] + 1:x}' if st[0] == 2 else f'o{st[0]}/{st[1] + 1:x}') + ':8:1'   #  through GetTeamPointer)
+    ok, msg, _ = sc_season('EUROPA,ITALIA,SERIE A,TORINO', dict(W8485_BUILD=exe, W8485_MIDSAVE=mid))
+    if not ok or 'saved mid-season' not in msg:
+        return False, f'no day-0 save: {msg[:300]}'
+    car = os.path.join(RUNS, f'frvsave_day0{"_old" if twin else ""}.CAR')
+    shutil.copy(msg.split(': ', 1)[1], car)
+    dut = os.environ.get('FVGTP_BUILD') or exe
+    tmd = _w1_words(open(car, 'rb').read())
+    a = _frv_resave('frvsave_view', dut, car, True)
+    b = _frv_resave('frvsave_plain', dut, car, False, st if dut == exe else None)
+    opp = None
+    if isinstance(b, tuple):
+        b, opp = b
+    if isinstance(a, str) or isinstance(b, str):
+        return False, f'view: {a if isinstance(a, str) else "ok"}; plain: {b if isinstance(b, str) else "ok"}'
+    errs = []
+    d = [i for i in range(min(len(a), len(b))) if a[i] != b[i]]
+    wa, wb = _w1_words(a), _w1_words(b)
+    wd = [(i, hex(wb[i]), hex(wa[i])) for i in range(128) if wa[i] != wb[i]]
+    check(len(a) == len(b) and not d, f'saves differ: sizes {len(a)} / {len(b)}, {len(d)} bytes (first '
+          f'{[hex(i) for i in d[:8]]}); tmd words (record, without the view, with it) {wd[:6]}', errs)
+    used = sum(1 for x in tmd if x)
+    if opp is not None:
+        intmd = [hex(x) for x in opp if x in tmd]
+        check(intmd, f'no friendly opponent in the tmd ({[hex(x) for x in opp]}): the path that wrote is untested', errs)
+        info_t = f'opponents {[hex(x) for x in opp]}, in the tmd {intmd}'
+    else:
+        info_t = 'opponents not read (FVGTP_BUILD)'
+    return not errs, '; '.join(errs + [f'{os.path.basename(os.path.dirname(dut))}: view + save == plain save, {len(a)} B; '
+                                       f'tmd {used} records; {info_t}'])
+
+
 @probe.red_twin(env={'FRVBYTE_TWIN': '1'}, why="fixture: the full frview with fv_done's work-area copy compiled out "
                 "(FRVIEW_NOWORK): DIY_competitionStart keeps the four-friendly list, not slot 4", expect=r'work area: \d+ bytes differ')
 @scenario

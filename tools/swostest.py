@@ -7035,11 +7035,22 @@ def edstops_page(s, mode, errs):
     for opts in (('EUROPA', 'EUROPE'), ('ITALIA', 'ITALY', 'ITALIE', 'ITALIEN'), ('SERIE A',), ('INTER',)):
         sc = s.screen()
         t = next((o for o in opts if sc.find(o) is not None), None)
-        if t is None or press(s, sc, t, 3) is None:
+        lf = int(os.environ.get('EDSTOPS_LONGFIRE', '0')) if opts == ('INTER',) else 0
+        if lf:                                          # (MC 621: a long press on the pick, held across the page change
+            s.poke(s.result.base1 + s.info['holdn'], struct.pack('<H', lf))   #  and released on the edit page)
+        r_ = None if t is None else press(s, sc, t, 3)
+        if lf:
+            s.poke(s.result.base1 + s.info['holdn'], struct.pack('<H', HOLD))
+        if t is None or r_ is None:
             errs.append(f'{opts[0]} not reached ({sc})')
             return False
     for _ in range(4):
         if et_editor(s):
+            if os.environ.get('EDSTOPS_LONGFIRE'):      # (MC 621: the team name not in its InputText - its text on the page)
+                tx = s.screen().texts()
+                check('INTER' in tx, f'long fire ({os.environ["EDSTOPS_LONGFIRE"]} ticks/calls) on INTER: the team name '
+                      f'not on the page at the first dump (InputText?): {tx[:4]}', errs)
+                s.shot('db_longfire_open')
             return True
         s.send('dump:1')
     errs.append('DB: no editor page')

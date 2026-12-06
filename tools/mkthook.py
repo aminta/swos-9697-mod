@@ -1104,8 +1104,11 @@ def load_patch(p, ext, flags):
     import xtra
     ext.update(MKT_XTEAM=(1, xtra.LABELS['xteam']))     # (MC 22/11: mkt_loaded drops xtra_wage's cached block)
     import careerworld
-    y0 = p.get(1, careerworld.LABELS['WTAB'] + careerworld.REC * (WORLD - 1) + 42, 1)[0]   # (World 2026-27's first year
-    assert y0 == 126, ('mktload: World 2026-27 first year - 1900 (WTAB +42)', y0)            #  - 1900: mkt_season's base)
+    y0 = p.get(1, careerworld.LABELS['WTAB'] + careerworld.REC * (WORLD - 1) + 42, 1)[0]   # (world 5's first year
+    assert y0 == careerworld.LABELS['year0'].get(WORLD), \
+        ('mktload: world 5 first year - 1900 (WTAB +42) is not careerworld\'s own', y0, careerworld.LABELS['year0'])
+    #  - 1900: mkt_season's base. MC 653: keyed to the world careerworld built (the release World 2026-27 = 126; world_ns's
+    #  2025-26 test world = 125, its own first season = 1 there too) - the check guards the +42 offset, not the data
     ext['MKT_SEASONP'] = (2, careerworld.LABELS['sites']['season'])
     flags = flags + [f'-DMKT_Y0={y0}u']
     ext.update(MKT_NFM2=(2, careerworld.LABELS['nfm2']), MKT_CFMP=(2, careerworld.LABELS['cfmp']))   # (R: mkt_prevslot -

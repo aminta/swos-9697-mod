@@ -14,8 +14,7 @@ def test_label_verdict():
     st = lambda rows, menus: {'rows': rows, 'keyed': 0, 'fallback': set(), 'menus': menus}
     flagged = sorted(T.NO_FIXTURE_ROWS)
     errs = []
-    APPROVED = ['conti_ocl122_oldsave',          # (the row 122 old-save twin, MC 28/11)
-                'mkt_h3_9697']                   # (MC ok 28/11: the h3 byte guard, .CAR compare, no fixture list)
+    APPROVED = ['conti_ocl122_oldsave']          # (the row 122 old-save twin, MC 28/11; mkt_h3_9697 left the list: 3906222, MC 746 - its 612 fixture rows are checked)
     if flagged != APPROVED:
         errs.append(f'NO_FIXTURE_ROWS = {flagged} (approved: {APPROVED})')
     f = 'conti_ocl122_oldsave'

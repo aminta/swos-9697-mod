@@ -7143,12 +7143,12 @@ def edstops_rows(s, mode, tap, pg, errs, notes):
     """MC 812 (Davide: "l'importante e che ogni campo sia selezionabile"): EVERY row (EDSTOPS_ROWS: a comma list, default
     all 16): from its face, RIGHT x 4 = NUMBER, NAME, STARS, ROLE and LEFT x 4 back to the face, each tap one stop; then
     FIRE on each of the 5 stops of that row changes something and ONLY that field's bytes (face: the look; NUMBER: 60 + row;
-    NAME: its last letter Q (Z if already Q); STARS: one half-star up, down if at the top; ROLE: the next role - never on the keeper row 0).
+    NAME: its last letter Q (Z if already Q); STARS: one half-star up, down if at the top; ROLE: the next role - a keeper's (row 0, the bench keeper) never changes).
     -> the rows walked."""
     rows = [int(x) for x in os.environ.get('EDSTOPS_ROWS', ','.join(map(str, range(16)))).split(',')]
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import dbsc
-    fmsg, floor = dbsc.TEXTS[UI][7].decode(), []
+    fmsg, floor, keepers = dbsc.TEXTS[UI][7].decode(), [], []
     for k in rows:
         F = edstops_fields(k)
         face, num, name, st, rol = 23 + k, ES_NUM0 + k, 39 + k, ES_STR0 + k, ES_ROL0 + k
@@ -7192,6 +7192,11 @@ def edstops_rows(s, mode, tap, pg, errs, notes):
                     d = None
                     break
                 d = edstops_diff(a, pg())
+                if what == 'role' and not a[min(F['role'])] >> 5:
+                    check(not d, f'{mode}: row {k} is a keeper: ROLE changed {sorted(d)} (a keeper\'s role never changes)', errs)
+                    keepers.append(k)                  # (any keeper row, not only row 0: the bench keeper, a custom XI's)
+                    d = None
+                    break
                 if d:
                     break
             if keyss and d is not None:
@@ -7199,6 +7204,8 @@ def edstops_rows(s, mode, tap, pg, errs, notes):
                       f'{max(F[what])} allowed)', errs)
     if floor:
         notes.append(f'{mode}: role floor box on rows {floor}, dismissed to the group\'s first role')
+    if keepers:
+        notes.append(f'{mode}: keeper rows {keepers}: FIRE on ROLE changes nothing')
     return len(rows)
 
 

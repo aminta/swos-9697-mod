@@ -1,110 +1,6 @@
-<!-- DRAFT 4.3 (Mercato CPU session, started 14/11 at M-b on MC's request). Not final: the market's other items
-     (the transfer windows, the job change, the player ages) are added as they land. EN + IT kept in sync, and every
-     gameplay / market decision also goes into README.md (EN + IT), Davide 15/11.
-
-     DECISIONS CHECKLIST (regia checks it before the rc; [x] = in the game and in notes + README, [~] = text written,
-     the feature lands later)
-     [x] A' (Davide 27/11 via Regia, A'-ON; MC's ruling + Mercato's M quote): no CPU window / season-end driver in
-         4.3, so the CPU MARKET and AGEING rows are NOT shown (mkthook.ROWS False); every new World 2026-27 career
-         starts REALISTICO + AGEING NO (as SWOS++); a career saved with the market OFF stays off. Texts: the CPU
-         market's own claims (CPU buying / selling, ageing, big clubs stay big, loans) removed; the no-6+6 limit, the
-         windows and the ages kept. The removed texts are kept for the driver release in
-         internal/handoff/mercato-aprime-removed-texts.md. Harness mkt_rows_absent (+ _red), mkt_oldsave_win 4.3off.
-         The items below on the rows / ageing / big clubs / loans are superseded by this.
-     [x] LOANS -> 5.0 (Davide 29/11, "si' confermo ... anche se avrei preferito 4.3"; backlog row 134): loans
-         (straight, conditional obligation, bonuses; option B club-trained exact) come with the CPU driver in 5.0;
-         README EN + IT decision line in the 4.3 market paragraph (Mercato 29/11, MC asked). No player note: nothing changes.
-     [-] SUPERSEDED by A' (27/11): the row is hidden and a new World 2026-27 career starts REALISTIC (ON) + AGEING NO.
-         Was: CPU MARKET / MERCATO CPU row: REALISTIC, CALM, OFF; OFF (DISATTIVATO / DESACTIVE / AUS) the default
-         (Davide 14/11, M-c 2666922); the code keeps the row for the driver release (mkthook.ROWS False)
-     [-] SUPERSEDED by (c) (Davide 29/11 "C si"): was "careers started before 4.3 load without the market, no message"
-         (Davide 14/11, M-c)
-     [x] (c) a World 2026-27 career started before 4.3 (no MKT0) loads with the market waiting (on 2, silent, no box):
-         it starts at the end of the current season (the fallback's restart, PLEASE WAIT line), REALISTIC, AGEING NO;
-         A3 (MC 29/11, strict): its players bought before 4.3 are claimed from their old clubs when exactly one shipped
-         record in the world has the same nationality + name + position, else left as they are (Mercato 29/11)
-         Q-1 (MC 29/11): its players sold before 4.3 (in no careerTeam slot) become free agents at the restart (the
-         placement at the one cached club showing them: 492 B > the 476 B above the three floors - MC 29/11: SM_FA in
-         4.3, the full placement with the 5.0 driver)
-     [x] "DATI MERCATO CPU ASSENTI: RIPARTE A FINE STAGIONE" box only for careers with the market whose .MKT is
-         missing or not theirs (Davide 14/11)
-     [x] the restart at the career's next season start (box path, (c), low memory): engine.after_season -> mkt_season
-         at sacups' DONE (InitializeNewSeason), on 2 only, one "preparing" line (MC 30/11; never wired before 30/11); cost at CYCLES 26800: BARI 575 ticks (31.6 s), ENZO 498 (27.4 s), so ~55-63 s on ao486 (estimate, 2x
-         26800 timing; no MiSTer run yet): over the 30 s limit, accepted as a one-off behind the wait line (MC 30/11 ruling (a));
-         the lazy sweep = a 4.3.x row
-     [x] SWOS++: no row, the market on REALISTIC
-     [~] job change (MC 16/11, h1 + H3-job): the old club keeps the human's squad (sales out; purchases need the BUY
-         hook: backlog-43 rc BLOCKER), then a CPU club; a job outside the map: market on, no human (Q3);
-         B team = a CPU club in 4.3 (human2 0, Q2)
-     [x] wait lines SAVING / LOADING (Davide 14/11) and PREPARING MARKET for a new career (Davide 15/11), 4 languages
-     [~] ageing, retirements, youngsters, contract ends of the computer's clubs (rules.py; live with the C6
-         season-end hooks)
-     [~] each country's season end on its own date (C6, MC 15/11): ageing, retirements, youngsters, contract ends
-         and money when that country's league ends (calendar-year leagues in December); every player ages exactly
-         once a career season, movers included; free agents and clubs with no league at the end of the career's own
-         season; youth-team level vs the world at the end of the career's season (a country ending on another date:
-         as it was at the last one; giants gate 15/11) (oracle_i C6 + C engine 9ab218d done; hooks to come)
-     [~] the league driver plays each country's league at its own dates (C6 per-country legs, MC 15/11: exact
-         transfer windows per country): leg 0 / leg 1 / tables per country set (engine + oracle runs lc6-; hooks
-         to come)
-     [-] SUPERSEDED by A' (27/11): the row is hidden, every new World 2026-27 career has AGEING NO; the row comes with
-         the driver release. Was: AGEING / INVECCHIAMENTO / VIEILLISSEMENT / ALTERN row at the career start, YES / NO, default NO, fixed for the
-         career, every club alike, yours too (Davide 12/11; text written 15/11, the row and your own squad's ageing +
-         "retired from your squad" list are a 4.3 item at Regia, mercato-integration.md); engine: SmWorld.ageing
-         0 unset = refused, 1 NO, 2 YES (MC 15/11); giants gate with NO: to measure
-     [x] the big clubs stay big: YOUTH_LEVEL_MIX -0.15 (Davide 15/11); gate tools/cpumarket/giants.py: A 0 giants
-         relegated, at most A_TAIL tail cases in 12 runs that come straight back; Brazil <= 3 and
-         Argentina <= 2 a run (as in reality, Davide 15/11); B rel. zone <= 5, C bottom third <= 19, D top half
-         >= 90%, E top 4 / median 1.25-1.31 at season 20
-         RC GATE (MC 15/11): giants.py gate PASS on the rc's rules (AGEING YES); rerun after every rules.py change
-         C6 rules (15/11): A 3 tail cases, all French; Davide 15/11 interim A_TAIL 3, then option 2.
-     [x] option 2 (Davide 15/11, choice "B"): a top league's brand0 = half its real 2024-25 income (Brazil 2024,
-         data/revenue-2425.tsv: ENG/ESP/FRA/BRA/ITA; PARMA left out, weak figures marked) and half its squad value
-         (formula (a), MC 15/11: owner-funded COMO / CRUZEIRO keep their place). R2 (replace a sold starter first)
-         dropped and removed: every form that kept the market alive measured as no R2. France interim sentence
-         removed from README + notes. Gate with AGEING YES: PASS, 0 tail cases.
-         AGEING NO (no youngsters at all): the big clubs fade a little, E 1.21-1.25 at season 20 (below 1.25),
-         accepted by Davide 15/11 (B) and told in README + notes ("big CPU clubs fade ~6% over 20 seasons");
-         youth renewal for NO = think-only idea, internal/cpumarket/giants/YOUTH-NO-IDEA.md
-     [~] each country's own transfer windows (row 13, MC 22/11): window instances by home group, a club follows its
-         home's windows (Q9 CHOSEN: clubs register with their FA), homes without pack windows the default ones
-         (engine ABI 9 + oracle 82b3150; hooks to come); one CPU move a player per window of his club's country, a
-         free agent at any begin (CHOSEN, MC 22/11: no club, no federation; twin test_row13_moved_other_window);
-         Q5 = B (Davide 22/11 "1B"): real dates, no clip - windows open across the career's season roll, a country's
-         own season end allowed mid-window (MC's C6 ruling); open groups at once 53 on 403c20 (cap 64, MC 22/11);
-         one season end per country per career season asserted (oracle check_ends, red twin).
-         NOT IN 4.3 (MC 26/11): CPU-CPU keeps the 4.2 rules; the in-season window driver = 4.3.x / 5.0 (owner Mercato);
-         README + notes say "their own windows will come in a later version"
-     [~] the player's transfer windows (Davide 26/11, MC 26/11 rulings): SMW5 format 5 (WINH per home + CODEH, from
-         cal.winh), purchases outside the home's window -> the chairman's WIN_MSG (4 langs, cseg_584D7 message 2),
-         weekly offers only from clubs with an open window (FIFA: the buyer's window), youth any week (BuyPlayerMenu
-         exempt), mkt_win_on (default 1) for Shaved's OPZIONI row (labels PROVISIONAL: FINESTRE MERCATO / TRANSFER
-         WINDOWS / FENETRES MERCATO / TRANSFERFENSTER = SI|NO ...). Twins test_cal_winh, test_mktbin_winh,
-         test_mktmoves_windows / _winmsg; DOSBox mkt_win_closed + mkt_moves_lift. RELEASE GATE (MC 26/11): real
-         windows (tw_apply, Panchina) - cal.py --release-gate in buildrel.sh aborts the final build on a default window
-         / Italy's summer not 47..64 / Italy closed at week 48 (test_cal_release_gate)
-     [x] item 1 / 7a (MC 26/11; Davide 26/11 via Regia "follow the real world"): deals with a market club write no
-         entry in the game's list of CPU squad changes (careerForeignMarketPlayers; a sale of a player with cards /
-         injuries still does: +27 kept) - not visible. The player's own 6 purchases + 6 sales a season and the weekly
-         offers' cut-off are LIFTED with the market on (mkt_unration 1; market OFF / GAMEPLAY ORIGINALE = the
-         original); squad max 30 (cseg_584D7) unchanged; the player's club has no windows (as the original; human
-         windows = an option for Davide, Regia 26/11). README + notes section. Host twins test_mktmoves; DOSBox
-         mkt_moves_lift (buy past the ration, squad 30 refused, DISATTIVATO red twin); 8+8 / 5 / 5 after 43-mktx
-     [x] item 2 / 7c (Davide 24/11, translist-43-study.md §7c): the 2 deals between matches (timeToNegotiate) LIFTED
-         with the market on (mkth3 mkt_ttn_s at the two `sub`, mkt_negot 1; market OFF / GAMEPLAY ORIGINALE = the
-         original); no save change. README + notes section. Host twin test_mktmoves_negot; DOSBox mkt_negot
-     [ ] 1996-97 ages from benefactor_r's table (OpenSWOS Career+ fork; measure only, internal/ages9697): credit in
-         README + notes if adopted (promised by Davide 15/11); no player-visible text until Davide adopts it
-     [x] Gueye fix (Tally BARI.CAR 29/11; MC + Regia scope v2, MC final 29/11): w_chg applies the CPU squads' change list
-         to every rebuilt W1 (cup TMD) record (= cseg_243BD, no duplicate guard: MC 29/11); A2 = the W1 records in the
-         market's sweeps (MC 29/11 P1 + J1: fresh at every load +6 ticks at CYCLES 26800, the job end's old club, all at a restart; never in the full non-fresh sweep: +250); R = a 4.2 .CAR's
-         list remapped once at load through DATA\PREVSLOT.W5 (new file, 40,096 B, in the patcher; World 2026-27 only,
-         marker MKT0.ageing bit 7), plus (b) the dup draw from POOL05 (seeded by team word + place). Texts: "Players you
-         bought no longer reappear..." + "Careers from 4.2" (EN + IT, MC's text 29/11). Harness world_tmd_changelist,
-         world_tmd_buy43 (+ red twins); host test_mktprevslot, test_mktw1 -->
 ## English
 
-**SWOS 96/97 Mod 4.3 (draft)**
+**SWOS 96/97 Mod 4.3**
 
 ### What's new
 
@@ -338,7 +234,7 @@ When you open the friendlies entry in VIEW COMPETITIONS, the screen shows all fo
 
 ## Italiano
 
-**SWOS 96/97 Mod 4.3 (bozza)**
+**SWOS 96/97 Mod 4.3**
 
 ### Novità
 

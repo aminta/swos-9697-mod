@@ -2572,8 +2572,8 @@ LABEL_ERRS, LABEL_STATS = [], {'rows': 0, 'keyed': 0, 'fallback': set(), 'menus'
 # Scenarios that by design see career menus with NO fixture-list row (season-end menu -> the next season's start only):
 # an explicit flag (MC 28/11), never inferred from "zero rows read". label_verdict: no flag + menus + 0 rows -> FAIL
 # (backlog-43: a check that read nothing); flag + any fixture row read -> FAIL (the flag hides a real screen).
-NO_FIXTURE_ROWS = {'conti_ocl122_oldsave',
-                   'mkt_h3_9697'}   # (MC ok 28/11: its verdict is the byte compare of two .CARs; it never opens a fixture list)
+NO_FIXTURE_ROWS = {'conti_ocl122_oldsave'}   # (mkt_h3_9697 out, MC 746: its advance() to FINISCI STAGIONE walks the
+#  1996-97 career menus, which DO draw fixture rows - rc2d read 612 on 63 menus: they are checked like any other)
 
 
 # (MC 29/11 ruling 4) One scenario + one save whose career menus show NO fixture row by the save itself (OS412_BRA_MID:
@@ -49554,8 +49554,9 @@ def mkt_load_pair():
     return not errs, '; '.join(errs + info)
 
 
-@probe.red_twin(env={'MKT_BUILD': probe.rel('REL43g50N', 'SWOS')}, why="43-tmdc 8a5b76a (before 30/11): mkt_restart had "
-                "no caller in the exe - a refused NAME.MKT left the market off (on 2) for good",
+@probe.red_twin(env={'MKT_RED': 'NOSEASON'}, why="this tree's MKT_TEST build with -DMKT_RED_NOSEASON (mkt_season returns: "
+                "the hook not wired, as before 30/11) - a refused NAME.MKT leaves the market off (on 2) for good (MC 746: "
+                "the old default REL43g50N is stale against any tree with 27f6e05's MKTT band)",
                 expect=r"after the season end: MKT0 on 2")
 @scenario
 def mkt_box_restart():

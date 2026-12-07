@@ -7079,22 +7079,148 @@ def edstops_gap(png, ys=range(186, 197)):
     return best or (0, None, None)
 
 
+def edstops_namebox(s, mode, k, pg, errs, notes):
+    """Davide "B" 07/12 (MC 815): row k's NAME box while typing = the whole bar (x .. the STARS box's end, STARS hidden),
+    after ENTER and after ESC = x .. SX - 2 again, STARS shown and drawn as before (its pixels = the shot before the
+    input), the 5 rects disjoint again (edstops_geom). A 22-W name (the widest letter) typed: all 22 kept.
+    EDSTOPS_RED_WIDE: the red twin poke (stars es_pnred = 1: the box left wide) - (b) must FAIL."""
+    r = s.result
+    m = r.base2 + s.info['menu'] + 0x16
+    rd = lambda i, o, n=2: struct.unpack('<H' if n == 2 else '<B', bytes(r.read(m + i * 0x38 + o, n)))[0]   # noqa: E731
+    name, st = 39 + k, ES_STR0 + k
+    if os.environ.get('EDSTOPS_RED_WIDE'):
+        sy = json.load(open(os.path.join(s.exe_dir, 'ITALIAN.syms.json')))['stars']['es_pnred']
+        s.poke(r.base4 + sy[1], b'\1')
+        notes.append(f'{mode} RED_WIDE poked')
+    shots = os.path.join(s.run, 'shots')
+    y, h = rd(name, 0x16), rd(name, 0x1A)
+    sx, sw = rd(st, 0x14), rd(st, 0x18)
+
+    def stars_px(tag):
+        from PIL import Image
+        im = Image.open(os.path.join(shots, f'{mode}_{tag}.png')).convert('RGB')
+        return im.crop((sx, y, sx + sw, y + h)).tobytes()
+    se_goto(s, name)
+    s.send('dump:1')
+    s.shot(f'{mode}_namebox_before')
+    p0 = stars_px('namebox_before')
+    a = pg()
+    s.send('fire dump:1')
+    s.send(' '.join(['bspace'] * 24) + ' dump:1')
+    s.send(' '.join(['z' if UI == 'fr' else 'w'] * 22) + ' dump:1')   # (the French exe reads AZERTY: z = W)
+    r = s.result
+    nx, nw, inv = rd(name, 0x14), rd(name, 0x18), rd(st, 4)
+    s.shot(f'{mode}_namebox_typing')
+    wide = nw
+    check(nx + nw - 1 == sx + sw - 1 and inv == 1, f'{mode}: NAME box while typing {nx}..{nx + nw - 1}, STARS hidden '
+          f'{inv} (want ..{sx + sw - 1}, 1)', errs)
+    for tag, keys in (('enter', 'enter dump:2'), ('esc', 'fire dump:1 bspace dump:1')):
+        if tag == 'esc':                                # (ESC: one letter deleted, then ESC = the 22 W back)
+            se_goto(s, name)
+            s.send('dump:1')
+        s.send(keys)
+        if tag == 'esc':
+            s.shot(f'{mode}_namebox_esc_typing')
+            for n_ in range(3):                         # (the key feed: an ESC now and then not read - again, noted)
+                s.send('esc dump:2')
+                if rd(name, 0x18) != wide or rd(st, 4) == 0:
+                    break
+                notes.append(f'{mode} ESC again ({n_ + 1})')
+        r = s.result
+        s.shot(f'{mode}_namebox_after_{tag}')
+        nx, nw, inv = rd(name, 0x14), rd(name, 0x18), rd(st, 4)
+        g_ = edstops_geom(s)
+        check(nx + nw - 1 == sx - 2 and inv == 0 and not g_[0], f'{mode}: after {tag.upper()}: NAME {nx}..{nx + nw - 1} '
+              f'STARS hidden {inv} (want ..{sx - 2}, 0) {g_[0][:2]}', errs)
+        check(stars_px(f'namebox_after_{tag}') == p0, f'{mode}: after {tag.upper()}: the STARS box of row {k} not '
+              f'redrawn as before', errs)
+    nm = bytes(pg())[76 + 38 * k + 3:76 + 38 * k + 25].split(b'\0')[0]
+    check(nm == b'W' * 22, f'{mode}: the 22-W name kept as {nm!r}', errs)
+    notes.append(f'{mode} name box: typing ..{sx + sw - 1}, after ENTER / ESC ..{sx - 2}, STARS redrawn, 22 W kept')
+
+
+def edstops_rows(s, mode, tap, pg, errs, notes):
+    """MC 812 (Davide: "l'importante e che ogni campo sia selezionabile"): EVERY row (EDSTOPS_ROWS: a comma list, default
+    all 16): from its face, RIGHT x 4 = NUMBER, NAME, STARS, ROLE and LEFT x 4 back to the face, each tap one stop; then
+    FIRE on each of the 5 stops of that row changes something and ONLY that field's bytes (face: the look; NUMBER: 60 + row;
+    NAME: its last letter Q (Z if already Q); STARS: one half-star up, down if at the top; ROLE: the next role - never on the keeper row 0).
+    -> the rows walked."""
+    rows = [int(x) for x in os.environ.get('EDSTOPS_ROWS', ','.join(map(str, range(16)))).split(',')]
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    import dbsc
+    fmsg, floor = dbsc.TEXTS[UI][7].decode(), []
+    for k in rows:
+        F = edstops_fields(k)
+        face, num, name, st, rol = 23 + k, ES_NUM0 + k, 39 + k, ES_STR0 + k, ES_ROL0 + k
+        se_goto(s, face)
+        s.send('dump:1')
+        walk = []
+        for key in ['right'] * 4 + ['left'] * 4:
+            tap(key)
+            walk.append(s.screen().selected)
+        want = [num, name, st, rol, st, name, num, face]
+        check(walk == want, f'{mode}: row {k} stops: {walk} != {want} (face, NUMBER, NAME, STARS, ROLE)', errs)
+        if walk != want:
+            continue
+        nk = ' '.join(str(60 + k)) + ' dump:1'
+        for what, e, keyss in (('face', face, [['fire dump:2']]),
+                               ('number', num, [['fire dump:1', nk, 'enter dump:2']]),
+                               ('name', name, [['fire dump:1', 'bspace q dump:1', 'enter dump:2'],
+                                               ['fire dump:1', 'bspace z dump:1', 'enter dump:2']]),
+                               ('stars', st, [['fire dump:1', 'up dump:1', 'enter dump:2'],
+                                              ['fire dump:1', 'down dump:1', 'enter dump:2']]),
+                               ('role', rol, [['fire dump:2']] if k else [])):
+            sc = se_goto(s, e)
+            if sc.selected != e:
+                errs.append(f'{mode}: row {k} {what}: stop {e} not reached ({sc.selected})')
+                continue
+            d = set()
+            for keys in keyss:
+                s.send('dump:1')
+                a = pg()
+                for k_ in keys:
+                    s.send(k_)
+                if what == 'role' and s.screen().find(fmsg) is not None:
+                    floor.append(k)                  # (the role floor, MC 24/11: the box; dismissed = the group's first role)
+                    s.send('fire dump:2')
+                    b = pg()
+                    ri = min(F['role'])
+                    pos, nw = a[ri] >> 5, b[ri] >> 5
+                    check(nw == (1, 4, 7)[2 if pos >= 7 else 1 if pos >= 4 else 0] and edstops_diff(a, b) <= F[what]
+                          and et_editor(s), f'{mode}: row {k} role floor: {pos} -> {nw} (want the group\'s first role, '
+                          f'back on the page)', errs)
+                    d = None
+                    break
+                d = edstops_diff(a, pg())
+                if d:
+                    break
+            if keyss and d is not None:
+                check(d and d <= F[what], f'{mode}: row {k} {what}: changed {sorted(d)} (only {min(F[what])}..'
+                      f'{max(F[what])} allowed)', errs)
+    if floor:
+        notes.append(f'{mode}: role floor box on rows {floor}, dismissed to the group\'s first role')
+    return len(rows)
+
+
 def edstops_geom(s):
-    """MC 802 (1): row 116's NUMBER / ROLE stops off the face and the name bar, every row, from the editor's menu in
-    memory (entry +14h x, +18h width): NUMBER after the face's last pixel and before the bar's first; ROLE after the
-    bar's last pixel and on the screen (320). -> (errors, 'face a..b num c..d bar e..f role g..h' of row 0)."""
+    """MC 802 (1) + Davide 07/12 (MC 806: each field selectable on its own, the cursor frame on that field only): row
+    116's five fields per row - face (23+k), NUMBER, name (39+k), STARS, ROLE - from the editor's menu in memory (entry +14h
+    x, +18h width; the game's cursor frame is the entry's rect): in x order, each rect ends >= 1 px before the next starts
+    (no two frames touch), the last on the screen (320). -> (errors, 'face a..b num .. name .. stars .. role ..' of row 0)."""
     r = s.result
     m = r.base2 + s.info['menu'] + 0x16
     ent = lambda i: struct.unpack('<HxxH', bytes(r.read(m + i * 0x38 + 0x14, 6)))   # noqa: E731 (x, width)
     errs, desc = [], ''
     for k in range(16):
-        (fx, fw), (nx, nw), (bx, bw), (rx, rw) = ent(23 + k), ent(ES_NUM0 + k), ent(39 + k), ent(ES_ROL0 + k)
+        f = [('face', ent(23 + k)), ('num', ent(ES_NUM0 + k)), ('name', ent(39 + k)), ('stars', ent(ES_STR0 + k)),
+             ('role', ent(ES_ROL0 + k))]
         if not desc:
-            desc = f'face {fx}..{fx + fw - 1} num {nx}..{nx + nw - 1} bar {bx}..{bx + bw - 1} role {rx}..{rx + rw - 1}'
-        if not (fx + fw - 1 < nx and nx + nw - 1 < bx):
-            errs.append(f'row {k}: NUMBER {nx}..{nx + nw - 1} touches the face {fx}..{fx + fw - 1} or the bar from {bx}')
-        if not (bx + bw - 1 < rx and rx + rw <= 320):
-            errs.append(f'row {k}: ROLE {rx}..{rx + rw - 1} inside the bar (to {bx + bw - 1}) or off the screen')
+            desc = ' '.join(f'{n} {x}..{x + w - 1}' for n, (x, w) in f)
+        for (n0, (x0, w0)), (n1, (x1, w1)) in zip(f, f[1:]):
+            if not x0 + w0 < x1:
+                errs.append(f'row {k}: {n0} {x0}..{x0 + w0 - 1} touches {n1} {x1}..{x1 + w1 - 1}')
+        if f[-1][1][0] + f[-1][1][1] > 320:
+            errs.append(f'row {k}: role off the screen')
     return errs, desc
 
 
@@ -7160,6 +7286,13 @@ def edstops():
             g_ = edstops_geom(s)                        # (MC 802 1: the NUMBER / ROLE stops' rects, every row)
             check(not g_[0], f'{mode}: stop geometry: ' + '; '.join(g_[0][:4]), errs)
             notes.append(f'{mode} geometry {g_[1]}')
+            if os.environ.get('EDSTOPS_RED_SHARE'):     # (MC 812 red twin: NAME and STARS one stop - the name's RIGHT
+                r_ = s.result                           #  skips STARS to ROLE, ROLE's LEFT back to the name)
+                m_ = r_.base2 + s.info['menu'] + 0x16
+                for k_ in range(16):
+                    s.poke(m_ + (39 + k_) * 0x38 + 9, bytes([ES_ROL0 + k_]))
+                    s.poke(m_ + (ES_ROL0 + k_) * 0x38 + 8, bytes([39 + k_]))
+                notes.append(f'{mode} RED_SHARE: name RIGHT -> ROLE poked')
             sel0 = s.screen().selected                  # (MC 603: the stick moves the cursor from the page's first frame -
             s.send('down dump:1')                       #  a page opened in a held FIRE's InputText stays put)
             check(s.screen().selected != sel0, f'{mode}: the page opened frozen: DOWN left the cursor on {sel0}', errs)
@@ -7250,13 +7383,13 @@ def edstops():
                     continue
                 s.send('dump:1')
                 a = pg()
-                if os.environ.get('EDSTOPS_STOPSHOTS') and what in ('number', 'role'):
+                if os.environ.get('EDSTOPS_STOPSHOTS') and what in ('number', 'name', 'stars', 'role'):
                     s.shot(f'{mode}_{what}_unlit')      # (MC 802 2: the stop selected, before its FIRE)
                 for try_ in range(3 if SPP_STEP else 1):  # (SWOS++'s timer feed: a fire / ENTER now and then not seen -
                     for k_ in keys:                     #  nothing changed: the step again, noted; still nothing = FAIL)
                         s.send(k_)
-                        if os.environ.get('EDSTOPS_STOPSHOTS') and what == 'number' and k_ == keys[0] and not try_:
-                            s.shot(f'{mode}_number_lit')   # (shirtedit's box open: the solid square)
+                        if os.environ.get('EDSTOPS_STOPSHOTS') and what in ('number', 'name', 'stars') and k_ == keys[0] and not try_:
+                            s.shot(f'{mode}_{what}_lit')   # (NUMBER: shirtedit's square; NAME: its input; STARS: the box - MC 812)
                     if os.environ.get('EDSTOPS_STOPSHOTS') and what == 'role' and not try_:
                         s.shot(f'{mode}_role_after')   # (ROLE has no lit state: FIRE = the next role at once)
                     d = edstops_diff(a, pg())
@@ -7268,6 +7401,8 @@ def edstops():
                         se_goto(s, e)
                 check(d and d <= F[what], f'{mode}: {what}: changed {sorted(d)} (allowed {min(F[what])}..{max(F[what])})', errs)
                 notes.append(f'{mode} {what} {len(d)} B')
+            nrow = edstops_rows(s, mode, tap, pg, errs, notes)
+            notes.append(f'{mode} every row: {nrow} rows walked, 5 fields each fired alone')
             s.shot(f'{mode}_edited')
             g_ = edstops_gap(os.path.join(s.run, 'shots', f'{mode}_edited.png'))
             check(g_[0] >= 1, f'{mode}: COACH box / the button at its right: {g_[0]} px of background (row {g_[2]}, '
@@ -7290,6 +7425,7 @@ def edstops():
                 check(et_editor(s), f'{mode}: empty {what}: not back on the page', errs)
                 d = edstops_diff(a, pg())
                 check(not d, f'{mode}: empty {what}: page changed {sorted(d)}', errs)
+            edstops_namebox(s, mode, K, pg, errs, notes)
     return not errs, '; '.join(errs + notes)
 
 

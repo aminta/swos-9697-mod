@@ -31383,6 +31383,13 @@ def market_buy(s, mode, market, errs, info, shot=None):
         return {'fail': (False, f'{mode}: the game exited at the pick of the first foreign-market player ({who}): {e}')}
     if s.result.outcome != 'dump':
         return {'fail': (False, f'{mode}: the game exited at the pick of the first foreign-market player ({who}): {s.result.outcome}')}
+    return market_offer(s, mode, who, errs, info, shot)
+
+
+def market_offer(s, mode, who, errs, info, shot=None):
+    """(market_buy's tail; cf_buy) on a player's offer screen (FAI UN'OFFERTA): a generous bid, CONFERMA OFFERTA, OFFRI
+    DI PIU' until accepted, back to the career menu -> {'offer': the offer screen's entries, 'seller': its club}"""
+    import re as _re
     tx = s.screen().texts()
     check("FAI UN'OFFERTA" in tx, f'{mode}: no offer screen after the pick ({who}): {tx[:6]}', errs)
     info.append(f'{mode}: picked {who}')
@@ -31416,7 +31423,7 @@ def market_buy(s, mode, market, errs, info, shot=None):
         if 'PROSS. PARTITA' in s.screen().texts():
             break
         press(s, s.screen(), 'CONTINUA', 3) or press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
-    return {'offer': offer, 'seller': seller}
+    return {'offer': offer, 'seller': seller, 'answer': ans}
 
 
 def car_pair(name, car):
@@ -33215,6 +33222,127 @@ def cf_squads(s, exe, pk, errs, info, club, mf):
     info.append(f'human {hum} (want {hwant}); squads: ' + '; '.join(seen))
 
 
+def offer_sites(exe):
+    """(xfersweep.py's) the third-party offer record cseg_5AB36 writes (obj2 rec, {u16 buyer word, u8 our player's squad
+    index, ...}) and its count (obj2 nof)"""
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    from le import LE
+    le = LE(open(os.path.join(exe, 'ITALIAN.EXE'), 'rb').read())
+    d1 = le.obj_bytes(1)
+    t1 = {f[1]: f[4] for f in le.fixups() if f[0] == 1 and f[3] == 2}
+    m = re.search(rb'\xc6\x46\x0d\x00\x66\x83\x05(.{4})\x01', d1, re.S)
+    c = list(re.finditer(rb'\xc7\x05(.{4})(.{4})\xa1.{4}\x01\x05\1', d1[m.start() - 600:m.start()], re.S))
+    return t1[m.start() - 600 + c[-1].start(2)], t1[m.start(1)]
+
+
+def cf_sale(exe, car, mf, buyer, errs, info, human=None):
+    """43-mktswap (MC 681 B, the fix's end-to-end discriminator in DOSBox): the human SELLS a player to a CROSSED club.
+    (A purchase from one fails before the market: LIGORNA's squad is full - the chairman's "squad too big" note.)
+    buyer = a club whose home file is the other one (cf_italy: CHIEVOVERONA, home 144/18, promoted into PERGOLETTESE's
+    Serie C row 102/55); its offer as a CPU club makes it (cseg_5AB36's record, xfersweep's poke: its ROW word - the
+    game's - read from W84A.CAR's record of it, our 6th squad player), TRASFERIMENTI > VISUAL. OFFERTE > ACCETTA
+    OFFERTA, SALVA CARRIERA W84C (+ W84C.MKT). The SALE hook (mkth3.c: mkt_club_any(the buyer's word)) moves the player
+    in SmWorld: by HOME (the fix) to CHIEVOVERONA's club; by the row (red twin MKT_RED=ROWCPU, rc2's lookup) to
+    PERGOLETTESE's - a silent fork of the world. Read from NAME.MKT (mkt.py): exactly one pid left the human's squad,
+    now at the buyer's club (SMW5's map by its home) and in its squad (the player the game wrote ours over left the
+    world: mkt_gone, the squad's size kept). Then W84C reloaded: no box, the human
+    its own club. A sale owes no sweep (MKT0.dirty put back): the move itself is the observable."""
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
+    import mkthook
+    import mkt as M
+    sy = mkt_syms(exe)
+    off = mkthook.ctx_off('hsell', 'hmiss', 'trrc')
+    homes = {}
+    for f in (102, 144):
+        b = open(os.path.join(exe, 'DATA', f'TEAM.{f}'), 'rb').read()
+        for o in range((b[0] << 8 | b[1])):
+            homes.setdefault(b[2 + 684 * o + 5:2 + 684 * o + 22].rstrip(b'\0').decode('latin-1'), (f, o))
+    cd = open(car, 'rb').read()
+    crossed = {}                                        # (name: its one record in W84A.CAR, in the OTHER file's row)
+    for n_, (f, o) in homes.items():
+        at = [m.start() - 5 for m in re.finditer(re.escape(n_.encode('latin-1')) + b'\0', cd) if cd[m.start() - 5] in (102, 144)]
+        if n_ != human and len(at) == 1 and cd[at[0]] != f:
+            crossed[n_] = at[0]
+    if buyer not in crossed:                            # (which Serie D clubs cross into which Serie C rows is the
+        pick = sorted(crossed, key=lambda n_: (homes[n_][0] != 144, homes[n_]))   # season's: 1 run CHIEVOVERONA ->
+        info.append(f'sale: {buyer} not crossed this season; buyer {pick[0] if pick else None} '   # 102/55, another
+                    f'(crossed: {", ".join(pick)})')    # CASATESE MERATE -> 102/94; a promoted one first)
+        if not pick:
+            errs.append(f'sale: no crossed club in W84A.CAR (want one: the case is void)')
+            return
+        buyer = pick[0]
+    rec, at = homes[buyer], [crossed[buyer]]
+    word = cd[at[0]] | cd[at[0] + 1] << 8                               # (the row it plays in: the offer's word)
+    f, o = rec
+    smw = open(mf[os.path.join('DATA', 'SMW5.DAT')], 'rb').read()
+    cmap = list(struct.unpack_from(f'<{struct.unpack_from("<I", smw, 16)[0]}I', smw, 32 + 20 * (2 + 4 * 118)))
+    bc = cmap.index((f - 101) | o << 16)                                # (the buyer's club, by its home)
+    rc_ = cmap.index((word & 0xFF) - 101 | (word >> 8) << 16) if ((word & 0xFF) - 101 | (word >> 8) << 16) in cmap else None
+    before = M.parse(open(car[:-4] + '.MKT', 'rb').read())
+    rec_off, nof = offer_sites(exe)
+    rd = lambda s, ctx: {k: struct.unpack('<i', s.result.read(ctx + off[k], 4))[0] for k in off}
+    w84c, pl = None, 5
+    with Session('world_cf_sale', exe, dict(mf, **car_pair('W84A', car)), 'dump:2', 300) as s:
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        bx = mkt_box_err(s, 'world_cf_sale', car)
+        if bx:
+            errs.append(f'sale: W84A reload {bx}')
+            return
+        ctx = struct.unpack('<I', s.result.read(s.result.lin(sy['mkt_ctx']), 4))[0]
+        hum = struct.unpack('<H', s.result.read(ctx + 4 + 118, 2))[0]
+        c0 = rd(s, ctx)
+        s.poke(s.result.base2 + rec_off, struct.pack('<HBBBBHHHBB', word, pl, 0xFF, 0xFF, 0xFF, 1300, 0, 0, 10, 0))
+        s.poke(s.result.base2 + nof, struct.pack('<H', 1))
+        s.send('dump:0.5')
+        walk(s, 'TRASFERIMENTI', 3)
+        walk(s, 'VISUAL. OFFERTE', 3)
+        walk(s, 2, 3)
+        tx = s.screen().texts()
+        if press(s, s.screen(), 'ACCETTA OFFERTA', 3) is None:
+            errs.append(f'sale: ACCETTA OFFERTA not reached ({tx[:8]})')
+            return
+        for _ in range(4):                                              # (back to the career menu)
+            if 'VISUALIZZA MONDO' in s.screen().texts():
+                break
+            press(s, s.screen(), 'ESCI', 3) or s.send('fire dump:2')
+        c1 = rd(s, ctx)
+        info.append(f'sale: offer from {buyer} (word {word & 0xFF}/{word >> 8}, home {f}/{o}: club {bc + 1}; the row\'s '
+                    f'club {None if rc_ is None else rc_ + 1}) for squad index {pl}: hsell {c0["hsell"]}->{c1["hsell"]}, '
+                    f'hmiss {c0["hmiss"]}->{c1["hmiss"]}, trrc {c1["trrc"]}; offer screen {tx[:4]}')
+        check(c1['hsell'] == c0['hsell'] + 1 and c1['trrc'] == 0, f'sale: the SALE hook noted no sale (hsell {c0["hsell"]}'
+              f'->{c1["hsell"]}, trrc {c1["trrc"]})', errs)
+        walk(s, 'ESCI', 3)                      # (the career menu's ESCI: SALVA CARRIERA's menu, world_roundtrip's way)
+        walk(s, 'SALVA CARRIERA', 2)
+        s.send(name_entry('W84C') + ' dump:3')
+        w84c = os.path.join(s.run, 'SWOS', 'W84C.CAR')
+    if not w84c or not os.path.exists(w84c) or not os.path.exists(w84c[:-4] + '.MKT'):
+        errs.append(f'sale: no W84C.CAR + .MKT saved ({w84c})')
+        return
+    after = M.parse(open(w84c[:-4] + '.MKT', 'rb').read())
+    h0, h1 = set(before['clubs'][hum - 1][-1]), set(after['clubs'][hum - 1][-1])
+    gone = sorted(h0 - h1)
+    club_of = {p[0]: p[4] for p in after['players']}
+    b0, b1 = len(before['clubs'][bc][-1]), len(after['clubs'][bc][-1])
+    to = [club_of.get(p) for p in gone]
+    new = sorted(set(after['clubs'][bc][-1]) - set(before['clubs'][bc][-1]))   # (+ ours; the player the game wrote ours
+    check(len(gone) == 1 and to == [bc] and new == gone,                     #  over left the world: mkt_gone, size kept)
+          f'sale: W84C.MKT - left the human\'s squad {gone} -> clubs {[None if t is None else t + 1 for t in to]} (want one, '
+          f'at {buyer}\'s club {bc + 1}; the row\'s club is {None if rc_ is None else rc_ + 1}), {buyer}\'s squad {b0} -> {b1}, '
+          f'new {new}', errs)
+    with Session('world_cf_sale2', exe, dict(mf, **car_pair('W84C', w84c)), 'dump:2', 300) as s:
+        s.wait()
+        s.send(LOAD1 + ' dump:3')
+        bx = mkt_box_err(s, 'world_cf_sale2', w84c)
+        check(not bx, f'sale: W84C reload {bx}', errs)
+        if not bx:
+            ctx = struct.unpack('<I', s.result.read(s.result.lin(sy['mkt_ctx']), 4))[0]
+            h2 = struct.unpack('<H', s.result.read(ctx + 4 + 118, 2))[0] if ctx else None
+            check(h2 == hum, f'sale: W84C reload human {h2} (want {hum})', errs)
+    info.append(f'sale: W84C.MKT pid {gone} -> club {[None if t is None else t + 1 for t in to]} ({buyer} {bc + 1}: squad '
+                f'{b0} -> {b1}, new {new})')
+
+
 def cf_follow(name, team, pack, cid, gpforce, career_div, seasons=1, record=False):
     """World 2026-27 cups follow promotions (cupsf.py, gplay.c cf_list_c): a new career at team (its last path entry)
     forced to place gpforce (GPLAY_FORCE) in its division, season 1 played, the next season saved and reloaded:
@@ -33239,11 +33367,10 @@ def cf_follow(name, team, pack, cid, gpforce, career_div, seasons=1, record=Fals
     club = team.split(',')[-1]
     me = next((o for o, n in names.items() if n == club), None)    # (S7: the career club may be in another league file)
     order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
-    br = os.environ.get('CF_BRANCH')                   # (a base commit for the FAIL-before run)
-    exe = os.environ.get('CF_BUILD') or build('world_cf_' + name + ('_' + br if br else ''), env={
-        'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'GPLAY_FORCE': str(gpforce)},
-        branch=br)
-    slt = cf_slt(exe) if not br else None
+    exe = os.environ.get('CF_BUILD') or build('world_cf_' + name, env={   # (MC 684: no CF_BRANCH - build_stale refuses
+        'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'GPLAY_FORCE': str(gpforce)})
+    slt = cf_slt(exe)                                   #  another source's build; a FAIL-before run = a checkout of
+    #                                                      that commit with this harness copied in: a harness file)
     mf = mkt_files(exe)                                 # (MC 653 H, Regia 06/12: the release condition - the market's
     keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_ONE')   # DATA
     keep = {k: os.environ.get(k) for k in keys}                                    # files: the saves are pairs)
@@ -33271,7 +33398,17 @@ def cf_follow(name, team, pack, cid, gpforce, career_div, seasons=1, record=Fals
         s.wait()
         s.send(LOAD1 + ' dump:3')
         bx = mkt_box_err(s, 'world_cf_' + name, car)
-        if bx:
+        if bx:                                          # (MC 681 (a): the load's error and the pair's human, for the
+            try:                                        # FAIL-before run on rc2: MKT_E_PAIR, NAME.MKT's human 1160 vs
+                sy = mkt_syms(exe)                      # rc2's row key 1151. mkt_err: mkt_start's code (mkt_load_rc
+                e = struct.unpack('<i', s.result.read(s.result.lin(sy['mkt_err']), 4))[0]   # stays 1 there; the
+                sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))                 # ctx is stopped)
+                import mkt as M
+                hm = M.parse(open(car[:-4] + '.MKT', 'rb').read())['head']['human']
+                en = {-21: 'MKT_E_NOMKT', -22: 'MKT_E_MKT', -23: 'MKT_E_PAIR', -24: 'MKT_E_LEG'}.get(e, '')   # (mkthook.h)
+                bx += f' (mkt_err {e} {en}; NAME.MKT human {hm})'
+            except Exception as ex:
+                bx += f' (no load diagnostics: {ex!r})'
             return False, bx
         d = s.result.read(s.result.base2, 0x100000)
         sl = bytes(s.result.obj2(slt + gbase, 256)) if slt is not None else bytes(256)
@@ -33284,6 +33421,8 @@ def cf_follow(name, team, pack, cid, gpforce, career_div, seasons=1, record=Fals
         if name in ('italy', 'siracusa') and mf:            # (43-mktswap: the crossed clubs' squads + the human, MC 666)
             s.send('esc dump:2')
             cf_squads(s, exe, pk, errs, sqi, club, mf)
+    if os.environ.get('CF_SALE') and mf:                   # (MC 681 B: a sale to a crossed club, world_cf_italy_sale)
+        cf_sale(exe, car, mf, os.environ['CF_SALE'], errs, sqi, human=club)
     if me is None or (selw & 0xFF == lfile and selw >> 8 != me):
         # (S7: a club crossing league files takes over a row of the other file - N7 registry swap, s7swap.c - and its
         # season-2 word is that row's: selTeamNumber. The pack's name / word of the club no longer names it.)
@@ -33373,6 +33512,135 @@ def world_cf_italy():
     ITALIA SERIE C (0x83) has it, by current divisions the real format (C/A 5, C/B 7, C/C 5; byes 5 / 7 / 3)"""
     return cf_follow('italy', 'EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA', 'ita', 0x83, 1, (2, 3, 4))
 
+
+@scenario
+def world_cf_italy_sale():
+    """43-mktswap (MC 681 B): world_cf_italy's season, then cf_sale - LIGORNA (promoted into Serie C) sells a player to
+    CHIEVOVERONA (promoted too: home 144/18, in PERGOLETTESE's row 102/55). NAME.MKT must put him at CHIEVOVERONA's
+    club (by home); the ROWCPU red twin (row keying, rc2) puts him at PERGOLETTESE's - FAIL."""
+    keep = os.environ.get('CF_SALE')
+    os.environ['CF_SALE'] = os.environ.get('CF_SALE_BUYER', 'CHIEVOVERONA')
+    try:
+        return cf_follow('italy', 'EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA', 'ita', 0x83, 1, (2, 3, 4))
+    finally:
+        if keep is None:
+            os.environ.pop('CF_SALE', None)
+        else:
+            os.environ['CF_SALE'] = keep
+
+
+
+@scenario
+@probe.red_twin(env={'MKT_DATA_WORLD': 'world5tm-h2', 'MKT_WORLD_GUARD': '0'}, expect='human 0',
+                why='the market DATA built from another world (h2: no file 144 in its club map) - the restarted market '
+                    'finds no human, as the false defect of 06/12 (MC 696)')
+def world_cf_italy_restart():
+    """43-mktswap (MC 689 / 696): the CPU market's RESTART with a crossed career club. world_cf_italy's season 1 (LIGORNA,
+    Serie D home 144/0, promoted into a Serie C row of 102), then W84A.CAR loaded ALONE - the box, the market waiting
+    (MKT0 on 2): what an rc1 / rc2 save reloaded on rc1 / rc2 is (their row key: MKT_E_PAIR, box, on 2) - saved again
+    as W84R (no .MKT). Season 2 played from W84R (W8485_MKT=1): at the next season start mkt_season restarts the
+    market (mkt_restart_in: mkt_start(mkt_key(careerTeam)) - by the club's HOME). Asserts: the box at the lone load,
+    on 2, W84R saved without .MKT; W84B.MKT written (season 3), head.human = LIGORNA's own map entry + 1 (by home);
+    W84B reloaded as a pair: no box, the market's human the same. Also, each run: mkt_world_guard refuses another
+    world's market DATA for this build (MKT_DATA_WORLD=world5tm-h2). Red twin: that DATA served anyway (guard off) ->
+    no human."""
+    src = world_data()
+    if not os.path.isdir(src):
+        return True, f'SKIP: private data {src} missing'
+    sys.path.insert(0, os.path.join(ROOT, 'tools'))
+    sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
+    import mkt as M
+    club, team = 'LIGORNA', 'EUROPA,ITALIA,SERIE D GIRONE A,LIGORNA'
+    order = [ln.split()[0].lower() for ln in open(src + '.txt') if ' file ' in ln]
+    exe = os.environ.get('CF_BUILD') or build('world_cf_italy', env={
+        'SEASON_PACKS': ','.join(['ddr-1988-89'] + [os.path.join(src, x) for x in order]), 'GPLAY_FORCE': '1'})
+    errs, info = [], []
+    if os.environ.get('MKT_WORLD_GUARD') != '0':        # (the guard's own check: another world's DATA refused)
+        kw = os.environ.get('MKT_DATA_WORLD')
+        os.environ['MKT_DATA_WORLD'] = 'world5tm-h2'
+        try:
+            mkt_world_guard(exe)
+            errs.append('mkt_world_guard: world5tm-h2 market DATA on a ' + os.path.basename(src) + ' build NOT refused')
+        except AssertionError:
+            info.append('guard: h2 DATA refused')
+        finally:
+            if kw is None:
+                os.environ.pop('MKT_DATA_WORLD', None)
+            else:
+                os.environ['MKT_DATA_WORLD'] = kw
+    mf = mkt_files(exe)
+    sy = mkt_syms(exe)
+    smw = open(mf[os.path.join('DATA', 'SMW5.DAT')], 'rb').read()
+    cmap = list(struct.unpack_from(f'<{struct.unpack_from("<I", smw, 16)[0]}I', smw, 32 + 20 * (2 + 4 * 118)))
+    home = None
+    for f in (102, 144):
+        b = open(os.path.join(exe, 'DATA', f'TEAM.{f}'), 'rb').read()
+        for o in range(b[0] << 8 | b[1]):
+            if b[2 + 684 * o + 5:2 + 684 * o + 22].rstrip(b'\0').decode('latin-1') == club:
+                home = (f, o)
+    want = cmap.index((home[0] - 101) | home[1] << 16) + 1 if home and ((home[0] - 101) | home[1] << 16) in cmap else None
+    if want is None:
+        errs.append(f'{club}: home {home} not in this market DATA\'s club map (want an entry)')
+    keys = ('W8485_BUILD', 'W8485_WORLD', 'W8485_TEAM', 'W8485_WNUM', 'W8485_K', 'W8485_NOSACK', 'W8485_ONE',
+            'W8485_FROM', 'W8485_MKT')
+    keep = {k: os.environ.get(k) for k in keys}
+    base = dict(W8485_BUILD=exe, W8485_WORLD='MONDO 2026-27', W8485_TEAM=team, W8485_WNUM='5', W8485_K='108+',
+                W8485_NOSACK='1', W8485_MKT='1')
+    rd = lambda s, k, n: s.result.read(s.result.lin(sy[k]), n)
+    try:
+        os.environ.update(base, W8485_ONE='1')
+        os.environ.pop('W8485_FROM', None)
+        ok, msg = world8485()
+        car = os.path.join(RUNS, w84_tag() + '_1', 'SWOS', 'W84A.CAR')
+        if not ok or not os.path.exists(car):
+            return False, f'season 1: {msg}'
+        cd = open(car, 'rb').read()
+        rows = [cd[m.start() - 5] | cd[m.start() - 4] << 8 for m in re.finditer(re.escape(club.encode()) + b'\0', cd)
+                if cd[m.start() - 5] in (102, 144)]
+        info.append(f'{club} home {home[0]}/{home[1]} (club {want}), rows in W84A {sorted({hex(w) for w in rows})}')
+        check(home is not None and any(w & 0xFF != home[0] for w in rows), f'{club}: not crossed in season 1 '
+              f'(rows {[hex(w) for w in rows]}, home {home}): the case is void', errs)
+        w84r = None
+        with Session('world_cf_restart_lone', exe, dict(mf, **{'W84A.CAR': car}), 'dump:2', 300) as s:
+            s.wait()
+            s.send(LOAD1 + ' dump:3')
+            on0 = rd(s, 'mkt_item', 8)[5]
+            box = mkt_box_close(s)
+            check(box is not None and on0 == 2, f'W84A.CAR alone: box {box!r}, MKT0 on {on0} (want the box, on 2)', errs)
+            s.send('dump:2')
+            walk(s, 'ESCI', 3)
+            walk(s, 'SALVA CARRIERA', 2)
+            s.send(name_entry('W84R') + ' dump:3')
+            w84r = os.path.join(s.run, 'SWOS', 'W84R.CAR')
+        if not os.path.exists(w84r) or os.path.exists(w84r[:-4] + '.MKT'):
+            return False, f'W84R: saved {os.path.exists(w84r)}, its .MKT {os.path.exists(w84r[:-4] + ".MKT")} (want the .CAR alone)'
+        os.environ.update(base, W8485_FROM=w84r)
+        os.environ.pop('W8485_ONE', None)
+        ok, msg = world8485()
+        b84 = os.path.join(RUNS, w84_tag() + '_2', 'SWOS', 'W84B.CAR')
+        if not ok or not os.path.exists(b84):
+            return False, f'season 2 from W84R: {msg}'
+        if not os.path.exists(b84[:-4] + '.MKT'):
+            return False, f'W84B saved without NAME.MKT: the market did not restart at the season start ({msg[:200]})'
+        h = M.parse(open(b84[:-4] + '.MKT', 'rb').read())['head']
+        check(h['human'] == want and h['season'] == 3, f'W84B.MKT after the restart: human {h["human"]}, season '
+              f'{h["season"]} (want human {want}: {club}\'s own entry by home, season 3)', errs)
+        with Session('world_cf_restart_reload', exe, dict(mf, **car_pair('W84B', b84)), 'dump:2', 300) as s:
+            s.wait()
+            s.send(LOAD1 + ' dump:3')
+            bx = mkt_box_err(s, 'world_cf_italy_restart', b84)
+            ctx = struct.unpack('<I', rd(s, 'mkt_ctx', 4))[0]
+            h2 = struct.unpack('<H', s.result.read(ctx + 4 + 118, 2))[0] if ctx else None
+            check(not bx and h2 == want, f'W84B reload: {bx or "no box"}, human {h2} (want no box, {want})', errs)
+        info.append(f'restart: W84A alone -> box, on 2 -> W84R; season 2 -> W84B.MKT season {h["season"]} human '
+                    f'{h["human"]}; reload: human {h2}')
+    finally:
+        for k, v in keep.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+    return (not errs), '; '.join(errs + info)
 
 def cb_room(tag, dl):
     """world_cb_room155's run: INTER (file 102: CF 102, CB its twin 144 after the season end), season 1 played on a
@@ -48624,6 +48892,35 @@ def mkt_data_key(b):
     return f'{name}-{h.hexdigest()[:10]}'
 
 
+def mkt_data_world():
+    """the World 2026-27 snapshot mkt_files builds the market's DATA from: world_data(), or MKT_DATA_WORLD (a red twin
+    only - world_cf_italy_restart's: another world's SMW5 on purpose, with MKT_WORLD_GUARD=0)"""
+    w = os.environ.get('MKT_DATA_WORLD')
+    if not w:
+        return world_data()
+    return w if os.sep in w else os.path.join(MAIN, 'internal', 'world2526', w)
+
+
+def mkt_world_guard(b):
+    """MC 696 (the 4th stale-default-world artifact, 06/12: a W84R season run with W8485_MKT=1 on a world5tm-43rx cf build
+    but no W2627REL_DATA - mkt_files built SMW5 from WORLD_DATA_DEFAULT (world5tm-h2), whose club map has no 144 file:
+    the restarted market found no human, a false "human 0" defect): the World 2026-27 snapshot(s) build b was made
+    from (its INPUTS.txt: internal/world2526/<snap>/...) must be world_data()'s, else AssertionError - never an SMW5 of
+    another world. A build without INPUTS.txt (no record) is not judged. MKT_WORLD_GUARD=0: the red twin (no check)."""
+    if os.environ.get('MKT_WORLD_GUARD') == '0':
+        return
+    p = os.path.join(b, 'INPUTS.txt')
+    if not os.path.isfile(p):
+        return
+    snaps = {s for s in re.findall(r'internal/world2526/([^/\s]+)/', open(p, encoding='latin-1').read())
+             if os.path.isfile(os.path.join(MAIN, 'internal', 'world2526', s + '.txt'))}   # (a snapshot: <snap>.txt -
+    #                                                                     its file list; not formats/ or other dirs)
+    want = os.path.basename(os.path.normpath(mkt_data_world()))
+    assert not snaps or want in snaps, (f'mkt_files: build {b} was made from {sorted(snaps)}, world_data() is {want} '
+                                          f'(set W2627REL_DATA to the build\'s world): its SMW5 would be another '
+                                          f'world\'s club map')
+
+
 def mkt_files(b):
     """{game path: source} of the DATA files a market career start reads, for build b: MARKET.BIN (the engine checkout's,
     sm_run_blob.market_bin), PIDMAP.W5 (pidmap over world_data()) and SMW5.DAT (mksmw5 over world_data() and b's own
@@ -48635,7 +48932,10 @@ def mkt_files(b):
         return {os.path.join('DATA', n): os.path.join(own, n) for n in names}   # a release-style build ships its own
         #  (buildrel.sh -> cpumarket/mktdata.py): test those (26/11: a stale cache under the shared key 'SWOS' gave a
         #  format-4 SMW5 = no transfer windows)
-    out = os.environ.get('MKT_DATA') or os.path.join(WORK, 'mktdata', mkt_data_key(b))
+    mkt_world_guard(b)
+    out = os.environ.get('MKT_DATA') or os.path.join(WORK, 'mktdata', mkt_data_key(b) + '-'   # (+ the world: a cache made
+                                                     + os.path.basename(os.path.normpath(mkt_data_world())))   # under another
+    #                                                  world_data() - before the guard - is never served, MC 696)
     sys.path.insert(0, os.path.join(ROOT, 'tools', 'cpumarket'))
     import mksmw5
     sm = os.path.join(out, 'SMW5.DAT')
@@ -48646,7 +48946,7 @@ def mkt_files(b):
         import mksmw5
         import pidmap
         import sm_run_blob
-        src = world_data()
+        src = mkt_data_world()
         tmp = f'{out}.tmp{os.getpid()}'
         shutil.rmtree(tmp, ignore_errors=True)
         os.makedirs(os.path.join(tmp, 'd'))

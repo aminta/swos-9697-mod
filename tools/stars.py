@@ -419,6 +419,10 @@ es_bd:                                  ; the stops' beforeDraw (A5 = the stop):
     add esi, ETT + 76                   ; the record
     imul edx, ecx, 38h
     mov edx, [CURMENU + 16h + 39 * 38h + edx + 1Ch]   ; the row's name bar background (type, colour)
+    cmp eax, 1                          ; NUMBER / ROLE: no background (4.2's look: the number between the face and the
+    je .bg                              ;  bar, the position after the bar, on the page; Davide 07/12) - lit: HL below
+    xor edx, edx
+.bg:
     mov [ebx + 1Ch], edx
     mov dword [ebx + 34h], 0
     cmp eax, 1
@@ -650,11 +654,11 @@ es_osel: dd 0, 0                        ; the game's team name / coach on-select
 es_nbuf: times 24 db 0                  ; the text before InputText
 es_okch: db "'()-./:,?+_", 0            ; the menu fonts' other characters ('_': the hidden joiner)
 es_rsel: dd 0                           ; ROLE's on-select (dbsc: dbs_pos)
-es_k:   dw 11, 10                       ; NUMBER: x, width; LEFT = face, RIGHT = name
+es_k:   dw 19, 10                       ; NUMBER: x, width (4.2's number column, x 20..26; the face x 8..17); LEFT = face, RIGHT = name
         db 23, 39, 0, 0
         dw SX, SW                       ; STARS: LEFT = name, RIGHT = role
         db 39, ROL0, 0, 0
-        dw 174, 14                      ; ROLE: LEFT = stars
+        dw 182, 13                      ; ROLE (4.2's position column, x 183..193; the bar ends at x 180): LEFT = stars
         db STR0, 0, 0, 0
 
 st_clear:                               ; no move, no fire this frame

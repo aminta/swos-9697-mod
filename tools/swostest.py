@@ -7079,6 +7079,25 @@ def edstops_gap(png, ys=range(186, 197)):
     return best or (0, None, None)
 
 
+def edstops_geom(s):
+    """MC 802 (1): row 116's NUMBER / ROLE stops off the face and the name bar, every row, from the editor's menu in
+    memory (entry +14h x, +18h width): NUMBER after the face's last pixel and before the bar's first; ROLE after the
+    bar's last pixel and on the screen (320). -> (errors, 'face a..b num c..d bar e..f role g..h' of row 0)."""
+    r = s.result
+    m = r.base2 + s.info['menu'] + 0x16
+    ent = lambda i: struct.unpack('<HxxH', bytes(r.read(m + i * 0x38 + 0x14, 6)))   # noqa: E731 (x, width)
+    errs, desc = [], ''
+    for k in range(16):
+        (fx, fw), (nx, nw), (bx, bw), (rx, rw) = ent(23 + k), ent(ES_NUM0 + k), ent(39 + k), ent(ES_ROL0 + k)
+        if not desc:
+            desc = f'face {fx}..{fx + fw - 1} num {nx}..{nx + nw - 1} bar {bx}..{bx + bw - 1} role {rx}..{rx + rw - 1}'
+        if not (fx + fw - 1 < nx and nx + nw - 1 < bx):
+            errs.append(f'row {k}: NUMBER {nx}..{nx + nw - 1} touches the face {fx}..{fx + fw - 1} or the bar from {bx}')
+        if not (bx + bw - 1 < rx and rx + rw <= 320):
+            errs.append(f'row {k}: ROLE {rx}..{rx + rw - 1} inside the bar (to {bx + bw - 1}) or off the screen')
+    return errs, desc
+
+
 @scenario
 @spp_restore
 def edstops():
@@ -7138,6 +7157,9 @@ def edstops():
                              f"{ {k_: r_.read(r_.base2 + v_[k_][1], 2).hex() for k_ in ('FIRE', 'SHORTFIRE') if k_ in v_} } "
                              f"sel {s.screen().selected} texts {s.screen().texts()[:2]}")
                 s.shot(f'{mode}_open')
+            g_ = edstops_geom(s)                        # (MC 802 1: the NUMBER / ROLE stops' rects, every row)
+            check(not g_[0], f'{mode}: stop geometry: ' + '; '.join(g_[0][:4]), errs)
+            notes.append(f'{mode} geometry {g_[1]}')
             sel0 = s.screen().selected                  # (MC 603: the stick moves the cursor from the page's first frame -
             s.send('down dump:1')                       #  a page opened in a held FIRE's InputText stays put)
             check(s.screen().selected != sel0, f'{mode}: the page opened frozen: DOWN left the cursor on {sel0}', errs)
@@ -7186,10 +7208,14 @@ def edstops():
             face, num, name, st, rol = 23 + K, ES_NUM0 + K, 39 + K, ES_STR0 + K, ES_ROL0 + K
             se_goto(s, face)
             s.send('dump:1')
+            if os.environ.get('EDSTOPS_STOPSHOTS'):     # (tour: each stop lit, face first)
+                s.shot(f'{mode}_stop0_face')
             walk = []
             for key in ['right'] * 4 + ['left'] * 4 + ['left']:
                 tap(key)
                 walk.append(s.screen().selected)
+                if os.environ.get('EDSTOPS_STOPSHOTS') and len(walk) <= 4:
+                    s.shot(f'{mode}_stop{len(walk)}_' + ('number', 'name', 'stars', 'role')[len(walk) - 1])
             want = [num, name, st, rol, st, name, num, face, face]
             check(walk == want, f'{mode}: links row {K}: {walk} != {want}', errs)
             stuck = [k_ for k_ in range(len(walk) - 1) if walk[k_] == ([face] + walk)[k_]]
@@ -7224,9 +7250,15 @@ def edstops():
                     continue
                 s.send('dump:1')
                 a = pg()
+                if os.environ.get('EDSTOPS_STOPSHOTS') and what in ('number', 'role'):
+                    s.shot(f'{mode}_{what}_unlit')      # (MC 802 2: the stop selected, before its FIRE)
                 for try_ in range(3 if SPP_STEP else 1):  # (SWOS++'s timer feed: a fire / ENTER now and then not seen -
                     for k_ in keys:                     #  nothing changed: the step again, noted; still nothing = FAIL)
                         s.send(k_)
+                        if os.environ.get('EDSTOPS_STOPSHOTS') and what == 'number' and k_ == keys[0] and not try_:
+                            s.shot(f'{mode}_number_lit')   # (shirtedit's box open: the solid square)
+                    if os.environ.get('EDSTOPS_STOPSHOTS') and what == 'role' and not try_:
+                        s.shot(f'{mode}_role_after')   # (ROLE has no lit state: FIRE = the next role at once)
                     d = edstops_diff(a, pg())
                     if d or not SPP_STEP:
                         break
@@ -8919,7 +8951,7 @@ def dbsc_pick_teams():
 def dbsc_edit():
     """4.3 DB editor SCREEN step 3 (dbsc.py dbs_mcc / dbs_pos / dbs_rst; DBSC_BUILD = a DBSC=1 STARS=1 release dir):
     1996-97 setting, dbedit_fixture's good overlay; EDIT CUSTOM TEAMS > DATABASE > ... > LAZIO: the page in DB mode.
-    (1) the header's DB marker (entry 1 shown, 'DB'); entry 20 = RESET TEAM (the language's label, x 144 w 68, fits);
+    (1) the header's DB marker (entry 1 shown, 'DB'); entry 20 = RESET TEAM (the language's label, x 152 w 60, fits - MC 631);
     (2) locks: FIRE on every reachable kit / colour / shirt-type entry leaves the page record unchanged (4.3 row 116:
         the team name, the coach and the faces are editable - edstops); RIGHT on a face moves to its NUMBER stop, the
         next RIGHT to the name, the page unchanged;
@@ -8934,6 +8966,7 @@ def dbsc_edit():
         a face = the look (role unchanged)."""
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import complist
+    import dbsc
     import stars
     b = ui_dir(os.environ.get('DBSC_BUILD'))
     if not b or not os.path.isdir(b):
@@ -8983,7 +9016,7 @@ def dbsc_edit():
         scr = s.screen()
         check(scr.raw_texts[1] == 'DB' and not scr.entries[1][2], f'(1) marker: entry 1 {scr.entries[1]}', errs)
         t20, (x, y, w, h) = scr.raw_texts[20], scr.geom[20]
-        check(t20 == rlab and (x, w) == (144, 68) and complist.px(t20.encode()) <= w - 8 and
+        check(t20 == rlab and (x, w) == (dbsc.RX, dbsc.RW) and complist.px(t20.encode()) <= w and   # (MC 631: 152/60, IT's 60-px label fills it)
               not complist.font_odd(t20), f'(1) entry 20: {t20!r} x {x} w {w} px {complist.px(t20.encode())}', errs)
         # (2) locks (4.3 row 116: the team name, the coach and the faces are editable - edstops; the kits stay locked)
         locked = []

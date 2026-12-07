@@ -207,12 +207,22 @@ def test_obj4check_static():
     """--static (MC 15/11 + 24/11): every OBJ4_PAGES line in ceiling form. Control: a synthetic checkout - a floor on an
     unaligned BOX_END 0xD080 (NOT ALIGNED), a floor on an ALIGNED KITS_END 0x11000 (FLOOR: MC 24/11 red twin, the
     SP_METER line before 43-style), a page_end() returning a raw END (NOT ALIGNED) are caught; (E + 0xFFF) // 0x1000,
-    -(-E // 0x1000), E // 0x1000 + 1 and a page_end() that rounds up pass; this checkout's patch.py passes."""
+    -(-E // 0x1000), E // 0x1000 + 1 and a page_end() that rounds up pass; this checkout's patch.py passes.
+    MC 759 (a conditional page_end, mkthook's MKTT_END if TEST else MKTAGE_END): both arms are evaluated - green: both
+    resolve under BSS_AT; red twins: the TEST arm unresolvable, the RELEASE arm unresolvable (the arm Python's lazy
+    conditional would skip), an arm whose page ceiling passes BSS_AT (OVER CAP), a flag that is no bare name: all FAIL."""
     import tempfile
     with tempfile.TemporaryDirectory() as d:
         os.makedirs(os.path.join(d, 'tools'))
         w = lambda n, s: open(os.path.join(d, 'tools', n), 'w').write(s)
-        w('swreg.py', 'BOX_END = 0xD080\nKITS_END = 0x11000\nPRACTICE_END = 0x1D400\nFPORT_END = 0x19000\nTAB_AT = 0x9100\n')
+        w('swreg.py', 'BOX_END = 0xD080\nKITS_END = 0x11000\nPRACTICE_END = 0x1D400\nFPORT_END = 0x19000\nTAB_AT = 0x9100\n'
+                      'LO_END = 0x2D800\nHI_END = 0x43C00\nOVER_END = 0x44100\nBSS_AT = 0x44000\n')
+        pe = lambda r: f'def page_end():\n    import swreg\n    return ({r} + 0xFFF) & ~0xFFF    # c\n'
+        w('cga.py', pe('(swreg.HI_END if TEST else swreg.LO_END)'))      # green: both arms, the test one up to BSS_AT
+        w('cgb.py', pe('(swreg.NOPE_END if TEST else swreg.LO_END)'))    # red: the TEST arm unresolvable
+        w('cgc.py', pe('(swreg.LO_END if TEST else swreg.NOPE_END)'))    # red: the RELEASE arm unresolvable
+        w('cgd.py', pe('(swreg.OVER_END if TEST else swreg.LO_END)'))    # red: the TEST arm over BSS_AT
+        w('cge.py', pe('(swreg.HI_END if os.environ.get("T") else swreg.LO_END)'))   # red: no bare flag
         w('cdkn.py', 'def page_end():\n    """x"""\n    import swreg\n    return swreg.PRACTICE_END\n')
         w('s6sea.py', 'def page_end():\n    """x"""\n    import swreg\n    return (swreg.BOX_END + 0xFFF) & ~0xFFF\n')
         w('patch.py', 'def f():\n'
@@ -222,15 +232,26 @@ def test_obj4check_static():
                       '    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, (swreg.FPORT_END + 0xFFF) // 0x1000)\n'
                       '    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, -(-swreg.PRACTICE_END // 0x1000))\n'
                       '    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, s6sea.page_end() // 0x1000)\n'
-                      '    swe.OBJ4_PAGES = max(swe.OBJ4_BASE, swreg.TAB_AT // 0x1000 + 1)\n')
-        rows = {n: (v, st) for n, e, v, st in oc.static_pages(root=d)}
+                      '    swe.OBJ4_PAGES = max(swe.OBJ4_BASE, swreg.TAB_AT // 0x1000 + 1)\n'
+                      + ''.join(f'    swe.OBJ4_PAGES = max(swe.OBJ4_PAGES, {m}.page_end() // 0x1000)\n'
+                                for m in ('cga', 'cgb', 'cgc', 'cgd', 'cge')))
+        full = {n: (e, v, st) for n, e, v, st in oc.static_pages(root=d)}
+        rows = {n: (v, st) for n, (e, v, st) in full.items()}
     assert rows[2] == (0xD080, 'NOT ALIGNED') and rows[3] == (0x11000, 'FLOOR') and rows[4] == (0x1D400, 'NOT ALIGNED'), rows
     assert rows[5][1] == rows[6][1] == rows[7][1] == rows[8][1] == 'rounds up', rows
+    assert rows[9] == (0x44000, 'rounds up') and '[TEST=1 0x44000, TEST=0 0x2e000]' in full[9][0], full[9]
+    assert rows[10] == (None, 'unresolved') and rows[11] == (None, 'unresolved'), (rows[10], rows[11])
+    assert rows[12] == (0x45000, 'OVER CAP') and 'TEST=1 0x45000 > BSS_AT' in full[12][0], full[12]
+    assert rows[13] == (None, 'unresolved'), rows[13]
+    assert all(rows[k][1] in oc.BAD_STATIC for k in (10, 11, 12, 13)), rows
     real = oc.static_pages()
     bad = [r for r in real if r[3] in oc.BAD_STATIC]
     assert not bad, bad
-    return True, (f'floor on unaligned / ALIGNED END (red twin) / raw page_end caught, 4 ceiling forms pass; this checkout: '
-                  f'{len(real)} lines, 0 bad')
+    cond = [r for r in real if '[' in r[1]]
+    assert cond and all('TEST=1' in r[1] and 'TEST=0' in r[1] for r in cond), cond   # (mkthook's line: both arms shown)
+    return True, (f'floor on unaligned / ALIGNED END (red twin) / raw page_end caught, 4 ceiling forms pass; conditional '
+                  f'page_end: both arms green, TEST / RELEASE arm unresolved + OVER CAP + non-flag test caught (MC 759); '
+                  f'this checkout: {len(real)} lines, 0 bad, {len(cond)} conditional')
 
 
 def test_obj4check_live_item_page():

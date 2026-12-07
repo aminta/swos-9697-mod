@@ -401,7 +401,34 @@ def swreg_ns(text):
     return ns
 
 
-BAD_STATIC = ('FLOOR', 'NOT ALIGNED', 'unresolved')
+BAD_STATIC = ('FLOOR', 'NOT ALIGNED', 'unresolved', 'OVER CAP')
+
+
+def eval_arms(expr, sw):
+    """MC 759: a page_end() / constant expression -> [(arm, value)], one per arm. A conditional (a IF FLAG else b, e.g.
+    mkthook's MKTT_END if TEST else MKTAGE_END since 27f6e05) is evaluated with every bare-name flag True AND False, so
+    BOTH arms resolve or the whole line is unresolved (Python's lazy IfExp would never touch the arm not taken). A flag
+    that is not a bare name (an env read, a call) cannot be set here: ValueError -> unresolved. Plain expressions: one
+    arm ''. Raises on any arm that does not evaluate."""
+    import ast
+    import itertools
+    tree = ast.parse(expr.strip(), mode='eval')
+    flags = []
+    for nd in ast.walk(tree):
+        if isinstance(nd, ast.IfExp):
+            if not isinstance(nd.test, ast.Name):
+                raise ValueError(f'conditional on {ast.unparse(nd.test)}: not a bare flag')
+            if nd.test.id not in flags:
+                flags.append(nd.test.id)
+    S = type('S', (), sw)
+    code = compile(tree, 'page_end', 'eval')
+    if not flags:
+        return [('', eval(code, {'swreg': S}))]
+    out = []
+    for vals in itertools.product((True, False), repeat=len(flags)):
+        env = dict(zip(flags, vals))
+        out.append((' '.join(f'{k}={int(v)}' for k, v in env.items()), eval(code, {'swreg': S, **env})))
+    return out
 
 
 def static_pages(ref=None, root=None):
@@ -410,7 +437,10 @@ def static_pages(ref=None, root=None):
     returns (... + 0xFFF) & ~0xFFF. A plain floor X // 0x1000 is refused even when X is page-aligned today (MC 24/11:
     SP_METER's floor was latent until STYLE moved its end off a page; 43-style). X = swreg.NAME, module.page_end() or a
     module constant, evaluated with swreg for the report. -> [(lineno, expr, value or None, status)], status
-    'rounds up' / 'FLOOR' / 'NOT ALIGNED' (a floor on an unaligned X) / 'unresolved'; BAD = the last three."""
+    'rounds up' / 'FLOOR' / 'NOT ALIGNED' (a floor on an unaligned X) / 'unresolved' / 'OVER CAP'; BAD = the last four.
+    MC 759: a conditional page_end() (mkthook: MKTT_END if TEST else MKTAGE_END) is evaluated on BOTH arms (eval_arms):
+    each must resolve, and each arm's page ceiling must fit the cap swreg.BSS_AT (swe.c's .bss, fixed above every band);
+    the value reported is the largest arm, the arms listed after the expression. The cap holds for every resolved line."""
     src = ref_text('patch.py', ref, root)
     sw = swreg_ns(ref_text('swreg.py', ref, root))
     out = []
@@ -429,25 +459,33 @@ def static_pages(ref=None, root=None):
         x = mm.group(1).strip() if mm else None
         if x and x.startswith('(') and x.endswith(')'):
             x = x[1:-1].strip()
-        val, rounded = None, False
+        val, rounded, arms = None, False, None
         try:
             if x and re.fullmatch(r'swreg\.\w+', x):
                 val = sw[x.split('.')[1]]
+                arms = [('', val)]
             elif x and re.fullmatch(r'\w+\.page_end\(\)', x):
                 mod = x.split('.')[0]
                 ms = ref_text(mod + '.py', ref, root) or ''
                 fm = re.search(r'def page_end\(\):.*?return (.+?)(?:\s*#.*)?\n', ms, re.S)
-                val = eval(fm.group(1), {'swreg': type('S', (), sw)}) if fm else None
+                arms = eval_arms(fm.group(1), sw) if fm else None
+                val = max(v for _, v in arms) if arms else None
                 rounded = bool(fm) and bool(re.search(r'\+\s*0xFFF\)\s*&\s*~\s*0xFFF', fm.group(1), re.I))
             elif x and re.fullmatch(r'\w+\.[A-Z_][A-Z0-9_]*', x):          # (a module constant: spmeter.SPM_END)
                 mod, k = x.split('.')
                 ms = ref_text(mod + '.py', ref, root) or ''
                 fm = re.search(r'^' + k + r'\s*=\s*([^#\n]+)', ms, re.M)
-                val = eval(fm.group(1), {'swreg': type('S', (), sw)}) if fm else None
+                arms = eval_arms(fm.group(1), sw) if fm else None
+                val = max(v for _, v in arms) if arms else None
         except Exception:
-            val = None
-        st = ('unresolved' if val is None else 'NOT ALIGNED' if val % 0x1000 else 'rounds up' if rounded
-              else 'FLOOR')
+            val, arms = None, None
+        cap = sw.get('BSS_AT')
+        over = [a for a, v in arms or () if cap is not None and -(-v // 0x1000) * 0x1000 > cap]
+        unal = any(v % 0x1000 for _, v in arms or ())                     # (every arm, not just the largest)
+        st = ('unresolved' if val is None else 'OVER CAP' if over else 'NOT ALIGNED' if unal else 'rounds up'
+              if rounded else 'FLOOR')
+        if arms and (len(arms) > 1 or over):
+            e += '  [' + ', '.join(f'{a or "value"} {v:#x}' + (' > BSS_AT' if a in over else '') for a, v in arms) + ']'
         out.append((n, e, val, st))
     return out
 

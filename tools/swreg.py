@@ -80,6 +80,9 @@ PRESS2_TC_END = 0x41C00
 CDKN_AT = 0x41C00                       # 4.2 S2 knockouts (cdkn.c: the Coppa D's rounds 0-1 by the engine's sr_kn; MC 14/11, 42-cdkn):
 CDKN_END = 0x43C00                      # code + const after DIFF2 (0x1A000..0x1A800, 42-drp, not merged yet), >= 256 B left at link;
                                         # its work area in swe.c's .bss (CDKN_WORK), linked only in CD_KN builds
+MKTT_AT = 0x43C00                       # (MC 704 (A), test class only) MKT_TEST's probes (mkttest.c: mkt_wsnap, mkt_wvirt,
+MKTT_END = 0x44000                      # mkt_test_mv, mkt_test_rc - MKT_H4 data, out of MKTLOAD): after CDKN, up to BSS_AT;
+                                        # linked only in MKT_TEST builds (mkthook.test_patch), no floor
 PRACTICE_AT = 0x18E80                   # 4.2 set-piece practice (Shaved, 42-practice; MC 14/11): the last 4.2 band; unlinked until 42-practice
 PRACTICE_END = 0x19B00                  # is merged; 3 KB (MC 15/11, option B: +0x400 for Davide's practice fixes; the 4.3
                                         # reservations below +0x400; the release's obj4 ends inside page 0x1D); +0x200 16/11 (MC: Difficolta's
@@ -380,8 +383,8 @@ assert DIFF_END <= KITS_AT < KITS_END <= S7SWAP_AT < S7SWAP_END <= OBJ1MV_AT < O
     MKTHOOK_AT < MKTHOOK_END <= MKTLOAD_AT < MKTLOAD_END <= MKTAGE_AT < MKTAGE_END <= STARS_AT < STARS_END <= COS4_AT, \
     'swreg (4.2 freeze): the release bands in map order, then the 4.3 reservations (obj4pack, MC 15/11)'
 assert MKTAGE_END <= COS4_AT < COS4_END <= TEST_REGION, 'swreg: COS4 after the 4.3 market reservations, before the test region'
-assert TEST_REGION == SP_METER_AT < SP_METER_END == DIFF_TC_AT < DIFF_TC_END <= CDKN_AT < CDKN_END, \
-    'swreg (4.2 freeze): the test-only bands after SP_METER (0x30000..0x34000) and DIFF_TC (0x34000..0x35000)'
+assert TEST_REGION == SP_METER_AT < SP_METER_END == DIFF_TC_AT < DIFF_TC_END <= CDKN_AT < CDKN_END <= MKTT_AT < MKTT_END \
+    <= BSS_AT, 'swreg (4.2 freeze): the test-only bands after SP_METER (0x30000..0x34000) and DIFF_TC (0x34000..0x35000); MKTT last'
 # --- band classes (MC 17/11, rule 0: the zero-page rule structural) -------------------------------------------------------
 # every NAME_AT / NAME_END pair is an obj4 band of one class: 'release' (linked in a release exe, or a release reserve),
 # '4.3' (a reservation, unlinked in 4.2) or 'test' (test-only builds). Release bands end before any 4.3 band starts, 4.3
@@ -412,7 +415,7 @@ def mkt_flags():
                                                                             f'-DXL_MIN={XL_MIN}u']
 
 
-BAND_CLASS_TEST = ('CDKN', 'SP_METER', 'DIFF_TC', 'DRP8D_TC', 'PRESS2_TC')
+BAND_CLASS_TEST = ('CDKN', 'SP_METER', 'DIFF_TC', 'DRP8D_TC', 'PRESS2_TC', 'MKTT')
 BAND_CLASS_50 = ('SWST', 'NTPORT', 'E2')   # 5.0 (MC 19/11): never linked in 4.2 / 4.3; after the 4.3 bands, before the test region
 def bands():
     g = globals()

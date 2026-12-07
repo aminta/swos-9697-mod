@@ -419,6 +419,10 @@ es_bd:                                  ; the stops' beforeDraw (A5 = the stop):
     add esi, ETT + 76                   ; the record
     imul edx, ecx, 38h
     mov edx, [CURMENU + 16h + 39 * 38h + edx + 1Ch]   ; the row's name bar background (type, colour)
+    cmp eax, 1                          ; NUMBER / ROLE: no background (4.2's look: the number between the face and the
+    je .bg                              ;  bar, the position after the bar, on the page; Davide 07/12) - lit: HL below
+    xor edx, edx
+.bg:
     mov [ebx + 1Ch], edx
     mov dword [ebx + 34h], 0
     cmp eax, 1
@@ -560,6 +564,28 @@ es_init:                                ; InitEditTeamsMenu's two calls (EditTea
     mov [ebp + esi + 39 * 38h + 8], bl
     add bl, STR0 - NUM0
     mov [ebp + esi + 39 * 38h + 9], bl
+    movzx eax, word [ebp + esi + 39 * 38h + 14h]   ; (Davide 07/12, MC 806: each field its own frame) the name's rect ends
+    movzx edx, word [ebp + esi + 39 * 38h + 18h]   ;  2 px before the STARS box, the STARS stop runs to the bar's end:
+    lea edx, [eax + edx - 1]            ;  the cursor frame of the name no longer encloses the stars (the bar's end is
+    cmp edx, SX                         ;  kept from the game's own width - a second es_init finds it already cut)
+    jb .cut
+    mov [es_bend], dx
+.cut:
+    mov edx, SX - 1
+    sub edx, eax
+    mov [ebp + esi + 39 * 38h + 18h], dx
+    movzx edx, word [es_bend]
+    sub edx, SX - 1
+    jle .nx
+    mov [ebp + esi + STR0 * 38h + 18h], dx
+.nx:
+    mov eax, es_pn                      ; (Davide "B" 07/12, MC 815) the name's on-select: es_pn around the game's
+    cmp [ebp + esi + 39 * 38h + 2Ah], eax   ;  InputText - the box to the bar's end while typing
+    je .pn
+    mov edx, [ebp + esi + 39 * 38h + 2Ah]
+    mov [es_posel], edx
+    mov [ebp + esi + 39 * 38h + 2Ah], eax
+.pn:
     inc ecx
     cmp ecx, 16
     jb .r
@@ -583,6 +609,40 @@ es_init:                                ; InitEditTeamsMenu's two calls (EditTea
 .c: mov word [CURMENU + 10h], ESN
 .x: popad
     ret
+es_pn:                                  ; a player name's on-select (A5 = the name entry, 39 + row): while the game's
+    pushad                              ; InputText runs the box spans the whole bar (x .. es_bend: a 22-letter name
+    mov ebx, [A5]                       ; shows whole) and the row's STARS stop is hidden under it; after ENTER / ESC
+    movzx ecx, word [ebx + 2]           ; the box ends 2 px before the STARS box again and STARS is shown (the next
+    sub ecx, 39                         ; frame redraws both). Davide 07/12 "B", MC 815.
+    cmp ecx, 16
+    jae .g
+    imul ecx, ecx, 38h
+    lea edi, [CURMENU + 16h + STR0 * 38h + ecx]   ; the row's STARS stop
+    movzx eax, word [es_bend]
+    test eax, eax
+    jz .g
+    movzx edx, word [ebx + 14h]
+    sub eax, edx
+    inc eax
+    mov [ebx + 18h], ax                 ; (x .. es_bend)
+    mov word [edi + 4], 1               ; (STARS invisible)
+    push edi
+    push ebx
+    call [es_posel]
+    pop ebx
+    pop edi
+    mov [esp + 28], eax                 ; (the game's eax for the caller)
+    cmp byte [es_pnred], 0              ; (the harness's red twin poke: the box left wide - edstops must FAIL)
+    jne .w
+    mov edx, SX - 1
+    sub dx, [ebx + 14h]
+    mov [ebx + 18h], dx                 ; (x .. SX - 2 again)
+    mov word [edi + 4], 0
+.w: popad
+    ret
+.g: popad
+    jmp [es_posel]
+
 es_nm:                                  ; the team name / coach on-select (both modes): the game's InputText, then -
     pushad                              ; when the text changed - the name check: at least one character that is not
     push es
@@ -650,11 +710,14 @@ es_osel: dd 0, 0                        ; the game's team name / coach on-select
 es_nbuf: times 24 db 0                  ; the text before InputText
 es_okch: db "'()-./:,?+_", 0            ; the menu fonts' other characters ('_': the hidden joiner)
 es_rsel: dd 0                           ; ROLE's on-select (dbsc: dbs_pos)
-es_k:   dw 11, 10                       ; NUMBER: x, width; LEFT = face, RIGHT = name
+es_posel: dd 0                          ; the game's player-name on-select (es_pn calls it)
+es_bend: dw 0                           ; the name bar's last x as the game set it (180)
+es_pnred: db 0                          ; (0; edstops' EDSTOPS_RED_WIDE pokes 1)
+es_k:   dw 19, 10                       ; NUMBER: x, width (4.2's number column, x 20..26; the face x 8..17); LEFT = face, RIGHT = name
         db 23, 39, 0, 0
         dw SX, SW                       ; STARS: LEFT = name, RIGHT = role
         db 39, ROL0, 0, 0
-        dw 174, 14                      ; ROLE: LEFT = stars
+        dw 182, 13                      ; ROLE (4.2's position column, x 183..193; the bar ends at x 180): LEFT = stars
         db STR0, 0, 0, 0
 
 st_clear:                               ; no move, no fire this frame

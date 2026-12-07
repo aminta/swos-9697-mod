@@ -115,7 +115,9 @@ def release_dir(env_names=('HOSTTEST_REL',)):
         raise RuntimeError('release_dir: this tree has no source identity (no git, no REMOTE_SRC_TEST)')
     for n in env_names:
         d = os.environ.get(n)
-        if d:
+        if d and os.path.isfile(os.path.join(d, 'SRC_STAMP.json')) and os.path.isdir(os.path.join(d, 'SWOS')):
+            d = os.path.join(d, 'SWOS')                 # (MC 716: HOSTTEST_REL given as the REL top (test_gp_s3free's form) = its SWOS/;
+        if d:                                           #  one convention, either form accepted, the SWOS dir returned)
             got = _stamp_of(d)
             if not got or not srcstamp.same(got, want):
                 raise RuntimeError(f'release_dir: {d} was built from {got and got.get("src")} not from this tree {want["src"]} '

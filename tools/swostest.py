@@ -50940,7 +50940,8 @@ def mkt_h3_world():
     offsets from mkthook.ctx_off) and the game's currentTick / the BIOS tick. PASS: the market on, h3done > 0 (market
     clubs rewritten at their loads), h3rc 0, and after the memo (MC 16/11) never more rewrites than calls per screen.
     Reported (MC 16/11 cost): calls per currentTick on menu screens and in the match, the most in one step, rewrites
-    in all. IT only. MKT_H3W_STEPS: the advance's step cap (default 120)."""
+    in all. IT only. MKT_H3W_STEPS: the advance's step cap (default 200:
+    rc2d needed 124 - 27 menu steps with the preseason AMICHEVOLE, 97 in the match to its end; MC 746)."""
     x = it_only('mkt_h3_world')
     if x:
         return x
@@ -51005,7 +51006,7 @@ def mkt_h3_world():
                         break
                     press(s, s.screen(), 'ESCI', 3) or s.send('esc dump:2')
                 last[:] = [rd(), tk()]
-            ok, msg = advance(s, stop, int(os.environ.get('MKT_H3W_STEPS', '120')))
+            ok, msg = advance(s, stop, int(os.environ.get('MKT_H3W_STEPS', '200')))
         finally:
             for k, v in old.items():
                 if v is None:

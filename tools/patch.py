@@ -1321,6 +1321,9 @@ def patch_exe(src, dst, remap, lang='it'):
             assert a1 + 256 <= a0 + ln, (f'OBJ1FREE {name}: < 256 B left', hex(a1 - a0))   # (MC 26/11: >= 256)
             assert not any(p.get(1, a1, a0 + ln - a1)), f'OBJ1FREE {name}: bytes past its owner\'s end'
             print(f'exe: OBJ1FREE {name} obj1+{a0:#x}: {a1 - a0} B of {ln} ({a0 + ln - a1} B left)')
+        import fvtl                              # 4.3.1 (MC 6177, Antonino): VIS. SQUADRE of the friendlies (uncached opponents);
+        st_end = fvtl.patch(p, (st_end + 15) & ~15, LT3_AT)   # after frview; code at the obj3 low chain's end
+        assert st_end <= LT3_AT, hex(st_end)
         f0 += sw.OBJ1FREE_USE[-1][1] + sw.OBJ1FREE_USE[-1][2]   # (the rest of the band: free in place)
         assert not any(p.get(1, f0, f1 - f0)), ('OBJ1FREE: not free', hex(f0), hex(f1))
         print(f'exe: OBJ1FREE obj1+{f0:#x}..{f1:#x}: {f1 - f0} B free in place ({(f1 - f0) // 0x1000} pages, swreg.OBJ1FREE_PAGES)')

@@ -861,6 +861,7 @@ def patch_exe(src, dst, remap, lang='it'):
     assert zn_end + swreg.COS4_FLOOR <= swreg.COS4_END, ('COS4: zones past its band floor', hex(zn_end), hex(swreg.COS4_END))
     print(f'exe: COS4 obj4+{swreg.COS4_AT:#x}..{zn_end:#x}: {swreg.COS4_END - zn_end} B left (floor {swreg.COS4_FLOOR})')
     assert zn_end <= swreg.CAVG_STUB, ('COS4: zones into cavg0\'s stub', hex(zn_end))
+    assert zn_end <= swreg.HEAL_STUB, ('COS4: zones into heal\'s routine', hex(zn_end))
     import cavg0                                 # 4.3.1 (MC 6424): a sold reserve's replacement, no division by 0
     cv_end = cavg0.patch(p, swreg.CAVG_STUB, obj=4)
     assert cv_end + 16 <= swreg.CAVG_STUB_STOP, ('cavg0: no 16 B margin', hex(cv_end))
@@ -1295,6 +1296,14 @@ def patch_exe(src, dst, remap, lang='it'):
           + ('' if o1n <= 237 else '  WARNING: obj1 over 237 pages: SWOS++ PLAY MATCH can stall'))
     p.add_flags(1, 0x2)            # writable: season end rewrites the SA cup team lists in the cave
     split.late(p)                                # split's after-stage routines (engine.after_stage)
+    import heal                                  # 4.3.1 (MC 6478): David's doubled team number. No room in obj1 for one more
+    if heal.on() and worlds and 'mkt_prevslot' in engine.AFTER_LOAD:     # after_load call: in front of mkt_prevslot's
+        hs = careerworld.sel_sites(p, sacups.regs(p.le.obj_bytes(1))['A0'] - 32)
+        nxt = engine.CALL_AT.get('mkt_prevslot')
+        assert nxt and any(n == 'mkt_prevslot' for _, n, _ in trailer.INFO['late']), 'heal: mkt_prevslot not late'
+        hl_end = heal.patch(p, swreg.HEAL_STUB, (2, hs['selptr']), trailer.INFO['NUMSEL'], nxt)
+        assert hl_end <= swreg.HEAL_STUB_STOP, ('heal: past its room', hex(hl_end))
+        engine.CALL_AT['mkt_prevslot'] = (4, swreg.HEAL_STUB)   # (trailer.late points the load's call at it)
     trailer.late(p)                              # the engine block's late addresses (RS_STATE ...)
     print(f'exe: tcache: {tcache.check(p)} callers bound to its obj3 code')   # (every caller's dword: MC 16/11)
     s7swap.late(p)                               # 4.2 S7: WSITES + their resolved bytes (engine items bound now)

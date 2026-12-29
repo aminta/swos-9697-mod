@@ -10,9 +10,12 @@ TOT, headed with the game's own word for them (the squad screens' INT / DE 'INT.
   narrower (139 + 96 = 235).
 - The rows: one 6-entry template (name, team, LEGA, COP1, COP2, TOT) that the before-draw function fills and draws
   for each row with a tail `jmp DrawMultipleItems` (A5 = its first entry, D0 = 6). That jump -> sc_draw: the row, then
-  the TOT entry drawn once more at INT's x with INT = TOT - LEGA - the cup columns shown (a hidden cup column: the
-  country has no such cup, its counter is 0), then the TOT header entry the same way with the INT text; both entries
-  restored, the game's D0..A6 kept.
+  the TOT entry drawn once more at INT's x with the player's own INT counter (+36), then the TOT header entry the same
+  way with the INT text; both entries restored, the game's D0..A6 kept. The player is fetched again from the row's
+  table entry (A6: team word, player number) with the game's GetPlayer, as the row draw itself does.
+- INT is READ, never computed (29/12, Antonino): 4.0.5..4.3 drew TOT - LEGA - the cup columns shown, but LEGA and COP1
+  are HIDDEN when the career club has no cup 1 (the game keeps only TOT), and the hidden entry holds its template
+  number (22): 3 - 22 = -19, and the game's number printer divides by zero on a negative number.
 """
 import re
 import struct
@@ -28,28 +31,24 @@ ASM = r"""
 sc_draw:                                ; TopGoalScorersBeforeDrawCommon's `jmp DrawMultipleItems` (A5 = the row's first
     mov eax, [A5_]                      ; entry - name, team, LEGA, COP1, COP2, TOT - D0 = 6)
     mov [sc_ent], eax
+    push dword [A6_]                    ; the row's scorer-table entry, before the draw
     call DRAWMULTI
+    pop edx
     pushad
     sub esp, 60                         ; the game's D0..D7, A0..A6 are memory: keep them
     mov esi, D0_
     mov edi, esp
     mov ecx, 15
     rep movsd
+    mov ax, [edx + 20h]                 ; team word
+    mov [D0_], ax
+    movsx ax, byte [edx + 22h]          ; player number
+    mov [D1_], ax
+    call GETPLAYER                      ; A0 = the record
+    mov esi, [A0_]
+    movzx eax, byte [esi + 70h]         ; +36 of the player: the international cups' goals
     mov ebx, [sc_ent]
     lea esi, [ebx + 5 * 38h]            ; TOT
-    mov ax, [esi + 26h]
-    sub ax, [ebx + 2 * 38h + 26h]       ; - LEGA
-    cmp word [ebx + 3 * 38h + 4], 0
-    jne .c1
-    sub ax, [ebx + 3 * 38h + 26h]       ; - COP1 (shown)
-.c1:
-    cmp word [ebx + 4 * 38h + 4], 0
-    jne .c2
-    sub ax, [ebx + 4 * 38h + 26h]       ; - COP2 (shown)
-.c2:
-    jns .v
-    xor eax, eax
-.v:
     push word [esi + 14h]
     push word [esi + 26h]
     mov [esi + 26h], ax
@@ -120,7 +119,14 @@ def find(p):
                     P(A5) + rb'\x8f\x05' + P(D0) + rb'\x83\x05' + P(A5) + rb'\x38\x66\xff\x0d' + P(D0) + rb'\x79.\xc3',
                     d1[dm:dm + 100], re.S), "DrawMultipleItems"
     item = dm + 54 + struct.unpack_from("<i", d1, dm + 50)[0]
-    return dict(hdr=hdr[0], row=row[0], draw=dm, item=item, jmp=hk[0], D0=D0, A5=A5)
+    # the row draw's own GetPlayer: mov al, [esi+22h]; mov [D1], al; or al, al; mov al, [D1]; cbw; mov [D1], ax; call
+    gp = [m.start() + len(m.group()) - 1 for m in re.finditer(
+          rb'\x8a\x46\x22\xa2' + P(D0 + 4) + rb'\x0a\xc0\xa0' + P(D0 + 4) + rb'\x66\x98\x66\xa3' + P(D0 + 4) + rb'\xe8',
+          d2[hk[0] - 0x500:hk[0]], re.S)]
+    assert len(gp) == 1, ('the row draw GetPlayer', gp)
+    gpt, getplayer = p.target(2, hk[0] - 0x500 + gp[0] + 1)
+    assert gpt == 1, gpt
+    return dict(hdr=hdr[0], row=row[0], draw=dm, item=item, jmp=hk[0], D0=D0, A5=A5, getplayer=getplayer)
 
 
 def patch(p, at, lang):
@@ -129,8 +135,9 @@ def patch(p, at, lang):
     s = find(lepatch.LEPatch(bytes(p.le.data)))          # (the original bytes)
     assert bytes(p.get(2, s['jmp'], 1)) == b'\xe9', 'jmp'
     hdr = HDR.get(lang, b'INT')
-    sym = {'D0_': (2, s['D0']), 'A5_': (2, s['A5']), 'DRAWMULTI': (1, s['draw']), 'DRAWITEM': (1, s['item']),
-           'XD_': (0, X_TOT - X_INT)}
+    sym = {'D0_': (2, s['D0']), 'D1_': (2, s['D0'] + 4), 'A0_': (2, s['D0'] + 32), 'A5_': (2, s['A5']),
+           'A6_': (2, s['D0'] + 56), 'DRAWMULTI': (1, s['draw']), 'DRAWITEM': (1, s['item']),
+           'GETPLAYER': (1, s['getplayer']), 'XD_': (0, X_TOT - X_INT)}
     src = ASM + 'SC_HDR: db ' + ', '.join(str(b) for b in bytes((len(hdr),)) + b''.join(bytes((c, 0)) for c in hdr)) + '\n'
     code, fix = nasmcave.assemble(src, at, sym)
     lab = nasmcave.labels(src, at, sym)

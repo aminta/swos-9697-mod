@@ -860,6 +860,10 @@ def patch_exe(src, dst, remap, lang='it'):
                          careerworld.SITES if worlds else None, obj=4)   # (the FORMAT page's buffer, shared)
     assert zn_end + swreg.COS4_FLOOR <= swreg.COS4_END, ('COS4: zones past its band floor', hex(zn_end), hex(swreg.COS4_END))
     print(f'exe: COS4 obj4+{swreg.COS4_AT:#x}..{zn_end:#x}: {swreg.COS4_END - zn_end} B left (floor {swreg.COS4_FLOOR})')
+    assert zn_end <= swreg.CAVG_STUB, ('COS4: zones into cavg0\'s stub', hex(zn_end))
+    import cavg0                                 # 4.3.1 (MC 6424): a sold reserve's replacement, no division by 0
+    cv_end = cavg0.patch(p, swreg.CAVG_STUB, obj=4)
+    assert cv_end + 16 <= swreg.CAVG_STUB_STOP, ('cavg0: no 16 B margin', hex(cv_end))
     if LR_ROOM:                                  # 4.0.5: the real UEFA league phases of a world's first season
         import lpreal
         lpreal.patch(p, LR_ROOM[0], LR_ROOM[1], area, num_bss + shirtnum.BSS_SIZE + blond.BSS_SIZE + menunum.BSS_SIZE,

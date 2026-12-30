@@ -2638,6 +2638,14 @@ bx_frcar:                               ; (4.3, Enzo) a career friendly: [bx_frk
     call bx_frone
     ret
 
+
+bx_strcap:                              ; (MC 5980) cseg_8F66C's `mov [D6], ax`: AX = the reserves the team's strength
+    cmp ax, 5                           ; counts, from place 11 on with no bound of its own: a bench of 12 / 15 read
+    jbe .s                              ; past the 16 places of +3Ch and wrote a price through the byte found there
+    mov ax, 5                           ; (another club's record). The game's own 5 at most, D0 too (read again).
+    mov [D0], ax                        ; Flags: the game's `or ax, ax` follows.
+.s: mov [D6], ax
+    ret
 """
 
 
@@ -2808,6 +2816,12 @@ def patch(p, at, ns_at, lang='it'):
     def call9(o, n, lbl, fixat):                     # an n-byte instruction with an address at o + fixat -> call + nops
         p.remove(1, o + fixat)
         go(o, lbl, n)
+    pkd = lambda n: re.escape(struct.pack('<I', regs['D7'] - n))     # (MC 5980) mov ax, [D0] / mov [D6], ax / or ax, ax
+    sc_ = list(re.finditer(rb'\x66\xa1' + pkd(28) + rb'\x66\xa3' + pkd(4) + rb'\x66\x0b\xc0\x0f\x84.{4}\x66\xa1' + pkd(28), p.le.obj_bytes(1), re.S))
+    assert len(sc_) == 1 and bytes(p.get(1, sc_[0].start() + 6, 2)) == b'\x66\xa3', ('the team strength function', len(sc_))
+    p.remove(1, sc_[0].start() + 8)
+    p.branch(1, sc_[0].start() + 6, 0xE8, 4, lab4['bx_strcap'], 6)
+    LOG.append(f'benchx: team strength counts 5 reserves at most (site obj1+{sc_[0].start() + 6:#x})')
     p.remove(1, ci_.start() + 3)                     # (4.3 row 107) CompetitionInfo: cmp word [diyCompetitionType], 2 (66 83 3D addr 02) -> call bx_info (BENCHX)
     p.branch(1, ci_.start(), 0xE8, 4, lab4['bx_info'], 8)
     call9(s2['c5'], 8, 'bx_cmp_last', 3)            # cmp word [IDX], 5 (66 83 3D addr 05)

@@ -39,7 +39,7 @@ In a World 2026-27 career you can buy players only while your country's transfer
 with the real 2026-27 dates. Outside it the chairman tells you the transfer window is closed. Offers for your players
 come only from clubs whose own window is open, so you can sell abroad while the buying club's window is open (FIFA
 rules: only the buying club's window counts). Youth signings are allowed in any week. The computer's clubs still trade
-among themselves as in 4.2. The windows can be switched off in OPTIONS (TRANSFER WINDOWS = NO). With GAMEPLAY ORIGINAL
+among themselves as in 4.2. With GAMEPLAY ORIGINAL
 there are no windows, as in the original game.
 
 #### A computer club's squad on screen
@@ -274,7 +274,7 @@ estiva e invernale, con le date reali 2026-27. Fuori dalla finestra il president
 chiusa. Le offerte per i tuoi giocatori arrivano solo da club con la loro finestra aperta, quindi puoi vendere
 all'estero mentre la finestra del club acquirente è aperta (regole FIFA: conta solo la finestra di chi compra). I
 ragazzi del settore giovanile si possono tesserare in qualsiasi settimana. Le squadre del computer continuano a
-scambiarsi giocatori come nella 4.2. Le finestre si possono disattivare in OPZIONI (FINESTRE MERCATO = NO). Con
+scambiarsi giocatori come nella 4.2. Con
 GAMEPLAY ORIGINALE non ci sono finestre, come nel gioco originale.
 
 #### La rosa di una squadra del computer sullo schermo
